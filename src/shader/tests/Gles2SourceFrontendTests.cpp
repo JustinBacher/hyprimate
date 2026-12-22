@@ -102,11 +102,11 @@ namespace {
         }
         std::map<std::string, ScannedVariable> scanned;
         for (const auto &[id, name] : names) {
-            const auto storage_it = storages.find(id);
-            if (storage_it == storages.end() || storage_it->second != storage) continue;
-            const auto decoration_it = decorated.find(name);
+            const auto storageIt = storages.find(id);
+            if (storageIt == storages.end() || storageIt->second != storage) continue;
+            const auto decorationIt = decorated.find(name);
             scanned[name] =
-                decoration_it == decorated.end() ? ScannedVariable{} : decoration_it->second;
+                decorationIt == decorated.end() ? ScannedVariable{} : decorationIt->second;
         }
         return scanned;
     }
@@ -122,34 +122,34 @@ namespace {
         check(compiled->fragment.front() == SPIRV_MAGIC, "fragment SPIR-V magic word");
 
         // Both stages translate through the Phase B compiler.
-        const auto vertex_translation = translate_gles2(compiled->vertex, Gles2Stage::Vertex);
-        check(static_cast<bool>(vertex_translation),
-            vertex_translation ? "" : vertex_translation.error().c_str());
-        const auto fragment_translation = translate_gles2(compiled->fragment, Gles2Stage::Fragment);
-        check(static_cast<bool>(fragment_translation),
-            fragment_translation ? "" : fragment_translation.error().c_str());
+        const auto vertexTranslation = translate_gles2(compiled->vertex, Gles2Stage::Vertex);
+        check(static_cast<bool>(vertexTranslation),
+            vertexTranslation ? "" : vertexTranslation.error().c_str());
+        const auto fragmentTranslation = translate_gles2(compiled->fragment, Gles2Stage::Fragment);
+        check(static_cast<bool>(fragmentTranslation),
+            fragmentTranslation ? "" : fragmentTranslation.error().c_str());
 
         // Matching interface: the generated pair shares exactly the hypr_uv
         // varying, and automatic location mapping gave it one location on
         // both sides (the generated source states no location for it).
-        const auto vertex_outputs = scan_user_variables(compiled->vertex, STORAGE_OUTPUT);
-        const auto fragment_inputs = scan_user_variables(compiled->fragment, STORAGE_INPUT);
-        check(vertex_outputs.size() == 1 && vertex_outputs.count("hypr_uv") == 1,
+        const auto vertexOutputs = scan_user_variables(compiled->vertex, STORAGE_OUTPUT);
+        const auto fragmentInputs = scan_user_variables(compiled->fragment, STORAGE_INPUT);
+        check(vertexOutputs.size() == 1 && vertexOutputs.count("hypr_uv") == 1,
             "hypr_uv is the only vertex output");
-        check(fragment_inputs.size() == 1 && fragment_inputs.count("hypr_uv") == 1,
+        check(fragmentInputs.size() == 1 && fragmentInputs.count("hypr_uv") == 1,
             "hypr_uv is the only fragment input");
-        const auto vertex_location = vertex_outputs.at("hypr_uv").location;
-        const auto fragment_location = fragment_inputs.at("hypr_uv").location;
-        check(vertex_location && fragment_location && *vertex_location == *fragment_location,
+        const auto vertexLocation = vertexOutputs.at("hypr_uv").location;
+        const auto fragmentLocation = fragmentInputs.at("hypr_uv").location;
+        check(vertexLocation && fragmentLocation && *vertexLocation == *fragmentLocation,
             "automatic location mapping is consistent across the pair");
 
         // Automatic binding mapping: the fragment's source sampler carries
         // a binding the generated source never stated.
-        const auto fragment_samplers =
+        const auto fragmentSamplers =
             scan_user_variables(compiled->fragment, STORAGE_UNIFORM_CONSTANT);
-        check(fragment_samplers.count("hypr_source") == 1,
+        check(fragmentSamplers.count("hypr_source") == 1,
             "hypr_source is reflected as the fragment sampler");
-        check(fragment_samplers.at("hypr_source").binding.has_value(),
+        check(fragmentSamplers.at("hypr_source").binding.has_value(),
             "hypr_source carries an automatic binding");
     }
 

@@ -272,17 +272,17 @@ namespace {
 
         // Scene-sized outsets can contain unrelated composition. Only the authorized body moves;
         // the rest remains in place, without sampling an old body as part of the backdrop.
-        const Box in_scene = local_body(body, AREA);
-        const Box scene_bounds = emit_motion_batch(batch, body, AREA, &carry, nullptr);
-        check_bounds(batch, scene_bounds, body, AREA);
-        constexpr int MARGINS = 4;
+        const Box inScene = local_body(body, AREA);
+        const Box sceneBounds = emit_motion_batch(batch, body, AREA, &carry, nullptr);
+        check_bounds(batch, sceneBounds, body, AREA);
+        constexpr int margins = 4;
         int stationary = 0, moving = 0;
         double source_area = 0;
         const ConstructionQuad *posed = nullptr;
         for (const auto &q : quads(batch)) {
             if (q.surface != ConstructionSurface::Client) continue;
             source_area += static_cast<double>(q.uv[2]) * q.uv[3];
-            if (has_uv(q, in_scene)) {
+            if (has_uv(q, inScene)) {
                 CHECK(!is_identity(q));
                 const Vec2 origin = carry.face().origin;
                 CHECK(near(point(q, 0, 0), local({origin.x, origin.y, 0}, AREA)));
@@ -292,12 +292,12 @@ namespace {
                 CHECK(!posed && is_identity(q));
                 CHECK(q.uv[0] >= 0 && q.uv[1] >= 0 && q.uv[0] + q.uv[2] <= AREA.w &&
                       q.uv[1] + q.uv[3] <= AREA.h);
-                CHECK(q.uv[0] + q.uv[2] <= in_scene.x || q.uv[0] >= in_scene.x + in_scene.w ||
-                      q.uv[1] + q.uv[3] <= in_scene.y || q.uv[1] >= in_scene.y + in_scene.h);
+                CHECK(q.uv[0] + q.uv[2] <= inScene.x || q.uv[0] >= inScene.x + inScene.w ||
+                      q.uv[1] + q.uv[3] <= inScene.y || q.uv[1] >= inScene.y + inScene.h);
                 ++stationary;
             }
         }
-        CHECK(moving == 1 && stationary == MARGINS && std::abs(source_area - AREA.w * AREA.h) < .1);
+        CHECK(moving == 1 && stationary == margins && std::abs(source_area - AREA.w * AREA.h) < .1);
 
         for (int i = 0; i < 60 && carry.face().lift > 0; ++i) carry.step(sample(body, false));
         CHECK(carry.active() && carry.face().lift == 0);  // Set down before the workers disperse.

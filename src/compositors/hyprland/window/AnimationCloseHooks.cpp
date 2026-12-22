@@ -86,7 +86,7 @@ namespace {
         if (self == nullptr) {
             return nullptr;
         }
-        const auto CALLBACK = self->callback_ticket();
+        const auto callback = self->callback_ticket();
         const auto PENDING = self->pending_for(window);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hook SDK stores the original
         // function as void*.
@@ -105,7 +105,7 @@ namespace {
 #else
         auto created = original(window, snapshot, source_alpha, workspace_snapshot);
 #endif
-        if (CALLBACK.valid() && PENDING && self == active_renderer()) {
+        if (callback.valid() && PENDING && self == active_renderer()) {
             try {
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
                 self->on_fadeout_created(window, created, *PENDING, geometry);
@@ -131,7 +131,7 @@ namespace {
         PHLWORKSPACE workspace,
         Render::eSceneMode mode) {
         auto *active = active_renderer();
-        const auto ORIGINAL =
+        const auto original =
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hook SDK stores the
             // original function as void*.
             reinterpret_cast<RenderFn>(active ? active->render_original() : nullptr);
@@ -145,8 +145,8 @@ namespace {
             return;
         }
 
-        if (ORIGINAL != nullptr) {
-            ORIGINAL(self, ctx, monitor, plane, workspace, mode);
+        if (original != nullptr) {
+            original(self, ctx, monitor, plane, workspace, mode);
         }
     }
 }  // namespace

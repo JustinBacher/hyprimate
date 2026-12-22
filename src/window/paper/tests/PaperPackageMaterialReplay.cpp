@@ -182,20 +182,20 @@ void main() {
         const Image &package_image,
         const Image &control,
         Native &coverage_renderer) {
-        const auto shape_pixels = rounded_shape();
-        const auto color_pixels = shape_color(shape_pixels);
-        Image shape_image(W, H, shape_pixels), color_image(W, H, color_pixels), matte(CW, CH);
-        const Source shape_source{.texture = shape_image.texture, .width = W, .height = H};
-        const WindowMatteTarget matte_target{
-            .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shape_source};
+        const auto shapePixels = rounded_shape();
+        const auto colorPixels = shape_color(shapePixels);
+        Image shape_image(W, H, shapePixels), color_image(W, H, colorPixels), matte(CW, CH);
+        const Source shapeSource{.texture = shape_image.texture, .width = W, .height = H};
+        const WindowMatteTarget matteTarget{
+            .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shapeSource};
 
         coverage_renderer.render(surface, color_image.texture, control);
-        const auto expected_matte = control.pixels();
+        const auto expectedMatte = control.pixels();
         coverage_renderer.render(surface, window_source.texture, control);
-        const auto expected_window = control.pixels();
+        const auto expectedWindow = control.pixels();
         std::string error;
         const bool rendered = instance.render_window_pair(
-            window_source, target, WindowDrawMode::Replay, request_tick, &matte_target, error);
+            window_source, target, WindowDrawMode::Replay, request_tick, &matteTarget, error);
         const std::string detail = error.empty() ? "no renderer diagnostic" : error;
         require(rendered, "Paper desktop-shadow shape matte replay: " + detail);
 
@@ -203,11 +203,11 @@ void main() {
         const auto coverage = matte.pixels();
         unsigned desktop_only = 0;
         for (std::size_t pixel = 0; pixel < coverage.size(); ++pixel) {
-            const auto expected = expected_matte[pixel][3];
+            const auto expected = expectedMatte[pixel][3];
             for (unsigned channel = 0; channel < 4; ++channel)
                 require(std::abs(int(coverage[pixel][channel]) - int(expected)) <= 4,
                     "Paper desktop shadow leaked into shape matte");
-            if (color[pixel][3] > expected_window[pixel][3] + 3) {
+            if (color[pixel][3] > expectedWindow[pixel][3] + 3) {
                 ++desktop_only;
                 require(std::abs(int(coverage[pixel][3]) - int(expected)) <= 4,
                     "Paper desktop shadow leaked into shape matte");
@@ -285,7 +285,7 @@ void main() {
         uniforms("opacity", material.data() + 21);
         uniforms("shapeScale", material.data() + 22);
         without_self.render(fold, source.texture, control);
-        const auto no_occlusion = control.pixels();
+        const auto noOcclusion = control.pixels();
 
         std::string wat = R"wat((module
         (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
@@ -368,8 +368,8 @@ void main() {
             box(input.screen, CAPTURE);
             box(input.work_area, CAPTURE);
             HyprimateWindowStepResultV1 observed{};
-            const bool observed_ok = instance.observe_window(input, values, observed, error);
-            require(observed_ok && observed.status == HYPRIMATE_WINDOW_DRAW, error);
+            const bool observedOk = instance.observe_window(input, values, observed, error);
+            require(observedOk && observed.status == HYPRIMATE_WINDOW_DRAW, error);
             const Frame frame{.tick = tick, .event = Event::Move, .width = W, .height = H};
             input.phase = HYPRIMATE_WINDOW_PROJECT;
             input.delta_s = 0;
@@ -386,46 +386,46 @@ void main() {
             require(drew, error);
             const auto *selected = instance.window_pose(WindowPoseSelection::Committed);
             require(selected != nullptr, "Paper owner draw did not commit its selected pose");
-            const auto source_tick = selected->frame.tick;
+            const auto sourceTick = selected->frame.tick;
             const auto actual = package_image.pixels();
             unsigned darkened = 0, candidate_agrees = 0;
             for (std::size_t i = 0; i < actual.size(); ++i) {
-                const int reference_delta = int(no_occlusion[i][0]) - int(reference[i][0]);
-                if (reference_delta <= 6) continue;
+                const int referenceDelta = int(noOcclusion[i][0]) - int(reference[i][0]);
+                if (referenceDelta <= 6) continue;
                 ++darkened;
                 candidate_agrees += std::abs(int(actual[i][0]) - int(reference[i][0])) <= 3 &&
-                                    int(no_occlusion[i][0]) - int(actual[i][0]) > 3;
+                                    int(noOcclusion[i][0]) - int(actual[i][0]) > 3;
             }
             save(directory / "fold-shadow-native.png", CW, CH, reference);
             save(directory / "fold-shadow-package.png", CW, CH, actual);
-            save(directory / "fold-shadow-negative.png", CW, CH, no_occlusion);
+            save(directory / "fold-shadow-negative.png", CW, CH, noOcclusion);
             std::printf(
                 "fold_self_shadow_pixels=%u agreeing_pixels=%u\n", darkened, candidate_agrees);
             require(darkened > 100 && 100ULL * candidate_agrees >= 98ULL * darkened,
                 "fold did not demonstrate a matching self-shadow");
-            const auto shape_pixels = rounded_shape();
-            const auto color_pixels = shape_color(shape_pixels);
-            const auto glass_pixels = transparent_glass();
-            Image shape_image(W, H, shape_pixels), color_image(W, H, color_pixels);
-            Image glass_image(W, H, glass_pixels), matte(CW, CH), glass_output(CW, CH);
-            const Source shape_source{.texture = shape_image.texture, .width = W, .height = H};
-            const Source color_source{.texture = color_image.texture, .width = W, .height = H};
-            const Source glass_source{.texture = glass_image.texture, .width = W, .height = H};
-            const WindowMatteTarget matte_target{
-                .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shape_source};
+            const auto shapePixels = rounded_shape();
+            const auto colorPixels = shape_color(shapePixels);
+            const auto glassPixels = transparent_glass();
+            Image shape_image(W, H, shapePixels), color_image(W, H, colorPixels);
+            Image glass_image(W, H, glassPixels), matte(CW, CH), glass_output(CW, CH);
+            const Source shapeSource{.texture = shape_image.texture, .width = W, .height = H};
+            const Source colorSource{.texture = color_image.texture, .width = W, .height = H};
+            const Source glassSource{.texture = glass_image.texture, .width = W, .height = H};
+            const WindowMatteTarget matteTarget{
+                .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shapeSource};
             coverage_renderer.render(fold, color_image.texture, control);
-            const auto flat_coverage = control.pixels();
+            const auto flatCoverage = control.pixels();
 
             std::string matte_error;
             require(
                 instance.render_window_pair(
-                    color_source, target, WindowDrawMode::Replay, tick, &matte_target, matte_error),
+                    colorSource, target, WindowDrawMode::Replay, tick, &matteTarget, matte_error),
                 "Paper colored shape matte replay: " + matte_error);
-            const auto shaped_matte = matte.pixels();
-            for (std::size_t pixel = 0; pixel < shaped_matte.size(); ++pixel) {
-                const auto expected = flat_coverage[pixel][3];
+            const auto shapedMatte = matte.pixels();
+            for (std::size_t pixel = 0; pixel < shapedMatte.size(); ++pixel) {
+                const auto expected = flatCoverage[pixel][3];
                 for (unsigned channel = 0; channel < 4; ++channel)
-                    require(std::abs(int(shaped_matte[pixel][channel]) - int(expected)) <= 4,
+                    require(std::abs(int(shapedMatte[pixel][channel]) - int(expected)) <= 4,
                         "Paper matte lost selected depth, shape-red coverage, or opacity");
             }
 
@@ -433,29 +433,25 @@ void main() {
             glass_target.framebuffer = glass_output.fbo;
             glass_target.texture = glass_output.texture;
             matte_error.clear();
-            const bool glass_rendered = instance.render_window_pair(glass_source,
-                glass_target,
-                WindowDrawMode::Replay,
-                tick,
-                &matte_target,
-                matte_error);
-            require(glass_rendered, "Paper transparent-glass shape matte replay: " + matte_error);
-            const auto glass_color = glass_output.pixels();
-            const auto glass_matte = matte.pixels();
+            const bool glassRendered = instance.render_window_pair(
+                glassSource, glass_target, WindowDrawMode::Replay, tick, &matteTarget, matte_error);
+            require(glassRendered, "Paper transparent-glass shape matte replay: " + matte_error);
+            const auto glassColor = glass_output.pixels();
+            const auto glassMatte = matte.pixels();
             unsigned transparent_covered = 0;
-            for (std::size_t pixel = 0; pixel < glass_matte.size(); ++pixel) {
-                require(glass_matte[pixel] == shaped_matte[pixel],
+            for (std::size_t pixel = 0; pixel < glassMatte.size(); ++pixel) {
+                require(glassMatte[pixel] == shapedMatte[pixel],
                     "transparent color alpha incorrectly suppressed valid shape blur");
-                if (glass_matte[pixel][0] > 0 && glass_color[pixel][3] == 0) ++transparent_covered;
+                if (glassMatte[pixel][0] > 0 && glassColor[pixel][3] == 0) ++transparent_covered;
             }
             require(transparent_covered > 0,
                 "Paper transparent source had no matte-covered pixel with zero color alpha");
             const auto corner = static_cast<std::size_t>(PAD + 8) * CW + PAD + 8;
             const auto interior = static_cast<std::size_t>(PAD + H / 4) * CW + PAD + W / 4;
-            require(glass_matte[corner] == Pixel{} && glass_matte[interior][0] > 0,
+            require(glassMatte[corner] == Pixel{} && glassMatte[interior][0] > 0,
                 "Paper rounded source corner hole or interior shape coverage was lost");
             const auto *committed = instance.window_pose(WindowPoseSelection::Committed);
-            require(committed && committed->frame.tick == source_tick,
+            require(committed && committed->frame.tick == sourceTick,
                 "Paper paired matte changed the selected worker pose");
             return;
         }
@@ -482,11 +478,11 @@ void main() {
         const bool allocated = instance.initialize(program, W, H, error);
         require(allocated, error);
         const auto print = specimen();
-        const Image source_image(W, H, print), native_image(CW, CH), package_image(CW, CH),
+        const Image sourceImage(W, H, print), nativeImage(CW, CH), packageImage(CW, CH),
             control(CW, CH);
-        const Source source{.texture = source_image.texture, .width = W, .height = H};
-        const Target target{.framebuffer = package_image.fbo,
-            .texture = package_image.texture,
+        const Source source{.texture = sourceImage.texture, .width = W, .height = H};
+        const Target target{.framebuffer = packageImage.fbo,
+            .texture = packageImage.texture,
             .width = CW,
             .height = CH,
             .domain = {-float(PAD) / W, -float(PAD) / H, float(CW) / W, float(CH) / H},
@@ -620,20 +616,20 @@ void main() {
                 const auto *staged = instance.window_pose(WindowPoseSelection::Staged);
                 require(staged && staged->tick == tick && staged->frame.tick < tick,
                     "missing matched Paper receipt");
-                const std::uint64_t source_tick = staged->frame.tick;
-                require(source_tick >= last_rendered && source_tick > 0, "unordered Paper receipt");
+                const std::uint64_t sourceTick = staged->frame.tick;
+                require(sourceTick >= last_rendered && sourceTick > 0, "unordered Paper receipt");
                 const bool drawn =
                     instance.render_window(source, target, WindowDrawMode::Owner, tick, error);
                 require(drawn, "Paper owning draw: " + error);
                 const auto *committed = instance.window_pose(WindowPoseSelection::Committed);
-                require(committed && committed->frame.tick == source_tick,
+                require(committed && committed->frame.tick == sourceTick,
                     "missing committed Paper receipt");
                 // BEGIN and the first ADVANCE have the same host frame tick, so
                 // only later receipts unambiguously identify an integrated pose.
-                if (source_tick > 1 && source_tick != last_rendered) {
-                    const auto &reference = poses[source_tick - 1];
-                    native.render(reference, source.texture, native_image);
-                    const auto a = native_image.pixels(), b = package_image.pixels();
+                if (sourceTick > 1 && sourceTick != last_rendered) {
+                    const auto &reference = poses[sourceTick - 1];
+                    native.render(reference, source.texture, nativeImage);
+                    const auto a = nativeImage.pixels(), b = packageImage.pixels();
                     std::uint64_t total = 0;
                     unsigned max_error = 0, substantial = 0;
                     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -650,19 +646,19 @@ void main() {
                     const double mean = double(total) / (a.size() * 4);
                     highest_mean = std::max(highest_mean, mean);
                     ++compared;
-                    if (source_tick == 5 || source_tick == 8 || source_tick == 11) {
-                        const auto stem = std::to_string(source_tick);
+                    if (sourceTick == 5 || sourceTick == 8 || sourceTick == 11) {
+                        const auto stem = std::to_string(sourceTick);
                         save(out / (stem + "-native.png"), CW, CH, a);
                         save(out / (stem + "-package.png"), CW, CH, b);
                         without_self.render(reference, source.texture, control);
-                        const auto no_shadow = control.pixels();
+                        const auto noShadow = control.pixels();
                         auto no_desktop = reference;
                         no_desktop.shadow_strength = 0;
                         native.render(no_desktop, source.texture, control);
                         const auto ungrounded = control.pixels();
                         unsigned frame_desktop_witness = 0;
                         for (std::size_t i = 0; i < a.size(); ++i) {
-                            self_witness += int(no_shadow[i][0]) - int(a[i][0]) > 2;
+                            self_witness += int(noShadow[i][0]) - int(a[i][0]) > 2;
                             const bool shadow = int(a[i][3]) - int(ungrounded[i][3]) > 2;
                             desktop_witness += shadow;
                             frame_desktop_witness += shadow;
@@ -672,23 +668,23 @@ void main() {
                                 source,
                                 target,
                                 tick,
-                                source_tick,
+                                sourceTick,
                                 reference,
-                                package_image,
+                                packageImage,
                                 control,
                                 flat_coverage);
                             desktop_matte_checked = true;
                         }
                     }
                     std::printf("tick=%llu mae=%.8f max=%u differing_pixels_gt16=%u\n",
-                        static_cast<unsigned long long>(source_tick),
+                        static_cast<unsigned long long>(sourceTick),
                         mean,
                         max_error,
                         substantial);
                     require(mean < .75 && substantial <= a.size() / 400,
                         "Paper material exceeds RGBA8 error envelope");
                 }
-                last_rendered = source_tick;
+                last_rendered = sourceTick;
             } else if (tick > 2 && tick <= offsets.size() + 2)
                 ++missed;
             std::this_thread::sleep_for(std::chrono::milliseconds{5});
@@ -723,8 +719,8 @@ void main() {
             *pool,
             source,
             target,
-            native_image,
-            package_image,
+            nativeImage,
+            packageImage,
             control,
             native,
             without_self,

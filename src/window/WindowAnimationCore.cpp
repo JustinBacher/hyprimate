@@ -130,21 +130,21 @@ namespace hyprimate::animation {
     }
     std::vector<Handle> WindowAnimationCore::reconfigure_handles(
         const Policy &current, const Policy &requested) const {
-        const bool selection_changed = current.style != requested.style;
-        const bool stop_capture =
+        const bool selectionChanged = current.style != requested.style;
+        const bool stopCapture =
             !requested.enabled || requested.inert || !requested.close_available;
-        const bool stop_closes = stop_capture || !requested.closing;
+        const bool stopCloses = stopCapture || !requested.closing;
         // Cleanup callbacks may change registry membership; select only the current handles.
         std::vector<Handle> ending;
         for (auto it = m_entry_order.rbegin(); it != m_entry_order.rend(); ++it) {
             const auto &entry = *m_records.get(it->slot);
             if (entry.ending) continue;
             if ((entry.is_mapped() &&
-                    ((selection_changed && !entry.preserve_on_reload) || !requested.enabled ||
+                    ((selectionChanged && !entry.preserve_on_reload) || !requested.enabled ||
                         requested.inert || (entry.mapped().mapped_motion && !requested.movement) ||
                         (entry.preserve_on_reload && !entry.mapped().mapped_motion &&
                             !requested.opening))) ||
-                (!entry.is_mapped() && (entry.blank_open() ? stop_capture : stop_closes)))
+                (!entry.is_mapped() && (entry.blank_open() ? stopCapture : stopCloses)))
                 ending.push_back(entry.handle);
         }
         return ending;
@@ -163,7 +163,7 @@ namespace hyprimate::animation {
             entry->mapped().warp_end = why;
             return;
         }
-        const auto erase_record = [&] {
+        const auto eraseRecord = [&] {
             if (const auto retired =
                     std::ranges::find(m_entry_order, handle, &OrderedRecord::handle);
                 retired != m_entry_order.end()) {
@@ -177,10 +177,10 @@ namespace hyprimate::animation {
         try {
             cleanup(*entry, why);
         } catch (...) {
-            erase_record();
+            eraseRecord();
             throw;
         }
-        erase_record();
+        eraseRecord();
     }
     std::optional<WindowAnimationCore::DeferredWarpEnd>
     WindowAnimationCore::take_deferred_warp_end() {
@@ -363,11 +363,11 @@ namespace hyprimate::animation {
         const auto &pose_bounds =
             view.bridge ? view.bridge->bounds_device : view.staged->bounds_device;
         const auto visible = detail::clip_output_bounds(pose_bounds, view.image_size);
-        const bool visible_pixels = is_usable(visible) &&
-                                    std::round(visible.x + visible.w) > std::round(visible.x) &&
-                                    std::round(visible.y + visible.h) > std::round(visible.y);
+        const bool visiblePixels = is_usable(visible) &&
+                                   std::round(visible.x + visible.w) > std::round(visible.x) &&
+                                   std::round(visible.y + visible.h) > std::round(visible.y);
         // Only a pose following a physical commit may vanish from the capture entirely.
-        if (!visible_pixels && !entry.dying().committed_close) return std::nullopt;
+        if (!visiblePixels && !entry.dying().committed_close) return std::nullopt;
         const auto &bounds = view.bounds_device;
         const Box canvas{bounds.x - 1, bounds.y - 1, bounds.w + 2, bounds.h + 2};
         const auto footprint =
@@ -395,11 +395,11 @@ namespace hyprimate::animation {
             }
         }
         const auto &bounds = entry.current.bounds;
-        const Box staged_bounds{render.x + (bounds.x * facts.scale),
+        const Box stagedBounds{render.x + (bounds.x * facts.scale),
             render.y + (bounds.y * facts.scale),
             bounds.w * facts.scale,
             bounds.h * facts.scale};
-        Box planned = staged_bounds;
+        Box planned = stagedBounds;
         if (entry.window_lifecycle && dying.committed_close &&
             is_usable(dying.committed_close->bounds_device) && is_usable(planned)) {
             const auto &committed = dying.committed_close->bounds_device;
@@ -427,7 +427,7 @@ namespace hyprimate::animation {
             dying.close.public_close_only,
             entry.window_lifecycle && entry.current.running && !entry.current.owner_pending
                 ? std::optional{ClosePoseReceipt{
-                      dying.close_revision, render, staged_bounds, close_pose_blur(entry, facts)}}
+                      dying.close_revision, render, stagedBounds, close_pose_blur(entry, facts)}}
                 : std::nullopt,
             dying.committed_close,
             dying.close_interior_only,
@@ -437,18 +437,18 @@ namespace hyprimate::animation {
                     entry.current.owner_pending && entry.current.close_bridge_serial &&
                     entry.last_frame && is_usable(bounds) && !facts.blurred && !facts.pre_blur
                 ? std::optional{CloseBridgeReceipt{
-                      entry.current.close_bridge_serial, entry.last_frame, render, staged_bounds}}
+                      entry.current.close_bridge_serial, entry.last_frame, render, stagedBounds}}
                 : std::nullopt,
             dying.centered_close,
             dying.centered_close_presented};
     }
     void WindowAnimationCore::for_each_dying_view(
         const CallbackLifetime::Ticket &ticket, std::function_ref<void(DyingView)> visit) const {
-        const auto last_serial = m_next_record;
+        const auto lastSerial = m_next_record;
         std::size_t index = 0;
         while (index < m_entry_order.size()) {
             const auto serial = m_entry_order[index].serial;
-            if (serial > last_serial) break;
+            if (serial > lastSerial) break;
             const auto &entry = *m_records.get(m_entry_order[index].slot);
             if (!entry.ending && entry.is_dying()) {
                 visit(dying_view(entry));
@@ -572,8 +572,8 @@ namespace hyprimate::animation {
         CallbackLifetime &lifetime,
         const ResetPort &port,
         const ResetBackend &backend) {
-        const bool HAS_PINNED = preserve_pinned && has_pinned_record();
-        if (!HAS_PINNED) {
+        const bool hasPinned = preserve_pinned && has_pinned_record();
+        if (!hasPinned) {
             lifetime.invalidate();
         }
         const auto ticket = lifetime.ticket();
@@ -621,8 +621,8 @@ namespace hyprimate::animation {
             });
             if (!ticket.alive()) return;
         }
-        for (const auto clear_screen : backend.clear_screens) {
-            attempt([&] { clear_screen(); });
+        for (const auto clearScreen : backend.clear_screens) {
+            attempt([&] { clearScreen(); });
         }
         clear_screen_frames();
         if (first_failure) std::rethrow_exception(first_failure);
@@ -638,16 +638,16 @@ namespace hyprimate::animation {
 
     void WindowAnimationCore::configure(
         Policy policy, const ConfigurePort &port, const ConfigureBackend &backend) {
-        const auto REVISION = ++m_configure_revision;
+        const auto revision = ++m_configure_revision;
 
         // Snapshot each screen's active monitors before port callbacks can mutate the frame list.
-        const bool STOP_SCREENS = !policy.enabled || policy.inert ||
-                                  !(policy.opening || policy.movement || policy.closing);
-        const bool STOP_CAPTURE = !policy.enabled || policy.inert || !policy.close_available;
-        const bool STOP_CLOSES = STOP_CAPTURE || !policy.closing;
+        const bool stopScreens = !policy.enabled || policy.inert ||
+                                 !(policy.opening || policy.movement || policy.closing);
+        const bool stopCapture = !policy.enabled || policy.inert || !policy.close_available;
+        const bool stopCloses = stopCapture || !policy.closing;
 
         std::vector<std::pair<std::size_t, MonitorId>> screen_receipts;
-        if (STOP_SCREENS) {
+        if (stopScreens) {
             for (std::size_t screen_index = 0; screen_index < backend.screens.size();
                 ++screen_index) {
                 const auto &screen = backend.screens[screen_index];
@@ -663,43 +663,43 @@ namespace hyprimate::animation {
         const auto ending = reconfigure_handles(m_policy, policy);
         m_policy = policy;
 
-        for (const auto ENDING_HANDLE : ending) {
-            backend.retire(ENDING_HANDLE);
+        for (const auto endingHandle : ending) {
+            backend.retire(endingHandle);
         }
-        if (m_configure_revision != REVISION) return;
+        if (m_configure_revision != revision) return;
 
-        if (STOP_CLOSES) {
+        if (stopCloses) {
             clear_tombstones(true, [&](std::uint64_t fadeout) {
                 port.suppress_native(fadeout, false);
-                return m_configure_revision == REVISION;
+                return m_configure_revision == revision;
             });
-            if (m_configure_revision != REVISION) return;
+            if (m_configure_revision != revision) return;
         }
 
         // Screens are provided in style order.
         for (std::size_t screen_index = 0; screen_index < backend.screens.size(); ++screen_index) {
             const auto &screen = backend.screens[screen_index];
-            if (m_configure_revision != REVISION) return;
+            if (m_configure_revision != revision) return;
 
-            const bool RETAINED = has_retained_style(screen.kind);
-            const bool SCREEN_ACTIVE = screen_active(screen.needs_frame);
+            const bool retained = has_retained_style(screen.kind);
+            const bool screenActive = screen_active(screen.needs_frame);
 
             ScreenFacts facts{};
             facts.enabled = policy.enabled && !policy.inert &&
                             (policy.opening || policy.movement || policy.closing) &&
-                            (policy.style == screen.kind || RETAINED || SCREEN_ACTIVE);
+                            (policy.style == screen.kind || retained || screenActive);
 
             if (!facts.enabled) {
                 for (const auto &[idx, MONITOR] : screen_receipts) {
                     if (idx != screen_index) continue;
-                    const auto facts_opt = port.monitor_facts(MONITOR);
-                    if (m_configure_revision != REVISION) return;
-                    if (facts_opt) {
-                        port.damage(facts_opt->screen);
-                        if (m_configure_revision != REVISION) return;
+                    const auto factsOpt = port.monitor_facts(MONITOR);
+                    if (m_configure_revision != revision) return;
+                    if (factsOpt) {
+                        port.damage(factsOpt->screen);
+                        if (m_configure_revision != revision) return;
                     }
                     port.schedule(MONITOR);
-                    if (m_configure_revision != REVISION) return;
+                    if (m_configure_revision != revision) return;
                 }
             }
 

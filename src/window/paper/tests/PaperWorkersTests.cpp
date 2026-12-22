@@ -126,13 +126,13 @@ namespace {
     };
 
     std::uint64_t effective_seed() {
-        constexpr std::uint64_t SEED = 7;
+        constexpr std::uint64_t seed = 7;
         const char *value = std::getenv("HYPRIMATE_PAPER_REPLAY_SEED");
-        if (!value) return SEED;
+        if (!value) return seed;
         std::uint64_t replay_seed = 0;
         const char *end = value + std::strlen(value);
         const auto [position, error] = std::from_chars(value, end, replay_seed);
-        return error == std::errc{} && position == end ? replay_seed : SEED;
+        return error == std::errc{} && position == end ? replay_seed : seed;
     }
 }  // namespace
 
@@ -259,12 +259,12 @@ namespace {
         step.elapsed = 1.0 / 60;
         (void)interaction.advance(*initial, {}, step);
         const double width = std::sqrt(SIZE.x / SIZE.y), height = 1 / width;
-        constexpr double RADIUS = 0.45;
+        constexpr double radius = 0.45;
         for (auto &point : initial->points) {
-            const double angle = (point.uv.x - 0.5) * width / RADIUS;
-            point.position = {RADIUS * std::sin(angle),
+            const double angle = (point.uv.x - 0.5) * width / radius;
+            point.position = {radius * std::sin(angle),
                 (point.uv.y - 0.5) * height,
-                RADIUS * (1 - std::cos(angle))};
+                radius * (1 - std::cos(angle))};
         }
         return initial;
     }
@@ -348,14 +348,14 @@ int main() {
         char expected[512]{};
         char seed_text[64]{};
         (void)std::snprintf(seed_text, sizeof(seed_text), "seed=%" PRIu64, effective_seed());
-        const int expected_size = std::snprintf(expected,
+        const int expectedSize = std::snprintf(expected,
             sizeof(expected),
             "hyprimate: paper worker phase=begin direction=close %s: %s\n",
             seed_text,
             std::bad_alloc{}.what());
         if (captured &&
-            (expected_size <= 0 || static_cast<std::size_t>(expected_size) >= sizeof(expected) ||
-                static_cast<std::size_t>(expected_size) != diagnostic_size ||
+            (expectedSize <= 0 || static_cast<std::size_t>(expectedSize) >= sizeof(expected) ||
+                static_cast<std::size_t>(expectedSize) != diagnostic_size ||
                 std::strcmp(diagnostic, expected) != 0)) {
             std::fprintf(stderr, "paper worker diagnostic (%zu bytes):", diagnostic_size);
             for (std::size_t i = 0; i < diagnostic_size; ++i)
@@ -363,8 +363,8 @@ int main() {
             std::fputc('\n', stderr);
         }
         CHECK(capture_ready && started && interrupted && captured);
-        CHECK(expected_size > 0 && static_cast<std::size_t>(expected_size) == diagnostic_size);
-        CHECK(expected_size > 0 && static_cast<std::size_t>(expected_size) < sizeof(expected) &&
+        CHECK(expectedSize > 0 && static_cast<std::size_t>(expectedSize) == diagnostic_size);
+        CHECK(expectedSize > 0 && static_cast<std::size_t>(expectedSize) < sizeof(expected) &&
               std::strcmp(diagnostic, expected) == 0);
         CHECK(recovered);
     }
@@ -463,12 +463,12 @@ int main() {
         const bool started =
             workers.begin(run, Transition::Close, params, 7, SIZE, CURSOR, initial);
         PaperSurface before, after;
-        const bool first_published = started && publishes_without_time(workers, run, before);
+        const bool firstPublished = started && publishes_without_time(workers, run, before);
         const bool reversed =
-            first_published && workers.begin(run, Transition::Open, params, 8, SIZE, CURSOR);
-        const bool second_published = reversed && publishes_without_time(workers, run, after);
-        CHECK(started && first_published && reversed && second_published);
-        CHECK(second_published && same_pose(before, after));
+            firstPublished && workers.begin(run, Transition::Open, params, 8, SIZE, CURSOR);
+        const bool secondPublished = reversed && publishes_without_time(workers, run, after);
+        CHECK(started && firstPublished && reversed && secondPublished);
+        CHECK(secondPublished && same_pose(before, after));
         workers.cancel(run);
     }
     {
@@ -518,9 +518,9 @@ int main() {
                     }
                     release_worker_allocation.store(true, std::memory_order_release);
                     if (fault_reached) {
-                        const auto destruction_deadline =
+                        const auto destructionDeadline =
                             std::chrono::steady_clock::now() + std::chrono::seconds(10);
-                        while (std::chrono::steady_clock::now() < destruction_deadline &&
+                        while (std::chrono::steady_clock::now() < destructionDeadline &&
                                !worker_destruction_entered.load(std::memory_order_acquire))
                             std::this_thread::sleep_for(std::chrono::milliseconds(1));
                         destruction_reached =
@@ -544,9 +544,9 @@ int main() {
                     }
                     release_worker_destruction.store(true, std::memory_order_release);
                     if (superseded) {
-                        const auto replacement_deadline =
+                        const auto replacementDeadline =
                             std::chrono::steady_clock::now() + std::chrono::seconds(10);
-                        while (std::chrono::steady_clock::now() < replacement_deadline) {
+                        while (std::chrono::steady_clock::now() < replacementDeadline) {
                             const auto status = workers.present(run, 0, replacement);
                             if (!replacement.faces.empty()) {
                                 replacement_valid = status == PaperPlayback::Running &&
@@ -626,10 +626,9 @@ int main() {
             workers->begin(run, Transition::Close, PARAMS, 7, SIZE, CURSOR, initial);
         fail_worker_allocation = false;
         wait_for_worker_allocation = false;
-        const auto allocation_deadline =
-            std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        const auto allocationDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (started && !worker_allocation_entered.load(std::memory_order_acquire) &&
-               std::chrono::steady_clock::now() < allocation_deadline)
+               std::chrono::steady_clock::now() < allocationDeadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const bool paused = worker_allocation_entered.load(std::memory_order_acquire);
         initial.reset();
@@ -642,10 +641,10 @@ int main() {
             observe_worker_join = false;
             teardown_done.store(true, std::memory_order_release);
         });
-        const auto join_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        const auto joinDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (!worker_join_entered.load(std::memory_order_acquire) &&
                !teardown_done.load(std::memory_order_acquire) &&
-               std::chrono::steady_clock::now() < join_deadline)
+               std::chrono::steady_clock::now() < joinDeadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const bool joining = worker_join_entered.load(std::memory_order_acquire);
         CHECK(started && paused && joining);

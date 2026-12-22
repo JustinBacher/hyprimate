@@ -173,7 +173,7 @@ namespace hyprimate::compute::detail {
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_texture_binding);
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read_framebuffer);
         capture(std::span(&saved_image, 1));
-        const hyprimate::ScopeExit restore{[&] noexcept {
+        const hyprimate::ScopeExit RESTORE{[&] noexcept {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(saved_read_framebuffer));
             this->restore(std::span<const ImageBinding>(&saved_image, 1));
             glUseProgram(static_cast<GLuint>(saved_program));

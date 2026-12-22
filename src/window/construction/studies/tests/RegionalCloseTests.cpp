@@ -156,13 +156,13 @@ namespace {
     }
 
     void preserves_only_the_interrupted_print() {
-        const Box raised_crop{LANDSCAPE.x - 9, LANDSCAPE.y + 61, 143, 175};
-        const Box seated_crop{LANDSCAPE.x + 221, LANDSCAPE.y + 189, 263, 169};
-        constexpr Vec3 RAISED{109, 36, -3}, U{121, 19, 5}, V{-17, 163, 11};
+        const Box raisedCrop{LANDSCAPE.x - 9, LANDSCAPE.y + 61, 143, 175};
+        const Box seatedCrop{LANDSCAPE.x + 221, LANDSCAPE.y + 189, 263, 169};
+        constexpr Vec3 raised{109, 36, -3}, u{121, 19, 5}, V{-17, 163, 11};
         const std::array visible{
-            Close::VisibleFace{raised_crop, RAISED, U, V}, Close::VisibleFace::flat(seated_crop)};
-        const Box authorized_crop{raised_crop.x + 11, raised_crop.y + 7, 102, 111};
-        const auto mark = point(raised_crop, .5, .5);
+            Close::VisibleFace{raisedCrop, raised, u, V}, Close::VisibleFace::flat(seatedCrop)};
+        const Box authorizedCrop{raisedCrop.x + 11, raisedCrop.y + 7, 102, 111};
+        const auto mark = point(raisedCrop, .5, .5);
         const auto hole = point(LANDSCAPE, .28, .47);
         Close model;
         Close::Frame frame;
@@ -170,25 +170,25 @@ namespace {
         model.emit(authorized(LANDSCAPE), frame);
         const auto initial = print_at(frame, mark);
         CHECK(initial && near(*initial,
-                             {RAISED.x + (U.x + V.x) / 2,
-                                 RAISED.y + (U.y + V.y) / 2,
-                                 RAISED.z + (U.z + V.z) / 2}));
+                             {raised.x + (u.x + V.x) / 2,
+                                 raised.y + (u.y + V.y) / 2,
+                                 raised.z + (u.z + V.z) / 2}));
         CHECK(!print_at(frame, hole));
-        CHECK(!print_at(frame,
-            point(raised_crop, .02, .50)));  // Outside the body even though input covered it.
-        CHECK(print_at(frame, point(seated_crop, .5, .5)));
+        CHECK(!print_at(
+            frame, point(raisedCrop, .02, .50)));  // Outside the body even though input covered it.
+        CHECK(print_at(frame, point(seatedCrop, .5, .5)));
         for (int i = 0; i < 40; ++i) model.advance(.01);
-        model.emit(authorized(authorized_crop), frame);
+        model.emit(authorized(authorizedCrop), frame);
         CHECK(!frame.source_faces().empty());
         for (const auto &v : frame.source_vertices()) {
-            CHECK(v.source.x >= authorized_crop.x &&
-                  v.source.x <= authorized_crop.x + authorized_crop.w);
-            CHECK(v.source.y >= authorized_crop.y &&
-                  v.source.y <= authorized_crop.y + authorized_crop.h);
+            CHECK(v.source.x >= authorizedCrop.x &&
+                  v.source.x <= authorizedCrop.x + authorizedCrop.w);
+            CHECK(v.source.y >= authorizedCrop.y &&
+                  v.source.y <= authorizedCrop.y + authorizedCrop.h);
             CHECK(std::isfinite(v.position.x) && std::isfinite(v.position.y) &&
                   std::isfinite(v.position.z));
         }
-        CHECK(!print_at(frame, point(seated_crop, .5, .5)));
+        CHECK(!print_at(frame, point(seatedCrop, .5, .5)));
         CHECK(!print_at(frame, hole));
         model.emit({.crop = LANDSCAPE, .authorized = false}, frame);
         CHECK(frame.source_faces().empty() &&
@@ -392,14 +392,14 @@ namespace {
     }
 
     void narrow_tall_faces_clear_and_nonfinite_input_is_denied() {
-        constexpr Box BODY{11.3, -3.5, 2.625, 159.75};
-        auto face = Close::VisibleFace::flat(BODY);
+        constexpr Box body{11.3, -3.5, 2.625, 159.75};
+        auto face = Close::VisibleFace::flat(body);
         Close model;
         Close::Frame frame;
-        CHECK(model.start(BODY, std::span{&face, 1}, 83, 1));
+        CHECK(model.start(body, std::span{&face, 1}, 83, 1));
         bool posed = false;
         for (int tick = 0; tick <= 100; ++tick) {
-            model.emit(authorized({BODY.x + .07, BODY.y, BODY.w - .15, BODY.h}), frame);
+            model.emit(authorized({body.x + .07, body.y, body.w - .15, body.h}), frame);
             for (const auto &v : frame.source_vertices()) {
                 CHECK(std::isfinite(v.position.x) && std::isfinite(v.position.y) &&
                       std::isfinite(v.position.z));
@@ -410,11 +410,11 @@ namespace {
         }
         CHECK(posed && !model.active());
         CHECK(frame.crew().empty() && frame.dust().empty() && !frame.flash);
-        CHECK(model.start(BODY, std::span{&face, 1}, 83, 1));
-        model.emit(authorized(BODY), frame);
+        CHECK(model.start(body, std::span{&face, 1}, 83, 1));
+        model.emit(authorized(body), frame);
         face.v.z = std::numeric_limits<double>::quiet_NaN();
-        CHECK(!model.start(BODY, std::span{&face, 1}, 83, 1));
-        model.emit(authorized(BODY), frame);
+        CHECK(!model.start(body, std::span{&face, 1}, 83, 1));
+        model.emit(authorized(body), frame);
         CHECK(frame.source_faces().empty() && frame.source_vertices().empty() &&
               frame.crew().empty() && !frame.flash);
     }

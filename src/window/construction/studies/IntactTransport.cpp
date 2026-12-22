@@ -94,13 +94,13 @@ namespace hyprimate::construction::studies {
         std::span<const Box> outputs,
         std::optional<Box> owner) noexcept {
         constexpr bool carrying = std::is_same_v<State, CarryState>;
-        const auto reset_mode = [&] {
+        const auto resetMode = [&] {
             reset();
             mode.clear();
         };
         const Box previous = m_face.source;
         const Box body = m_face.source = usable(step.body) ? step.body : Box{};
-        const bool scope_changed = m_observed && step.workspace != m_workspace;
+        const bool scopeChanged = m_observed && step.workspace != m_workspace;
         const Box from = m_observed                                       ? previous
                          : step.motion && !step.motion->workspace_shifted ? step.motion->from_body
                                                                           : Box{};
@@ -113,10 +113,10 @@ namespace hyprimate::construction::studies {
         const bool resized = (step.motion && step.motion->resized) ||
                              (usable(from) && (body.w != from.w || body.h != from.h));
         if (!step.movement_enabled || step.dying || !step.workspace_visible || !usable(body) ||
-            scope_changed || step.stalled || !std::isfinite(step.elapsed) || step.elapsed < 0 ||
+            scopeChanged || step.stalled || !std::isfinite(step.elapsed) || step.elapsed < 0 ||
             step.elapsed > STALL_SECONDS ||
             length(shift) > 1.5 * std::max({from.w, from.h, body.w, body.h})) {
-            reset_mode();
+            resetMode();
             pose_face(0, 0);
             return true;
         }
@@ -132,17 +132,17 @@ namespace hyprimate::construction::studies {
             (m_active || moved || (!resized && !(step.motion && step.motion->workspace_shifted)));
         // A short translation gets one bounded pickup even if the grab ends before the crew
         // arrives. The deadline is never renewed by the release or by repeated motion samples.
-        const bool fully_raised = [&] {
+        const bool fullyRaised = [&] {
             if constexpr (carrying)
                 return mode.pressure == 1;
             else
                 return mode.rig.lift == 1;
         }();
-        const bool pickup_started =
-            moved && !fully_raised && (step.held || release ? !m_drag_translated : !m_working);
-        if (pickup_started)
+        const bool pickupStarted =
+            moved && !fullyRaised && (step.held || release ? !m_drag_translated : !m_working);
+        if (pickupStarted)
             m_pickup_remaining = carrying ? .80 : 1.25;
-        else if (fully_raised)
+        else if (fullyRaised)
             m_pickup_remaining = 0;
         else
             m_pickup_remaining = std::max(0.0, m_pickup_remaining - dt);
@@ -156,7 +156,7 @@ namespace hyprimate::construction::studies {
         if (outputs.empty()) outputs = std::span<const Box>{&step.screen, 1};
         const Box apron = owner ? *owner : nearest_output(body, outputs);
         if (!usable(apron)) {
-            reset_mode();
+            resetMode();
             pose_face(0, 0);
             return !owner;
         }
@@ -178,10 +178,10 @@ namespace hyprimate::construction::studies {
         const double sample = step.motion ? step.motion->sample_seconds : 0;
         const double interval =
             step.motion ? (sample > 0 && sample <= STALL_SECONDS ? sample : 0) : dt;
-        const double max_speed = carrying ? 1200 : 2400;
+        const double maxSpeed = carrying ? 1200 : 2400;
         const double distance = length(shift);
         const Vec2 velocity = interval > 0 && distance > 0
-                                  ? shift * (std::min(max_speed, distance / interval) / distance)
+                                  ? shift * (std::min(maxSpeed, distance / interval) / distance)
                                   : Vec2{};
         if constexpr (carrying) {
             if (resized && usable(previous))
@@ -197,14 +197,14 @@ namespace hyprimate::construction::studies {
                     velocity,
                     work,
                     fresh,
-                    pickup_started,
+                    pickupStarted,
                     resized)) {
-                reset_mode();
+                resetMode();
                 pose_face(0, 0);
                 return false;
             }
         }
-        if (!m_active) reset_mode();
+        if (!m_active) resetMode();
         return true;
     }
 

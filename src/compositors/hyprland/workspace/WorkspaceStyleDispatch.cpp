@@ -10,15 +10,15 @@ using hyprimate::shader::WorkspaceCaptureTiming;
 CWorkspaceAnimation::Impl::Impl(HANDLE handle, CHyprWindowPort &port)
     : m_handle(handle), m_window_port(port) {
     m_styles.for_each([this]<class Style>(auto &resources) {
-        const auto CHANGED = [this] {
+        const auto changed = [this] {
             if (m_last_settings && m_last_settings->style == Style::KIND) {
                 m_turns.reload();
                 m_settings_changed = true;
                 configure(*m_last_settings, false);
             }
         };
-        if constexpr (requires { resources.curves.install(m_handle, CHANGED); }) {
-            if (!resources.curves.install(m_handle, CHANGED)) {
+        if constexpr (requires { resources.curves.install(m_handle, changed); }) {
+            if (!resources.curves.install(m_handle, changed)) {
                 HyprlandAPI::addNotification(m_handle,
                     "[hyprimate] Workspace style Lua curve registration unavailable",
                     CHyprColor(1.F, 0.35F, 0.2F, 1.F),
@@ -33,7 +33,7 @@ bool CWorkspaceAnimation::Impl::request_enabled() {
         m_last_settings->enabled && !m_capture_activity.busy() && mutation_depth() == 0) {
         // Native animation settings can change without a plugin config callback.
         // Refresh once at request admission, never in the output-frame loop.
-        const auto KEEP_ALIVE = shared_from_this();
+        const auto keepAlive = shared_from_this();
         if (m_effect_config.policy.native_timing) {
             if (m_package_timing.update()) {
                 m_settings_changed = true;
@@ -56,7 +56,7 @@ bool CWorkspaceAnimation::Impl::request_enabled() {
 
 void CWorkspaceAnimation::Impl::configure(
     const hyprimate::config::SWorkspaceSettings &requested, bool force) {
-    const auto keep_alive = shared_from_this();
+    const auto keepAlive = shared_from_this();
     if (!force && !m_settings_changed && m_last_settings == requested) {
         return;
     }
@@ -78,8 +78,8 @@ void CWorkspaceAnimation::Impl::configure(
             m_turns.clear();
         }
     }
-    const bool EXPLICIT_EFFECT = !settings.effect.empty() && settings.effectDuration > 0.0;
-    std::string effective_effect = EXPLICIT_EFFECT ? settings.effect : std::string{};
+    const bool explicitEffect = !settings.effect.empty() && settings.effectDuration > 0.0;
+    std::string effective_effect = explicitEffect ? settings.effect : std::string{};
     std::string effective_parameters = settings.effectParameters;
     double effective_duration_ms = settings.effectDuration;
     // A style may prepare its automatic bundle from its own options instead of
@@ -88,23 +88,23 @@ void CWorkspaceAnimation::Impl::configure(
     bool same_style_options = false;
     m_styles.for_each([&]<class Style>(auto & /*resources*/) {
         if constexpr (requires { &Style::prepare_bundled_package; }) {
-            if (Style::KIND == settings.style && !EXPLICIT_EFFECT) {
+            if (Style::KIND == settings.style && !explicitEffect) {
                 style_bundle = true;
                 same_style_options =
                     previous && Style::options(*previous) == Style::options(settings);
             }
         }
     });
-    const bool STYLE_BUNDLE = style_bundle;
+    const bool styleBundle = style_bundle;
     if (effective_effect.empty()) {
         if (const auto selector = hyprimate::backend::bundled_workspace_selector(settings)) {
             effective_effect = *selector;
             effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
         }
     }
-    const double EFFECT_DURATION = effective_duration_ms / 1000.0;
-    const bool SAME_EFFECT =
-        !STYLE_BUNDLE && previous && previous->enabled && previous->effectDuration > 0.0 &&
+    const double effectDurationValue = effective_duration_ms / 1000.0;
+    const bool sameEffect =
+        !styleBundle && previous && previous->enabled && previous->effectDuration > 0.0 &&
         previous->effect == effective_effect && previous->effectParameters == effective_parameters;
     // Program fields are prepared locally and published below together with
     // the policy derived from the program. No callback runs between the
@@ -113,25 +113,25 @@ void CWorkspaceAnimation::Impl::configure(
     auto prepared_program = m_effect_config.program;
     double prepared_duration = m_effect_config.duration;
     std::pair<std::string, std::string> prepared_request = m_effect_config.request;
-    const bool MATCHES_PREPARED =
+    const bool matchesPrepared =
         m_effect_config.program && m_effect_config.request.first == effective_effect &&
         m_effect_config.request.second == effective_parameters &&
-        m_effect_config.style_bundle == STYLE_BUNDLE && (!STYLE_BUNDLE || same_style_options) &&
-        (EXPLICIT_EFFECT || !native_changed);
-    if (!settings.enabled || effective_effect.empty() || !std::isfinite(EFFECT_DURATION) ||
-        EFFECT_DURATION <= 0.0) {
+        m_effect_config.style_bundle == styleBundle && (!styleBundle || same_style_options) &&
+        (explicitEffect || !native_changed);
+    if (!settings.enabled || effective_effect.empty() || !std::isfinite(effectDurationValue) ||
+        effectDurationValue <= 0.0) {
         prepared_program.reset();
         prepared_duration = 0.0;
         prepared_request = {};
-    } else if (!force && MATCHES_PREPARED) {
-        prepared_duration = EFFECT_DURATION;
-    } else if (force || !SAME_EFFECT) {
+    } else if (!force && matchesPrepared) {
+        prepared_duration = effectDurationValue;
+    } else if (force || !sameEffect) {
         std::string error;
         auto effect = [&]() -> std::shared_ptr<hyprimate::shader::SceneProgram> {
             using namespace hyprimate;
-            if (!STYLE_BUNDLE) {
+            if (!styleBundle) {
                 backend::NamedValues mapped;
-                if (!EXPLICIT_EFFECT) mapped = backend::workspace_parameters(settings);
+                if (!explicitEffect) mapped = backend::workspace_parameters(settings);
                 return shader::prepare_scene_program(shader::Event::Workspace,
                     effective_effect,
                     effective_parameters,
@@ -169,7 +169,7 @@ void CWorkspaceAnimation::Impl::configure(
         }
         if (effect) {
             prepared_program = std::move(effect);
-            prepared_duration = EFFECT_DURATION;
+            prepared_duration = effectDurationValue;
             prepared_request = {effective_effect, effective_parameters};
         } else {
             prepared_program.reset();
@@ -180,80 +180,81 @@ void CWorkspaceAnimation::Impl::configure(
     }
     const auto *capture =
         prepared_program ? &hyprimate::shader::scene_workspace_capture(*prepared_program) : nullptr;
-    const auto SCENE = capture ? capture->scene : hyprimate::shader::WorkspaceScene::None;
-    const auto POLICY = hyprimate::workspace::prepare_workspace_effect_policy(
+    const auto sceneValue = capture ? capture->scene : hyprimate::shader::WorkspaceScene::None;
+    const auto policyValue = hyprimate::workspace::prepare_workspace_effect_policy(
         capture ? capture->profile : WorkspaceCaptureProfile::Legacy,
-        EXPLICIT_EFFECT,
-        SCENE != hyprimate::shader::WorkspaceScene::None,
+        explicitEffect,
+        sceneValue != hyprimate::shader::WorkspaceScene::None,
         capture && capture->live_layers,
-        hyprimate::workspace::workspace_automatic_live_layers(settings, EXPLICIT_EFFECT),
+        hyprimate::workspace::workspace_automatic_live_layers(settings, explicitEffect),
         capture && capture->timing == WorkspaceCaptureTiming::Native);
-    const bool CAPTURE_POLICY_CHANGED =
-        hyprimate::workspace::workspace_capture_policy_changed(m_effect_config.policy, POLICY);
+    const bool capturePolicyChanged =
+        hyprimate::workspace::workspace_capture_policy_changed(m_effect_config.policy, policyValue);
     m_effect_config.program = std::move(prepared_program);
     m_effect_config.duration = prepared_duration;
     m_effect_config.request = std::move(prepared_request);
-    m_effect_config.policy = POLICY;
+    m_effect_config.policy = policyValue;
     if (m_effect_config.policy.native_timing) m_package_timing.update();
-    m_settings_changed = m_settings_changed || native_changed || force || CAPTURE_POLICY_CHANGED;
+    m_settings_changed = m_settings_changed || native_changed || force || capturePolicyChanged;
     m_last_settings = settings;
-    m_effect_config.style_bundle = STYLE_BUNDLE;
+    m_effect_config.style_bundle = styleBundle;
     m_styles.for_each([&]<class Style>(auto &resources) {
         if (settings.style != Style::KIND) {
             return;
         }
-        const hyprimate::workspace::ProfileCpuScope CPU{
+        const hyprimate::workspace::ProfileCpuScope cpu{
             {hyprimate::perf::Domain::Workspace, Style::NAME, "transition"},
             hyprimate::perf::Phase::Setup};
-        const auto PREVIOUS = resources.settings.last;
+        const auto previous = resources.settings.last;
         Style::prepare(resources, settings);
         if (m_lifecycle != lifecycle) {
             return;
         }
-        const bool ENABLED =
+        const bool enabledValue =
             settings.enabled && m_effect_config.program &&
             (!m_effect_config.policy.native_timing || m_package_timing.duration > 0.0);
-        const bool PRESERVE_LATCHED_SHADER =
-            settings.enabled && !ENABLED &&
-            (!POLICY.inherit_builtin ||
+        const bool preserveLatchedShader =
+            settings.enabled && !enabledValue &&
+            (!policyValue.inherit_builtin ||
                 ((!Style::needs_individual_windows(resources) ||
                      m_hook_bridge.installed(HookBridge::Hook::Window)) &&
                     (!Style::uses_native_hud(resources) ||
                         m_hook_bridge.installed(HookBridge::Hook::Layer)))) &&
             has_latched_shader_turn();
-        if (CAPTURE_POLICY_CHANGED || PREVIOUS != resources.settings.last ||
+        if (capturePolicyChanged || previous != resources.settings.last ||
             m_style_kind != Style::KIND || !settings.enabled ||
-            (m_turns.enabled() && !ENABLED && !PRESERVE_LATCHED_SHADER)) {
+            (m_turns.enabled() && !enabledValue && !preserveLatchedShader)) {
             const auto cleared = clear();
             if (m_lifecycle != cleared) {
                 return;
             }
             lifecycle = m_lifecycle;
-        } else if (PRESERVE_LATCHED_SHADER) {
+        } else if (preserveLatchedShader) {
             // Shader-only entries retain their latched program/timing; all others can
             // no longer complete under the package configuration and must fall back.
             expire_unlatched_turns();
         }
         m_style_capabilities.scene =
             hyprimate::workspace::prepare_workspace_scene_capabilities<Style>(
-                POLICY, settings.enabled, STYLE_BUNDLE, resources);
+                policyValue, settings.enabled, styleBundle, resources);
         if (!m_style_capabilities.scene.uses_previews) {
             m_observed.clear();
         }
-        bool scene_supported = !POLICY.item_scene;
+        bool scene_supported = !policyValue.item_scene;
         if constexpr (requires {
-                          Style::supports_package_scene(resources, SCENE, POLICY.live_layers);
+                          Style::supports_package_scene(
+                              resources, sceneValue, policyValue.live_layers);
                       }) {
-            if (POLICY.item_scene)
+            if (policyValue.item_scene)
                 scene_supported =
-                    Style::supports_package_scene(resources, SCENE, POLICY.live_layers);
+                    Style::supports_package_scene(resources, sceneValue, policyValue.live_layers);
         }
-        const bool SUPPORTED =
+        const bool supported =
             scene_supported &&
             (!m_style_capabilities.scene.individual_windows ||
                 m_hook_bridge.installed(HookBridge::Hook::Window)) &&
             (!replays_layers() || m_hook_bridge.installed(HookBridge::Hook::Layer));
-        if (ENABLED && !SUPPORTED && m_settings_changed) {
+        if (enabledValue && !supported && m_settings_changed) {
             HyprlandAPI::addNotification(m_handle,
                 "[hyprimate] Selected workspace options require an unavailable native capture hook",
                 CHyprColor(1.F, 0.35F, 0.2F, 1.F),
@@ -262,11 +263,11 @@ void CWorkspaceAnimation::Impl::configure(
         if (m_lifecycle != lifecycle) {
             return;
         }
-        m_effect_config.admit_turns = ENABLED && SUPPORTED;
+        m_effect_config.admit_turns = enabledValue && supported;
         // A shader-only setup can become disabled for new turns while a
         // previously admitted pair still needs its registry and capture policy.
         configure_style<Style>(
-            settings.enabled && SUPPORTED, POLICY.package_window_planes, resources);
+            settings.enabled && supported, policyValue.package_window_planes, resources);
     });
     if (m_lifecycle == lifecycle && m_effect_config.admit_turns && m_turns.enabled()) {
         prime_outputs();
@@ -287,7 +288,7 @@ void CWorkspaceAnimation::Impl::configure_style(
     policy.package_window_planes = package_window_planes;
     m_style_capabilities.planes =
         hyprimate::workspace::prepare_workspace_plane_capabilities<Style>(policy, resources);
-    const auto RESOLVE =
+    const auto resolveValue =
         [&](std::string_view requested_curve) -> hyprimate::workspace::Transition::Curve {
         if (m_effect_config.policy.native_timing) {
             if (m_package_timing.response) return m_package_timing.response;
@@ -302,15 +303,15 @@ void CWorkspaceAnimation::Impl::configure_style(
         if (!manager) {
             return {};
         }
-        const std::string NAME(requested_curve);
+        const std::string name(requested_curve);
         bool known = false;
         using Selection = hyprimate::workspace::Transition::CurveSelection;
         if constexpr (requires {
                           {
-                              resources.curves.resolve(NAME, resources.settings.prepared.duration)
+                              resources.curves.resolve(name, resources.settings.prepared.duration)
                           } -> std::same_as<Selection>;
                       }) {
-            auto selection = resources.curves.resolve(NAME, resources.settings.prepared.duration);
+            auto selection = resources.curves.resolve(name, resources.settings.prepared.duration);
             if (m_lifecycle != lifecycle) {
                 return {};
             }
@@ -322,10 +323,10 @@ void CWorkspaceAnimation::Impl::configure_style(
             known = selection.kind == Kind::Bezier;
         } else {
             if constexpr (requires {
-                              resources.curves.resolve(NAME, resources.settings.prepared.duration);
+                              resources.curves.resolve(name, resources.settings.prepared.duration);
                           }) {
                 if (auto curve =
-                        resources.curves.resolve(NAME, resources.settings.prepared.duration)) {
+                        resources.curves.resolve(name, resources.settings.prepared.duration)) {
                     if (m_lifecycle != lifecycle) {
                         return {};
                     }
@@ -333,12 +334,12 @@ void CWorkspaceAnimation::Impl::configure_style(
                     return curve;
                 }
             }
-            known = manager->bezierExists(NAME);
+            known = manager->bezierExists(name);
         }
-        const bool KNOWN = known;
-        if (!KNOWN && (!m_invalid_curve || *m_invalid_curve != NAME)) {
+        const bool knownValue = known;
+        if (!knownValue && (!m_invalid_curve || *m_invalid_curve != name)) {
             HyprlandAPI::addNotification(m_handle,
-                "[hyprimate] Unknown workspace curve '" + NAME +
+                "[hyprimate] Unknown workspace curve '" + name +
                     (m_turns.curve() ? "'; retaining the last valid curve."
                                      : "'; using the native default curve."),
                 CHyprColor(1.F, 0.35F, 0.2F, 1.F),
@@ -346,38 +347,38 @@ void CWorkspaceAnimation::Impl::configure_style(
             if (m_lifecycle != lifecycle) {
                 return {};
             }
-            m_invalid_curve = NAME;
+            m_invalid_curve = name;
         }
-        if (!KNOWN && m_turns.curve()) {
+        if (!knownValue && m_turns.curve()) {
             return m_turns.curve();
         }
-        std::string selected = NAME;
-        if (!KNOWN) {
+        std::string selected = name;
+        if (!knownValue) {
             selected = manager->bezierExists("default") ? "default" : "linear";
         }
-        const auto CURVE = manager->getBezier(selected);
-        if (!CURVE) {
+        const auto curveValue = manager->getBezier(selected);
+        if (!curveValue) {
             return {};
         }
-        if (KNOWN) {
+        if (knownValue) {
             m_invalid_curve.reset();
         }
-        return [CURVE](double progress) {
-            return static_cast<double>(CURVE->getYForPoint(static_cast<float>(progress)));
+        return [curveValue](double progress) {
+            return static_cast<double>(curveValue->getYForPoint(static_cast<float>(progress)));
         };
     };
     const double duration =
         m_effect_config.policy.native_timing ? m_package_timing.duration : m_effect_config.duration;
-    const double registry_duration = std::isfinite(duration) && duration > 0.0
-                                         ? duration
-                                         : (m_states.empty() ? 0.0 : m_turns.duration());
+    const double registryDuration = std::isfinite(duration) && duration > 0.0
+                                        ? duration
+                                        : (m_states.empty() ? 0.0 : m_turns.duration());
     m_turns.configure(enabled,
         static_cast<std::uint64_t>(Style::KIND),
-        registry_duration,
+        registryDuration,
         m_effect_config.policy.native_timing ? m_package_timing.curve
                                              : resources.settings.prepared.curve,
         m_settings_changed,
-        RESOLVE);
+        resolveValue);
     if (m_lifecycle != lifecycle) {
         return;
     }

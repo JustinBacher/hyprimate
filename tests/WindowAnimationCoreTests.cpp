@@ -130,9 +130,9 @@ int main() {
             CHECK(retained.close_bridge_receipt_valid(
                 handle, 42, *bridge, lifetimes.ticket(), hooks));
             reentry = Reentry::Invalidate;
-            const auto invalidated_ticket = lifetimes.ticket();
+            const auto invalidatedTicket = lifetimes.ticket();
             CHECK(!retained.close_bridge_receipt_valid(
-                handle, 42, *bridge, invalidated_ticket, hooks));
+                handle, 42, *bridge, invalidatedTicket, hooks));
             CHECK(retained.record(handle) != nullptr);
             reentry = Reentry::Retire;
             CHECK(!retained.close_bridge_receipt_valid(

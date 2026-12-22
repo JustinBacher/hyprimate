@@ -180,9 +180,9 @@ namespace hyprimate::paper {
             const std::array<std::uint32_t, 4> &index,
             bool vf,
             double thickness) {
-            const unsigned a_count = vf ? 1U : 2U, b_begin = vf ? 1U : 2U;
-            for (unsigned a = 0; a < a_count; ++a) {
-                for (unsigned b = b_begin; b < 4; ++b) {
+            const unsigned aCount = vf ? 1U : 2U, bBegin = vf ? 1U : 2U;
+            for (unsigned a = 0; a < aCount; ++a) {
+                for (unsigned b = bBegin; b < 4; ++b) {
                     const auto u = mesh.nodes[index[a]].uv, v = mesh.nodes[index[b]].uv;
                     const double x = (u.x - v.x) * mesh.material_size.x;
                     const double y = (u.y - v.y) * mesh.material_size.y;
@@ -204,10 +204,10 @@ namespace hyprimate::paper {
             Witness &witness,
             Vec3 &normal,
             double &impact) {
-            constexpr unsigned PAIRS = VF ? 3U : 4U;
-            constexpr std::array<unsigned, 4> FIRST =
+            constexpr unsigned pairs = VF ? 3U : 4U;
+            constexpr std::array<unsigned, 4> first =
                 VF ? std::array<unsigned, 4>{0, 0, 0, 0} : std::array<unsigned, 4>{0, 0, 1, 1};
-            constexpr std::array<unsigned, 4> SECOND =
+            constexpr std::array<unsigned, 4> second =
                 VF ? std::array<unsigned, 4>{1, 2, 3, 3} : std::array<unsigned, 4>{2, 3, 2, 3};
             std::array<Vec3, 4> x{}, movement{}, start{};
             for (unsigned i = 0; i < 4; ++i) {
@@ -216,10 +216,10 @@ namespace hyprimate::paper {
             }
             const double tolerance = std::max(1e-10, thickness * 1e-5);
             // Relative motion of each vertex pair is fixed for the whole sweep.
-            std::array<Vec3, PAIRS> relative_motion{}, motion_span{};
-            for (unsigned k = 0; k < PAIRS; ++k) {
-                const auto &ma = movement[FIRST[k]];
-                const auto &mb = movement[SECOND[k]];
+            std::array<Vec3, pairs> relative_motion{}, motion_span{};
+            for (unsigned k = 0; k < pairs; ++k) {
+                const auto &ma = movement[first[k]];
+                const auto &mb = movement[second[k]];
                 relative_motion[k] = sub(ma, mb);
                 motion_span[k] = {std::abs(ma.x) + std::abs(mb.x),
                     std::abs(ma.y) + std::abs(mb.y),
@@ -235,19 +235,19 @@ namespace hyprimate::paper {
                 // Reaching contact needs neither bound; only a surviving feature does.
                 bool reached = distance <= thickness + tolerance || iteration == 159;
                 if (!reached) {
-                    const Vec3 axis_abs{std::abs(axis.x), std::abs(axis.y), std::abs(axis.z)};
-                    std::array<double, PAIRS> along{};
+                    const Vec3 axisAbs{std::abs(axis.x), std::abs(axis.y), std::abs(axis.z)};
+                    std::array<double, pairs> along{};
                     double lower_bound = std::numeric_limits<double>::infinity();
                     double projection_error = 0;
-                    for (unsigned k = 0; k < PAIRS; ++k) {
-                        const auto &xa = x[FIRST[k]];
-                        const auto &xb = x[SECOND[k]];
+                    for (unsigned k = 0; k < pairs; ++k) {
+                        const auto &xa = x[first[k]];
+                        const auto &xb = x[second[k]];
                         along[k] = dot(sub(xa, xb), axis);
                         lower_bound = std::min(lower_bound, along[k]);
                         projection_error = std::max(projection_error,
-                            (std::abs(xa.x) + std::abs(xb.x)) * axis_abs.x +
-                                (std::abs(xa.y) + std::abs(xb.y)) * axis_abs.y +
-                                (std::abs(xa.z) + std::abs(xb.z)) * axis_abs.z);
+                            (std::abs(xa.x) + std::abs(xb.x)) * axisAbs.x +
+                                (std::abs(xa.y) + std::abs(xb.y)) * axisAbs.y +
+                                (std::abs(xa.z) + std::abs(xb.z)) * axisAbs.z);
                     }
                     projection_error *= 16 * std::numeric_limits<double>::epsilon();
                     lower_bound -= projection_error;
@@ -259,12 +259,12 @@ namespace hyprimate::paper {
                         // Projected vertex-pair gaps evolve linearly, giving a safe
                         // advance even as the features rotate.
                         double advance = std::numeric_limits<double>::infinity();
-                        for (unsigned k = 0; k < PAIRS; ++k) {
-                            const double closing_error =
+                        for (unsigned k = 0; k < pairs; ++k) {
+                            const double closingError =
                                 16 * std::numeric_limits<double>::epsilon() *
-                                (motion_span[k].x * axis_abs.x + motion_span[k].y * axis_abs.y +
-                                    motion_span[k].z * axis_abs.z);
-                            const double closing = -dot(relative_motion[k], axis) + closing_error;
+                                (motion_span[k].x * axisAbs.x + motion_span[k].y * axisAbs.y +
+                                    motion_span[k].z * axisAbs.z);
+                            const double closing = -dot(relative_motion[k], axis) + closingError;
                             if (closing <= 0) continue;
                             const double gap = along[k] - projection_error;
                             advance = std::min(advance, std::max(0.0, gap - thickness) / closing);
@@ -319,16 +319,16 @@ namespace hyprimate::paper {
             const Witness initial = vf ? vertex_face(before) : edges(before);
             const double distance = length(initial.delta);
             Vec3 axis = distance > 1e-14 ? mul(initial.delta, 1 / distance) : initial.fallback;
-            const double axis_length = length(axis);
-            if (axis_length > 1e-14) {
+            const double axisLength = length(axis);
+            if (axisLength > 1e-14) {
                 // This fixed plane separates the entire features for the
                 // whole substep, including already-close separating contacts.
-                axis = mul(axis, 1 / axis_length);
+                axis = mul(axis, 1 / axisLength);
                 double minimum_start = std::numeric_limits<double>::infinity();
                 double minimum_end = minimum_start;
-                const unsigned a_count = vf ? 1U : 2U, b_begin = vf ? 1U : 2U;
-                for (unsigned a = 0; a < a_count; ++a) {
-                    for (unsigned b = b_begin; b < 4; ++b) {
+                const unsigned aCount = vf ? 1U : 2U, bBegin = vf ? 1U : 2U;
+                for (unsigned a = 0; a < aCount; ++a) {
+                    for (unsigned b = bBegin; b < 4; ++b) {
                         minimum_start =
                             std::min(minimum_start, dot(sub(before[a], before[b]), axis));
                         minimum_end = std::min(minimum_end,
@@ -391,10 +391,10 @@ namespace hyprimate::paper {
             const auto before = project(node.prev), after = project(node.x);
             // Each feature receives half the separation radius along length-sqrt2
             // axes. Padding is outward, including roundoff at normalized scales.
-            const double diagonal_padding = thickness * 0.7071067811865476 + 1e-12;
+            const double diagonalPadding = thickness * 0.7071067811865476 + 1e-12;
             for (unsigned axis = 0; axis < 6; ++axis) {
-                node_diagonal_[i].lo[axis] = std::min(before[axis], after[axis]) - diagonal_padding;
-                node_diagonal_[i].hi[axis] = std::max(before[axis], after[axis]) + diagonal_padding;
+                node_diagonal_[i].lo[axis] = std::min(before[axis], after[axis]) - diagonalPadding;
+                node_diagonal_[i].hi[axis] = std::max(before[axis], after[axis]) + diagonalPadding;
             }
         }
         const auto extend = [](Bounds &box, const Bounds &other) {
@@ -405,13 +405,13 @@ namespace hyprimate::paper {
                 std::max(box.hi.y, other.hi.y),
                 std::max(box.hi.z, other.hi.z)};
         };
-        const auto extend_diagonal = [](DiagonalBounds &box, const DiagonalBounds &other) {
+        const auto extendDiagonal = [](DiagonalBounds &box, const DiagonalBounds &other) {
             for (unsigned axis = 0; axis < 6; ++axis) {
                 box.lo[axis] = std::min(box.lo[axis], other.lo[axis]);
                 box.hi[axis] = std::max(box.hi[axis], other.hi[axis]);
             }
         };
-        constexpr std::uint32_t vertex_bit = 1U << 31U;
+        constexpr std::uint32_t vertexBit = 1U << 31U;
         for (std::uint32_t f = 0; f < mesh.faces.size(); ++f) {
             const auto &face = mesh.faces[f].v;
             auto box = node_bounds_[face[0]];
@@ -420,13 +420,13 @@ namespace hyprimate::paper {
             box.face = f;
             bounds_.push_back(box);
             auto diagonal = node_diagonal_[face[0]];
-            extend_diagonal(diagonal, node_diagonal_[face[1]]);
-            extend_diagonal(diagonal, node_diagonal_[face[2]]);
+            extendDiagonal(diagonal, node_diagonal_[face[1]]);
+            extendDiagonal(diagonal, node_diagonal_[face[2]]);
             face_diagonal_[f] = diagonal;
         }
         for (std::uint32_t i = 0; i < node_bounds_.size(); ++i) {
             auto box = node_bounds_[i];
-            box.face = i | vertex_bit;
+            box.face = i | vertexBit;
             bounds_.push_back(box);
         }
         // Sweep actual features, not face pairs expanded into 15 redundant tests.
@@ -485,10 +485,10 @@ namespace hyprimate::paper {
             for (std::uint32_t i = 0; i < bounds_.size(); ++i) {
                 const auto &a = bounds_[i];
                 const double start = sweep_keys_[i].lo;
-                const double a_lo[2] = {component(a.lo, across[0]), component(a.lo, across[1])};
-                const double a_hi[2] = {component(a.hi, across[0]), component(a.hi, across[1])};
+                const double aLo[2] = {component(a.lo, across[0]), component(a.lo, across[1])};
+                const double aHi[2] = {component(a.hi, across[0]), component(a.hi, across[1])};
                 // A box scans the list of the opposite kind in a vertex-face sweep.
-                const bool vertex = vf && (a.face & vertex_bit) != 0;
+                const bool vertex = vf && (a.face & vertexBit) != 0;
                 auto &own = vertex ? active_vertices_ : active_;
                 auto &scan = vf && !vertex ? active_vertices_ : active_;
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
@@ -501,15 +501,15 @@ namespace hyprimate::paper {
                     // every box; the list is compacted once enough of them have ended.
                     const bool over = entry.hi < start;
                     ended += over;
-                    if (over | (a_lo[0] > entry.across_hi[0]) | (entry.across_lo[0] > a_hi[0]) |
-                        (a_lo[1] > entry.across_hi[1]) | (entry.across_lo[1] > a_hi[1]))
+                    if (over | (aLo[0] > entry.across_hi[0]) | (entry.across_lo[0] > aHi[0]) |
+                        (aLo[1] > entry.across_hi[1]) | (entry.across_lo[1] > aHi[1]))
                         continue;
                     // Neighbouring features share a vertex or an edge node and are never
                     // emitted. Most boxes that touch are neighbours, so reject them before
                     // the costlier diagonal-axis test.
                     std::array<std::uint32_t, 4> feature{};
                     if (vf) {
-                        const auto node = vertex ? a.face & ~vertex_bit : entry.face & ~vertex_bit;
+                        const auto node = vertex ? a.face & ~vertexBit : entry.face & ~vertexBit;
                         const auto face = mesh.faces[vertex ? entry.face : a.face].v;
                         if (node == face[0] || node == face[1] || node == face[2]) continue;
                         feature = {node, face[0], face[1], face[2]};
@@ -519,13 +519,13 @@ namespace hyprimate::paper {
                         if (u[0] == v[0] || u[0] == v[1] || u[1] == v[0] || u[1] == v[1]) continue;
                         feature = {u[0], u[1], v[0], v[1]};
                     }
-                    const auto diagonal_for = [&](std::uint32_t id) -> const DiagonalBounds & {
+                    const auto diagonalFor = [&](std::uint32_t id) -> const DiagonalBounds & {
                         if (!vf) return edge_diagonal_[id];
-                        return (id & vertex_bit) ? node_diagonal_[id & ~vertex_bit]
-                                                 : face_diagonal_[id];
+                        return (id & vertexBit) ? node_diagonal_[id & ~vertexBit]
+                                                : face_diagonal_[id];
                     };
-                    const auto &ad = diagonal_for(a.face);
-                    const auto &bd = diagonal_for(entry.face);
+                    const auto &ad = diagonalFor(a.face);
+                    const auto &bd = diagonalFor(entry.face);
                     bool separated = false;
                     for (unsigned diagonal = 0; diagonal < 6; ++diagonal) {
                         if (ad.lo[diagonal] > bd.hi[diagonal] ||
@@ -540,7 +540,7 @@ namespace hyprimate::paper {
                 }
                 if (ended >= 8)
                     std::erase_if(scan, [start](const ActiveBox &box) { return box.hi < start; });
-                own.push_back({sweep_keys_[i].hi, {a_lo[0], a_lo[1]}, {a_hi[0], a_hi[1]}, a.face});
+                own.push_back({sweep_keys_[i].hi, {aLo[0], aLo[1]}, {aHi[0], aHi[1]}, a.face});
             }
         };
         sweep(true);
@@ -552,7 +552,7 @@ namespace hyprimate::paper {
             box.face = e;
             bounds_.push_back(box);
             auto diagonal = node_diagonal_[edges_[e][0]];
-            extend_diagonal(diagonal, node_diagonal_[edges_[e][1]]);
+            extendDiagonal(diagonal, node_diagonal_[edges_[e][1]]);
             edge_diagonal_[e] = diagonal;
         }
         sweep(false);
@@ -572,8 +572,8 @@ namespace hyprimate::paper {
             double mass = 0;
             for (unsigned i = 0; i < 4; ++i) {
                 const auto &node = mesh.nodes[index[i]];
-                const Vec3 at_impact = add(node.prev, mul(sub(node.x, node.prev), impact));
-                previous = add(previous, mul(at_impact, witness.weight[i]));
+                const Vec3 atImpact = add(node.prev, mul(sub(node.x, node.prev), impact));
+                previous = add(previous, mul(atImpact, witness.weight[i]));
                 mass += node.inv_mass * witness.weight[i] * witness.weight[i];
             }
             if (mass > 1e-24)
@@ -719,15 +719,15 @@ namespace hyprimate::paper {
                     joining = joining || component != first;
                     previously_limited = previously_limited || fraction[component] < 1;
                 }
-                const double next_fraction = previously_limited ? 0 : impact * 0.9999;
+                const double nextFraction = previously_limited ? 0 : impact * 0.9999;
                 for (const auto i : index) protected_[i] = 1;
-                if (!joining && fraction[merged] == next_fraction) continue;
+                if (!joining && fraction[merged] == nextFraction) continue;
                 for (const auto i : index) {
                     const auto component = root(i);
                     PAPER_METER_CUT();
                     parent[component] = merged;
                 }
-                fraction[merged] = next_fraction;
+                fraction[merged] = nextFraction;
                 // The merged component's prescribed frame is not known until
                 // it is recomputed below; do not treat it as rigid in this pass.
                 fixed[merged] = 2;
@@ -795,13 +795,13 @@ namespace hyprimate::paper {
         // Faces are public and can be replaced without changing their count or
         // storage, so compare the complete index sequence rather than an identity
         // or a hash. Elasticity callbacks cannot remesh during a solve.
-        const bool same_faces =
+        const bool sameFaces =
             edge_faces_valid_ && edge_faces_.size() == mesh.faces.size() &&
             std::equal(edge_faces_.begin(),
                 edge_faces_.end(),
                 mesh.faces.begin(),
                 [](const auto &cached, const auto &face) { return cached == face.v; });
-        if (!same_faces) {
+        if (!sameFaces) {
             // A failed allocation must not leave a partially rebuilt cache valid.
             edge_faces_valid_ = false;
             edges_.clear();
@@ -831,7 +831,7 @@ namespace hyprimate::paper {
             saw_contacts = saw_contacts || !contacts_.empty();
             if (contacts_.empty()) break;
             bool changed = false;
-            const double tolerance_squared = thickness * thickness * 1e-6;
+            const double toleranceSquared = thickness * thickness * 1e-6;
             for (unsigned iteration = 0; iteration < iterations; ++iteration) {
                 double largest = 0;
                 for (auto &contact : contacts_) {
@@ -862,8 +862,8 @@ namespace hyprimate::paper {
                         node.x = add(node.x, delta);
                     }
                 }
-                changed = changed || largest > tolerance_squared;
-                if (largest <= tolerance_squared) break;
+                changed = changed || largest > toleranceSquared;
+                if (largest <= toleranceSquared) break;
             }
             if (!changed) break;
             if (elasticity && pass < (compact ? 1U : 2U)) elasticity(context);

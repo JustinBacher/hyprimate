@@ -77,7 +77,7 @@ namespace hyprimate {
         double seed = 0;
         // Opening companions: small soap bubbles in frame coordinates, drawn with the same
         // material as movement's microbubbles. Only the count prefixes below are projected.
-        std::array<BubbleMicro, kBubbleFormationCapacity> formation{};
+        std::array<BubbleMicro, BUBBLE_FORMATION_CAPACITY> formation{};
         std::size_t formation_count = 0;
         // Microbubbles riding the window's film, in frame coordinates.
         std::array<BubbleMicro, K_BUBBLE_MICRO_CAPACITY> micro{};

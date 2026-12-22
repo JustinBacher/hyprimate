@@ -66,48 +66,48 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
         ctx.m_data.pMonitor.lock() != monitor || !ctx.m_data.outFB || !m_port.session_unlocked()) {
         return;
     }
-    const auto PENDING = pending_for(window);
-    if (!PENDING) {
+    const auto pendingValue = pending_for(window);
+    if (!pendingValue) {
         return;
     }
-    const auto EXPECTED = m_animations.pending_public_close(*PENDING);
-    if (!EXPECTED) {
+    const auto expected = m_animations.pending_public_close(*pendingValue);
+    if (!expected) {
         return;
     }
     std::erase_if(m_state.snapshots, [&](const Snapshot &receipt) {
-        return receipt.pending == *PENDING || receipt.producer.expired() ||
+        return receipt.pending == *pendingValue || receipt.producer.expired() ||
                !m_animations.pending_public_close(receipt.pending);
     });
-    if (EXPECTED->drawn_worker_close && m_port.mapped_blur_required(PHLWINDOWREF{window})) return;
+    if (expected->drawn_worker_close && m_port.mapped_blur_required(PHLWINDOWREF{window})) return;
     if (m_state.snapshots.size() >= 16) {
         return;
     }
 
     // Stock makeSnapshotFB renders the monitor presentation (not workspace-neutral
     // coordinates) to outFB. As with its close-event observation, keep facts only.
-    const auto OBSERVED = m_port.observe(PHLWINDOWREF{window});
-    const auto &place = EXPECTED->place;
-    if (!OBSERVED || !OBSERVED->mapped || OBSERVED->no_screen_share || OBSERVED->fullscreen ||
-        OBSERVED->monitor != m_port.monitor_identity(monitor) ||
-        OBSERVED->monitor != place.monitor || OBSERVED->workspace != place.workspace ||
-        OBSERVED->pinned != place.pinned || OBSERVED->scale != EXPECTED->scale ||
-        !same_box(OBSERVED->screen, place.screen) || !same_box(OBSERVED->body, place.body) ||
-        !same_box(OBSERVED->capture, place.capture) || OBSERVED->body.w < 5. ||
-        OBSERVED->body.h < 5.) {  // renderWindow clamps the surface to 5x5.
+    const auto observed = m_port.observe(PHLWINDOWREF{window});
+    const auto &place = expected->place;
+    if (!observed || !observed->mapped || observed->no_screen_share || observed->fullscreen ||
+        observed->monitor != m_port.monitor_identity(monitor) ||
+        observed->monitor != place.monitor || observed->workspace != place.workspace ||
+        observed->pinned != place.pinned || observed->scale != expected->scale ||
+        !same_box(observed->screen, place.screen) || !same_box(observed->body, place.body) ||
+        !same_box(observed->capture, place.capture) || observed->body.w < 5. ||
+        observed->body.h < 5.) {  // renderWindow clamps the surface to 5x5.
         return;
     }
-    const auto SOURCE = detail::source_device(*OBSERVED);
-    const hyprimate::Vec2 EXTENT{monitor->m_transformedSize.x, monitor->m_transformedSize.y};
-    if (!same_box(SOURCE, EXPECTED->source_device) ||
-        !hyprimate::is_usable(detail::clip_output_bounds(SOURCE, EXTENT)) ||
-        !same_extent(ctx.m_data.outFB->m_size, EXTENT)) {
+    const auto source = detail::source_device(*observed);
+    const hyprimate::Vec2 extentValue{monitor->m_transformedSize.x, monitor->m_transformedSize.y};
+    if (!same_box(source, expected->source_device) ||
+        !hyprimate::is_usable(detail::clip_output_bounds(source, extentValue)) ||
+        !same_extent(ctx.m_data.outFB->m_size, extentValue)) {
         return;
     }
-    m_state.snapshots.push_back({.pending = *PENDING,
+    m_state.snapshots.push_back({.pending = *pendingValue,
         .producer = WP<Render::IFramebuffer>{ctx.m_data.outFB},
         .monitor = monitor,
-        .screen = OBSERVED->screen,
-        .extent = EXTENT,
+        .screen = observed->screen,
+        .extent = extentValue,
         .transform = static_cast<std::uint32_t>(monitor->m_transform)
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
             ,
@@ -130,11 +130,11 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     if (!window || pending_for(window) != pending) {
         return;
     }
-    const auto CALLBACK = callback_ticket();
-    const auto MODEL = m_animations.callback_ticket();
+    const auto callback = callback_ticket();
+    const auto model = m_animations.callback_ticket();
     const auto WINDOW_ID = m_port.identity(PHLWINDOWREF{window});
     prune_records();
-    if (!CALLBACK.valid() || !MODEL.valid() || pending_for(window) != pending) {
+    if (!callback.valid() || !model.valid() || pending_for(window) != pending) {
         return;
     }
     const auto FADEOUT = created ? m_port.register_fadeout(created) : 0;
@@ -164,19 +164,19 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     auto facts =
         FADEOUT != 0 ? m_port.fadeout_facts(FADEOUT).value_or(FadeoutFacts{}) : FadeoutFacts{};
     facts.now = Clock::now();
-    const auto FADEOUT_MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
+    const auto fadeoutMonitor = created ? created->monitor().lock() : PHLMONITOR{};
     facts.window_rounding = hyprimate::hyprland::corner_radii(window->presentation().rounding()) *
-                            (FADEOUT_MONITOR ? FADEOUT_MONITOR->m_scale : 1.0);
+                            (fadeoutMonitor ? fadeoutMonitor->m_scale : 1.0);
     facts.window_rounding_power = window->presentation().roundingPower();
     const auto IMAGE = created ? created->framebuffer(Render::eSceneMode::MONITOR) : nullptr;
     WP<Render::IFramebuffer> verified_producer;
     std::uint32_t verified_transform = 0;
     if (const auto EXPECTED = m_animations.pending_public_close(pending)) {
-        const auto FOUND = std::ranges::find(m_state.snapshots, pending, &Snapshot::pending);
-        const auto SNAPSHOT =
-            FOUND == m_state.snapshots.end() ? std::optional<Snapshot>{} : std::optional{*FOUND};
-        if (FOUND != m_state.snapshots.end()) {
-            m_state.snapshots.erase(FOUND);
+        const auto foundValue = std::ranges::find(m_state.snapshots, pending, &Snapshot::pending);
+        const auto SNAPSHOT = foundValue == m_state.snapshots.end() ? std::optional<Snapshot>{}
+                                                                    : std::optional{*foundValue};
+        if (foundValue != m_state.snapshots.end()) {
+            m_state.snapshots.erase(foundValue);
         }
         const auto MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
         if (!SNAPSHOT || !MONITOR || SNAPSHOT->monitor.lock() != MONITOR ||
@@ -251,47 +251,47 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     }
     // Publish before binding can suppress native drawing or call back into this renderer.
     // No vector reference or iterator survives bind_fadeout; nested creation may grow it.
-    const bool INSERTED = created && FADEOUT != 0 &&
+    const bool inserted = created && FADEOUT != 0 &&
                           std::ranges::none_of(m_state.records,
                               [&](const Record &record) { return record.fadeout == FADEOUT; });
-    if (INSERTED) {
-        const SP<Desktop::IFadeout> BASE = created;
-        const auto WORKSPACE = created->workspace();
+    if (inserted) {
+        const SP<Desktop::IFadeout> base = created;
+        const auto workspaceValue = created->workspace();
         m_state.records.push_back(Record{.fadeout = FADEOUT,
             .monitor = created->monitor(),
-            .native = WP<Desktop::IFadeout>{BASE},
-            .workspace = WORKSPACE,
-            .workspace_bound = static_cast<bool>(WORKSPACE.lock()),
+            .native = WP<Desktop::IFadeout>{base},
+            .workspace = workspaceValue,
+            .workspace_bound = static_cast<bool>(workspaceValue.lock()),
             .plane = Render::sceneFadeoutPlane(
                 Render::eSceneMode::MONITOR, created->plane(), created->source().pinned),
             .z_index = created->zIndex(),
             .no_screen_share = created->source().noScreenShare,
             .producer = verified_producer,
             .transform = verified_transform,
-            .binding_renderer = CALLBACK,
-            .binding_model = MODEL});
+            .binding_renderer = callback,
+            .binding_model = model});
     }
-    const auto FINISH_BINDING = [&] {
-        if (!INSERTED || !CALLBACK.valid() || !MODEL.valid()) {
+    const auto finishBinding = [&] {
+        if (!inserted || !callback.valid() || !model.valid()) {
             return;
         }
-        const auto FOUND = std::ranges::find(m_state.records, FADEOUT, &Record::fadeout);
-        if (FOUND == m_state.records.end()) {
+        const auto found = std::ranges::find(m_state.records, FADEOUT, &Record::fadeout);
+        if (found == m_state.records.end()) {
             return;
         }
-        FOUND->binding_renderer = {};
-        FOUND->binding_model = {};
+        found->binding_renderer = {};
+        found->binding_model = {};
         // A failed association must not make this plane eligible or leak its provisional record.
         if (!m_animations.dying_view_for(FADEOUT) && !m_animations.suppresses(FADEOUT)) {
-            m_state.records.erase(FOUND);
+            m_state.records.erase(found);
         }
     };
     try {
         const hyprimate::perf::OutsideOutputScope acquisition{facts.monitor, "close-bind"};
         m_animations.bind_fadeout(WINDOW_ID, facts, IMAGE);
     } catch (...) {
-        FINISH_BINDING();
+        finishBinding();
         throw;
     }
-    FINISH_BINDING();
+    finishBinding();
 }

@@ -66,13 +66,13 @@ namespace hyprimate::paper {
             Vec3 angular) {
             double total = 0;
             Vec3 centre{};
-            for (const auto index : patch) {
-                const auto &node = nodes[index];
-                const double weight = 1 / node.inv_mass;
-                total += weight;
-                centre.x += node.x.x * weight;
-                centre.y += node.x.y * weight;
-                centre.z += node.x.z * weight;
+            for (const auto INDEX : patch) {
+                const auto &node = nodes[INDEX];
+                const double WEIGHT = 1 / node.inv_mass;
+                total += WEIGHT;
+                centre.x += node.x.x * WEIGHT;
+                centre.y += node.x.y * WEIGHT;
+                centre.z += node.x.z * WEIGHT;
             }
             centre.x /= total;
             centre.y /= total;
@@ -82,15 +82,15 @@ namespace hyprimate::paper {
                 hyprimate::vec_subtract(angular, angular_momentum(nodes, patch)),
                 hyprimate::vec_cross(centre, impulse));
             double matrix[3][4]{};
-            for (const auto index : patch) {
-                const auto &node = nodes[index];
+            for (const auto INDEX : patch) {
+                const auto &node = nodes[INDEX];
                 const auto r = hyprimate::vec_subtract(node.x, centre);
                 const double coordinate[3]{r.x, r.y, r.z};
-                const double rr = hyprimate::vec_dot(r, r), weight = 1 / node.inv_mass;
+                const double rr = hyprimate::vec_dot(r, r), WEIGHT = 1 / node.inv_mass;
                 for (unsigned row = 0; row < 3; ++row)
                     for (unsigned col = 0; col < 3; ++col)
                         matrix[row][col] +=
-                            weight * ((row == col ? rr : 0) - coordinate[row] * coordinate[col]);
+                            WEIGHT * ((row == col ? rr : 0) - coordinate[row] * coordinate[col]);
             }
             matrix[0][3] = torque.x;
             matrix[1][3] = torque.y;
@@ -120,8 +120,8 @@ namespace hyprimate::paper {
             const Vec3 omega{solved[0] ? matrix[0][3] : 0,
                 solved[1] ? matrix[1][3] : 0,
                 solved[2] ? matrix[2][3] : 0};
-            for (const auto index : patch) {
-                auto &node = nodes[index];
+            for (const auto INDEX : patch) {
+                auto &node = nodes[INDEX];
                 const auto rotation =
                     hyprimate::vec_cross(omega, hyprimate::vec_subtract(node.x, centre));
                 node.velocity.x += impulse.x / total + rotation.x;
@@ -199,14 +199,14 @@ namespace hyprimate::paper {
 
     void Topology::initialize(Vec2 size, std::uint64_t seed, const PaperParams &params) {
         (void)seed;  // Event entropy belongs in forcing, never in material tessellation.
-        ++adjacency_generation_;
-        adjacency_valid_ = false;
-        scheduled_hinges_ = SIZE_MAX;
+        ++m_adjacency_generation;
+        m_adjacency_valid = false;
+        m_scheduled_hinges = SIZE_MAX;
         nodes.clear();
         faces.clear();
         hinges.clear();
-        splits_.clear();
-        next_id_ = 1;
+        m_splits.clear();
+        m_next_id = 1;
         if (!std::isfinite(size.x) || !std::isfinite(size.y) || size.x <= 0 || size.y <= 0)
             size = {1, 1};
         const double aspect = std::clamp(size.x / size.y, 1.0 / 16384, 16384.0);
@@ -218,7 +218,7 @@ namespace hyprimate::paper {
             std::clamp(static_cast<unsigned>(std::lround(std::sqrt(cells * aspect))), 1U, 128U);
         const unsigned ny =
             std::clamp(static_cast<unsigned>(std::lround(std::sqrt(cells / aspect))), 1U, 128U);
-        base_length_ = std::max(material_size.x / nx, material_size.y / ny);
+        m_base_length = std::max(material_size.x / nx, material_size.y / ny);
         nodes.reserve(static_cast<std::size_t>(nx + 1) * (ny + 1));
         faces.reserve(static_cast<std::size_t>(2) * nx * ny);
         for (unsigned y = 0; y <= ny; ++y)
@@ -227,7 +227,7 @@ namespace hyprimate::paper {
                 n.uv = {static_cast<double>(x) / nx, static_cast<double>(y) / ny};
                 n.x = {(n.uv.x - 0.5) * material_size.x, (n.uv.y - 0.5) * material_size.y, 0};
                 n.prev = n.x;
-                n.id = next_id_++;
+                n.id = m_next_id++;
                 nodes.push_back(n);
             }
         for (unsigned y = 0; y < ny; ++y)
@@ -246,28 +246,28 @@ namespace hyprimate::paper {
 
     std::uint32_t Topology::node_index(std::uint64_t id) const {
         const auto found = std::lower_bound(
-            ids_.begin(), ids_.end(), id, [](const auto &entry, std::uint64_t value) {
+            m_ids.begin(), m_ids.end(), id, [](const auto &entry, std::uint64_t value) {
                 return entry.first < value;
             });
-        return found != ids_.end() && found->first == id ? found->second : UINT32_MAX;
+        return found != m_ids.end() && found->first == id ? found->second : UINT32_MAX;
     }
 
     void Topology::rebuild() {
         rebuild(mass(nodes));
-        splits_.clear();
+        m_splits.clear();
         // UINT64_MAX marks exhausted generated identities; do not wrap to zero.
-        const auto maximum_id = ids_.empty() ? 0 : ids_.back().first;
-        next_id_ = maximum_id == UINT64_MAX ? UINT64_MAX : maximum_id + 1;
+        const auto maximumId = m_ids.empty() ? 0 : m_ids.back().first;
+        m_next_id = maximumId == UINT64_MAX ? UINT64_MAX : maximumId + 1;
     }
 
     void Topology::check_storage_limits() const {
         // Check the destinations before multiplying incidence counts or narrowing
         // a node index. UINT32_MAX is reserved for an absent hinge opposite.
-        if (nodes.size() > UINT32_MAX || nodes.size() >= face_offsets_.max_size() ||
-            nodes.size() >= hinge_offsets_.max_size() || nodes.size() > ids_.max_size() ||
-            nodes.size() > area_scratch_.max_size() ||
-            faces.size() > edge_scratch_.max_size() / 3 ||
-            faces.size() > vertex_faces_.max_size() / 3 || faces.size() > face_edges_.max_size())
+        if (nodes.size() > UINT32_MAX || nodes.size() >= m_face_offsets.max_size() ||
+            nodes.size() >= m_hinge_offsets.max_size() || nodes.size() > m_ids.max_size() ||
+            nodes.size() > m_area_scratch.max_size() ||
+            faces.size() > m_edge_scratch.max_size() / 3 ||
+            faces.size() > m_vertex_faces.max_size() / 3 || faces.size() > m_face_edges.max_size())
             topology_error<std::length_error>("Paper topology incidence count exceeds storage");
     }
 
@@ -293,30 +293,30 @@ namespace hyprimate::paper {
 
     void Topology::merge_edge_records(
         std::size_t survivors, const EdgeRecord *records, std::size_t count) {
-        // Backward merge: edge_scratch_[0, survivors) is the (a,b,face)-sorted
+        // Backward merge: m_edge_scratch[0, survivors) is the (a,b,face)-sorted
         // survivor prefix and records[0, count) the sorted new run. Filling
         // from the back of the resized scratch never overwrites unconsumed data.
-        edge_scratch_.resize(survivors + count);
+        m_edge_scratch.resize(survivors + count);
         std::size_t kept = survivors;
         std::size_t added = count;
         std::size_t out = survivors + count;
         while (added > 0) {
-            if (kept > 0 && edge_record_before(records[added - 1], edge_scratch_[kept - 1]))
-                edge_scratch_[--out] = edge_scratch_[--kept];
+            if (kept > 0 && edge_record_before(records[added - 1], m_edge_scratch[kept - 1]))
+                m_edge_scratch[--out] = m_edge_scratch[--kept];
             else
-                edge_scratch_[--out] = records[--added];
+                m_edge_scratch[--out] = records[--added];
         }
     }
 
     void Topology::update_split_edges(const std::vector<std::size_t> &incident) {
-        // Faces and nodes are final; edge_scratch_ still holds pre-split
+        // Faces and nodes are final; m_edge_scratch still holds pre-split
         // incidence. Incident faces keep their indices and every child appends
         // in incident order. Drop every record of an incident face, regenerate
         // the replaced faces plus their children, sort the bounded patch (at
         // most two incident faces, so twelve records) and merge. Survivor
         // order is unchanged because no survivor moved.
-        const std::size_t first_child = faces.size() - incident.size();
-        auto &records = edge_scratch_;
+        const std::size_t firstChild = faces.size() - incident.size();
+        auto &records = m_edge_scratch;
         const std::size_t previous = records.size();
         std::size_t kept = 0;
         for (std::size_t i = 0; i < previous; ++i) {
@@ -329,7 +329,7 @@ namespace hyprimate::paper {
         for (std::size_t k = 0; k < incident.size(); ++k) {
             append_face_edge_records(faces[incident[k]], incident[k], patch.data() + count);
             count += 3;
-            const auto child = first_child + k;
+            const auto child = firstChild + k;
             append_face_edge_records(faces[child], child, patch.data() + count);
             count += 3;
         }
@@ -339,26 +339,26 @@ namespace hyprimate::paper {
 
     void Topology::update_collapse_edges(
         const std::vector<std::size_t> &children, std::uint32_t removed, std::size_t parents) {
-        // Faces and nodes are final; edge_scratch_ still holds pre-collapse
+        // Faces and nodes are final; m_edge_scratch still holds pre-collapse
         // incidence. Drop every record of a child face, remap each surviving
         // face and endpoint by the monotone removal, append regenerated parent
         // records, sort the bounded patch (parents only, at most six records)
         // and merge. Survivor order is preserved: both maps are monotone.
-        const auto removed_child = [&](const EdgeRecord &record) {
+        const auto removedChild = [&](const EdgeRecord &record) {
             return std::binary_search(children.begin(), children.end(), record.face);
         };
-        auto &records = edge_scratch_;
+        auto &records = m_edge_scratch;
         const std::size_t previous = records.size();
         std::size_t kept = 0;
         for (std::size_t i = 0; i < previous; ++i) {
             auto &record = records[i];
-            if (removed_child(record)) continue;
+            if (removedChild(record)) continue;
             record.face -=
                 std::lower_bound(children.begin(), children.end(), record.face) - children.begin();
-            const auto map_node = [removed](std::uint32_t v) { return v > removed ? v - 1 : v; };
-            record.a = map_node(record.a);
-            record.b = map_node(record.b);
-            record.opposite = map_node(record.opposite);
+            const auto mapNode = [removed](std::uint32_t v) { return v > removed ? v - 1 : v; };
+            record.a = mapNode(record.a);
+            record.b = mapNode(record.b);
+            record.opposite = mapNode(record.opposite);
             records[kept++] = record;
         }
         std::array<EdgeRecord, 6> patch{};
@@ -374,30 +374,30 @@ namespace hyprimate::paper {
 
     void Topology::collect_edges() {
         for (const auto &face : faces) {
-            const auto [a, b, c] = face.v;
-            if (a >= nodes.size() || b >= nodes.size() || c >= nodes.size() || a == b || b == c ||
-                c == a)
+            const auto [A, B, C] = face.v;
+            if (A >= nodes.size() || B >= nodes.size() || C >= nodes.size() || A == B || B == C ||
+                C == A)
                 topology_error<std::invalid_argument>("Paper topology has an invalid face");
         }
         // Reuse the unpublished hinge offsets as half-edge bucket counts and cursors.
-        hinge_offsets_.assign(nodes.size() + 1, 0);
-        const auto edge_count = faces.size() * 3;
-        if (edge_scratch_.capacity() < edge_count) {
-            edge_scratch_.clear();
-            edge_scratch_.reserve(std::max(edge_count, edge_scratch_.capacity() * 2));
+        m_hinge_offsets.assign(nodes.size() + 1, 0);
+        const auto edgeCount = faces.size() * 3;
+        if (m_edge_scratch.capacity() < edgeCount) {
+            m_edge_scratch.clear();
+            m_edge_scratch.reserve(std::max(edgeCount, m_edge_scratch.capacity() * 2));
         }
         for (const auto &f : faces) {
             for (unsigned side = 0; side < 3; ++side)
-                ++hinge_offsets_[std::min(f.v[side], f.v[(side + 1) % 3]) + 1];
+                ++m_hinge_offsets[std::min(f.v[side], f.v[(side + 1) % 3]) + 1];
         }
-        std::partial_sum(hinge_offsets_.begin(), hinge_offsets_.end(), hinge_offsets_.begin());
-        edge_scratch_.resize(edge_count);
+        std::partial_sum(m_hinge_offsets.begin(), m_hinge_offsets.end(), m_hinge_offsets.begin());
+        m_edge_scratch.resize(edgeCount);
         for (std::size_t i = 0; i < faces.size(); ++i) {
             const auto &f = faces[i];
             for (unsigned side = 0; side < 3; ++side) {
                 const auto aidx = f.v[side], bidx = f.v[(side + 1) % 3];
                 const auto endpoints = std::minmax(aidx, bidx);
-                edge_scratch_[hinge_offsets_[endpoints.first]++] = {
+                m_edge_scratch[m_hinge_offsets[endpoints.first]++] = {
                     endpoints.first, endpoints.second, f.v[(side + 2) % 3], i, side, aidx < bidx};
             }
         }
@@ -405,15 +405,15 @@ namespace hyprimate::paper {
         // lower-endpoint bucket to recover the exact (a, b, face) order.
         std::size_t bucket_begin = 0;
         for (std::size_t i = 0; i < nodes.size(); ++i) {
-            const auto bucket_end = hinge_offsets_[i];
-            if (bucket_end - bucket_begin > 1)
-                std::sort(edge_scratch_.begin() + bucket_begin,
-                    edge_scratch_.begin() + bucket_end,
+            const auto bucketEnd = m_hinge_offsets[i];
+            if (bucketEnd - bucket_begin > 1)
+                std::sort(m_edge_scratch.begin() + bucket_begin,
+                    m_edge_scratch.begin() + bucketEnd,
                     [](const EdgeRecord &left, const EdgeRecord &right) {
                         if (left.b != right.b) return left.b < right.b;
                         return left.face < right.face;
                     });
-            bucket_begin = bucket_end;
+            bucket_begin = bucketEnd;
         }
     }
 
@@ -421,49 +421,49 @@ namespace hyprimate::paper {
         // Hinges are published in compact (a,b) order, so the snapshot stays
         // sorted by canonical compact endpoints; remapping around a removal is
         // monotone and preserves that order.
-        crease_scratch_.clear();
-        if (crease_scratch_.capacity() < hinges.size())
-            crease_scratch_.reserve(std::max(hinges.size(), crease_scratch_.capacity() * 2));
+        m_crease_scratch.clear();
+        if (m_crease_scratch.capacity() < hinges.size())
+            m_crease_scratch.reserve(std::max(hinges.size(), m_crease_scratch.capacity() * 2));
         for (const auto &h : hinges) {
             const auto endpoints = std::minmax(h.a, h.b);
             if (endpoints.first == removed || endpoints.second == removed) continue;
-            const auto map_node = [removed](std::uint32_t v) { return v > removed ? v - 1 : v; };
-            crease_scratch_.push_back(
-                {map_node(endpoints.first), map_node(endpoints.second), h.rest_angle, h.memory});
+            const auto mapNode = [removed](std::uint32_t v) { return v > removed ? v - 1 : v; };
+            m_crease_scratch.push_back(
+                {mapNode(endpoints.first), mapNode(endpoints.second), h.rest_angle, h.memory});
         }
     }
 
     void Topology::prepare_publish(bool rebuild_ids) {
         check_storage_limits();
-        auto &areas = area_scratch_;
+        auto &areas = m_area_scratch;
         if (areas.capacity() < nodes.size())
             areas.reserve(std::max(nodes.size(), areas.capacity() * 2));
         areas.assign(nodes.size(), 0);
         if (rebuild_ids) {
-            ids_.clear();
-            if (ids_.capacity() < nodes.size())
-                ids_.reserve(std::max(nodes.size(), ids_.capacity() * 2));
-            for (std::uint32_t i = 0; i < nodes.size(); ++i) ids_.emplace_back(nodes[i].id, i);
-            std::sort(ids_.begin(), ids_.end());
-            for (std::size_t i = 1; i < ids_.size(); ++i)
-                if (ids_[i - 1].first == ids_[i].first)
+            m_ids.clear();
+            if (m_ids.capacity() < nodes.size())
+                m_ids.reserve(std::max(nodes.size(), m_ids.capacity() * 2));
+            for (std::uint32_t i = 0; i < nodes.size(); ++i) m_ids.emplace_back(nodes[i].id, i);
+            std::sort(m_ids.begin(), m_ids.end());
+            for (std::size_t i = 1; i < m_ids.size(); ++i)
+                if (m_ids[i - 1].first == m_ids[i].first)
                     topology_error<std::invalid_argument>(
                         "Paper topology has duplicate node identities");
         }
-        face_offsets_.assign(nodes.size() + 1, 0);
+        m_face_offsets.assign(nodes.size() + 1, 0);
         for (const auto &f : faces) {
             const auto &a = nodes[f.v[0]].uv, &b = nodes[f.v[1]].uv, &c = nodes[f.v[2]].uv;
             const double area = std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 6;
-            for (const auto vertex : f.v) {
-                areas[vertex] += area;
-                ++face_offsets_[vertex + 1];
+            for (const auto VERTEX : f.v) {
+                areas[VERTEX] += area;
+                ++m_face_offsets[VERTEX + 1];
             }
         }
-        std::partial_sum(face_offsets_.begin(), face_offsets_.end(), face_offsets_.begin());
-        vertex_faces_.resize(faces.size() * 3);
-        incidence_cursor_.assign(face_offsets_.begin(), face_offsets_.end() - 1);
+        std::partial_sum(m_face_offsets.begin(), m_face_offsets.end(), m_face_offsets.begin());
+        m_vertex_faces.resize(faces.size() * 3);
+        m_incidence_cursor.assign(m_face_offsets.begin(), m_face_offsets.end() - 1);
         for (std::size_t i = 0; i < faces.size(); ++i)
-            for (const auto vertex : faces[i].v) vertex_faces_[incidence_cursor_[vertex]++] = i;
+            for (const auto VERTEX : faces[i].v) m_vertex_faces[m_incidence_cursor[VERTEX]++] = i;
     }
 
     void Topology::publish_edges(
@@ -471,44 +471,44 @@ namespace hyprimate::paper {
         // Check all groups before replacing hinges or exposing adjacency:
         // later invalid edge must not leave a prefix.
         std::size_t hinge_count = 0, hinge_incidence = 0;
-        for (std::size_t first = 0; first < edge_scratch_.size();) {
-            const auto &edge = edge_scratch_[first];
+        for (std::size_t first = 0; first < m_edge_scratch.size();) {
+            const auto &edge = m_edge_scratch[first];
             std::size_t last = first + 1;
-            while (last < edge_scratch_.size() && edge_scratch_[last].a == edge.a &&
-                   edge_scratch_[last].b == edge.b)
+            while (last < m_edge_scratch.size() && m_edge_scratch[last].a == edge.a &&
+                   m_edge_scratch[last].b == edge.b)
                 ++last;
             if (last - first > 2 ||
-                (last - first == 2 && (edge.forward == edge_scratch_[first + 1].forward ||
-                                          edge.opposite == edge_scratch_[first + 1].opposite)))
+                (last - first == 2 && (edge.forward == m_edge_scratch[first + 1].forward ||
+                                          edge.opposite == m_edge_scratch[first + 1].opposite)))
                 topology_error<std::invalid_argument>("Paper topology has a non-manifold edge");
             const std::size_t incidence = last - first == 2 ? 4 : 3;
-            if (hinge_count == hinges.max_size() || hinge_count == edge_faces_.max_size() ||
-                incidence > vertex_hinges_.max_size() - hinge_incidence)
+            if (hinge_count == hinges.max_size() || hinge_count == m_edge_faces.max_size() ||
+                incidence > m_vertex_hinges.max_size() - hinge_incidence)
                 topology_error<std::length_error>("Paper topology hinge incidence exceeds storage");
             ++hinge_count;
             hinge_incidence += incidence;
             first = last;
         }
         hinges.clear();
-        edge_faces_.clear();
-        face_edges_.assign(faces.size(), {SIZE_MAX, SIZE_MAX, SIZE_MAX});
+        m_edge_faces.clear();
+        m_face_edges.assign(faces.size(), {SIZE_MAX, SIZE_MAX, SIZE_MAX});
         std::size_t crease_cursor = 0, override_cursor = 0;
-        for (std::size_t first = 0; first < edge_scratch_.size();) {
-            const auto &edge = edge_scratch_[first];
+        for (std::size_t first = 0; first < m_edge_scratch.size();) {
+            const auto &edge = m_edge_scratch[first];
             Hinge hinge{edge.a, edge.b, UINT32_MAX, UINT32_MAX};
             std::array<std::size_t, 2> adjacent{SIZE_MAX, SIZE_MAX};
             unsigned side = 0;
             std::size_t last = first;
-            for (; last < edge_scratch_.size() && edge_scratch_[last].a == edge.a &&
-                   edge_scratch_[last].b == edge.b;
+            for (; last < m_edge_scratch.size() && m_edge_scratch[last].a == edge.a &&
+                   m_edge_scratch[last].b == edge.b;
                 ++last) {
-                const auto &record = edge_scratch_[last];
+                const auto &record = m_edge_scratch[last];
                 if (record.forward)
                     hinge.c = record.opposite;
                 else
                     hinge.d = record.opposite;
                 adjacent[side++] = record.face;
-                face_edges_[record.face][record.side] = hinges.size();
+                m_face_edges[record.face][record.side] = hinges.size();
             }
             // Boundaries expose their sole opposite vertex through c.
             if (hinge.c == UINT32_MAX) {
@@ -547,33 +547,33 @@ namespace hyprimate::paper {
                 }
             }
             hinges.push_back(hinge);
-            edge_faces_.push_back(adjacent);
+            m_edge_faces.push_back(adjacent);
             first = last;
         }
-        hinge_offsets_.assign(nodes.size() + 1, 0);
+        m_hinge_offsets.assign(nodes.size() + 1, 0);
         for (const auto &hinge : hinges)
-            for (const auto vertex : {hinge.a, hinge.b, hinge.c, hinge.d})
-                if (vertex != UINT32_MAX) ++hinge_offsets_[vertex + 1];
-        std::partial_sum(hinge_offsets_.begin(), hinge_offsets_.end(), hinge_offsets_.begin());
-        vertex_hinges_.resize(hinge_offsets_.back());
-        incidence_cursor_.assign(hinge_offsets_.begin(), hinge_offsets_.end() - 1);
+            for (const auto VERTEX : {hinge.a, hinge.b, hinge.c, hinge.d})
+                if (VERTEX != UINT32_MAX) ++m_hinge_offsets[VERTEX + 1];
+        std::partial_sum(m_hinge_offsets.begin(), m_hinge_offsets.end(), m_hinge_offsets.begin());
+        m_vertex_hinges.resize(m_hinge_offsets.back());
+        m_incidence_cursor.assign(m_hinge_offsets.begin(), m_hinge_offsets.end() - 1);
         for (std::size_t i = 0; i < hinges.size(); ++i) {
             const auto &hinge = hinges[i];
-            for (const auto vertex : {hinge.a, hinge.b, hinge.c, hinge.d})
-                if (vertex != UINT32_MAX) vertex_hinges_[incidence_cursor_[vertex]++] = i;
+            for (const auto VERTEX : {hinge.a, hinge.b, hinge.c, hinge.d})
+                if (VERTEX != UINT32_MAX) m_vertex_hinges[m_incidence_cursor[VERTEX]++] = i;
         }
         double area = 0;
-        for (std::size_t i = 0; i < area_scratch_.size(); ++i)
-            if (nodes[i].inv_mass > 0) area += area_scratch_[i];
+        for (std::size_t i = 0; i < m_area_scratch.size(); ++i)
+            if (nodes[i].inv_mass > 0) area += m_area_scratch[i];
         const double density = total_mass / std::max(area, 1e-18);
         for (std::size_t i = 0; i < nodes.size(); ++i)
             if (nodes[i].inv_mass > 0)
-                nodes[i].inv_mass = 1 / std::max(area_scratch_[i] * density, 1e-18);
-        adjacency_nodes_ = nodes.size();
+                nodes[i].inv_mass = 1 / std::max(m_area_scratch[i] * density, 1e-18);
+        m_adjacency_nodes = nodes.size();
         schedule_hinges();
         // A failed or reentrant rebuild leaves adjacency invalid; the generation
         // bump at entry also keeps pre-rebuild snapshots from matching again.
-        if (adjacency_generation_ == generation) adjacency_valid_ = true;
+        if (m_adjacency_generation == generation) m_adjacency_valid = true;
     }
 
     void Topology::publish_cached_edges(
@@ -583,9 +583,9 @@ namespace hyprimate::paper {
     }
 
     void Topology::rebuild(double total_mass) {
-        const std::uint64_t generation = ++adjacency_generation_;
-        adjacency_valid_ = false;
-        scheduled_hinges_ = SIZE_MAX;
+        const std::uint64_t generation = ++m_adjacency_generation;
+        m_adjacency_valid = false;
+        m_scheduled_hinges = SIZE_MAX;
         check_storage_limits();
         collect_edges();
         prepare_publish(true);
@@ -595,48 +595,50 @@ namespace hyprimate::paper {
     }
 
     void Topology::schedule_hinges() {
-        scheduled_hinges_ = SIZE_MAX;
+        m_scheduled_hinges = SIZE_MAX;
         const auto build = [&](std::vector<std::uint32_t> &order, bool bends) {
             const std::size_t count = hinges.size();
-            schedule_level_.assign(count, 0);
-            schedule_node_level_.assign(nodes.size(), 0);
+            m_schedule_level.assign(count, 0);
+            m_schedule_node_level.assign(nodes.size(), 0);
             std::uint32_t depth = 0;
             for (std::size_t i = 0; i < count; ++i) {
                 const auto &h = hinges[i];
                 if (bends && h.d == UINT32_MAX) continue;
                 std::uint32_t level =
-                    std::max(schedule_node_level_[h.a], schedule_node_level_[h.b]);
+                    std::max(m_schedule_node_level[h.a], m_schedule_node_level[h.b]);
                 if (bends)
-                    level = std::max({level, schedule_node_level_[h.c], schedule_node_level_[h.d]});
+                    level =
+                        std::max({level, m_schedule_node_level[h.c], m_schedule_node_level[h.d]});
                 ++level;
-                schedule_level_[i] = level;
-                schedule_node_level_[h.a] = schedule_node_level_[h.b] = level;
-                if (bends) schedule_node_level_[h.c] = schedule_node_level_[h.d] = level;
+                m_schedule_level[i] = level;
+                m_schedule_node_level[h.a] = m_schedule_node_level[h.b] = level;
+                if (bends) m_schedule_node_level[h.c] = m_schedule_node_level[h.d] = level;
                 depth = std::max(depth, level);
             }
             // Stable counting sort by level: equal levels keep their natural order.
-            auto &start = schedule_start_;
+            auto &start = m_schedule_start;
             start.assign(static_cast<std::size_t>(depth) + 2, 0);
             for (std::size_t i = 0; i < count; ++i)
-                if (schedule_level_[i]) ++start[schedule_level_[i] + 1];
+                if (m_schedule_level[i]) ++start[m_schedule_level[i] + 1];
             std::partial_sum(start.begin(), start.end(), start.begin());
             order.assign(start.back(), 0);
             for (std::size_t i = 0; i < count; ++i)
-                if (schedule_level_[i])
-                    order[start[schedule_level_[i]]++] = static_cast<std::uint32_t>(i);
+                if (m_schedule_level[i])
+                    order[start[m_schedule_level[i]]++] = static_cast<std::uint32_t>(i);
         };
-        build(strain_schedule_, false);
-        build(bend_schedule_, true);
-        scheduled_hinges_ = hinges.size();
+        build(m_strain_schedule, false);
+        build(m_bend_schedule, true);
+        m_scheduled_hinges = hinges.size();
     }
 
     std::size_t Topology::refinement_edge(std::size_t index, unsigned depth) const {
         if (depth > 8) return SIZE_MAX;
         const auto &hinge = hinges[index];
-        for (const auto face : edge_faces_[index]) {
+        for (const auto face : m_edge_faces[index]) {
             if (face == SIZE_MAX) continue;
-            for (const auto vertex : faces[face].v)
-                if (nodes[vertex].contact_age || nodes[vertex].inv_mass == 0) return SIZE_MAX;
+            for (const auto vertexValue : faces[face].v)
+                if (nodes[vertexValue].contact_age || nodes[vertexValue].inv_mass == 0)
+                    return SIZE_MAX;
             const auto opposite = *std::find_if(faces[face].v.begin(),
                 faces[face].v.end(),
                 [&](auto vertex) { return vertex != hinge.a && vertex != hinge.b; });
@@ -644,12 +646,14 @@ namespace hyprimate::paper {
                 return Vec2{
                     nodes[vertex].uv.x * material_size.x, nodes[vertex].uv.y * material_size.y};
             };
-            const auto a = material(hinge.a), b = material(hinge.b), c = material(opposite);
-            const Vec2 mid{(a.x + b.x) / 2, (a.y + b.y) / 2};
-            if (std::min(triangle_quality(a, mid, c), triangle_quality(mid, b, c)) >= 0.22)
+            const auto aValue = material(hinge.a), bValue = material(hinge.b),
+                       c = material(opposite);
+            const Vec2 mid{(aValue.x + bValue.x) / 2, (aValue.y + bValue.y) / 2};
+            if (std::min(triangle_quality(aValue, mid, c), triangle_quality(mid, bValue, c)) >=
+                0.22)
                 continue;
-            const auto longest = *std::max_element(face_edges_[face].begin(),
-                face_edges_[face].end(),
+            const auto longest = *std::max_element(m_face_edges[face].begin(),
+                m_face_edges[face].end(),
                 [&](auto left, auto right) { return hinges[left].length < hinges[right].length; });
             if (longest == index) return SIZE_MAX;
             return refinement_edge(longest, depth + 1);
@@ -658,31 +662,31 @@ namespace hyprimate::paper {
     }
 
     bool Topology::split_edge(std::size_t index, std::uint64_t tick) {
-        if (next_id_ == UINT64_MAX) return false;
+        if (m_next_id == UINT64_MAX) return false;
         const Hinge edge = hinges[index];
         std::vector<std::size_t> incident;
-        for (const auto i : edge_faces_[index]) {
-            if (i == SIZE_MAX) continue;
-            for (const auto vertex : faces[i].v)
-                if (nodes[vertex].contact_age || nodes[vertex].inv_mass == 0) return false;
-            incident.push_back(i);
+        for (const auto I : m_edge_faces[index]) {
+            if (I == SIZE_MAX) continue;
+            for (const auto VERTEX : faces[I].v)
+                if (nodes[VERTEX].contact_age || nodes[VERTEX].inv_mass == 0) return false;
+            incident.push_back(I);
         }
         if (incident.empty()) return false;
         if (nodes.size() >= UINT32_MAX || nodes.size() == nodes.max_size() ||
             incident.size() > faces.max_size() - faces.size() ||
-            faces.size() > edge_scratch_.max_size() / 3 - incident.size() ||
-            faces.size() > vertex_faces_.max_size() / 3 - incident.size() ||
-            incident.size() > face_edges_.max_size() - faces.size())
+            faces.size() > m_edge_scratch.max_size() / 3 - incident.size() ||
+            faces.size() > m_vertex_faces.max_size() / 3 - incident.size() ||
+            incident.size() > m_face_edges.max_size() - faces.size())
             return false;
         snapshot_creases(UINT32_MAX);
-        const double total_mass = mass(nodes);
+        const double totalMass = mass(nodes);
         std::vector<std::uint32_t> patch;
         for (const auto face : incident)
-            for (const auto vertex : faces[face].v) patch.push_back(vertex);
+            for (const auto VERTEX : faces[face].v) patch.push_back(VERTEX);
         std::sort(patch.begin(), patch.end());
         patch.erase(std::unique(patch.begin(), patch.end()), patch.end());
-        const Vec3 old_linear = patch_momentum(nodes, patch),
-                   old_angular = angular_momentum(nodes, patch);
+        const Vec3 oldLinear = patch_momentum(nodes, patch),
+                   oldAngular = angular_momentum(nodes, patch);
         const auto &a = nodes[edge.a], &b = nodes[edge.b];
         Node n;
         n.uv = {(a.uv.x + b.uv.x) * 0.5, (a.uv.y + b.uv.y) * 0.5};
@@ -690,7 +694,7 @@ namespace hyprimate::paper {
         n.prev = midpoint(a.prev, b.prev);
         n.velocity = midpoint(a.velocity, b.velocity);
         n.released = midpoint(a.released, b.released);
-        n.id = next_id_++;
+        n.id = m_next_id++;
         const auto mid = static_cast<std::uint32_t>(nodes.size());
         Split record;
         record.a = a.id;
@@ -698,16 +702,16 @@ namespace hyprimate::paper {
         record.midpoint = n.id;
         record.tick = tick;
         nodes.push_back(n);
-        for (const auto i : incident) {
-            const Face original = faces[i];
+        for (const auto I : incident) {
+            const Face original = faces[I];
             record.parents.push_back(
                 {nodes[original.v[0]].id, nodes[original.v[1]].id, nodes[original.v[2]].id});
             for (unsigned j = 0; j < 3; ++j) {
-                const auto u = original.v[j], v = original.v[(j + 1) % 3],
+                const auto u = original.v[j], vValue = original.v[(j + 1) % 3],
                            w = original.v[(j + 2) % 3];
-                if (key(u, v) != key(edge.a, edge.b)) continue;
-                const Face first{{u, mid, w}}, second{{mid, v, w}};
-                faces[i] = first;
+                if (key(u, vValue) != key(edge.a, edge.b)) continue;
+                const Face first{{u, mid, w}}, second{{mid, vValue, w}};
+                faces[I] = first;
                 faces.push_back(second);
                 for (const auto &f : {first, second})
                     record.children.push_back(
@@ -715,43 +719,44 @@ namespace hyprimate::paper {
                 break;
             }
         }
-        splits_.push_back(std::move(record));
-        const std::uint64_t generation = ++adjacency_generation_;
-        adjacency_valid_ = false;
-        scheduled_hinges_ = SIZE_MAX;
+        m_splits.push_back(std::move(record));
+        const std::uint64_t generation = ++m_adjacency_generation;
+        m_adjacency_valid = false;
+        m_scheduled_hinges = SIZE_MAX;
         check_storage_limits();
-        // The fresh identity is the largest; appending keeps ids_ sorted.
-        ids_.push_back({n.id, mid});
+        // The fresh identity is the largest; appending keeps m_ids sorted.
+        m_ids.push_back({n.id, mid});
         update_split_edges(incident);
         // The two child edges inherit the split hinge's crease; overrides win
         // the lookup exactly like the old appended states.
         const std::array<CreaseState, 2> overrides{
             {{std::min(edge.a, edge.b), mid, edge.rest_angle, edge.memory},
                 {std::max(edge.a, edge.b), mid, edge.rest_angle, edge.memory}}};
-        publish_cached_edges(total_mass, generation, CreaseStream{crease_scratch_, overrides});
+        publish_cached_edges(totalMass, generation, CreaseStream{m_crease_scratch, overrides});
         patch.push_back(mid);
-        conserve_momentum(nodes, patch, old_linear, old_angular);
+        conserve_momentum(nodes, patch, oldLinear, oldAngular);
         return true;
     }
 
     bool Topology::collapse_split(std::size_t index) {
-        const auto &record = splits_[index];
-        const auto a = node_index(record.a), b = node_index(record.b),
+        const auto &record = m_splits[index];
+        const auto aValue = node_index(record.a), bValue = node_index(record.b),
                    m = node_index(record.midpoint);
-        if (a == UINT32_MAX || b == UINT32_MAX || m == UINT32_MAX) return false;
-        const std::uint64_t midpoint_id = record.midpoint;
+        if (aValue == UINT32_MAX || bValue == UINT32_MAX || m == UINT32_MAX) return false;
+        const std::uint64_t midpointId = record.midpoint;
         for (const auto &parent : record.parents)
-            for (const auto id : parent)
-                if (node_index(id) == UINT32_MAX) return false;
-        const double scale = rest_length(a, b);
+            for (const auto idValue : parent)
+                if (node_index(idValue) == UINT32_MAX) return false;
+        const double scale = rest_length(aValue, bValue);
         const auto &mid = nodes[m];
         // Bound removed velocity detail to 0.05 edge lengths per simulation time
         // unit (<0.0003 edge lengths per 1/180 step), allowing spin transfer.
-        if (norm(hyprimate::vec_subtract(mid.x, midpoint(nodes[a].x, nodes[b].x))) > scale * 1e-6 ||
-            norm(hyprimate::vec_subtract(mid.prev, midpoint(nodes[a].prev, nodes[b].prev))) >
+        if (norm(hyprimate::vec_subtract(mid.x, midpoint(nodes[aValue].x, nodes[bValue].x))) >
                 scale * 1e-6 ||
             norm(hyprimate::vec_subtract(
-                mid.velocity, midpoint(nodes[a].velocity, nodes[b].velocity))) > scale * 0.05)
+                mid.prev, midpoint(nodes[aValue].prev, nodes[bValue].prev))) > scale * 1e-6 ||
+            norm(hyprimate::vec_subtract(mid.velocity,
+                midpoint(nodes[aValue].velocity, nodes[bValue].velocity))) > scale * 0.05)
             return false;
         std::vector<std::size_t> children;
         for (const auto i : incident_faces(m)) {
@@ -761,8 +766,8 @@ namespace hyprimate::paper {
             if (std::find(record.children.begin(), record.children.end(), stable) ==
                 record.children.end())
                 return false;
-            for (const auto v : f.v)
-                if (nodes[v].contact_age || nodes[v].inv_mass == 0) return false;
+            for (const auto vValue : f.v)
+                if (nodes[vValue].contact_age || nodes[vValue].inv_mass == 0) return false;
             if (compression(f, nodes, material_size) > 0.03) return false;
             children.push_back(i);
         }
@@ -771,12 +776,13 @@ namespace hyprimate::paper {
         // than refinement. Even a removable midpoint cannot erase an active physical fold.
         double rest = 0, memory = 0, weight = 0;
         double first_rest = 0, first_memory = 0;
-        for (const auto hinge_index : incident_hinges(m)) {
-            const auto &h = hinges[hinge_index];
+        for (const auto hingeIndex : incident_hinges(m)) {
+            const auto &h = hinges[hingeIndex];
             if (std::abs(h.memory) > 0.04 || std::abs(angle(h, nodes) - h.rest_angle) > 0.06 ||
                 norm(hyprimate::vec_subtract(nodes[h.a].x, nodes[h.b].x)) < h.length * 0.97)
                 return false;
-            if ((h.a == m && (h.b == a || h.b == b)) || (h.b == m && (h.a == a || h.a == b))) {
+            if ((h.a == m && (h.b == aValue || h.b == bValue)) ||
+                (h.b == m && (h.a == aValue || h.a == bValue))) {
                 if (weight > 0 && (std::abs(h.rest_angle - first_rest) > 1e-8 ||
                                       std::abs(h.memory - first_memory) > 1e-8))
                     return false;
@@ -792,14 +798,14 @@ namespace hyprimate::paper {
             }
         }
         snapshot_creases(m);
-        const double total_mass = mass(nodes);
+        const double totalMass = mass(nodes);
         std::vector<std::uint32_t> patch;
         for (const auto face : children)
-            for (const auto vertex : faces[face].v) patch.push_back(vertex);
+            for (const auto vertexValue : faces[face].v) patch.push_back(vertexValue);
         std::sort(patch.begin(), patch.end());
         patch.erase(std::unique(patch.begin(), patch.end()), patch.end());
-        const Vec3 old_linear = patch_momentum(nodes, patch),
-                   old_angular = angular_momentum(nodes, patch);
+        const Vec3 oldLinear = patch_momentum(nodes, patch),
+                   oldAngular = angular_momentum(nodes, patch);
         std::vector<Face> retained;
         retained.reserve(faces.size() - children.size() + record.parents.size());
         for (const auto &f : faces)
@@ -811,55 +817,55 @@ namespace hyprimate::paper {
         for (auto &f : faces)
             for (auto &v : f.v)
                 if (v > m) --v;
-        const std::size_t parents = record.parents.size();
-        splits_.erase(splits_.begin() + static_cast<std::ptrdiff_t>(index));
-        const std::uint64_t generation = ++adjacency_generation_;
-        adjacency_valid_ = false;
-        scheduled_hinges_ = SIZE_MAX;
+        const std::size_t parentsValue = record.parents.size();
+        m_splits.erase(m_splits.begin() + static_cast<std::ptrdiff_t>(index));
+        const std::uint64_t generation = ++m_adjacency_generation;
+        m_adjacency_valid = false;
+        m_scheduled_hinges = SIZE_MAX;
         check_storage_limits();
         // Remove the midpoint identity and compact higher indices in place.
         {
             const auto entry = std::lower_bound(
-                ids_.begin(), ids_.end(), midpoint_id, [](const auto &item, std::uint64_t value) {
+                m_ids.begin(), m_ids.end(), midpointId, [](const auto &item, std::uint64_t value) {
                     return item.first < value;
                 });
-            ids_.erase(entry);
-            for (auto &item : ids_)
+            m_ids.erase(entry);
+            for (auto &item : m_ids)
                 if (item.second > m) --item.second;
         }
-        update_collapse_edges(children, m, parents);
+        update_collapse_edges(children, m, parentsValue);
         // The recreated parent edge receives the length-weighted aggregate; the
         // override wins the lookup exactly like the old appended state.
-        const auto mapped_a = a > m ? a - 1 : a;
-        const auto mapped_b = b > m ? b - 1 : b;
-        const std::array<CreaseState, 1> overrides{{{std::min(mapped_a, mapped_b),
-            std::max(mapped_a, mapped_b),
+        const auto mappedA = aValue > m ? aValue - 1 : aValue;
+        const auto mappedB = bValue > m ? bValue - 1 : bValue;
+        const std::array<CreaseState, 1> overrides{{{std::min(mappedA, mappedB),
+            std::max(mappedA, mappedB),
             weight > 0 ? rest / weight : 0,
             weight > 0 ? memory / weight : 0}}};
-        publish_cached_edges(total_mass, generation, CreaseStream{crease_scratch_, overrides});
+        publish_cached_edges(totalMass, generation, CreaseStream{m_crease_scratch, overrides});
         patch.erase(std::remove(patch.begin(), patch.end(), m), patch.end());
         for (auto &vertex : patch)
             if (vertex > m) --vertex;
-        conserve_momentum(nodes, patch, old_linear, old_angular);
+        conserve_momentum(nodes, patch, oldLinear, oldAngular);
         return true;
     }
 
     void Topology::adapt(const PaperParams &params, std::uint64_t tick) {
-        if (!adjacency_valid_ || adjacency_nodes_ != nodes.size() ||
-            face_edges_.size() != faces.size() || edge_faces_.size() != hinges.size())
+        if (!m_adjacency_valid || m_adjacency_nodes != nodes.size() ||
+            m_face_edges.size() != faces.size() || m_edge_faces.size() != hinges.size())
             topology_error<std::invalid_argument>(
                 "Paper topology requires rebuild before adaptation");
         if (nodes.empty() || tick % 4 != 0) return;
         // Recently split patches must remain quiet for 32 ticks before inverse coarsening.
         unsigned collapsed = 0;
-        for (std::size_t i = splits_.size(); i > 0 && collapsed < 2; --i)
-            if (tick >= splits_[i - 1].tick && tick - splits_[i - 1].tick >= 32 &&
+        for (std::size_t i = m_splits.size(); i > 0 && collapsed < 2; --i)
+            if (tick >= m_splits[i - 1].tick && tick - m_splits[i - 1].tick >= 32 &&
                 collapse_split(i - 1))
                 ++collapsed;
         for (unsigned budget = 0; budget < 4 && nodes.size() < capacity(params.simulation_quality);
             ++budget) {
-            auto &distance = distance_scratch_;
-            auto &strain = strain_scratch_;
+            auto &distance = m_distance_scratch;
+            auto &strain = m_strain_scratch;
             if (distance.capacity() < nodes.size())
                 distance.reserve(std::max(nodes.size(), distance.capacity() * 2));
             if (strain.capacity() < nodes.size())
@@ -880,34 +886,34 @@ namespace hyprimate::paper {
             // Hinge angles are read-only during scoring, so batch them (identical
             // per-element atan2; invalid/boundary placeholders atan2(0,1)=0 match
             // angle()).
-            angle_input_scratch_.assign(hinges.size() * 2, 0);
+            m_angle_input_scratch.assign(hinges.size() * 2, 0);
             for (std::size_t i = 0; i < hinges.size(); ++i) {
                 const auto input = angle_input(hinges[i], nodes);
-                angle_input_scratch_[2 * i] = input.valid ? input.y : 0;
-                angle_input_scratch_[2 * i + 1] = input.valid ? input.x : 1;
+                m_angle_input_scratch[2 * i] = input.valid ? input.y : 0;
+                m_angle_input_scratch[2 * i + 1] = input.valid ? input.x : 1;
             }
-            angle_scratch_.assign(hinges.size(), 0);
-            math::atan2_batch(angle_input_scratch_, angle_scratch_);
-            auto &candidates = candidate_scratch_;
+            m_angle_scratch.assign(hinges.size(), 0);
+            math::atan2_batch(m_angle_input_scratch, m_angle_scratch);
+            auto &candidates = m_candidate_scratch;
             candidates.clear();
             if (candidates.capacity() < hinges.size())
                 candidates.reserve(std::max(hinges.size(), candidates.capacity() * 2));
             for (std::size_t i = 0; i < hinges.size(); ++i) {
                 const auto &h = hinges[i];
-                if (h.length < base_length_ * 0.24) continue;
-                const double compressive_strain = std::max(strain[h.a], strain[h.b]);
+                if (h.length < m_base_length * 0.24) continue;
+                const double compressiveStrain = std::max(strain[h.a], strain[h.b]);
                 const double bend =
-                    std::max(std::abs(angle_scratch_[i] - h.rest_angle), std::abs(h.memory));
+                    std::max(std::abs(m_angle_scratch[i] - h.rest_angle), std::abs(h.memory));
                 const double contact =
-                    std::min(distance[h.a], distance[h.b]) <= 2 && h.length > base_length_ * 0.55
+                    std::min(distance[h.a], distance[h.b]) <= 2 && h.length > m_base_length * 0.55
                         ? 1.1
                         : 0;
                 // Physical strain and curvature, not animation progress, drive resolution.
-                const double score = std::max({compressive_strain / 0.12, bend / 0.3, contact});
-                if (score > 1) {
-                    const auto target = refinement_edge(i);
-                    if (target != SIZE_MAX) {
-                        candidates.push_back({score, target, i});
+                const double scoreValue = std::max({compressiveStrain / 0.12, bend / 0.3, contact});
+                if (scoreValue > 1) {
+                    const auto targetValue = refinement_edge(i);
+                    if (targetValue != SIZE_MAX) {
+                        candidates.push_back({scoreValue, targetValue, i});
                     }
                 }
             }

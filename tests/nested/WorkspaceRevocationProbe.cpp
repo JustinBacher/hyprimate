@@ -46,7 +46,7 @@ namespace {
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             const auto target = m_target.lock();
-            const bool protected_content =
+            const bool protectedContent =
                 target && target->mapped() && target->m_ruleApplicator &&
                 target->m_ruleApplicator->noScreenShare().valueOrDefault();
             if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL ||
@@ -63,28 +63,28 @@ namespace {
             }
 
             const pixman_box32_t full{0, 0, width, height};
-            const bool full_damage = pixman_region32_contains_rectangle(
-                                         ctx.m_data.damage.pixman(), &full) == PIXMAN_REGION_IN;
+            const bool fullDamage = pixman_region32_contains_rectangle(
+                                        ctx.m_data.damage.pixman(), &full) == PIXMAN_REGION_IN;
 
             // Sample the work framebuffer, not whichever read target Hyprland
             // used before the pass. Restore the host's pack state after reading.
             auto *work = dynamic_cast<Render::GL::CGLFramebuffer *>(ctx.m_data.currentFB.get());
-            const GLuint work_name = work ? work->getFBID() : 0;
-            if (!work_name) {
+            const GLuint workName = work ? work->getFBID() : 0;
+            if (!workName) {
                 diagnostic("pass-invalid", m_frame, "workbuffer=not-gles");
                 return {};
             }
             GLint previous_read = 0, previous_pack_buffer = 0;
             glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_read);
             glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous_pack_buffer);
-            constexpr std::array<GLenum, 4> PACK{
+            constexpr std::array<GLenum, 4> pack{
                 GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
-            std::array<GLint, PACK.size()> previous_pack{};
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, work_name);
+            std::array<GLint, pack.size()> previous_pack{};
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, workName);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-            for (std::size_t i = 0; i < PACK.size(); ++i) {
-                glGetIntegerv(PACK[i], &previous_pack[i]);
-                glPixelStorei(PACK[i], i == 0 ? 1 : 0);
+            for (std::size_t i = 0; i < pack.size(); ++i) {
+                glGetIntegerv(pack[i], &previous_pack[i]);
+                glPixelStorei(pack[i], i == 0 ? 1 : 0);
             }
             std::array<std::array<unsigned char, 4>, SAMPLES.size()> pixels{};
             for (std::size_t i = 0; i < SAMPLES.size(); ++i) {
@@ -92,7 +92,7 @@ namespace {
                 const auto [x, y] = SAMPLES[i];
                 glReadPixels(x, height - y - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
             }
-            for (std::size_t i = 0; i < PACK.size(); ++i) glPixelStorei(PACK[i], previous_pack[i]);
+            for (std::size_t i = 0; i < pack.size(); ++i) glPixelStorei(pack[i], previous_pack[i]);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, previous_pack_buffer);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, previous_read);
 
@@ -102,8 +102,8 @@ namespace {
             const auto details = std::format(
                 "protected={} damage_full={} work={}x{} "
                 "samples={},{},{};{},{},{};{},{},{};{},{},{};{},{},{};{},{},{}",
-                protected_content ? "true" : "false",
-                full_damage ? "true" : "false",
+                protectedContent ? "true" : "false",
+                fullDamage ? "true" : "false",
                 width,
                 height,
                 channel(0, 0),

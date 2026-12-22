@@ -213,7 +213,7 @@ namespace hyprimate::shader {
                 return false;
         }
         const auto &decl = program.package().continuations[m_scope.key.declaration];
-        const hyprimate::ScopeExit scratch_guard{[&] noexcept {
+        const hyprimate::ScopeExit scratchGuard{[&] noexcept {
             m_inputs.clear();
             m_packet_sizes.clear();
             m_notices.clear();
@@ -259,8 +259,8 @@ namespace hyprimate::shader {
         // The broker tolerates isolated stalls (and counts repeated ones); the guest only accepts
         // steps up to this bound. A stalled tick advances the simulation by the bound, never
         // catching up the whole gap.
-        constexpr double MAX_STEP_SECONDS = 0.25;
-        const double step = std::min<double>(tick.elapsed, MAX_STEP_SECONDS);
+        constexpr double maxStepSeconds = 0.25;
+        const double step = std::min<double>(tick.elapsed, maxStepSeconds);
         const HyprimateContinuationScreenV1 screen{
             tick.revision.value, m_elapsed + step, step, m_witness.width, m_witness.height, {0, 0}};
         const HyprimateContinuationOutputV1 output{
@@ -568,7 +568,7 @@ namespace hyprimate::shader {
                     detail->mark(detail->callback_start);
                 }
                 try {
-                    const Target private_target{.framebuffer = target.framebuffer,
+                    const Target privateTarget{.framebuffer = target.framebuffer,
                         .texture = target.texture,
                         .width = target.width,
                         .height = target.height,
@@ -579,7 +579,7 @@ namespace hyprimate::shader {
                         detail->mark(detail->render_start);
                     }
                     ok = self.m_instance.render_continuation(
-                        index, private_target, environment, error);
+                        index, privateTarget, environment, error);
                 } catch (...) {
                     ok = false;
                 }

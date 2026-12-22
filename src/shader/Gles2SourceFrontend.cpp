@@ -94,15 +94,15 @@ namespace hyprimate::shader {
         const GlslangProcess process;
         if (!process.ready()) return std::unexpected("glslang: InitializeProcess failed");
 
-        const auto vertex_text = promote_header(vertex_source, "vertex");
-        if (!vertex_text) return std::unexpected(vertex_text.error());
-        const auto fragment_text = promote_header(fragment_source, "fragment");
-        if (!fragment_text) return std::unexpected(fragment_text.error());
+        const auto vertexText = promote_header(vertex_source, "vertex");
+        if (!vertexText) return std::unexpected(vertexText.error());
+        const auto fragmentText = promote_header(fragment_source, "fragment");
+        if (!fragmentText) return std::unexpected(fragmentText.error());
 
         // The promoted strings back the parsed sources; they are declared
         // before the shaders so they outlive parse, link and emission.
-        const char *vertex_pointer = vertex_text->c_str();
-        const char *fragment_pointer = fragment_text->c_str();
+        const char *vertex_pointer = vertexText->c_str();
+        const char *fragment_pointer = fragmentText->c_str();
 
         glslang::TShader vertex{EShLangVertex};
         glslang::TShader fragment{EShLangFragment};

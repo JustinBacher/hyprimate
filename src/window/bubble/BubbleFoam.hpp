@@ -102,7 +102,7 @@ namespace hyprimate {
     class BubbleFoamImpl {
       public:
         using Film = FoamFilm;
-        static constexpr std::size_t kCapacity = Slots;
+        static constexpr std::size_t FOAM_SLOT_CAPACITY = Slots;
         static constexpr int INTO_BODY = -2;
 
         void reset(std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget);

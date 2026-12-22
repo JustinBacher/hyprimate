@@ -387,7 +387,7 @@ namespace {
                              (overlay_world ? "world" : "fade") + "-windows" +
                              (window_fade ? "fade" : "surface") + "-" + std::string(material_label);
         std::uint64_t tick = 0;
-        const auto render_package =
+        const auto renderPackage =
             [&](float progress, int direction, float smix, float dmix, bool reversed, bool live) {
                 if (live)
                     instance.advance({.tick = ++tick,
@@ -452,8 +452,8 @@ namespace {
                             native = fixture.read();
                         }
                         const auto bench_start = std::chrono::steady_clock::now();
-                        const bool bench_ok =
-                            render_package(phase, direction, mixes[0], mixes[1], reversed, true);
+                        const bool benchOk =
+                            renderPackage(phase, direction, mixes[0], mixes[1], reversed, true);
                         if (BENCH) {
                             glFinish();
                             bench_package_ms += std::chrono::duration<double, std::milli>(
@@ -461,7 +461,7 @@ namespace {
                                                     .count();
                             ++bench_package_frames;
                         }
-                        if (!bench_ok) {
+                        if (!benchOk) {
                             std::fprintf(
                                 stderr, "Planet package render failed: %s\n", error.c_str());
                             return false;
@@ -508,7 +508,7 @@ namespace {
                                 .width = WIDTH,
                                 .height = HEIGHT,
                                 .direction = static_cast<float>(direction)});
-                            if (!render_package(
+                            if (!renderPackage(
                                     phase, direction, mixes[0], mixes[1], reversed, false) ||
                                 fixture.read() != candidate) {
                                 std::fprintf(stderr,
@@ -520,9 +520,9 @@ namespace {
                     }
                 }
             }
-            if (!render_package(.25F, direction, 1.F, 1.F, reversed, true)) return false;
+            if (!renderPackage(.25F, direction, 1.F, 1.F, reversed, true)) return false;
             const auto current = fixture.read();
-            if (!render_package(.25F, direction, 0.F, 0.F, reversed, true)) return false;
+            if (!renderPackage(.25F, direction, 0.F, 0.F, reversed, true)) return false;
             if (changed(current, fixture.read()) < 32) {
                 std::fprintf(stderr, "Planet current/previous history is not visible\n");
                 return false;
@@ -689,14 +689,14 @@ namespace {
                         for (const auto &neighbor : neighbors) {
                             const auto slot = neighbor.endpoint.placement;
                             shader::WorkspaceSceneItem preview{};
-                            const float phase_offset =
+                            const float phaseOffset =
                                 float((slot * 11400714819323198485ULL) >> 56U) / 255.F - .5F;
                             const float limit = settings.rotation_enabled
                                                     ? std::clamp(settings.rotation_limit, 0.F, .5F)
                                                     : 0.F;
                             const float angle =
                                 limit * float(frame.endpoint_envelope) *
-                                (.3F * phase_offset +
+                                (.3F * phaseOffset +
                                     .08F * float(std::sin(phase * 3.141592653589793)));
                             preview.geometry = vec(
                                 neighbor.center, frame.radius * settings.solar_background_scale);
@@ -957,14 +957,14 @@ bool micro(const shader::Package &package) {
             glDeleteQueries(1, &query);
         }
         images[route] = fixture.read();
-        const double cpu_ms = (double(end.tv_sec - start.tv_sec) * 1000.0 +
-                                  double(end.tv_nsec - start.tv_nsec) / 1e6) /
-                              frames;
+        const double cpuMs = (double(end.tv_sec - start.tv_sec) * 1000.0 +
+                                 double(end.tv_nsec - start.tv_nsec) / 1e6) /
+                             frames;
         std::printf("micro route=%s phase=%.2f frames=%d cpu_ms=%.6f",
             route ? "package" : "native",
             phase,
             frames,
-            cpu_ms);
+            cpuMs);
         if (timer && !before && !after)
             std::printf(" gpu_ms=%.6f", double(ns) / 1e6 / frames);
         else
@@ -1034,8 +1034,8 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     const auto depth = std::ranges::find_if(bundle->parameters,
         [](const shader::Parameter &parameter) { return parameter.name == "depth_png"; });
     if (asset == bundle->textures.end() || depth == bundle->parameters.end()) return false;
-    const auto asset_index = asset - bundle->textures.begin();
-    const auto depth_index = depth - bundle->parameters.begin();
+    const auto assetIndex = asset - bundle->textures.begin();
+    const auto depthIndex = depth - bundle->parameters.begin();
 
     auto directory =
         (std::filesystem::temp_directory_path() / "planet-package-depth-XXXXXX").string();
@@ -1070,7 +1070,7 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     if (asset->image.size() !=
         static_cast<std::size_t>(asset->image_width) * asset->image_height * 4)
         return false;
-    const std::vector<std::uint8_t> bundled_reds = [&]() {
+    const std::vector<std::uint8_t> bundledReds = [&]() {
         std::vector<std::uint8_t> reds(
             static_cast<std::size_t>(asset->image_width) * asset->image_height);
         for (std::size_t i = 0; i < reds.size(); ++i) {
@@ -1080,11 +1080,11 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     }();
     auto bundled = planet::prepare_bundled_package(*bundle, settings, "{}");
     if (!bundled || !shader::validate_package(bundled->package)) return false;
-    const auto &bundled_configured = bundled->package.textures[asset_index];
+    const auto &bundled_configured = bundled->package.textures[assetIndex];
     if (bundled_configured.format != shader::Format::R8 || bundled_configured.image_depth != 0 ||
         bundled_configured.image_width != asset->image_width ||
         bundled_configured.image_height != asset->image_height ||
-        bundled_configured.image != bundled_reds)
+        bundled_configured.image != bundledReds)
         return false;
     planet_options.depthSource = png.string();
     planet_options.planetSize = 1.35;
@@ -1094,7 +1094,7 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
         prepared->package.workspace_capture.live_boundary != planet_options.liveBoundary ||
         prepared->package.workspace_capture.live_boundary ==
             bundle->workspace_capture.live_boundary ||
-        prepared->values[depth_index].integer != 1)
+        prepared->values[depthIndex].integer != 1)
         return false;
     const auto setting = [&](std::string_view name) {
         const auto parameter = std::ranges::find_if(bundle->parameters,
@@ -1104,31 +1104,31 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
                    : prepared->values[parameter - bundle->parameters.begin()].numbers[0];
     };
     if (setting("planet_size") != 1.35F || setting("planet_separation") != 6.5F) return false;
-    const auto &configured = prepared->package.textures[asset_index];
+    const auto &configured = prepared->package.textures[assetIndex];
     const std::vector<std::uint8_t> expected{3, 57, 76, 133, 175, 244};
     if (configured.format != shader::Format::R8 || configured.image_depth != 0 ||
         configured.image_width != 3 || configured.image_height != 2 || configured.image != expected)
         return false;
 
-    const auto red_png = root / "red.png";
-    const std::array<unsigned char, 8> red_pixels{10, 200, 30, 255, 99, 0, 128, 40};
+    const auto redPng = root / "red.png";
+    const std::array<unsigned char, 8> redPixels{10, 200, 30, 255, 99, 0, 128, 40};
     png_image red_image{};
     red_image.version = PNG_IMAGE_VERSION;
     red_image.width = 2;
     red_image.height = 1;
     red_image.format = PNG_FORMAT_RGBA;
-    if (!png_image_write_to_file(&red_image, red_png.c_str(), 0, red_pixels.data(), 0, nullptr))
+    if (!png_image_write_to_file(&red_image, redPng.c_str(), 0, redPixels.data(), 0, nullptr))
         return false;
-    planet_options.depthSource = red_png.string();
+    planet_options.depthSource = redPng.string();
     auto red_prepared = planet::prepare_bundled_package(*bundle, settings, "{}");
     if (!red_prepared || !shader::validate_package(red_prepared->package) ||
-        red_prepared->values[depth_index].integer != 1)
+        red_prepared->values[depthIndex].integer != 1)
         return false;
-    const auto &red_configured = red_prepared->package.textures[asset_index];
-    const std::vector<std::uint8_t> red_expected{10, 99};
+    const auto &red_configured = red_prepared->package.textures[assetIndex];
+    const std::vector<std::uint8_t> redExpected{10, 99};
     if (red_configured.format != shader::Format::R8 || red_configured.image_width != 2 ||
         red_configured.image_height != 1 || red_configured.image_depth != 0 ||
-        red_configured.image != red_expected)
+        red_configured.image != redExpected)
         return false;
 
     planet_options.liveBoundary = .35;
@@ -1379,16 +1379,16 @@ int main(int argc, char **argv) {
             }
         }
     }
-    const auto hud_package = shader::load_package(
+    const auto hudPackage = shader::load_package(
         (std::filesystem::path(argv[1]).parent_path() / "effect-live-layers.json").string());
-    if (!hud_package) {
-        std::fprintf(stderr, "Planet HUD package load failed: %s\n", hud_package.error().c_str());
+    if (!hudPackage) {
+        std::fprintf(stderr, "Planet HUD package load failed: %s\n", hudPackage.error().c_str());
         return 1;
     }
     std::array<Pixels, 4> hud_witnesses;
     for (int overlay = 0; overlay < 2; ++overlay) {
         for (int windows = 0; windows < 2; ++windows) {
-            if (!run(*hud_package,
+            if (!run(*hudPackage,
                     overlay != 0,
                     windows != 0,
                     hud_witnesses[overlay * 2 + windows],

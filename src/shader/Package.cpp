@@ -161,7 +161,7 @@ namespace hyprimate::shader {
                     part != "..", std::string(label) + " path cannot traverse outside the package");
 
             int fd = ::open(base.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY);
-            const hyprimate::ScopeExit close_fd{[&]() noexcept {
+            const hyprimate::ScopeExit closeFd{[&]() noexcept {
                 if (fd >= 0) ::close(fd);
             }};
             require(fd >= 0, "cannot open " + std::string(label) + " package directory");
@@ -184,9 +184,9 @@ namespace hyprimate::shader {
         }
         std::string read_wasm_asset(const std::filesystem::path &base, const std::string &name) {
             return with_open_asset(base, name, "WASM", [&](int fd, auto size) {
-                constexpr auto LIMIT = wasm::MaxModuleBytes;
-                constexpr auto ERROR = "WASM module exceeds 512 KiB";
-                require(size >= 0 && static_cast<std::uint64_t>(size) <= LIMIT, ERROR);
+                constexpr auto limit = wasm::MAX_MODULE_BYTES;
+                constexpr auto error = "WASM module exceeds 512 KiB";
+                require(size >= 0 && static_cast<std::uint64_t>(size) <= limit, error);
                 std::string result;
                 result.reserve(static_cast<std::size_t>(size));
                 std::array<char, 8192> chunk;
@@ -195,7 +195,7 @@ namespace hyprimate::shader {
                     if (count < 0 && errno == EINTR) continue;
                     if (count < 0) fail("cannot read WASM module: " + name);
                     if (count == 0) return result;
-                    require(static_cast<std::size_t>(count) <= LIMIT - result.size(), ERROR);
+                    require(static_cast<std::size_t>(count) <= limit - result.size(), error);
                     result.append(chunk.data(), static_cast<std::size_t>(count));
                 }
             });
@@ -274,15 +274,15 @@ namespace hyprimate::shader {
                 side = Side::Write;
                 name.resize(name.size() - 6);
             }
-            constexpr std::string_view mesh_prefix = "mesh.", mesh_suffix = ".indices";
+            constexpr std::string_view meshPrefix = "mesh.", meshSuffix = ".indices";
             const std::string_view resource = name;
-            if (resource.size() > mesh_prefix.size() + mesh_suffix.size() &&
-                resource.starts_with(mesh_prefix) && resource.ends_with(mesh_suffix)) {
-                const auto mesh_name = resource.substr(
-                    mesh_prefix.size(), resource.size() - mesh_prefix.size() - mesh_suffix.size());
+            if (resource.size() > meshPrefix.size() + meshSuffix.size() &&
+                resource.starts_with(meshPrefix) && resource.ends_with(meshSuffix)) {
+                const auto meshName = resource.substr(
+                    meshPrefix.size(), resource.size() - meshPrefix.size() - meshSuffix.size());
                 for (std::size_t i = 0; i < package.meshes.size(); ++i) {
                     const auto &mesh = package.meshes[i];
-                    if (!mesh.index_stream || mesh.name != mesh_name) continue;
+                    if (!mesh.index_stream || mesh.name != meshName) continue;
                     require_json(side == Side::Single, "index streams do not have resource sides");
                     return {ResourceKind::MeshIndices, static_cast<std::uint16_t>(i), Side::Single};
                 }
@@ -345,13 +345,12 @@ namespace hyprimate::shader {
             std::string_view label,
             std::size_t maximum) {
             return with_open_asset(base, name, label, [&](int fd, auto size) {
-                const std::string limit_error =
-                    std::string(label) + " asset exceeds its size limit";
-                require(size >= 0 && static_cast<std::uint64_t>(size) <= maximum, limit_error);
+                const std::string limitError = std::string(label) + " asset exceeds its size limit";
+                require(size >= 0 && static_cast<std::uint64_t>(size) <= maximum, limitError);
                 std::string result;
                 result.resize(static_cast<std::size_t>(size));
                 read_asset_contents(
-                    fd, std::as_writable_bytes(std::span{result}), limit_error, name);
+                    fd, std::as_writable_bytes(std::span{result}), limitError, name);
                 return result;
             });
         }
@@ -374,13 +373,13 @@ namespace hyprimate::shader {
             const std::filesystem::path &base, const std::string &name, std::size_t maximum) {
             return with_open_asset(base, name, "mesh index", [&](int fd, auto size) {
                 constexpr auto WORD = sizeof(std::uint32_t);
-                constexpr auto LENGTH_ERROR = "invalid little-endian uint32 index asset length";
+                constexpr auto lengthError = "invalid little-endian uint32 index asset length";
                 require(size > 0 && static_cast<std::uint64_t>(size) % WORD == 0 &&
                             static_cast<std::uint64_t>(size) / WORD <= maximum,
-                    LENGTH_ERROR);
+                    lengthError);
                 std::vector<std::uint32_t> indices(static_cast<std::size_t>(size) / WORD);
                 read_asset_contents(
-                    fd, std::as_writable_bytes(std::span{indices}), LENGTH_ERROR, name);
+                    fd, std::as_writable_bytes(std::span{indices}), lengthError, name);
                 if constexpr (std::endian::native == std::endian::big)
                     for (auto &word : indices) word = std::byteswap(word);
                 return indices;
@@ -412,27 +411,26 @@ namespace hyprimate::shader {
                             "extent"});
                     Texture t;
                     t.name = name;
-                    const bool has_raw = json.contains("raw");
+                    const bool hasRaw = json.contains("raw");
                     if (json.contains("extent")) {
                         require(
                             text(json.at("extent")) == "first_owner", "unsupported texture extent");
-                        require(!json.contains("path") && !json.contains("volume") && !has_raw &&
+                        require(!json.contains("path") && !json.contains("volume") && !hasRaw &&
                                     !json.contains("scale") && !json.contains("padding") &&
                                     !json.contains("width") && !json.contains("height"),
                             "first_owner extent is exclusive with assets and other dimensions");
                         t.first_owner_extent = true;
                     }
-                    const bool has_volume = json.contains("volume");
-                    require(!has_raw || package.version == 2,
+                    const bool hasVolume = json.contains("volume");
+                    require(!hasRaw || package.version == 2,
                         "raw texture assets require manifest version 2");
-                    if (has_raw) {
+                    if (hasRaw) {
                         fields(json.at("raw"), {"width", "height", "format"});
                         require(json.contains("path"), "raw texture asset requires a path");
-                        require(!has_volume && !json.contains("format") &&
-                                    !json.contains("scale") && !json.contains("padding") &&
-                                    !json.contains("width") && !json.contains("height") &&
-                                    !json.contains("ping_pong") && !json.contains("lifetime") &&
-                                    !json.contains("extent"),
+                        require(!hasVolume && !json.contains("format") && !json.contains("scale") &&
+                                    !json.contains("padding") && !json.contains("width") &&
+                                    !json.contains("height") && !json.contains("ping_pong") &&
+                                    !json.contains("lifetime") && !json.contains("extent"),
                             "raw texture asset cannot declare mutable storage properties or "
                             "conflict with volume");
                         t.image_width = natural(json.at("raw").at("width"), 1, 4096);
@@ -440,7 +438,7 @@ namespace hyprimate::shader {
                         require(text(json.at("raw").at("format")) == "rgba16f",
                             "unsupported raw texture format");
                         t.format = Format::RGBA16F;
-                    } else if (has_volume) {
+                    } else if (hasVolume) {
                         require(package.version == 2, "volume assets require manifest version 2");
                         fields(json.at("volume"), {"width", "height", "depth"});
                         require(json.contains("path"), "volume asset requires a path");
@@ -507,19 +505,19 @@ namespace hyprimate::shader {
                         t.repeat =
                             choice<bool>(json.at("wrap"), {{"clamp", false}, {"repeat", true}});
                     if (json.contains("path")) {
-                        if (has_raw) {
-                            constexpr auto LENGTH_ERROR =
+                        if (hasRaw) {
+                            constexpr auto lengthError =
                                 "RGBA16F raw texture asset has incorrect byte length";
                             const auto expected =
                                 static_cast<std::size_t>(t.image_width) * t.image_height * 8;
                             require(expected <= 64 * MiB - decoded,
                                 "decoded texture assets exceed 64 MiB");
                             t.image = read_raw_texture_asset(
-                                base, text(json.at("path")), expected, LENGTH_ERROR);
+                                base, text(json.at("path")), expected, lengthError);
                             if constexpr (std::endian::native == std::endian::big)
                                 for (std::size_t i = 0; i < t.image.size(); i += 2)
                                     std::swap(t.image[i], t.image[i + 1]);
-                        } else if (has_volume) {
+                        } else if (hasVolume) {
                             const auto expected = static_cast<std::size_t>(t.image_width) *
                                                   t.image_height * t.image_depth;
                             require(expected <= 64 * MiB - decoded,
@@ -801,33 +799,33 @@ namespace hyprimate::shader {
                         {{"initialize", Phase::Initialize},
                             {"update", Phase::Update},
                             {"render", Phase::Render}});
-                const bool compute_pass = json.contains("kernel");
+                const bool computePass = json.contains("kernel");
                 if (json.contains("workspace_items"))
                     pass.workspace_items = choice<WorkspaceItems>(json.at("workspace_items"),
                         {{"previews", WorkspaceItems::Previews},
                             {"foreground", WorkspaceItems::Foreground}});
-                require(!compute_pass || (!json.contains("vertex") && !json.contains("fragment") &&
-                                             !json.contains("blocks") && !json.contains("mesh") &&
-                                             !json.contains("feedback") &&
-                                             !json.contains("blend") && !json.contains("clear")),
+                require(!computePass || (!json.contains("vertex") && !json.contains("fragment") &&
+                                            !json.contains("blocks") && !json.contains("mesh") &&
+                                            !json.contains("feedback") && !json.contains("blend") &&
+                                            !json.contains("clear")),
                     "compute pass cannot declare raster stages or state");
-                pass.compute = compute_pass;
-                const bool cpu_pass = json.contains("cpu");
-                require(!cpu_pass || (!compute_pass && !json.contains("vertex") &&
-                                         !json.contains("fragment") && !json.contains("mesh") &&
-                                         !json.contains("feedback") && !json.contains("blend") &&
-                                         !json.contains("clear")),
+                pass.compute = computePass;
+                const bool cpuPass = json.contains("cpu");
+                require(!cpuPass || (!computePass && !json.contains("vertex") &&
+                                        !json.contains("fragment") && !json.contains("mesh") &&
+                                        !json.contains("feedback") && !json.contains("blend") &&
+                                        !json.contains("clear")),
                     "CPU pass cannot declare raster or compute state");
-                if (compute_pass) pass.clear = false;
-                if (compute_pass)
+                if (computePass) pass.clear = false;
+                if (computePass)
                     pass.kernel = read_asset_text(base, text(json.at("kernel")), "kernel", MiB);
-                pass.cpu = cpu_pass ? text(json.at("cpu")) : std::string{};
-                if (cpu_pass) pass.clear = false;
-                if (!compute_pass && !cpu_pass && json.contains("vertex"))
+                pass.cpu = cpuPass ? text(json.at("cpu")) : std::string{};
+                if (cpuPass) pass.clear = false;
+                if (!computePass && !cpuPass && json.contains("vertex"))
                     pass.vertex = stage(json.at("vertex"), base, helpers);
-                else if (!compute_pass && !cpu_pass)
+                else if (!computePass && !cpuPass)
                     pass.vertex = helpers + "\n" + std::string(default_vertex());
-                if (!compute_pass && !cpu_pass && json.contains("fragment"))
+                if (!computePass && !cpuPass && json.contains("fragment"))
                     pass.fragment = stage(json.at("fragment"), base, helpers);
                 if (json.contains("iterations"))
                     pass.iterations = natural(json.at("iterations"), 1, MAX_ITERATIONS);
@@ -946,7 +944,7 @@ namespace hyprimate::shader {
                             "bounds_parameter",
                             "fallback_parameter"});
             WindowEdgeFrame result;
-            const auto parameter_index = [&](const char *key) -> std::optional<unsigned> {
+            const auto parameterIndex = [&](const char *key) -> std::optional<unsigned> {
                 if (!json.contains(key)) return std::nullopt;
                 const auto name = text(json.at(key));
                 const auto found = std::find_if(package.parameters.begin(),
@@ -955,9 +953,9 @@ namespace hyprimate::shader {
                 require(found != package.parameters.end(), "unknown edge parameter: " + name);
                 return static_cast<unsigned>(found - package.parameters.begin());
             };
-            result.bounds_parameter = parameter_index("bounds_parameter");
-            result.fallback_parameter = parameter_index("fallback_parameter");
-            result.side_parameter = parameter_index("side_parameter");
+            result.bounds_parameter = parameterIndex("bounds_parameter");
+            result.fallback_parameter = parameterIndex("fallback_parameter");
+            result.side_parameter = parameterIndex("side_parameter");
             if (json.contains("bounds")) {
                 result.bounds = choice<WindowEdgeBounds>(json.at("bounds"),
                     {{"screen", WindowEdgeBounds::Screen},
@@ -1051,7 +1049,7 @@ namespace hyprimate::shader {
             }
             if (json.contains("handoff_bytes"))
                 profile.handoff_bytes =
-                    natural(json.at("handoff_bytes"), 1, wasm::WorkerMaxHandoffBytes);
+                    natural(json.at("handoff_bytes"), 1, wasm::WORKER_MAX_HANDOFF_BYTES);
             if (json.contains("presentation_checkpoints"))
                 profile.presentation_checkpoints =
                     natural(json.at("presentation_checkpoints"), 3, 8);
@@ -1106,7 +1104,7 @@ namespace hyprimate::shader {
                 const auto &update = json.at("gpu_update");
                 fields(update, {"extent_parameters", "run_parameter"});
                 WindowGpuUpdate options;
-                const auto parameter_index = [&](const Json &value) {
+                const auto parameterIndex = [&](const Json &value) {
                     const auto name = text(value);
                     const auto found = std::find_if(package.parameters.begin(),
                         package.parameters.end(),
@@ -1120,10 +1118,10 @@ namespace hyprimate::shader {
                     array(extent, 2);
                     require(extent.size() == 2, "extent_parameters requires two parameters");
                     options.extent_parameters = std::array<unsigned, 2>{
-                        parameter_index(extent[0]), parameter_index(extent[1])};
+                        parameterIndex(extent[0]), parameterIndex(extent[1])};
                 }
                 if (update.contains("run_parameter"))
-                    options.run_parameter = parameter_index(update.at("run_parameter"));
+                    options.run_parameter = parameterIndex(update.at("run_parameter"));
                 profile.gpu_update = options;
             }
             if (json.contains("capture_projection")) {
@@ -1203,7 +1201,7 @@ namespace hyprimate::shader {
                 const auto &declaration = json.at(name);
                 fields(declaration, {"required", "optional"});
                 EventCapabilityDeclaration parsed{.event = event, .required = {}, .optional = {}};
-                const auto read_list = [&](const char *key, std::vector<EventCapability> &list) {
+                const auto readList = [&](const char *key, std::vector<EventCapability> &list) {
                     if (!declaration.contains(key)) return;
                     PathGuard list_guard(key);
                     const auto &values = declaration.at(key);
@@ -1216,8 +1214,8 @@ namespace hyprimate::shader {
                                 {"posed_close_blur", EventCapability::PosedCloseBlur}}));
                     }
                 };
-                read_list("required", parsed.required);
-                read_list("optional", parsed.optional);
+                readList("required", parsed.required);
+                readList("optional", parsed.optional);
                 result.events.push_back(std::move(parsed));
             }
             package.event_capabilities = std::move(result);
@@ -1235,7 +1233,7 @@ namespace hyprimate::shader {
                 require(it != package.passes.end(), "unknown continuation pass: " + name);
                 return static_cast<unsigned>(it - package.passes.begin());
             };
-            const auto signed_integer = [](const Json &value) -> std::int64_t {
+            const auto signedInteger = [](const Json &value) -> std::int64_t {
                 require(value.is_number_integer(), "expected integer lane bound");
                 if (value.is_number_unsigned())
                     require(value.get<std::uint64_t>() <= std::uint64_t{UINT32_MAX},
@@ -1317,8 +1315,8 @@ namespace hyprimate::shader {
                         "lane bounds require min and max");
                     if (lane.contains("min")) {
                         value.constrained = true;
-                        value.minimum = signed_integer(lane.at("min"));
-                        value.maximum = signed_integer(lane.at("max"));
+                        value.minimum = signedInteger(lane.at("min"));
+                        value.maximum = signedInteger(lane.at("max"));
                     }
                     declaration.lanes.push_back(value);
                 }
@@ -1596,7 +1594,7 @@ namespace hyprimate::shader {
             const auto file = std::filesystem::absolute(expand(path)).lexically_normal();
             package.path = file.string();
             auto manifest = parse(read_manifest(file, 65536));
-            const bool has_optional_screen_layers = manifest.contains("screen_layers");
+            const bool hasOptionalScreenLayers = manifest.contains("screen_layers");
             const auto root = expand_screen_layers(std::move(manifest), provenance);
             fields(root,
                 {"version",
@@ -1776,7 +1774,7 @@ namespace hyprimate::shader {
             if (root.contains("window_lifecycle"))
                 window_lifecycle(package, root.at("window_lifecycle"));
             if (root.contains("continuations"))
-                continuations(package, root.at("continuations"), has_optional_screen_layers);
+                continuations(package, root.at("continuations"), hasOptionalScreenLayers);
             if (root.contains("environment")) {
                 PathGuard environment_guard("environment");
                 const auto &e = root.at("environment");

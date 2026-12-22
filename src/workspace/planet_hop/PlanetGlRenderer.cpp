@@ -44,32 +44,32 @@ namespace hyprimate::workspace {
         const DrawContext &context, std::span<const PlanetNeighborTextures> neighbors) {
         const auto &textures = context.textures.get();
         const auto &frame = context.frame.get();
-        const auto PROGRESS = context.progress;
+        const auto progressValue = context.progress;
         if (textures.width <= 0 || textures.height <= 0 || textures.output == 0 ||
-            !std::isfinite(PROGRESS) || PROGRESS < 0 || PROGRESS > 1 ||
+            !std::isfinite(progressValue) || progressValue < 0 || progressValue > 1 ||
             !std::isfinite(frame.radius) || !std::isfinite(frame.aspect) || frame.radius <= 0 ||
             frame.aspect <= 0) {
             return false;
         }
-        const auto VALID = [&](const PlanetCaptureTextures &capture) {
+        const auto valid = [&](const PlanetCaptureTextures &capture) {
             if (capture.composite == 0 || capture.wallpaper == 0 ||
                 capture.composite == textures.output || capture.wallpaper == textures.output ||
                 capture.previous_wallpaper == textures.output) {
                 return false;
             }
-            const auto LAYER_VALID = [&](const PlanetLayerTextures &layer) {
+            const auto layerValid = [&](const PlanetLayerTextures &layer) {
                 return layer.image != textures.output && layer.backdrop != textures.output &&
                        layer.previous_image != textures.output &&
                        layer.previous_backdrop != textures.output;
             };
-            if (!LAYER_VALID(capture.bottom) || !LAYER_VALID(capture.windows) ||
-                !LAYER_VALID(capture.top)) {
+            if (!layerValid(capture.bottom) || !layerValid(capture.windows) ||
+                !layerValid(capture.top)) {
                 return false;
             }
             return std::ranges::all_of(
-                capture.floating, [&](const auto &item) { return LAYER_VALID(item.layer); });
+                capture.floating, [&](const auto &item) { return layerValid(item.layer); });
         };
-        if (!VALID(textures.source) || !VALID(textures.destination)) {
+        if (!valid(textures.source) || !valid(textures.destination)) {
             return false;
         }
         if (std::ranges::any_of(neighbors, [&](const auto &neighbor) {
@@ -82,9 +82,9 @@ namespace hyprimate::workspace {
     }
     void PlanetGlRenderer::draw_endpoint(const DrawContext &context) {
         const auto &textures = context.textures.get();
-        const auto PROGRESS = context.progress;
+        const auto progressValue = context.progress;
         const auto &full_screen = context.full_screen.get();
-        const auto &capture = PROGRESS == 0 ? textures.source : textures.destination;
+        const auto &capture = progressValue == 0 ? textures.source : textures.destination;
         if (!textures.native_hud) {
             draw_quad({.primary = {.image = capture.composite, .backdrop = 0},
                 .view_projection = IDENTITY,
@@ -139,38 +139,38 @@ namespace hyprimate::workspace {
     PlanetGlRenderer::NeighborView PlanetGlRenderer::neighbor_view(const DrawContext &context) {
         const auto &textures = context.textures.get();
         const auto &frame = context.frame.get();
-        const auto PROGRESS = context.progress;
+        const auto progressValue = context.progress;
         const auto &settings = context.settings.get();
         const auto &view_projection = context.view_projection.get();
         NeighborView result;
         result.radius = static_cast<float>(frame.radius) * settings.solar_background_scale;
-        const double BOUND =
+        const double bound =
             result.radius + (settings.depth_enabled ? std::abs(settings.depth_strength) : 0);
         for (std::size_t axis = 0; axis < 3; ++axis) {
             for (std::size_t side = 0; side < 2; ++side) {
-                const float SIGN = side == 0 ? -1.F : 1.F;
+                const float sign = side == 0 ? -1.F : 1.F;
                 auto &plane = result.planes[(axis * 2) + side];
                 for (std::size_t column = 0; column < 4; ++column) {
                     plane[column] = view_projection[(column * 4) + 3] +
-                                    (SIGN * view_projection[(column * 4) + axis]);
+                                    (sign * view_projection[(column * 4) + axis]);
                 }
-                plane[4] = BOUND * std::hypot(plane[0], plane[1], plane[2]);
+                plane[4] = bound * std::hypot(plane[0], plane[1], plane[2]);
             }
         }
         result.w_radius =
-            BOUND * std::hypot(view_projection[3], view_projection[7], view_projection[11]);
-        const double SCALE_X =
+            bound * std::hypot(view_projection[3], view_projection[7], view_projection[11]);
+        const double scaleX =
             std::hypot(view_projection[0], view_projection[4], view_projection[8]) *
             static_cast<float>(textures.width);
-        const double SCALE_Y =
+        const double scaleY =
             std::hypot(view_projection[1], view_projection[5], view_projection[9]) *
             static_cast<float>(textures.height);
-        result.pixel_scale = BOUND * std::max(SCALE_X, SCALE_Y);
+        result.pixel_scale = bound * std::max(scaleX, scaleY);
         result.envelope = static_cast<float>(std::clamp(frame.endpoint_envelope, 0., 1.));
         result.limit = settings.rotation_enabled && std::isfinite(settings.rotation_limit)
                            ? std::clamp(settings.rotation_limit, 0.F, .5F)
                            : 0.F;
-        result.motion = .08F * static_cast<float>(std::sin(PROGRESS * std::numbers::pi));
+        result.motion = .08F * static_cast<float>(std::sin(progressValue * std::numbers::pi));
         return result;
     }
     int PlanetGlRenderer::neighbor_quality(const DrawContext &context,
@@ -194,17 +194,17 @@ namespace hyprimate::workspace {
             })) {
             return -1;
         }
-        const double CLIP_W = (view_projection[3] * center.x) + (view_projection[7] * center.y) +
-                              (view_projection[11] * center.z) + view_projection[15];
-        const double PIXELS = view.pixel_scale / std::max(CLIP_W - view.w_radius, 0.000001);
-        if (PIXELS < 2) {
+        const double clipW = (view_projection[3] * center.x) + (view_projection[7] * center.y) +
+                             (view_projection[11] * center.z) + view_projection[15];
+        const double pixels = view.pixel_scale / std::max(clipW - view.w_radius, 0.000001);
+        if (pixels < 2) {
             return -1;
         }
-        if (PIXELS < 96) {
+        if (pixels < 96) {
             return 0;
         }
-        const int PIXEL_QUALITY = PIXELS < 256 ? 1 : 2;
-        return std::min(std::clamp(settings.quality, 0, 2), PIXEL_QUALITY);
+        const int pixelQuality = pixels < 256 ? 1 : 2;
+        return std::min(std::clamp(settings.quality, 0, 2), pixelQuality);
     }
     bool PlanetGlRenderer::draw_neighbor(const DrawContext &context,
         const NeighborView &view,
@@ -214,40 +214,40 @@ namespace hyprimate::workspace {
         if (!prepare_mesh(quality)) {
             return false;
         }
-        const auto PLACEMENT = neighbor.endpoint.placement;
-        const float PHASE =
-            (static_cast<float>((PLACEMENT * 11400714819323198485ULL) >> 56U) / 255.F) - .5F;
-        const float ANGLE = view.limit * view.envelope * ((.3F * PHASE) + view.motion);
-        const float COSINE = std::cos(ANGLE);
-        const float SINE = std::sin(ANGLE);
-        const std::array<float, 9> ROTATION{COSINE, 0, -SINE, 0, 1, 0, SINE, 0, COSINE};
-        const float MIX =
+        const auto placementValue = neighbor.endpoint.placement;
+        const float phase =
+            (static_cast<float>((placementValue * 11400714819323198485ULL) >> 56U) / 255.F) - .5F;
+        const float angle = view.limit * view.envelope * ((.3F * phase) + view.motion);
+        const float cosine = std::cos(angle);
+        const float sine = std::sin(angle);
+        const std::array<float, 9> rotationValue{cosine, 0, -sine, 0, 1, 0, sine, 0, cosine};
+        const float mix =
             std::isfinite(neighbor.live_mix) ? std::clamp(neighbor.live_mix, 0.F, 1.F) : 1.F;
-        const auto tint = planet_hop::neighbor_tint(PLACEMENT,
-            MIX,
+        const auto tint = planet_hop::neighbor_tint(placementValue,
+            mix,
             neighbor.shared_wallpaper || neighbor.image == 0,
             neighbor.previous_image == 0,
             view.envelope);
-        if ((neighbor.image == 0 || (MIX < 1 && neighbor.previous_image == 0)) &&
+        if ((neighbor.image == 0 || (mix < 1 && neighbor.previous_image == 0)) &&
             !prepare_neutral()) {
             return false;
         }
-        const GLuint IMAGE = neighbor.image != 0 ? neighbor.image : m_neutral_texture;
-        const GLuint PREVIOUS_IMAGE =
+        const GLuint imageValue = neighbor.image != 0 ? neighbor.image : m_neutral_texture;
+        const GLuint previousImage =
             neighbor.previous_image != 0 ? neighbor.previous_image : m_neutral_texture;
-        const GLuint PREVIOUS = MIX < 1 ? PREVIOUS_IMAGE : 0;
-        const bool IMAGE_MIPPED = neighbor.image != 0 && neighbor.image_mipped;
-        const bool PREVIOUS_MIPPED =
-            PREVIOUS != 0 && neighbor.previous_image != 0 && neighbor.previous_mipped;
-        if (sampling.image != IMAGE_MIPPED) {
-            glBindSampler(0, IMAGE_MIPPED ? m_mip_sampler : m_sampler);
-            sampling.image = IMAGE_MIPPED;
+        const GLuint previousValue = mix < 1 ? previousImage : 0;
+        const bool imageMipped = neighbor.image != 0 && neighbor.image_mipped;
+        const bool previousMipped =
+            previousValue != 0 && neighbor.previous_image != 0 && neighbor.previous_mipped;
+        if (sampling.image != imageMipped) {
+            glBindSampler(0, imageMipped ? m_mip_sampler : m_sampler);
+            sampling.image = imageMipped;
         }
-        if (sampling.previous != PREVIOUS_MIPPED) {
-            glBindSampler(3, PREVIOUS_MIPPED ? m_mip_sampler : m_sampler);
-            sampling.previous = PREVIOUS_MIPPED;
+        if (sampling.previous != previousMipped) {
+            glBindSampler(3, previousMipped ? m_mip_sampler : m_sampler);
+            sampling.previous = previousMipped;
         }
-        const double OWNER_ASPECT =
+        const double ownerAspect =
             std::isfinite(neighbor.endpoint.monitor_width) &&
                     std::isfinite(neighbor.endpoint.monitor_height) &&
                     neighbor.endpoint.monitor_width > 0 && neighbor.endpoint.monitor_height > 0
@@ -256,20 +256,20 @@ namespace hyprimate::workspace {
         draw_surface(context,
             {.capture = context.textures.get().source,
                 .center = neighbor.center,
-                .rotation = ROTATION,
+                .rotation = rotationValue,
                 .envelope = 1,
-                .layer = {.image = IMAGE,
+                .layer = {.image = imageValue,
                     .backdrop = 0,
-                    .previous_image = PREVIOUS,
+                    .previous_image = previousValue,
                     .previous_backdrop = 0,
-                    .live_mix = MIX},
+                    .live_mix = mix},
                 .kind = 0,
                 .elevation = 0,
                 .opacity = 1,
                 .radius = view.radius,
                 .quality = quality,
                 .tint = tint,
-                .aspect = static_cast<float>(OWNER_ASPECT)});
+                .aspect = static_cast<float>(ownerAspect)});
         return true;
     }
     bool PlanetGlRenderer::draw_neighbors(
@@ -279,10 +279,11 @@ namespace hyprimate::workspace {
             return true;
         }
         PreviewSamplers sampling{m_sampler};
-        const NeighborView VIEW = neighbor_view(context);
+        const NeighborView view = neighbor_view(context);
         for (const auto &neighbor : neighbors) {
-            const int QUALITY = neighbor_quality(context, VIEW, neighbor);
-            if (QUALITY >= 0 && !draw_neighbor(context, VIEW, neighbor, QUALITY, sampling)) {
+            const int qualityValue = neighbor_quality(context, view, neighbor);
+            if (qualityValue >= 0 &&
+                !draw_neighbor(context, view, neighbor, qualityValue, sampling)) {
                 return false;
             }
         }
@@ -297,52 +298,52 @@ namespace hyprimate::workspace {
         const auto &view_projection = context.view_projection.get();
         const auto &center = endpoint.center;
         const auto &rotation = endpoint.rotation.get();
-        const auto ENVELOPE = endpoint.envelope;
-        const float RELIEF = settings.depth_enabled ? std::abs(settings.depth_strength) * 0.5F : 0;
-        const double COORD_U = item.rect[0] + (item.rect[2] * 0.5);
-        const double COORD_V = item.rect[1] + (item.rect[3] * 0.5);
-        const auto FRAME = planet_hop::floating_window_frame({.u = COORD_U,
-            .v = COORD_V,
+        const auto envelopeValue = endpoint.envelope;
+        const float relief = settings.depth_enabled ? std::abs(settings.depth_strength) * 0.5F : 0;
+        const double coordU = item.rect[0] + (item.rect[2] * 0.5);
+        const double coordV = item.rect[1] + (item.rect[3] * 0.5);
+        const auto frameValue = planet_hop::floating_window_frame({.u = coordU,
+            .v = coordV,
             .aspect = frame.aspect,
             .radius = frame.radius,
             .coverage = frame.coverage,
-            .curvature = ENVELOPE,
+            .curvature = envelopeValue,
             .rotation = rotation,
             .center = center,
-            .elevation = RELIEF + std::max(0.0F, settings.elevation)});
-        if (!FRAME) {
+            .elevation = relief + std::max(0.0F, settings.elevation)});
+        if (!frameValue) {
             return;
         }
-        const auto &ANCHOR = FRAME->anchor;
-        const auto &right = FRAME->right;
-        const auto &UP_AXIS = FRAME->up;
+        const auto &ANCHOR = frameValue->anchor;
+        const auto &right = frameValue->right;
+        const auto &UP_AXIS = frameValue->up;
         auto model = IDENTITY;
-        const float WIDTH = 2 * static_cast<float>(frame.aspect) * item.rect[2];
-        const float HEIGHT = 2 * item.rect[3];
-        model[0] = static_cast<float>(right.x) * WIDTH;
-        model[1] = static_cast<float>(right.y) * WIDTH;
-        model[2] = static_cast<float>(right.z) * WIDTH;
-        model[4] = static_cast<float>(UP_AXIS.x) * HEIGHT;
-        model[5] = static_cast<float>(UP_AXIS.y) * HEIGHT;
-        model[6] = static_cast<float>(UP_AXIS.z) * HEIGHT;
+        const float width = 2 * static_cast<float>(frame.aspect) * item.rect[2];
+        const float height = 2 * item.rect[3];
+        model[0] = static_cast<float>(right.x) * width;
+        model[1] = static_cast<float>(right.y) * width;
+        model[2] = static_cast<float>(right.z) * width;
+        model[4] = static_cast<float>(UP_AXIS.x) * height;
+        model[5] = static_cast<float>(UP_AXIS.y) * height;
+        model[6] = static_cast<float>(UP_AXIS.z) * height;
         model[12] = static_cast<float>(ANCHOR.position.x);
         model[13] = static_cast<float>(ANCHOR.position.y);
         model[14] = static_cast<float>(ANCHOR.position.z);
-        const bool PREVIOUS = capture_mix(item.layer) < 1;
-        const PlanetLayerTextures PRIMARY =
-            PREVIOUS ? PlanetLayerTextures{.image = item.layer.previous_image,
+        const bool previous = capture_mix(item.layer) < 1;
+        const PlanetLayerTextures primaryValue =
+            previous ? PlanetLayerTextures{.image = item.layer.previous_image,
                            .backdrop = item.layer.previous_backdrop}
                      : item.layer;
-        const PlanetLayerTextures SECONDARY{
+        const PlanetLayerTextures secondaryValue{
             .image = item.layer.image, .backdrop = item.layer.backdrop};
-        draw_quad({.primary = PRIMARY,
+        draw_quad({.primary = primaryValue,
             .view_projection = view_projection,
             .model = model,
             .opacity = std::isfinite(item.opacity) ? std::clamp(item.opacity, 0.0F, 1.0F) : 0,
             .rect = item.cropped ? std::array<float, 4>{0, 0, 1, 1} : item.rect,
             .force_opaque = false,
-            .secondary = SECONDARY,
-            .mix = PREVIOUS ? capture_mix(item.layer) : 0,
+            .secondary = secondaryValue,
+            .mix = previous ? capture_mix(item.layer) : 0,
             .top_first = textures.top_first});
     }
     void PlanetGlRenderer::draw_layers(const DrawContext &context, const EndpointDraw &endpoint) {
@@ -351,32 +352,33 @@ namespace hyprimate::workspace {
         const auto &capture = endpoint.capture.get();
         const auto &center = endpoint.center;
         const auto &rotation = endpoint.rotation.get();
-        const auto ENVELOPE = endpoint.envelope;
-        const auto SOURCE = endpoint.source;
-        const float OVERLAY_OPACITY =
-            settings.overlay_mode == 2 ? fade_opacity(context, SOURCE) : 1;
+        const auto envelopeValue = endpoint.envelope;
+        const auto sourceValue = endpoint.source;
+        const float overlayOpacity =
+            settings.overlay_mode == 2 ? fade_opacity(context, sourceValue) : 1;
         if (settings.overlay_mode != 1 && !textures.native_hud) {
             draw_surface(context,
                 {.capture = capture,
                     .center = center,
                     .rotation = rotation,
-                    .envelope = ENVELOPE,
+                    .envelope = envelopeValue,
                     .layer = capture.bottom,
                     .kind = 2,
                     .elevation = 0.003F,
-                    .opacity = OVERLAY_OPACITY});
+                    .opacity = overlayOpacity});
         }
         if (settings.window_mode != 1) {
-            const float OPACITY = settings.window_mode == 2 ? fade_opacity(context, SOURCE) : 1;
+            const float opacityValue =
+                settings.window_mode == 2 ? fade_opacity(context, sourceValue) : 1;
             draw_surface(context,
                 {.capture = capture,
                     .center = center,
                     .rotation = rotation,
-                    .envelope = ENVELOPE,
+                    .envelope = envelopeValue,
                     .layer = capture.windows,
                     .kind = 1,
                     .elevation = 0.006F,
-                    .opacity = OPACITY});
+                    .opacity = opacityValue});
         }
         for (const auto &item : capture.floating) {
             draw_floating(context, endpoint, item);
@@ -386,11 +388,11 @@ namespace hyprimate::workspace {
                 {.capture = capture,
                     .center = center,
                     .rotation = rotation,
-                    .envelope = ENVELOPE,
+                    .envelope = envelopeValue,
                     .layer = capture.top,
                     .kind = 2,
                     .elevation = std::max(0.0F, settings.elevation) + 0.01F,
-                    .opacity = OVERLAY_OPACITY});
+                    .opacity = overlayOpacity});
         }
     }
     void PlanetGlRenderer::draw_hud(const DrawContext &context, bool top) {
@@ -410,12 +412,12 @@ namespace hyprimate::workspace {
         glEnable(GL_DEPTH_TEST);
     }
     float PlanetGlRenderer::fade_opacity(const DrawContext &context, bool source) {
-        const float WIDTH = std::isfinite(context.settings.get().fade)
+        const float width = std::isfinite(context.settings.get().fade)
                                 ? std::clamp(context.settings.get().fade, 0.02F, 1.0F)
                                 : 0.2F;
-        const auto DISTANCE = static_cast<float>(source ? context.progress : 1 - context.progress);
-        const float AMOUNT = std::clamp(DISTANCE / WIDTH, 0.0F, 1.0F);
-        return 1.0F - (AMOUNT * AMOUNT * (3.0F - (2.0F * AMOUNT)));
+        const auto distance = static_cast<float>(source ? context.progress : 1 - context.progress);
+        const float amount = std::clamp(distance / width, 0.0F, 1.0F);
+        return 1.0F - (amount * amount * (3.0F - (2.0F * amount)));
     }
     bool PlanetGlRenderer::draw_raw(const PlanetFrameTextures &textures,
         const planet_hop::Frame &frame,
@@ -425,7 +427,7 @@ namespace hyprimate::workspace {
         std::array<float, 16> reflected_projection{};
         std::array<float, 16> reflected_inverse{};
         auto full_screen = IDENTITY;
-        const DrawContext CONTEXT{.textures = textures,
+        const DrawContext context{.textures = textures,
             .frame = frame,
             .progress = progress,
             .settings = settings,
@@ -433,7 +435,7 @@ namespace hyprimate::workspace {
             .inverse_projection =
                 textures.top_first ? reflected_inverse : frame.inverse_view_projection,
             .full_screen = full_screen};
-        if (m_planet.id == 0 || !valid_draw(CONTEXT, neighbors) || !bind_output(textures)) {
+        if (m_planet.id == 0 || !valid_draw(context, neighbors) || !bind_output(textures)) {
             return false;
         }
         GLint depth_function = 0;
@@ -442,7 +444,7 @@ namespace hyprimate::workspace {
         glGetIntegerv(GL_DEPTH_FUNC, &depth_function);
         glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
         glGetFloatv(GL_DEPTH_CLEAR_VALUE, &depth_clear);
-        const hyprimate::ScopeExit restore_depth_state{[&]() noexcept {
+        const hyprimate::ScopeExit restoreDepthState{[&]() noexcept {
             glDepthFunc(static_cast<GLenum>(depth_function));
             glDepthMask(depth_mask);
             glClearDepthf(depth_clear);
@@ -451,7 +453,7 @@ namespace hyprimate::workspace {
         glDisable(GL_BLEND);
         full_screen[0] = full_screen[5] = 2;
         if (progress == 0 || progress == 1) {
-            draw_endpoint(CONTEXT);
+            draw_endpoint(context);
             return true;
         }
         // Custom depth is optional: failed uploads retain pixels for retry and use
@@ -470,7 +472,7 @@ namespace hyprimate::workspace {
                 reflected_inverse[4 + row] *= -1;
             }
         }
-        draw_sky(CONTEXT);
+        draw_sky(context);
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_TRUE);
@@ -479,10 +481,10 @@ namespace hyprimate::workspace {
         glEnable(GL_BLEND);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        if (!draw_neighbors(CONTEXT, neighbors)) {
+        if (!draw_neighbors(context, neighbors)) {
             return false;
         }
-        draw_surface(CONTEXT,
+        draw_surface(context,
             {.capture = textures.source,
                 .center = frame.source_center,
                 .rotation = frame.source_rotation,
@@ -495,7 +497,7 @@ namespace hyprimate::workspace {
                 .kind = 0,
                 .elevation = 0,
                 .opacity = 1});
-        draw_surface(CONTEXT,
+        draw_surface(context,
             {.capture = textures.destination,
                 .center = frame.destination_center,
                 .rotation = frame.destination_rotation,
@@ -510,22 +512,22 @@ namespace hyprimate::workspace {
                 .opacity = 1});
         glDepthMask(GL_FALSE);
         if (settings.overlay_mode == 1 && !textures.native_hud) {
-            draw_hud(CONTEXT, false);
+            draw_hud(context, false);
         }
-        draw_layers(CONTEXT,
+        draw_layers(context,
             {.capture = textures.source,
                 .center = frame.source_center,
                 .rotation = frame.source_rotation,
                 .envelope = static_cast<float>(frame.source_curvature),
                 .source = true});
-        draw_layers(CONTEXT,
+        draw_layers(context,
             {.capture = textures.destination,
                 .center = frame.destination_center,
                 .rotation = frame.destination_rotation,
                 .envelope = static_cast<float>(frame.destination_curvature),
                 .source = false});
         if (settings.overlay_mode == 1 && !textures.native_hud) {
-            draw_hud(CONTEXT, true);
+            draw_hud(context, true);
         }
         // This marker labels the model phase used for this raster only; it is
         // neither a capture identity nor an output presentation receipt.

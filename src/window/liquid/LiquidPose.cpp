@@ -48,12 +48,12 @@ namespace hyprimate {
             if (pose.box_pose) {
                 return {.x = base.x + (gain * flow.x), .y = base.y + (gain * flow.y)};
             }
-            const Vec2 COMPENSATION = pose.compensation;
-            const Vec2 MAPPED = map.map({
-                .x = (base.x + (gain * flow.x)) * COMPENSATION.x,
-                .y = (base.y + (gain * flow.y)) * COMPENSATION.y,
+            const Vec2 compensationValue = pose.compensation;
+            const Vec2 mapped = map.map({
+                .x = (base.x + (gain * flow.x)) * compensationValue.x,
+                .y = (base.y + (gain * flow.y)) * compensationValue.y,
             });
-            return {.x = MAPPED.x + pose.open_offset.x, .y = MAPPED.y + pose.open_offset.y};
+            return {.x = mapped.x + pose.open_offset.x, .y = mapped.y + pose.open_offset.y};
         }
 
         struct VisibleAxis {
@@ -80,8 +80,8 @@ namespace hyprimate {
     }  // namespace
 
     Vec2 liquid_edge_point(const LiquidPose &pose, double tangent, double n) {
-        const Vec2 POSITION = edge_point(pose.transition.get().frame(), tangent, n);
-        return {.x = POSITION.x + pose.open_offset.x, .y = POSITION.y + pose.open_offset.y};
+        const Vec2 position = edge_point(pose.transition.get().frame(), tangent, n);
+        return {.x = position.x + pose.open_offset.x, .y = position.y + pose.open_offset.y};
     }
 
     void refresh_liquid_pose_grid(const LiquidPose &pose, Vec2 size, LiquidPoseGrid &grid) {
@@ -90,21 +90,21 @@ namespace hyprimate {
             return;
         }
 
-        const Vec2 COMPENSATION = pose.compensation;
-        const EdgeTransition::RestMap MAP = pose.transition.get().rest_map(
-            {.x = size.x * COMPENSATION.x, .y = size.y * COMPENSATION.y});
+        const Vec2 compensationValue = pose.compensation;
+        const EdgeTransition::RestMap map = pose.transition.get().rest_map(
+            {.x = size.x * compensationValue.x, .y = size.y * compensationValue.y});
         for (int j = 0; j < LIQUID_POSE_SAMPLES; ++j) {
-            const auto ROW = std::span{grid.offsets}.subspan(
+            const auto row = std::span{grid.offsets}.subspan(
                 static_cast<std::size_t>(j) * LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES);
-            auto sample = ROW.begin();
+            auto sample = row.begin();
             for (int i = 0; i < LIQUID_POSE_SAMPLES; ++i) {
-                const double TEX_U = static_cast<double>(i) / LIQUID_RENDER_CELLS;
-                const double TEX_V = static_cast<double>(j) / LIQUID_RENDER_CELLS;
-                const Vec2 BASE{.x = (TEX_U - 0.5) * size.x, .y = (TEX_V - 0.5) * size.y};
+                const double texU = static_cast<double>(i) / LIQUID_RENDER_CELLS;
+                const double texV = static_cast<double>(j) / LIQUID_RENDER_CELLS;
+                const Vec2 base{.x = (texU - 0.5) * size.x, .y = (texV - 0.5) * size.y};
                 *sample++ = sample_offset(pose,
-                    MAP,
-                    BASE,
-                    pose.mesh.get().sample_displacement(TEX_U, TEX_V),
+                    map,
+                    base,
+                    pose.mesh.get().sample_displacement(texU, texV),
                     pose.displacement_gain);
             }
         }
@@ -117,7 +117,7 @@ namespace hyprimate {
     double fit_liquid_pose_gain(const LiquidPose &pose, Vec2 rest_size, LiquidPoseGrid *grid) {
         // Only an accepted field reaches the grid; any other outcome leaves the grid to be rebuilt
         // lazily.
-        const auto SETTLE = [grid](double gain) {
+        const auto settle = [grid](double gain) {
             if (grid) {
                 grid->invalidate();
             }
@@ -125,65 +125,65 @@ namespace hyprimate {
         };
         const EdgeTransition &transition = pose.transition.get();
         if (!transition.active() || pose.mesh.get().settled()) {
-            return SETTLE(1.0);
+            return settle(1.0);
         }
-        const Vec2 COMPENSATION = pose.compensation;
+        const Vec2 compensationValue = pose.compensation;
         if (!std::isfinite(rest_size.x) || !std::isfinite(rest_size.y) ||
-            !std::isfinite(COMPENSATION.x) || !std::isfinite(COMPENSATION.y) ||
-            rest_size.x <= 0.0 || rest_size.y <= 0.0 || COMPENSATION.x <= 0.0 ||
-            COMPENSATION.y <= 0.0) {
-            return SETTLE(0.0);
+            !std::isfinite(compensationValue.x) || !std::isfinite(compensationValue.y) ||
+            rest_size.x <= 0.0 || rest_size.y <= 0.0 || compensationValue.x <= 0.0 ||
+            compensationValue.y <= 0.0) {
+            return settle(0.0);
         }
 
         // Same composition as the renderer: the displayed sample is map(((u-0.5)*S + g*d) * c,
         // S*c).
-        const EdgeTransition::RestMap MAP = transition.rest_map(
-            {.x = rest_size.x * COMPENSATION.x, .y = rest_size.y * COMPENSATION.y});
-        constexpr int K_SIDE = LIQUID_POSE_SAMPLES;
-        constexpr int K_VERTICES = K_SIDE * K_SIDE;
-        std::array<Vec2, K_VERTICES> base{};
-        std::array<Vec2, K_VERTICES> flow{};
-        std::array<Vec2, K_VERTICES> map_only{};
-        std::array<Vec2, K_VERTICES> moved{};
-        const PoseView BASE_GRID{base.data()};
-        const PoseView FLOW_GRID{flow.data()};
-        const PoseView MAP_ONLY_GRID{map_only.data()};
-        const ConstPoseView BASE_VALUES{base.data()};
-        const ConstPoseView FLOW_VALUES{flow.data()};
-        for (int j = 0; j < K_SIDE; ++j) {
-            for (int i = 0; i < K_SIDE; ++i) {
-                const double TEX_U = static_cast<double>(i) / LIQUID_RENDER_CELLS;
-                const double TEX_V = static_cast<double>(j) / LIQUID_RENDER_CELLS;
-                BASE_GRID[i, j] = {
-                    .x = (TEX_U - 0.5) * rest_size.x,
-                    .y = (TEX_V - 0.5) * rest_size.y,
+        const EdgeTransition::RestMap map = transition.rest_map(
+            {.x = rest_size.x * compensationValue.x, .y = rest_size.y * compensationValue.y});
+        constexpr int kSide = LIQUID_POSE_SAMPLES;
+        constexpr int kVertices = kSide * kSide;
+        std::array<Vec2, kVertices> base{};
+        std::array<Vec2, kVertices> flow{};
+        std::array<Vec2, kVertices> map_only{};
+        std::array<Vec2, kVertices> moved{};
+        const PoseView baseGrid{base.data()};
+        const PoseView flowGrid{flow.data()};
+        const PoseView mapOnlyGrid{map_only.data()};
+        const ConstPoseView baseValues{base.data()};
+        const ConstPoseView flowValues{flow.data()};
+        for (int j = 0; j < kSide; ++j) {
+            for (int i = 0; i < kSide; ++i) {
+                const double texU = static_cast<double>(i) / LIQUID_RENDER_CELLS;
+                const double texV = static_cast<double>(j) / LIQUID_RENDER_CELLS;
+                baseGrid[i, j] = {
+                    .x = (texU - 0.5) * rest_size.x,
+                    .y = (texV - 0.5) * rest_size.y,
                 };
-                FLOW_GRID[i, j] = pose.mesh.get().sample_displacement(TEX_U, TEX_V);
-                MAP_ONLY_GRID[i, j] =
-                    sample_offset(pose, MAP, BASE_VALUES[i, j], FLOW_VALUES[i, j], 0.0);
+                flowGrid[i, j] = pose.mesh.get().sample_displacement(texU, texV);
+                mapOnlyGrid[i, j] =
+                    sample_offset(pose, map, baseValues[i, j], flowValues[i, j], 0.0);
             }
         }
 
         // Every triangle keeps MIN_AREA_FRACTION of its gain-0 area.
-        const auto KEEPS_AREA = [&](const std::array<Vec2, K_VERTICES> &field) {
-            for (int j = 0; j + 1 < K_SIDE; ++j) {
-                for (int i = 0; i + 1 < K_SIDE; ++i) {
-                    const int P00 = (j * K_SIDE) + i;
-                    const int P10 = P00 + 1;
-                    const int P01 = P00 + K_SIDE;
-                    const int P11 = P01 + 1;
-                    const std::array TRIS{std::array{P00, P10, P01}, std::array{P10, P11, P01}};
-                    for (const auto &tri_indices : TRIS) {
-                        const double BEFORE = triangle_area(map_only[std::get<0>(tri_indices)],
+        const auto keepsArea = [&](const std::array<Vec2, kVertices> &field) {
+            for (int j = 0; j + 1 < kSide; ++j) {
+                for (int i = 0; i + 1 < kSide; ++i) {
+                    const int p00 = (j * kSide) + i;
+                    const int p10 = p00 + 1;
+                    const int p01 = p00 + kSide;
+                    const int p11 = p01 + 1;
+                    const std::array tris{std::array{p00, p10, p01}, std::array{p10, p11, p01}};
+                    for (const auto &tri_indices : tris) {
+                        const double before = triangle_area(map_only[std::get<0>(tri_indices)],
                             map_only[std::get<1>(tri_indices)],
                             map_only[std::get<2>(tri_indices)]);
-                        if (!(BEFORE > 0.0)) {
+                        if (!(before > 0.0)) {
                             continue;  // degenerate at rest: nothing to keep
                         }
-                        const double AFTER = triangle_area(field[std::get<0>(tri_indices)],
+                        const double after = triangle_area(field[std::get<0>(tri_indices)],
                             field[std::get<1>(tri_indices)],
                             field[std::get<2>(tri_indices)]);
-                        if (!(AFTER >= MIN_AREA_FRACTION * BEFORE)) {
+                        if (!(after >= MIN_AREA_FRACTION * before)) {
                             return false;
                         }
                     }
@@ -192,8 +192,8 @@ namespace hyprimate {
             return true;
         };
         // The grid's offsets are exactly this field at `gain`.
-        const auto PUBLISH = [grid, &rest_size](
-                                 const std::array<Vec2, K_VERTICES> &field, double gain) {
+        const auto publish = [grid, &rest_size](
+                                 const std::array<Vec2, kVertices> &field, double gain) {
             if (grid) {
                 grid->offsets = field;
                 grid->size = rest_size;
@@ -202,17 +202,17 @@ namespace hyprimate {
             return gain;
         };
         for (int halving = 0; halving <= GAIN_HALVINGS; ++halving) {
-            const double GAIN = std::ldexp(1.0, -halving);
+            const double gainValue = std::ldexp(1.0, -halving);
             const auto *base_sample = base.data();
             const auto *flow_sample = flow.data();
             for (auto &sample : moved) {
-                sample = sample_offset(pose, MAP, *base_sample++, *flow_sample++, GAIN);
+                sample = sample_offset(pose, map, *base_sample++, *flow_sample++, gainValue);
             }
-            if (KEEPS_AREA(moved)) {
-                return PUBLISH(moved, GAIN);
+            if (keepsArea(moved)) {
+                return publish(moved, gainValue);
             }
         }
-        return PUBLISH(map_only, 0.0);
+        return publish(map_only, 0.0);
     }
 
     void advance_liquid_pose(LiquidMesh &mesh,
@@ -225,11 +225,11 @@ namespace hyprimate {
         grid.invalidate();
         transition.advance(elapsed);
         // Drained every frame so travel never accumulates while drive is 0.
-        const Vec2 TRAVEL = transition.take_travel();
-        const double SHARE = std::isfinite(drive.value) ? std::clamp(drive.value, 0.0, 1.0) : 0.0;
-        if (SHARE > 0.0 && (TRAVEL.x != 0.0 || TRAVEL.y != 0.0)) {
+        const Vec2 travel = transition.take_travel();
+        const double share = std::isfinite(drive.value) ? std::clamp(drive.value, 0.0, 1.0) : 0.0;
+        if (share > 0.0 && (travel.x != 0.0 || travel.y != 0.0)) {
             mesh.record_translation(
-                {.x = TRAVEL.x * SHARE, .y = TRAVEL.y * SHARE}, size, strength.value);
+                {.x = travel.x * share, .y = travel.y * share}, size, strength.value);
         }
         mesh.advance(elapsed, size);
     }
@@ -240,42 +240,42 @@ namespace hyprimate {
         }
 
         const auto &frame = pose.transition.get().frame();
-        const Vec2 INWARD = inward_normal(frame.edge);
-        const Vec2 EDGE = liquid_edge_point(pose, 0.0, 0.0);
-        const double EDGE_X = logical_box.x + (0.5 * logical_box.w) + EDGE.x;
-        const double EDGE_Y = logical_box.y + (0.5 * logical_box.h) + EDGE.y;
+        const Vec2 inwardValue = inward_normal(frame.edge);
+        const Vec2 edgeValue = liquid_edge_point(pose, 0.0, 0.0);
+        const double edgeX = logical_box.x + (0.5 * logical_box.w) + edgeValue.x;
+        const double edgeY = logical_box.y + (0.5 * logical_box.h) + edgeValue.y;
 
-        const VisibleSpan X_SPAN = visible_span({.edge = EDGE_X, .inward = INWARD.x});
-        const VisibleSpan Y_SPAN = visible_span({.edge = EDGE_Y, .inward = INWARD.y});
+        const VisibleSpan xSpan = visible_span({.edge = edgeX, .inward = inwardValue.x});
+        const VisibleSpan ySpan = visible_span({.edge = edgeY, .inward = inwardValue.y});
         return Box{
-            .x = X_SPAN.lo,
-            .y = Y_SPAN.lo,
-            .w = X_SPAN.hi - X_SPAN.lo,
-            .h = Y_SPAN.hi - Y_SPAN.lo,
+            .x = xSpan.lo,
+            .y = ySpan.lo,
+            .w = xSpan.hi - xSpan.lo,
+            .h = ySpan.hi - ySpan.lo,
         };
     }
 
     std::optional<Box> liquid_meniscus_extents(const LiquidPose &pose, const Box &logical_box) {
-        const double LOW = pose.transition.get().meniscus_low();
-        const double HIGH = pose.transition.get().meniscus_high();
-        const double PEAK = pose.transition.get().meniscus_peak();
-        if (!(PEAK > 0.0) || !(HIGH > LOW)) {
+        const double low = pose.transition.get().meniscus_low();
+        const double high = pose.transition.get().meniscus_high();
+        const double peak = pose.transition.get().meniscus_peak();
+        if (!(peak > 0.0) || !(high > low)) {
             return std::nullopt;
         }
 
-        const double CENTRE_X = logical_box.x + (0.5 * logical_box.w);
-        const double CENTRE_Y = logical_box.y + (0.5 * logical_box.h);
+        const double centreX = logical_box.x + (0.5 * logical_box.w);
+        const double centreY = logical_box.y + (0.5 * logical_box.h);
         double min_x = std::numeric_limits<double>::max();
         double min_y = std::numeric_limits<double>::max();
         double max_x = std::numeric_limits<double>::lowest();
         double max_y = std::numeric_limits<double>::lowest();
-        for (const double TANGENT : {LOW, HIGH}) {
-            for (const double NORMAL : {-LIQUID_BEHIND_EDGE, PEAK}) {
-                const Vec2 POSITION = liquid_edge_point(pose, TANGENT, NORMAL);
-                min_x = std::min(min_x, CENTRE_X + POSITION.x);
-                min_y = std::min(min_y, CENTRE_Y + POSITION.y);
-                max_x = std::max(max_x, CENTRE_X + POSITION.x);
-                max_y = std::max(max_y, CENTRE_Y + POSITION.y);
+        for (const double tangent : {low, high}) {
+            for (const double normal : {-LIQUID_BEHIND_EDGE, peak}) {
+                const Vec2 position = liquid_edge_point(pose, tangent, normal);
+                min_x = std::min(min_x, centreX + position.x);
+                min_y = std::min(min_y, centreY + position.y);
+                max_x = std::max(max_x, centreX + position.x);
+                max_y = std::max(max_y, centreY + position.y);
             }
         }
         return Box{.x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y};
@@ -292,11 +292,11 @@ namespace hyprimate {
         LiquidPoseGrid &grid,
         const LiquidMeshGeometry &geometry,
         Box *surface) {
-        const Vec2 SIZE{.x = logical_box.w, .y = logical_box.h};
-        refresh_liquid_pose_grid(pose, SIZE, grid);
+        const Vec2 size{.x = logical_box.w, .y = logical_box.h};
+        refresh_liquid_pose_grid(pose, size, grid);
 
-        const double CENTRE_X = logical_box.x + (0.5 * logical_box.w);
-        const double CENTRE_Y = logical_box.y + (0.5 * logical_box.h);
+        const double centreX = logical_box.x + (0.5 * logical_box.w);
+        const double centreY = logical_box.y + (0.5 * logical_box.h);
 
         // Only displayed samples and the meniscus contribute; the undeformed box is not part of the
         // canvas.
@@ -304,11 +304,11 @@ namespace hyprimate {
         double min_y = std::numeric_limits<double>::max();
         double max_x = std::numeric_limits<double>::lowest();
         double max_y = std::numeric_limits<double>::lowest();
-        for (const Vec2 OFFSET : grid.offsets) {
-            min_x = std::min(min_x, CENTRE_X + OFFSET.x);
-            min_y = std::min(min_y, CENTRE_Y + OFFSET.y);
-            max_x = std::max(max_x, CENTRE_X + OFFSET.x);
-            max_y = std::max(max_y, CENTRE_Y + OFFSET.y);
+        for (const Vec2 offset : grid.offsets) {
+            min_x = std::min(min_x, centreX + offset.x);
+            min_y = std::min(min_y, centreY + offset.y);
+            max_x = std::max(max_x, centreX + offset.x);
+            max_y = std::max(max_y, centreY + offset.y);
         }
 
         if (surface) {
@@ -327,11 +327,11 @@ namespace hyprimate {
             if (empty_box(extents)) {
                 // Nothing visible yet: a 1 px sliver on the screen side of the edge keeps the
                 // damage path valid.
-                const Vec2 INWARD = inward_normal(pose.transition.get().frame().edge);
-                const Vec2 EDGE = liquid_edge_point(pose, 0.0, 0.0);
+                const Vec2 inward = inward_normal(pose.transition.get().frame().edge);
+                const Vec2 edgeValue = liquid_edge_point(pose, 0.0, 0.0);
                 extents = Box{
-                    .x = CENTRE_X + EDGE.x + INWARD.x,
-                    .y = CENTRE_Y + EDGE.y + INWARD.y,
+                    .x = centreX + edgeValue.x + inward.x,
+                    .y = centreY + edgeValue.y + inward.y,
                     .w = 1.0,
                     .h = 1.0,
                 };
@@ -355,13 +355,13 @@ namespace hyprimate {
     }  // namespace
 
     Box intersect_boxes(const Box &first, const Box &second) noexcept {
-        const double MIN_X = std::max(first.x, second.x);
-        const double MIN_Y = std::max(first.y, second.y);
+        const double minX = std::max(first.x, second.x);
+        const double minY = std::max(first.y, second.y);
         return normalise_empty(Box{
-            .x = MIN_X,
-            .y = MIN_Y,
-            .w = std::min(first.x + first.w, second.x + second.w) - MIN_X,
-            .h = std::min(first.y + first.h, second.y + second.h) - MIN_Y,
+            .x = minX,
+            .y = minY,
+            .w = std::min(first.x + first.w, second.x + second.w) - minX,
+            .h = std::min(first.y + first.h, second.y + second.h) - minY,
         });
     }
 

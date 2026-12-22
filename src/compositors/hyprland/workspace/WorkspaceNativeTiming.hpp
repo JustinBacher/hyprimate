@@ -27,18 +27,18 @@ namespace hyprimate::workspace {
         bool update() {
             static const auto ENABLED = CConfigValue<Config::INTEGER>("animations:enabled");
             const auto &tree = Config::animationTree();
-            const auto NODE = tree ? tree->getAnimationPropertyConfig("workspacesIn") : nullptr;
+            const auto node = tree ? tree->getAnimationPropertyConfig("workspacesIn") : nullptr;
             // Capture curve identity too: hl.curve can replace a curve under the same name.
-            const auto VALUES = NODE ? NODE->pValues.lock() : nullptr;
-            const std::string &name = VALUES ? VALUES->internalBezier : curve;
-            constexpr std::string_view PREFIX = "spring:";
-            const bool IS_SPRING = name.starts_with(PREFIX);
-            const auto SPRING = IS_SPRING && Animation::mgr()
-                                    ? Animation::mgr()->getSpring(name.substr(PREFIX.size()))
+            const auto values = node ? node->pValues.lock() : nullptr;
+            const std::string &name = values ? values->internalBezier : curve;
+            constexpr std::string_view prefix = "spring:";
+            const bool isSpring = name.starts_with(prefix);
+            const auto SPRING = isSpring && Animation::mgr()
+                                    ? Animation::mgr()->getSpring(name.substr(prefix.size()))
                                     : nullptr;
             const auto BEZIER =
-                !IS_SPRING && Animation::mgr() ? Animation::mgr()->getBezier(name) : nullptr;
-            const bool REPLACED = spring != SPRING || bezier != BEZIER;
+                !isSpring && Animation::mgr() ? Animation::mgr()->getBezier(name) : nullptr;
+            const bool replaced = spring != SPRING || bezier != BEZIER;
             if (spring != SPRING) {
                 spring_duration = SPRING ? spring_travel_seconds(*SPRING) : 0;
                 response = SPRING ? spring_curve(*SPRING, spring_duration) : Transition::Curve{};
@@ -46,13 +46,13 @@ namespace hyprimate::workspace {
             spring = SPRING;
             bezier = BEZIER;
             double seconds = 0;
-            if (*ENABLED != 0 && VALUES && VALUES->internalEnabled > 0) {
-                seconds = SPRING ? spring_duration : VALUES->internalSpeed * .1;
+            if (*ENABLED != 0 && values && values->internalEnabled > 0) {
+                seconds = SPRING ? spring_duration : values->internalSpeed * .1;
             }
-            const bool CHANGED = duration != seconds || curve != name || REPLACED;
+            const bool changed = duration != seconds || curve != name || replaced;
             duration = seconds;
             curve = name;
-            return CHANGED;
+            return changed;
         }
     };
 }  // namespace hyprimate::workspace

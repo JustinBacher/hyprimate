@@ -47,46 +47,46 @@ namespace {
 
 namespace planet_scene_layout_tests {
     void layouts_are_deterministic_and_locked() {
-        const auto FIRST = numbered(11, 1, 0);
-        const auto LAST = numbered(99, 1000000, 2);
+        const auto first = numbered(11, 1, 0);
+        const auto last = numbered(99, 1000000, 2);
         SceneOptions options;
-        CHECK(close(make_journey(FIRST, LAST, options).source_center, {}));
-        CHECK(close(make_journey(FIRST, LAST, options).destination_center, {4, 0, 0}));
+        CHECK(close(make_journey(first, last, options).source_center, {}));
+        CHECK(close(make_journey(first, last, options).destination_center, {4, 0, 0}));
         options.planet_layout = Layout::SolarSystem;
-        const auto SOLAR = layout_position(FIRST, options);
-        auto changed_rank = FIRST;
+        const auto solar = layout_position(first, options);
+        auto changed_rank = first;
         changed_rank.logical_order = 100;
-        CHECK(close(SOLAR, layout_position(changed_rank, options)));
-        CHECK(close(SOLAR, make_journey(FIRST, LAST, options).source_center));
-        CHECK(close(SOLAR, make_journey(LAST, FIRST, options).destination_center));
+        CHECK(close(solar, layout_position(changed_rank, options)));
+        CHECK(close(solar, make_journey(first, last, options).source_center));
+        CHECK(close(solar, make_journey(last, first, options).destination_center));
         options.planet_layout = Layout::Focused;
-        const auto JOURNEY = make_journey(FIRST, LAST, options);
-        CHECK(close(JOURNEY.source_center, {}));
-        CHECK(close(JOURNEY.destination_center, {4, 0, 0}));
-        CHECK(close(make_journey(LAST, FIRST, options).destination_center, {-4, 0, 0}));
-        CHECK(close(make_journey(FIRST, FIRST, options).source_center,
-            make_journey(FIRST, FIRST, options).destination_center));
-        for (double const PROGRESS : {0., .1, .5, .9, 1.}) {
-            const auto FRAME = evaluate(JOURNEY, PROGRESS, 16. / 9);
-            CHECK(close(Vec3{FRAME.source_center.x + FRAME.world_origin.x,
-                            FRAME.source_center.y + FRAME.world_origin.y,
-                            FRAME.source_center.z + FRAME.world_origin.z},
-                JOURNEY.source_center));
-            CHECK(close(Vec3{FRAME.destination_center.x + FRAME.world_origin.x,
-                            FRAME.destination_center.y + FRAME.world_origin.y,
-                            FRAME.destination_center.z + FRAME.world_origin.z},
-                JOURNEY.destination_center));
+        const auto journey = make_journey(first, last, options);
+        CHECK(close(journey.source_center, {}));
+        CHECK(close(journey.destination_center, {4, 0, 0}));
+        CHECK(close(make_journey(last, first, options).destination_center, {-4, 0, 0}));
+        CHECK(close(make_journey(first, first, options).source_center,
+            make_journey(first, first, options).destination_center));
+        for (double const progress : {0., .1, .5, .9, 1.}) {
+            const auto frame = evaluate(journey, progress, 16. / 9);
+            CHECK(close(Vec3{frame.source_center.x + frame.world_origin.x,
+                            frame.source_center.y + frame.world_origin.y,
+                            frame.source_center.z + frame.world_origin.z},
+                journey.source_center));
+            CHECK(close(Vec3{frame.destination_center.x + frame.world_origin.x,
+                            frame.destination_center.y + frame.world_origin.y,
+                            frame.destination_center.z + frame.world_origin.z},
+                journey.destination_center));
         }
-        for (auto const LAYOUT :
+        for (auto const layout :
             {Layout::Focused, Layout::Monitor, Layout::All, Layout::SolarSystem}) {
-            options.planet_layout = LAYOUT;
-            const JourneyEndpoint NAMED{.identity = std::numeric_limits<std::int64_t>::min(),
+            options.planet_layout = layout;
+            const JourneyEndpoint named{.identity = std::numeric_limits<std::int64_t>::min(),
                 .numbered = {},
                 .special = false,
                 .logical_order = 0};
-            const auto CENTER = layout_position(NAMED, options);
-            CHECK(std::isfinite(CENTER.x) && std::isfinite(CENTER.y) && std::isfinite(CENTER.z));
-            CHECK(close(CENTER, layout_position(NAMED, options)));
+            const auto center = layout_position(named, options);
+            CHECK(std::isfinite(center.x) && std::isfinite(center.y) && std::isfinite(center.z));
+            CHECK(close(center, layout_position(named, options)));
         }
     }
 
@@ -127,19 +127,19 @@ namespace planet_scene_layout_tests {
         for (const auto LAYOUT : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
             SceneOptions options;
             options.planet_layout = LAYOUT;
-            const auto JOURNEY = make_journey(from, to, options);
-            CHECK(close(JOURNEY.source_center, layout_position(from, options)));
-            CHECK(close(JOURNEY.destination_center, layout_position(to, options)));
+            const auto journey = make_journey(from, to, options);
+            CHECK(close(journey.source_center, layout_position(from, options)));
+            CHECK(close(journey.destination_center, layout_position(to, options)));
             auto recreated = from;
             recreated.identity = 999;
             recreated.logical_order = 999;
-            CHECK(close(layout_position(recreated, options), JOURNEY.source_center));
+            CHECK(close(layout_position(recreated, options), journey.source_center));
             uninvolved.monitor_x = -4000;
-            CHECK(close(layout_position(from, options), JOURNEY.source_center));
+            CHECK(close(layout_position(from, options), journey.source_center));
             auto moved = from;
             moved.owner = 20;
             moved.monitor_x = 1920;
-            CHECK(!close(layout_position(moved, options), JOURNEY.source_center));
+            CHECK(!close(layout_position(moved, options), journey.source_center));
         }
         SceneOptions all;
         all.planet_layout = Layout::All;
@@ -150,7 +150,7 @@ namespace planet_scene_layout_tests {
         same_slot.monitor_y = -720;
         CHECK(layout_position(same_slot, all).y > layout_position(from, all).y);
         CHECK(std::abs(layout_position(to, all).z) <= 2);
-        const hyprimate::workspace::TurnComposition<int> COMPOSITION{.identity = 1,
+        const hyprimate::workspace::TurnComposition<int> composition{.identity = 1,
             .workspace = 1,
             .numbered = std::nullopt,
             .owner = 10,
@@ -158,25 +158,25 @@ namespace planet_scene_layout_tests {
             .monitor_y = -1080,
             .monitor_width = 1920,
             .monitor_height = 1080};
-        CHECK(COMPOSITION.endpoint().owner == 10);
-        CHECK(COMPOSITION.endpoint().monitor_y == -1080);
-        CHECK(COMPOSITION.endpoint().monitor_width == 1920);
+        CHECK(composition.endpoint().owner == 10);
+        CHECK(composition.endpoint().monitor_y == -1080);
+        CHECK(composition.endpoint().monitor_width == 1920);
     }
 
     void projected_topology_preserves_native_handoff() {
-        for (const auto LAYOUT : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
-            for (const double ASPECT : {.6, 1., 16. / 9, 2.4}) {
+        for (const auto layout : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
+            for (const double aspect : {.6, 1., 16. / 9, 2.4}) {
                 SceneOptions options;
-                options.planet_layout = LAYOUT;
+                options.planet_layout = layout;
                 auto from = numbered(1, 1, 0);
                 auto to = numbered(3, 3, 1);
                 from.owner = to.owner = 10;
                 from.monitor_width = to.monitor_width = 1920;
                 from.monitor_height = to.monitor_height = 1080;
                 std::array<JourneyEndpoint, 5> inventory{};
-                constexpr std::array<std::uint32_t, 5> NUMBERS{2, 4, 5, 6, 7};
+                constexpr std::array<std::uint32_t, 5> numbers{2, 4, 5, 6, 7};
                 for (std::size_t index = 0; index < inventory.size(); ++index) {
-                    inventory[index] = numbered(NUMBERS[index], NUMBERS[index], 0);
+                    inventory[index] = numbered(numbers[index], numbers[index], 0);
                     inventory[index].owner = index % 2 == 0 ? 10 : 20;
                     inventory[index].monitor_x = index % 2 == 0 ? 0 : 1920;
                     inventory[index].monitor_width = index % 2 == 0 ? 1920 : 1280;
@@ -184,31 +184,31 @@ namespace planet_scene_layout_tests {
                 }
                 inventory.back().numbered.reset();
                 inventory.back().placement = 65;
-                const auto JOURNEY = make_journey(from, to, options, ASPECT);
-                const auto RELATIVE = [](Vec3 position, const Frame &frame) {
+                const auto journey = make_journey(from, to, options, aspect);
+                const auto relative = [](Vec3 position, const Frame &frame) {
                     return Vec3{position.x - frame.world_origin.x,
                         position.y - frame.world_origin.y,
                         position.z - frame.world_origin.z};
                 };
                 for (const double PROGRESS : {0., .08, .92, 1.}) {
-                    const auto FRAME = evaluate(JOURNEY, PROGRESS, ASPECT);
-                    const auto NATIVE =
+                    const auto FRAME = evaluate(journey, PROGRESS, aspect);
+                    const auto native =
                         PROGRESS < .5 ? FRAME.source_center : FRAME.destination_center;
-                    CHECK(!neighbor_visible(FRAME, {NATIVE.x, NATIVE.y, NATIVE.z + 1.5}, .75));
-                    CHECK(neighbor_visible(FRAME, {NATIVE.x, NATIVE.y, NATIVE.z - 3}, .75));
+                    CHECK(!neighbor_visible(FRAME, {native.x, native.y, native.z + 1.5}, .75));
+                    CHECK(neighbor_visible(FRAME, {native.x, native.y, native.z - 3}, .75));
                     for (const auto &endpoint : inventory) {
-                        const auto ANCHOR = layout_position(endpoint, options, ASPECT);
+                        const auto anchor = layout_position(endpoint, options, aspect);
                         CHECK(close(
-                            ANCHOR, layout_position(endpoint, options, ASPECT == .6 ? 2.4 : .6)));
-                        const auto CENTER = RELATIVE(ANCHOR, FRAME);
+                            anchor, layout_position(endpoint, options, aspect == .6 ? 2.4 : .6)));
+                        const auto CENTER = relative(anchor, FRAME);
                         if (!neighbor_visible(FRAME, CENTER, .75)) {
                             continue;
                         }
                         const auto CLIP =
                             transform(FRAME.view_projection, {CENTER.x, CENTER.y, CENTER.z, 1});
-                        const auto NATIVE_CLIP =
-                            transform(FRAME.view_projection, {NATIVE.x, NATIVE.y, NATIVE.z, 1});
-                        CHECK(CLIP[3] >= NATIVE_CLIP[3] || CLIP[3] <= 0 ||
+                        const auto nativeClip =
+                            transform(FRAME.view_projection, {native.x, native.y, native.z, 1});
+                        CHECK(CLIP[3] >= nativeClip[3] || CLIP[3] <= 0 ||
                               std::abs(CLIP[0]) > CLIP[3] || std::abs(CLIP[1]) > CLIP[3]);
                     }
                 }
@@ -217,9 +217,9 @@ namespace planet_scene_layout_tests {
                     bool visible = false;
                     for (int sample = 32; sample <= 68; ++sample) {
                         const double PROGRESS = sample / 100.;
-                        const auto FRAME = evaluate(JOURNEY, PROGRESS, ASPECT);
+                        const auto FRAME = evaluate(journey, PROGRESS, aspect);
                         const auto CENTER =
-                            RELATIVE(layout_position(endpoint, options, ASPECT), FRAME);
+                            relative(layout_position(endpoint, options, aspect), FRAME);
                         const auto CLIP =
                             transform(FRAME.view_projection, {CENTER.x, CENTER.y, CENTER.z, 1});
                         visible = visible || (CLIP[3] > 0 && std::abs(CLIP[0]) < CLIP[3] &&
@@ -233,54 +233,54 @@ namespace planet_scene_layout_tests {
     }
 
     void origin_and_named_handoffs_have_no_foreground_inventory() {
-        constexpr std::array<std::uint64_t, 7> SLOTS{0, 2, 4, 6, 65, 127, 255};
-        constexpr std::array<Vec3, 7> SAMPLES{Vec3{},
+        constexpr std::array<std::uint64_t, 7> slots{0, 2, 4, 6, 65, 127, 255};
+        constexpr std::array<Vec3, 7> samples{Vec3{},
             Vec3{.x = 1},
             Vec3{.x = -1},
             Vec3{.y = 1},
             Vec3{.y = -1},
             Vec3{.z = 1},
             Vec3{.z = -1}};
-        const auto ENDPOINT = [](std::uint64_t slot) {
+        const auto endpoint = [](std::uint64_t slot) {
             return JourneyEndpoint{.identity = static_cast<std::int64_t>(slot + 1),
                 .placement = slot,
                 .owner = 1,
                 .monitor_width = 1920,
                 .monitor_height = 1080};
         };
-        constexpr double ASPECT = 16. / 9;
-        constexpr double RADIUS = .75;
-        for (const auto LAYOUT : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
+        constexpr double aspect = 16. / 9;
+        constexpr double radiusValue = .75;
+        for (const auto layout : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
             SceneOptions options;
-            options.planet_layout = LAYOUT;
-            for (const auto SOURCE : {0ULL, 65ULL, 255ULL}) {
-                const auto JOURNEY = make_journey(ENDPOINT(SOURCE), ENDPOINT(4), options, ASPECT);
-                for (const double PROGRESS : {0., 1.}) {
-                    const auto FRAME = evaluate(JOURNEY, PROGRESS, ASPECT);
-                    const auto NATIVE =
-                        PROGRESS == 0 ? FRAME.source_center : FRAME.destination_center;
-                    const auto DESKTOP = transform(
-                        FRAME.view_projection, {NATIVE.x, NATIVE.y, NATIVE.z + FRAME.radius, 1});
-                    for (const auto SLOT : SLOTS) {
-                        if (SLOT == SOURCE || SLOT == 4) {
+            options.planet_layout = layout;
+            for (const auto source : {0ULL, 65ULL, 255ULL}) {
+                const auto journey = make_journey(endpoint(source), endpoint(4), options, aspect);
+                for (const double progress : {0., 1.}) {
+                    const auto frame = evaluate(journey, progress, aspect);
+                    const auto native =
+                        progress == 0 ? frame.source_center : frame.destination_center;
+                    const auto desktop = transform(
+                        frame.view_projection, {native.x, native.y, native.z + frame.radius, 1});
+                    for (const auto slotValue : slots) {
+                        if (slotValue == source || slotValue == 4) {
                             continue;
                         }
-                        const auto WORLD = layout_position(ENDPOINT(SLOT), options, ASPECT);
-                        const Vec3 CENTER{WORLD.x - FRAME.world_origin.x,
-                            WORLD.y - FRAME.world_origin.y,
-                            WORLD.z - FRAME.world_origin.z};
-                        if (!neighbor_visible(FRAME, CENTER, RADIUS)) {
+                        const auto world = layout_position(endpoint(slotValue), options, aspect);
+                        const Vec3 center{world.x - frame.world_origin.x,
+                            world.y - frame.world_origin.y,
+                            world.z - frame.world_origin.z};
+                        if (!neighbor_visible(frame, center, radiusValue)) {
                             continue;
                         }
-                        for (const auto SAMPLE : SAMPLES) {
-                            const auto CLIP = transform(FRAME.view_projection,
-                                {CENTER.x + (SAMPLE.x * RADIUS * ASPECT),
-                                    CENTER.y + (SAMPLE.y * RADIUS),
-                                    CENTER.z + (SAMPLE.z * RADIUS),
+                        for (const auto sample : samples) {
+                            const auto clip = transform(frame.view_projection,
+                                {center.x + (sample.x * radiusValue * aspect),
+                                    center.y + (sample.y * radiusValue),
+                                    center.z + (sample.z * radiusValue),
                                     1});
-                            const bool ONSCREEN = CLIP[3] > 0 && std::abs(CLIP[0]) < CLIP[3] &&
-                                                  std::abs(CLIP[1]) < CLIP[3];
-                            CHECK(!ONSCREEN || CLIP[2] / CLIP[3] >= DESKTOP[2] / DESKTOP[3]);
+                            const bool onscreen = clip[3] > 0 && std::abs(clip[0]) < clip[3] &&
+                                                  std::abs(clip[1]) < clip[3];
+                            CHECK(!onscreen || clip[2] / clip[3] >= desktop[2] / desktop[3]);
                         }
                     }
                 }
@@ -305,18 +305,18 @@ namespace planet_scene_layout_tests {
                           0}) >= 2.4 - 1e-5);
             }
         }
-        const std::array<std::uint32_t, 6> EXTREMES{
+        const std::array<std::uint32_t, 6> extremes{
             0, 1, 2, UINT32_MAX - 2, UINT32_MAX - 1, UINT32_MAX};
-        for (std::size_t index = 0; index < EXTREMES.size(); ++index) {
-            const auto FIRST = layout_position(
-                numbered(INT64_MIN + static_cast<std::int64_t>(index), EXTREMES[index], 0),
+        for (std::size_t index = 0; index < extremes.size(); ++index) {
+            const auto first = layout_position(
+                numbered(INT64_MIN + static_cast<std::int64_t>(index), extremes[index], 0),
                 options);
             for (std::size_t previous = 0; previous < index; ++previous) {
-                const auto SECOND = layout_position(
+                const auto second = layout_position(
                     numbered(
-                        INT64_MIN + static_cast<std::int64_t>(previous), EXTREMES[previous], 0),
+                        INT64_MIN + static_cast<std::int64_t>(previous), extremes[previous], 0),
                     options);
-                CHECK(length({FIRST.x - SECOND.x, FIRST.y - SECOND.y, 0}) >= 2.4 - 1e-4);
+                CHECK(length({first.x - second.x, first.y - second.y, 0}) >= 2.4 - 1e-4);
             }
         }
     }
@@ -324,33 +324,33 @@ namespace planet_scene_layout_tests {
     void solar_paths_preserve_gaps_and_reveal_real_intermediates() {
         SceneOptions options;
         options.planet_layout = Layout::SolarSystem;
-        const auto FIRST = numbered(1, 1, 0);
-        const auto FIFTH = numbered(5, 5, 2);
-        for (double const ASPECT : {.6, 1., 16. / 9, 2.4}) {
-            const auto JOURNEY = make_journey(FIRST, FIFTH, options, ASPECT);
-            CHECK(close(JOURNEY.destination_center, layout_position(FIFTH, options, ASPECT)));
-            auto changed_rank = FIFTH;
+        const auto first = numbered(1, 1, 0);
+        const auto fifth = numbered(5, 5, 2);
+        for (double const aspect : {.6, 1., 16. / 9, 2.4}) {
+            const auto journey = make_journey(first, fifth, options, aspect);
+            CHECK(close(journey.destination_center, layout_position(fifth, options, aspect)));
+            auto changed_rank = fifth;
             changed_rank.logical_order = 900;
             CHECK(
-                close(layout_position(changed_rank, options, ASPECT), JOURNEY.destination_center));
-            const auto REVERSE = make_journey(FIFTH, FIRST, options, ASPECT);
-            CHECK(close(REVERSE.source_center, JOURNEY.destination_center));
-            CHECK(close(REVERSE.destination_center, JOURNEY.source_center));
-            const auto MID = evaluate(JOURNEY, .5, ASPECT);
-            CHECK(std::hypot(MID.camera_position.x, MID.camera_position.y) > 1);
-            CHECK(std::abs(JOURNEY.destination_center.z - JOURNEY.source_center.z) > .01);
-            CHECK(std::abs(JOURNEY.destination_center.y - JOURNEY.source_center.y) > 1);
+                close(layout_position(changed_rank, options, aspect), journey.destination_center));
+            const auto reverse = make_journey(fifth, first, options, aspect);
+            CHECK(close(reverse.source_center, journey.destination_center));
+            CHECK(close(reverse.destination_center, journey.source_center));
+            const auto mid = evaluate(journey, .5, aspect);
+            CHECK(std::hypot(mid.camera_position.x, mid.camera_position.y) > 1);
+            CHECK(std::abs(journey.destination_center.z - journey.source_center.z) > .01);
+            CHECK(std::abs(journey.destination_center.y - journey.source_center.y) > 1);
             // Common 1 -> 3 flight reveals the actual nearby workspace 2 at a
             // readable scale. Orbital numeric intermediates are not a row.
-            const auto LOCAL = make_journey(FIRST, numbered(3, 3, 2), options, ASPECT);
-            const auto ANCHOR = layout_position(numbered(2, 2, 1), options, ASPECT);
+            const auto local = make_journey(first, numbered(3, 3, 2), options, aspect);
+            const auto anchor = layout_position(numbered(2, 2, 1), options, aspect);
             bool visible = false;
             for (int sample = 32; sample <= 68; ++sample) {
-                const auto FRAME = evaluate(LOCAL, sample / 100., ASPECT);
+                const auto FRAME = evaluate(local, sample / 100., aspect);
                 const auto CLIP = transform(FRAME.view_projection,
-                    {ANCHOR.x - FRAME.world_origin.x,
-                        ANCHOR.y - FRAME.world_origin.y,
-                        ANCHOR.z - FRAME.world_origin.z,
+                    {anchor.x - FRAME.world_origin.x,
+                        anchor.y - FRAME.world_origin.y,
+                        anchor.z - FRAME.world_origin.z,
                         1});
                 visible = visible || (CLIP[3] > 0 && std::abs(CLIP[0]) < CLIP[3] &&
                                          std::abs(CLIP[1]) < CLIP[3] &&
@@ -358,29 +358,29 @@ namespace planet_scene_layout_tests {
                 CHECK(FRAME.camera_position.z < 40);
             }
             CHECK(visible);
-            for (double const PROGRESS : {0., 1.}) {
-                const auto FRAME = evaluate(JOURNEY, PROGRESS, ASPECT);
+            for (double const progress : {0., 1.}) {
+                const auto FRAME = evaluate(journey, progress, aspect);
                 CHECK(close(FRAME.camera_position, {0, 0, FRAME.radius + 2.414213562373095}));
-                const auto CENTER = PROGRESS == 0 ? FRAME.source_center : FRAME.destination_center;
+                const auto center = progress == 0 ? FRAME.source_center : FRAME.destination_center;
                 const auto CLIP =
-                    transform(FRAME.view_projection, {ASPECT, 1, CENTER.z + FRAME.radius, 1});
+                    transform(FRAME.view_projection, {aspect, 1, center.z + FRAME.radius, 1});
                 CHECK(close(CLIP[0] / CLIP[3], 1));
                 CHECK(close(CLIP[1] / CLIP[3], 1));
             }
-            const auto FORWARD = evaluate(JOURNEY, .43, ASPECT);
-            (void)evaluate(JOURNEY, .71, ASPECT);
-            const auto REVERSED = evaluate(JOURNEY, .43, ASPECT);
-            CHECK(FORWARD.view_projection == REVERSED.view_projection);
-            CHECK(close(FORWARD.world_origin, REVERSED.world_origin));
+            const auto forward = evaluate(journey, .43, aspect);
+            (void)evaluate(journey, .71, aspect);
+            const auto reversed = evaluate(journey, .43, aspect);
+            CHECK(forward.view_projection == reversed.view_projection);
+            CHECK(close(forward.world_origin, reversed.world_origin));
         }
-        CHECK(close(layout_position(FIFTH, options, (2560. / 1.5) / (1440. / 1.5)),
-            layout_position(FIFTH, options, 2560. / 1440.)));
-        const auto WIDE = layout_position(FIFTH, options, 2);
-        CHECK(close(WIDE, layout_position(FIFTH, options, 1)));
+        CHECK(close(layout_position(fifth, options, (2560. / 1.5) / (1440. / 1.5)),
+            layout_position(fifth, options, 2560. / 1440.)));
+        const auto wide = layout_position(fifth, options, 2);
+        CHECK(close(wide, layout_position(fifth, options, 1)));
         options.solar_vertical_spread = 0;
-        const auto BASE = layout_position(FIFTH, options);
+        const auto base = layout_position(fifth, options);
         options.solar_vertical_spread = 1;
-        CHECK(close(layout_position(FIFTH, options).y, BASE.y * 2));
+        CHECK(close(layout_position(fifth, options).y, base.y * 2));
     }
 
     void named_solar_cells_are_local_stable_and_disjoint() {
@@ -388,8 +388,8 @@ namespace planet_scene_layout_tests {
         options.planet_layout = Layout::SolarSystem;
         options.planet_separation = .1;
         std::array<Vec3, 128> centers{};
-        for (double const SPREAD : {0., .65, 4.}) {
-            options.solar_vertical_spread = SPREAD;
+        for (double const spread : {0., .65, 4.}) {
+            options.solar_vertical_spread = spread;
             for (std::size_t index = 0; index < centers.size(); ++index) {
                 JourneyEndpoint endpoint{.identity = INT64_MIN + static_cast<std::int64_t>(index),
                     .numbered = {},
@@ -406,27 +406,27 @@ namespace planet_scene_layout_tests {
                               centers[index].y - centers[previous].y,
                               centers[index].z - centers[previous].z}) >= 2.4 - 1e-5);
                 }
-                const auto ZERO = layout_position(numbered(0, 0, 0), options, 1.8);
-                CHECK(length({centers[index].x - ZERO.x,
-                          centers[index].y - ZERO.y,
-                          centers[index].z - ZERO.z}) >= 2.4 - 1e-5);
+                const auto zero = layout_position(numbered(0, 0, 0), options, 1.8);
+                CHECK(length({centers[index].x - zero.x,
+                          centers[index].y - zero.y,
+                          centers[index].z - zero.z}) >= 2.4 - 1e-5);
             }
         }
-        const JourneyEndpoint NAMED{.identity = 20, .placement = 17};
+        const JourneyEndpoint named{.identity = 20, .placement = 17};
         options.solar_vertical_spread = 0;
-        const auto FLAT = layout_position(NAMED, options);
+        const auto flat = layout_position(named, options);
         options.solar_vertical_spread = .65;
-        CHECK(std::abs(layout_position(NAMED, options).y - FLAT.y) > .1);
-        const JourneyEndpoint EXTREME_SPECIAL{
+        CHECK(std::abs(layout_position(named, options).y - flat.y) > .1);
+        const JourneyEndpoint extremeSpecial{
             .identity = INT64_MIN, .special = true, .placement = UINT64_MAX};
-        const auto EXTREME = make_journey(NAMED, EXTREME_SPECIAL, options, 1.8);
-        for (double const PROGRESS : {0., .2, .32, .5, .68, .8, 1.}) {
-            const auto FRAME = evaluate(EXTREME, PROGRESS, 1.8);
-            CHECK(std::isfinite(FRAME.world_origin.x) && std::isfinite(FRAME.world_origin.y) &&
-                  std::isfinite(FRAME.world_origin.z));
-            CHECK(FRAME.camera_position.z < 150);
-            for (auto const VALUE : FRAME.view_projection) {
-                CHECK(std::isfinite(VALUE));
+        const auto extreme = make_journey(named, extremeSpecial, options, 1.8);
+        for (double const progress : {0., .2, .32, .5, .68, .8, 1.}) {
+            const auto frame = evaluate(extreme, progress, 1.8);
+            CHECK(std::isfinite(frame.world_origin.x) && std::isfinite(frame.world_origin.y) &&
+                  std::isfinite(frame.world_origin.z));
+            CHECK(frame.camera_position.z < 150);
+            for (auto const value : frame.view_projection) {
+                CHECK(std::isfinite(value));
             }
         }
     }
@@ -434,30 +434,30 @@ namespace planet_scene_layout_tests {
     void distant_planets_keep_stable_coordinates_and_framing() {
         SceneOptions options;
         options.planet_layout = Layout::SolarSystem;
-        const auto FIRST = numbered(1, 1, 0);
-        const auto DISTANT = numbered(INT64_MAX, UINT32_MAX, 1);
-        const auto JOURNEY = make_journey(FIRST, DISTANT, options);
-        CHECK(close(JOURNEY.destination_center, layout_position(DISTANT, options)));
-        CHECK(close(JOURNEY.destination_center,
-            make_journey(numbered(9, 9, 3), DISTANT, options).destination_center));
-        for (double const ASPECT : {.5, 1., 3.}) {
+        const auto first = numbered(1, 1, 0);
+        const auto distant = numbered(INT64_MAX, UINT32_MAX, 1);
+        const auto journey = make_journey(first, distant, options);
+        CHECK(close(journey.destination_center, layout_position(distant, options)));
+        CHECK(close(journey.destination_center,
+            make_journey(numbered(9, 9, 3), distant, options).destination_center));
+        for (double const aspect : {.5, 1., 3.}) {
             for (int step = 0; step <= 20; ++step) {
-                const auto FRAME = evaluate(JOURNEY, step / 20., ASPECT);
-                CHECK(std::isfinite(FRAME.world_origin.x));
-                CHECK(std::isfinite(FRAME.world_origin.y));
-                CHECK(std::isfinite(FRAME.camera_position.z));
-                CHECK(FRAME.camera_position.z < 300);
-                CHECK(length(FRAME.camera_target) <= (.4 * options.planet_separation) + 1e-5);
-                CHECK(step / 20. > .32 || FRAME.travel_progress == 0);
-                CHECK(step / 20. < .68 || FRAME.travel_progress == 1);
-                for (const auto VALUE : FRAME.view_projection) {
-                    CHECK(std::isfinite(VALUE));
+                const auto frame = evaluate(journey, step / 20., aspect);
+                CHECK(std::isfinite(frame.world_origin.x));
+                CHECK(std::isfinite(frame.world_origin.y));
+                CHECK(std::isfinite(frame.camera_position.z));
+                CHECK(frame.camera_position.z < 300);
+                CHECK(length(frame.camera_target) <= (.4 * options.planet_separation) + 1e-5);
+                CHECK(step / 20. > .32 || frame.travel_progress == 0);
+                CHECK(step / 20. < .68 || frame.travel_progress == 1);
+                for (const auto value : frame.view_projection) {
+                    CHECK(std::isfinite(value));
                 }
                 if (step == 0 || step == 20) {
-                    const auto CENTER = step == 0 ? FRAME.source_center : FRAME.destination_center;
-                    CHECK(close(CENTER, {}));
-                    CHECK(close(FRAME.camera_position, {0, 0, FRAME.radius + 2.414213562373095}));
-                    CHECK(close(FRAME.camera_target, {}));
+                    const auto center = step == 0 ? frame.source_center : frame.destination_center;
+                    CHECK(close(center, {}));
+                    CHECK(close(frame.camera_position, {0, 0, frame.radius + 2.414213562373095}));
+                    CHECK(close(frame.camera_target, {}));
                 }
             }
         }
@@ -469,62 +469,62 @@ namespace planet_scene_layout_tests {
         hyprimate::workspace::CompositionIdentities<std::shared_ptr<int>, std::weak_ptr<int>>
             lifetimes;
         auto original = std::make_shared<int>(7);
-        const auto OLD_ID = lifetimes.get(original, {});
-        const auto NUMBERED_SLOT = placements.get(7, {}, std::nullopt);
+        const auto oldId = lifetimes.get(original, {});
+        const auto numberedSlot = placements.get(7, {}, std::nullopt);
         original.reset();
-        auto const RECREATED = std::make_shared<int>(7);
-        const auto NEW_ID = lifetimes.get(RECREATED, {});
-        CHECK(OLD_ID != NEW_ID);
-        CHECK(NUMBERED_SLOT == 14);
-        CHECK(placements.get(7, {}, std::nullopt) == NUMBERED_SLOT);
-        CHECK(CompositionPlacements{}.get(7, {}, std::nullopt) == NUMBERED_SLOT);
+        auto const recreated = std::make_shared<int>(7);
+        const auto newId = lifetimes.get(recreated, {});
+        CHECK(oldId != newId);
+        CHECK(numberedSlot == 14);
+        CHECK(placements.get(7, {}, std::nullopt) == numberedSlot);
+        CHECK(CompositionPlacements{}.get(7, {}, std::nullopt) == numberedSlot);
         SceneOptions options;
         options.planet_layout = Layout::SolarSystem;
-        auto before = numbered(OLD_ID, 7, 0);
-        before.placement = NUMBERED_SLOT;
-        auto after = numbered(NEW_ID, 7, 100);
+        auto before = numbered(oldId, 7, 0);
+        before.placement = numberedSlot;
+        auto after = numbered(newId, 7, 100);
         after.placement = placements.get(7, {}, std::nullopt);
         CHECK(close(layout_position(before, options), layout_position(after, options)));
         CHECK(before.identity != after.identity);
-        const hyprimate::workspace::TurnComposition<int> COMPOSITION{.identity = NEW_ID,
+        const hyprimate::workspace::TurnComposition<int> composition{.identity = newId,
             .workspace = 7,
             .numbered = 7,
             .special = false,
             .logical_order = 100,
-            .placement = NUMBERED_SLOT};
-        CHECK(COMPOSITION.endpoint().identity == NEW_ID);
-        CHECK(COMPOSITION.endpoint().placement == NUMBERED_SLOT);
+            .placement = numberedSlot};
+        CHECK(composition.endpoint().identity == newId);
+        CHECK(composition.endpoint().placement == numberedSlot);
 
-        const auto NAMED_SLOT = placements.get(std::nullopt, "name:dev", std::nullopt);
-        const auto SPECIAL_SLOT = placements.get(7, "7", std::string_view{"special:scratch"});
-        const auto OTHER_PAIR = placements.get(8, "8", std::string_view{"special:scratch"});
-        CHECK(NAMED_SLOT % 2 == 1 && SPECIAL_SLOT % 2 == 1);
-        CHECK(NAMED_SLOT != SPECIAL_SLOT && SPECIAL_SLOT != OTHER_PAIR);
-        CHECK(placements.get(std::nullopt, "dev", std::nullopt) == NAMED_SLOT);
-        CHECK(placements.get(7, "7", std::string_view{"scratch"}) == SPECIAL_SLOT);
-        CHECK(placements.get(std::nullopt, "dev", std::string_view{}) != NAMED_SLOT);
-        const JourneyEndpoint NAMED_BEFORE{.identity = 10,
+        const auto namedSlot = placements.get(std::nullopt, "name:dev", std::nullopt);
+        const auto specialSlot = placements.get(7, "7", std::string_view{"special:scratch"});
+        const auto otherPair = placements.get(8, "8", std::string_view{"special:scratch"});
+        CHECK(namedSlot % 2 == 1 && specialSlot % 2 == 1);
+        CHECK(namedSlot != specialSlot && specialSlot != otherPair);
+        CHECK(placements.get(std::nullopt, "dev", std::nullopt) == namedSlot);
+        CHECK(placements.get(7, "7", std::string_view{"scratch"}) == specialSlot);
+        CHECK(placements.get(std::nullopt, "dev", std::string_view{}) != namedSlot);
+        const JourneyEndpoint namedBefore{.identity = 10,
             .numbered = {},
             .special = false,
             .logical_order = 0,
-            .placement = NAMED_SLOT};
-        auto named_after = NAMED_BEFORE;
+            .placement = namedSlot};
+        auto named_after = namedBefore;
         named_after.identity = 999;
         named_after.placement = placements.get(std::nullopt, "name:dev", std::nullopt);
-        CHECK(close(layout_position(NAMED_BEFORE, options), layout_position(named_after, options)));
-        const JourneyEndpoint SPECIAL_BEFORE{.identity = 11,
+        CHECK(close(layout_position(namedBefore, options), layout_position(named_after, options)));
+        const JourneyEndpoint specialBefore{.identity = 11,
             .numbered = 7,
             .special = true,
             .logical_order = 0,
-            .placement = SPECIAL_SLOT};
-        auto special_after = SPECIAL_BEFORE;
+            .placement = specialSlot};
+        auto special_after = specialBefore;
         special_after.identity = 1000;
         special_after.placement = placements.get(7, "7", std::string_view{"special:scratch"});
         CHECK(close(
-            layout_position(SPECIAL_BEFORE, options), layout_position(special_after, options)));
-        CHECK(!close(
-            layout_position(NAMED_BEFORE, options), layout_position(SPECIAL_BEFORE, options)));
-        CHECK(!close(layout_position(before, options), layout_position(SPECIAL_BEFORE, options)));
+            layout_position(specialBefore, options), layout_position(special_after, options)));
+        CHECK(
+            !close(layout_position(namedBefore, options), layout_position(specialBefore, options)));
+        CHECK(!close(layout_position(before, options), layout_position(specialBefore, options)));
 
         CompositionPlacements collisions;
         std::array<std::uint64_t, 128> slots{};

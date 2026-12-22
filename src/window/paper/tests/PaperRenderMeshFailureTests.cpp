@@ -67,13 +67,13 @@ int main() {
     CHECK(expected[0].nx != 0 || expected[0].ny != 0);
 
     auto larger = surface;
-    constexpr std::size_t POINT_COUNT = 4096;
-    larger.points.resize(POINT_COUNT);
+    constexpr std::size_t pointCount = 4096;
+    larger.points.resize(pointCount);
     bool built = true;
     {
         // Same face count reuses m_neighbors, resetting it before m_heads grows.
         // Fail that growth, then revisit the original cache key on this mesh.
-        FailAllocation fail(POINT_COUNT * sizeof(std::size_t));
+        FailAllocation fail(pointCount * sizeof(std::size_t));
         built = mesh.build(larger);
     }
     CHECK(fault_observed);

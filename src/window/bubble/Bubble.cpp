@@ -40,75 +40,75 @@ namespace hyprimate {
             if (!sphere && surface.thickness <= 0) {
                 surface.thickness = 380 + (270 * unit_draw(seed));
             }
-            const double SPOT_X = spot.x;
-            const double SPOT_Y = spot.y;
+            const double spotX = spot.x;
+            const double spotY = spot.y;
             if (sphere) {
                 std::get<0>(surface.holes).centre = {
-                    .x = SPOT_X,
+                    .x = spotX,
                     .y = -.55,
-                    .z = std::sqrt(std::max(0.0, 1 - SPOT_X * SPOT_X - .55 * .55)),
+                    .z = std::sqrt(std::max(0.0, 1 - spotX * spotX - .55 * .55)),
                 };
-                const double TURN = (unit_draw(seed) - .5) * .5;
+                const double turn = (unit_draw(seed) - .5) * .5;
                 std::get<1>(surface.holes).centre = {
-                    .x = (-.5 * std::cos(TURN)) - (.45 * std::sin(TURN)),
-                    .y = (-.5 * std::sin(TURN)) + (.45 * std::cos(TURN)),
+                    .x = (-.5 * std::cos(turn)) - (.45 * std::sin(turn)),
+                    .y = (-.5 * std::sin(turn)) + (.45 * std::cos(turn)),
                     .z = -.74,
                 };
                 std::get<2>(surface.holes).centre = {
-                    .x = (.55 * std::cos(TURN)) - (.35 * std::sin(TURN)),
-                    .y = (.55 * std::sin(TURN)) + (.35 * std::cos(TURN)),
+                    .x = (.55 * std::cos(turn)) - (.35 * std::sin(turn)),
+                    .y = (.55 * std::sin(turn)) + (.35 * std::cos(turn)),
                     .z = -.76,
                 };
                 for (auto &hole : surface.holes) {
-                    const double NORM = std::sqrt((hole.centre.x * hole.centre.x) +
+                    const double norm = std::sqrt((hole.centre.x * hole.centre.x) +
                                                   (hole.centre.y * hole.centre.y) +
                                                   (hole.centre.z * hole.centre.z));
-                    if (NORM > 0) {
+                    if (norm > 0) {
                         hole.centre = {
-                            .x = hole.centre.x / NORM,
-                            .y = hole.centre.y / NORM,
-                            .z = hole.centre.z / NORM,
+                            .x = hole.centre.x / norm,
+                            .y = hole.centre.y / norm,
+                            .z = hole.centre.z / norm,
                         };
                     }
                 }
                 surface.speed = 12.5;
             } else {
                 std::get<0>(surface.holes).centre = {
-                    .x = SPOT_X * surface.half_size.x,
-                    .y = -std::abs(SPOT_Y) * surface.half_size.y,
+                    .x = spotX * surface.half_size.x,
+                    .y = -std::abs(spotY) * surface.half_size.y,
                     .z = 0,
                 };
-                const double FIRST = .72 + (.04 * unit_draw(seed));
-                const double SECOND = .72 + (.04 * unit_draw(seed));
-                const double CROSS1 = .5 + (.1 * unit_draw(seed));
-                const double CROSS2 = .5 + (.1 * unit_draw(seed));
+                const double firstValue = .72 + (.04 * unit_draw(seed));
+                const double second = .72 + (.04 * unit_draw(seed));
+                const double crosS1 = .5 + (.1 * unit_draw(seed));
+                const double crosS2 = .5 + (.1 * unit_draw(seed));
                 if (surface.half_size.x >= surface.half_size.y) {
                     std::get<1>(surface.holes).centre = {
-                        .x = -surface.half_size.x * FIRST,
-                        .y = surface.half_size.y * CROSS1,
+                        .x = -surface.half_size.x * firstValue,
+                        .y = surface.half_size.y * crosS1,
                         .z = 0,
                     };
                     std::get<2>(surface.holes).centre = {
-                        .x = surface.half_size.x * SECOND,
-                        .y = surface.half_size.y * CROSS2,
+                        .x = surface.half_size.x * second,
+                        .y = surface.half_size.y * crosS2,
                         .z = 0,
                     };
                 } else {
                     std::get<1>(surface.holes).centre = {
-                        .x = surface.half_size.x * CROSS1,
-                        .y = surface.half_size.y * FIRST,
+                        .x = surface.half_size.x * crosS1,
+                        .y = surface.half_size.y * firstValue,
                         .z = 0,
                     };
                     std::get<2>(surface.holes).centre = {
-                        .x = -surface.half_size.x * CROSS2,
-                        .y = -surface.half_size.y * SECOND,
+                        .x = -surface.half_size.x * crosS2,
+                        .y = -surface.half_size.y * second,
                         .z = 0,
                     };
                 }
-                const double FARTHEST =
+                const double farthest =
                     std::hypot(surface.half_size.x + std::abs(std::get<0>(surface.holes).centre.x),
                         surface.half_size.y + std::abs(std::get<0>(surface.holes).centre.y));
-                surface.speed = FARTHEST * 2.5;
+                surface.speed = farthest * 2.5;
             }
             std::get<0>(surface.holes).start = sphere ? .31 : .15;
             std::get<1>(surface.holes).start = sphere ? .38 : .25;
@@ -123,10 +123,10 @@ namespace hyprimate {
         void update_rupture(BubbleSurface &surface) {
             for (std::size_t hole_index = 0; hole_index < surface.hole_count; ++hole_index) {
                 auto &hole = surface.holes[hole_index];
-                const double AGE = std::max(0.0, surface.clock - hole.start);
-                const double TRANSIENT = surface.spherical ? .05 : .075;
+                const double age = std::max(0.0, surface.clock - hole.start);
+                const double transient = surface.spherical ? .05 : .075;
                 hole.radius =
-                    surface.speed * (AGE - (TRANSIENT * (1 - std::exp(-AGE / TRANSIENT))));
+                    surface.speed * (age - (transient * (1 - std::exp(-age / transient))));
                 hole.precursor = 1 - smoothstep(hole.start, hole.start + .018, surface.clock);
                 double precursor_offset = .06;
                 if (hole_index == 0) {
@@ -139,9 +139,9 @@ namespace hyprimate {
                                      hole.radius * (surface.spherical ? surface.half_size.x : 1))),
                     1.2,
                     4.5);
-                const double FINGERS = smoothstep(.012, .045, AGE);
+                const double fingers = smoothstep(.012, .045, age);
                 for (std::size_t mode = 0; mode < hole.amplitude.size(); ++mode) {
-                    hole.amplitude.at(mode) = FINGERS * (.014 - (.002 * static_cast<double>(mode)));
+                    hole.amplitude.at(mode) = fingers * (.014 - (.002 * static_cast<double>(mode)));
                 }
             }
         }
@@ -163,13 +163,13 @@ namespace hyprimate {
             m_close_motion_frozen = false;
         }
         m_close_from_opening = false;
-        const bool FROM_OPENING = direction == Transition::Close && m_active && m_opening;
-        const bool FREEZE_MOTION = direction == Transition::Close && m_motion.stirred() &&
-                                   (!FROM_OPENING || m_formation.landed());
-        const bool INHERIT = FROM_OPENING || FREEZE_MOTION;
+        const bool fromOpening = direction == Transition::Close && m_active && m_opening;
+        const bool freezeMotion = direction == Transition::Close && m_motion.stirred() &&
+                                  (!fromOpening || m_formation.landed());
+        const bool inherit = fromOpening || freezeMotion;
         BubbleSurface START_WINDOW{};
         double START_SEED = 0;
-        if (INHERIT) {
+        if (inherit) {
             BubbleFrame start_frame{};
             frame(size, start_frame);
             START_WINDOW = start_frame.window;
@@ -178,21 +178,21 @@ namespace hyprimate {
             START_WINDOW.half_size = {.x = size.x * .5, .y = size.y * .5};
             START_WINDOW.visibility = 1;
         }
-        const double MATERIAL_SEED = FROM_OPENING ? START_SEED : unit_draw(seed);
+        const double materialSeed = fromOpening ? START_SEED : unit_draw(seed);
         // Sequence draws explicitly: evaluating two stateful draws as operands of one
         // multiplication is unsequenced and differs between native and WASI compilers.
-        const double SPOT_X_MAGNITUDE = .16 + (.12 * unit_draw(seed));
-        const double SPOT_X = SPOT_X_MAGNITUDE * (unit_draw(seed) < .5 ? -1 : 1);
-        const double SPOT_Y_MAGNITUDE = .12 + (.12 * unit_draw(seed));
-        const double SPOT_Y = SPOT_Y_MAGNITUDE * (unit_draw(seed) < .5 ? -1 : 1);
+        const double spotXMagnitude = .16 + (.12 * unit_draw(seed));
+        const double spotX = spotXMagnitude * (unit_draw(seed) < .5 ? -1 : 1);
+        const double spotYMagnitude = .12 + (.12 * unit_draw(seed));
+        const double spotY = spotYMagnitude * (unit_draw(seed) < .5 ? -1 : 1);
         m_close_window = direction == Transition::Close ? START_WINDOW : BubbleSurface{};
-        m_close_from_opening = direction == Transition::Close && FROM_OPENING;
-        m_close_motion_frozen = direction == Transition::Close && FREEZE_MOTION;
+        m_close_from_opening = direction == Transition::Close && fromOpening;
+        m_close_motion_frozen = direction == Transition::Close && freezeMotion;
         m_size = size;
         m_duration = duration.seconds;
         m_elapsed = 0;
-        m_seed = MATERIAL_SEED;
-        m_rupture = {.x = SPOT_X, .y = SPOT_Y};
+        m_seed = materialSeed;
+        m_rupture = {.x = spotX, .y = spotY};
         m_flow = 0;
         // A closing window no longer moves; retain only movement that contributed to its snapshot.
         if (direction == Transition::Close && !m_close_motion_frozen) {
@@ -243,7 +243,7 @@ namespace hyprimate {
         if (m_active && m_opening && usable(size)) {
             m_size = size;
         }
-        const bool SETTLING = opening();
+        const bool settling = opening();
         advance(elapsed);
         if (m_closed || (m_active && !m_opening)) {
             return;
@@ -251,7 +251,7 @@ namespace hyprimate {
         m_transparency = std::clamp(params.transparency, 0.0, 1.0);
         m_motion.advance(elapsed, size, body, params);
         // Once landed, the film keeps flowing at the pace the movement stirs it.
-        if (!SETTLING) {
+        if (!settling) {
             m_flow +=
                 std::min(elapsed, STALL_SECONDS) * (.6 + std::min(m_motion.speed() / 800, 3.0));
         }

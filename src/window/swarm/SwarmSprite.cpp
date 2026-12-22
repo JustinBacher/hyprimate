@@ -39,7 +39,7 @@ namespace hyprimate {
             std::vector<int> &sites,
             std::vector<double> &boundaries,
             std::vector<double> &out) {
-            const auto SAMPLE = [&](int index) {
+            const auto sample = [&](int index) {
                 return field[offset + (static_cast<std::size_t>(index) * stride)];
             };
             int envelope_index = 0;
@@ -49,12 +49,12 @@ namespace hyprimate {
             for (int candidate_index = 1; candidate_index < n; ++candidate_index) {
                 double intersection = 0.0;
                 while (true) {
-                    const int PREVIOUS_SITE = sites[envelope_index];
-                    intersection = ((SAMPLE(candidate_index) +
+                    const int previousSite = sites[envelope_index];
+                    intersection = ((sample(candidate_index) +
                                         (static_cast<double>(candidate_index) * candidate_index)) -
-                                       (SAMPLE(PREVIOUS_SITE) +
-                                           (static_cast<double>(PREVIOUS_SITE) * PREVIOUS_SITE))) /
-                                   (2.0 * (candidate_index - PREVIOUS_SITE));
+                                       (sample(previousSite) +
+                                           (static_cast<double>(previousSite) * previousSite))) /
+                                   (2.0 * (candidate_index - previousSite));
                     if (intersection > boundaries[envelope_index] || envelope_index == 0) {
                         break;
                     }
@@ -72,10 +72,10 @@ namespace hyprimate {
                 while (boundaries[envelope_index + 1] < query_index) {
                     ++envelope_index;
                 }
-                const int SITE_INDEX = sites[envelope_index];
+                const int siteIndex = sites[envelope_index];
                 out[query_index] =
-                    (static_cast<double>(query_index - SITE_INDEX) * (query_index - SITE_INDEX)) +
-                    SAMPLE(SITE_INDEX);
+                    (static_cast<double>(query_index - siteIndex) * (query_index - siteIndex)) +
+                    sample(siteIndex);
             }
             for (int sample_index = 0; sample_index < n; ++sample_index) {
                 field[offset + (static_cast<std::size_t>(sample_index) * stride)] =
@@ -94,18 +94,18 @@ namespace hyprimate {
 
         // Squared distance from every texel to the nearest empty one. A ring of empty texels stands
         // in for everything outside the frame.
-        const int PADDED_SIDE = side + 2;
-        const auto EXTENT = static_cast<std::size_t>(PADDED_SIDE);
+        const int paddedSide = side + 2;
+        const auto extent = static_cast<std::size_t>(paddedSide);
         std::vector<double> field;
-        if (EXTENT > field.max_size() / EXTENT) {
+        if (extent > field.max_size() / extent) {
             return frame;
         }
-        field.resize(EXTENT * EXTENT);
+        field.resize(extent * extent);
         bool any = false;
         for (int alpha_row = 0; alpha_row < side; ++alpha_row) {
             for (int alpha_col = 0; alpha_col < side; ++alpha_col) {
                 if (alpha[(static_cast<std::size_t>(alpha_row) * side) + alpha_col] >= SOLID) {
-                    field[(static_cast<std::size_t>(alpha_row + 1) * PADDED_SIDE) + alpha_col + 1] =
+                    field[(static_cast<std::size_t>(alpha_row + 1) * paddedSide) + alpha_col + 1] =
                         FAR;
                     any = true;
                 }
@@ -115,23 +115,23 @@ namespace hyprimate {
             return frame;
         }
 
-        std::vector<int> sites(PADDED_SIDE);
-        std::vector<double> boundaries(EXTENT + 1);
-        std::vector<double> out(PADDED_SIDE);
-        for (int field_row = 0; field_row < PADDED_SIDE; ++field_row) {
+        std::vector<int> sites(paddedSide);
+        std::vector<double> boundaries(extent + 1);
+        std::vector<double> out(paddedSide);
+        for (int field_row = 0; field_row < paddedSide; ++field_row) {
             distance_pass(field,
-                static_cast<std::size_t>(field_row) * PADDED_SIDE,
+                static_cast<std::size_t>(field_row) * paddedSide,
                 1,
-                PADDED_SIDE,
+                paddedSide,
                 sites,
                 boundaries,
                 out);
         }
-        for (int field_col = 0; field_col < PADDED_SIDE; ++field_col) {
+        for (int field_col = 0; field_col < paddedSide; ++field_col) {
             distance_pass(field,
                 static_cast<std::size_t>(field_col),
-                static_cast<std::size_t>(PADDED_SIDE),
-                PADDED_SIDE,
+                static_cast<std::size_t>(paddedSide),
+                paddedSide,
                 sites,
                 boundaries,
                 out);
@@ -142,10 +142,10 @@ namespace hyprimate {
         int core_y = 0;
         for (int core_row = 0; core_row < side; ++core_row) {
             for (int core_col = 0; core_col < side; ++core_col) {
-                const double DISTANCE_SQUARED =
-                    field[(static_cast<std::size_t>(core_row + 1) * PADDED_SIDE) + core_col + 1];
-                if (DISTANCE_SQUARED > deepest) {
-                    deepest = DISTANCE_SQUARED;
+                const double distanceSquared =
+                    field[(static_cast<std::size_t>(core_row + 1) * paddedSide) + core_col + 1];
+                if (distanceSquared > deepest) {
+                    deepest = distanceSquared;
                     core_x = core_col;
                     core_y = core_row;
                 }

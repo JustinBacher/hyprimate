@@ -22,26 +22,28 @@
 
 namespace {
     CBox on_screen(const CBubbleVestige::ScreenFacts &screen, const CBox &source) {
-        const CBox SCREEN{0, 0, screen.screen.w * screen.scale, screen.screen.h * screen.scale};
+        const CBox screenValue{
+            0, 0, screen.screen.w * screen.scale, screen.screen.h * screen.scale};
         // Damage regions have signed pixel coordinates. Scaling either logical box
         // can invalidate its far edge even when its individual inputs were finite.
-        constexpr double MAX_PIXEL = std::numeric_limits<std::int32_t>::max();
-        if (!(SCREEN.w > 0 && SCREEN.w <= MAX_PIXEL && SCREEN.h > 0 && SCREEN.h <= MAX_PIXEL) ||
+        constexpr double maxPixel = std::numeric_limits<std::int32_t>::max();
+        if (!(screenValue.w > 0 && screenValue.w <= maxPixel && screenValue.h > 0 &&
+                screenValue.h <= maxPixel) ||
             !hyprimate::is_usable({source.x, source.y, source.w, source.h}) ||
             !std::isfinite(source.x + source.w) || !std::isfinite(source.y + source.h)) {
             return {};
         }
-        const auto CLIPPED = source.copy().intersection(SCREEN);
-        if (CLIPPED.empty()) {
+        const auto clipped = source.copy().intersection(screenValue);
+        if (clipped.empty()) {
             return {};
         }
-        const double LEFT = std::floor(CLIPPED.x);
-        const double TOP = std::floor(CLIPPED.y);
-        return CBox{LEFT,
-            TOP,
-            std::ceil(CLIPPED.x + CLIPPED.w) - LEFT,
-            std::ceil(CLIPPED.y + CLIPPED.h) - TOP}
-            .intersection(SCREEN);
+        const double left = std::floor(clipped.x);
+        const double top = std::floor(clipped.y);
+        return CBox{left,
+            top,
+            std::ceil(clipped.x + clipped.w) - left,
+            std::ceil(clipped.y + clipped.h) - top}
+            .intersection(screenValue);
     }
 
     // Wakes alive at once over every monitor; beyond this the oldest dissolve faster.
@@ -56,29 +58,29 @@ bool CBubbleVestige::deposit(MonitorId monitor,
         return false;
     }
     bool accepted = false;
-    const auto NOW = std::chrono::steady_clock::now();
+    const auto nowValue = std::chrono::steady_clock::now();
     for (const auto &impact : impacts) {
         if (!std::isfinite(impact.delay)) {
             continue;
         }
-        const double LIFETIME = std::clamp(0.35 + (impact.radius * 0.07), 0.35, 0.7);
-        const auto bounds = impact.bounds(centre, LIFETIME);
-        if (bounds.w == 0 || impact.delay <= -LIFETIME) {
+        const double lifetimeValue = std::clamp(0.35 + (impact.radius * 0.07), 0.35, 0.7);
+        const auto bounds = impact.bounds(centre, lifetimeValue);
+        if (bounds.w == 0 || impact.delay <= -lifetimeValue) {
             continue;
         }
         // Delays are animation seconds on the source transition's clock; without one the bead keeps
         // wall time.
-        const double CLOCK_NOW = clock ? clock->time : 0.0;
+        const double clockNow = clock ? clock->time : 0.0;
         m_deposits.push_back({
             .monitor = monitor,
             .bounds = bounds,
             .impact_radius = impact.radius,
             .drift = {.x = impact.drift.x, .y = impact.drift.y},
-            .lifetime = LIFETIME,
-            .last = NOW,
+            .lifetime = lifetimeValue,
+            .last = nowValue,
             .age = -impact.delay,
             .clock = impact.delay > 0 ? clock : SP<SBubbleImpactClock>{},
-            .land = CLOCK_NOW + impact.delay,
+            .land = clockNow + impact.delay,
         });
         accepted = true;
     }
@@ -116,14 +118,14 @@ void CBubbleVestige::tick(const ScreenFacts &screen) {
             continue;
         }
         wake.queued = false;  // a new frame of this monitor begins
-        const double ELAPSED =
+        const double elapsed =
             std::clamp(std::chrono::duration<double>(screen.now - wake.last).count(),
                 0.0,
                 hyprimate::STALL_SECONDS);
         wake.last = screen.now;
         // Both the region it covered and the one it covers now: retracting film leaves no stale
         // pixels behind.
-        wake.film.advance(ELAPSED);
+        wake.film.advance(elapsed);
     }
     std::erase_if(m_wakes,
         [&](const Wake &wake) { return wake.monitor == screen.monitor && wake.film.done(); });
@@ -147,12 +149,12 @@ CBubbleVestige::Wake &CBubbleVestige::begin_wake(MonitorId monitor, WindowId own
             wake.film.hurry();
         }
     }
-    const auto WAKE_ID = m_next_wake++;
+    const auto wakeId = m_next_wake++;
     m_wakes.push_back({
         .monitor = monitor,
         .owner = owner,
-        .id = WAKE_ID,
-        .film = hyprimate::BubbleWake{WAKE_ID * 0x9E3779B97F4A7C15ULL},
+        .id = wakeId,
+        .film = hyprimate::BubbleWake{wakeId * 0x9E3779B97F4A7C15ULL},
         .last = std::chrono::steady_clock::now(),
     });
     return m_wakes.back();
@@ -167,19 +169,19 @@ std::uint64_t CBubbleVestige::trail(MonitorId monitor,
     if (!m_enabled || monitor == 0 || !std::isfinite(centre.x) || !std::isfinite(centre.y)) {
         return 0;
     }
-    const hyprimate::Vec2 ORIGIN{.x = centre.x, .y = centre.y};
+    const hyprimate::Vec2 origin{.x = centre.x, .y = centre.y};
     Wake *current = wake_for(monitor, wake);
     for (const auto &point : points) {
         // A wake with no room for another strand hands new ones to a fresh wake.
-        if ((current == nullptr) || !current->film.extend(point, ORIGIN)) {
+        if ((current == nullptr) || !current->film.extend(point, origin)) {
             current = &begin_wake(monitor, owner);
-            current->film.extend(point, ORIGIN);
+            current->film.extend(point, origin);
         }
     }
     for (const auto &release : releases) {
-        if ((current == nullptr) || !current->film.release(release, ORIGIN)) {
+        if ((current == nullptr) || !current->film.release(release, origin)) {
             current = &begin_wake(monitor, owner);
-            current->film.release(release, ORIGIN);
+            current->film.release(release, origin);
         }
     }
     if (current == nullptr) {
@@ -203,26 +205,27 @@ void CBubbleVestige::queue_wake(Render::CRenderContext &ctx,
     } else {
         m_capture_wakes.push_back(wake.id);
     }
-    const auto BOUNDS = wake.film.bounds();
-    if (!hyprimate::is_usable(BOUNDS)) {
+    const auto boundsValue = wake.film.bounds();
+    if (!hyprimate::is_usable(boundsValue)) {
         return;
     }
-    const auto SOURCE = CBox{BOUNDS.x, BOUNDS.y, BOUNDS.w, BOUNDS.h}.scale(screen.scale);
-    const auto CLIPPED = on_screen(screen, SOURCE);
-    if (CLIPPED.empty()) {
+    const auto sourceValue =
+        CBox{boundsValue.x, boundsValue.y, boundsValue.w, boundsValue.h}.scale(screen.scale);
+    const auto clipped = on_screen(screen, sourceValue);
+    if (clipped.empty()) {
         return;
     }
     CBubblePassElement::SData data;
     data.renderer = renderer;
-    data.frame.size = {.x = BOUNDS.w, .y = BOUNDS.h};
-    data.draw.canvas = CLIPPED.size();
-    data.draw.source = SOURCE;
-    data.draw.output_origin = {.x = CLIPPED.x, .y = CLIPPED.y};
+    data.frame.size = {.x = boundsValue.w, .y = boundsValue.h};
+    data.draw.canvas = clipped.size();
+    data.draw.source = sourceValue;
+    data.draw.output_origin = {.x = clipped.x, .y = clipped.y};
     data.draw.on_glass = true;
     wake.film.view(data.draw.wake.emplace());
-    data.box = CLIPPED;
+    data.box = clipped;
     data.scale = screen.scale;
-    data.damage = CRegion{CLIPPED};
+    data.damage = CRegion{clipped};
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<CBubblePassElement>(std::move(data)));
 }
 
@@ -253,17 +256,17 @@ void CBubbleVestige::queue(Render::CRenderContext &ctx,
             continue;
         }
         const auto &bounds = deposit.bounds;
-        const auto SOURCE = CBox{bounds.x, bounds.y, bounds.w, bounds.h}.scale(screen.scale);
-        const auto CLIPPED = on_screen(screen, SOURCE);
-        if (CLIPPED.empty()) {
+        const auto sourceValue = CBox{bounds.x, bounds.y, bounds.w, bounds.h}.scale(screen.scale);
+        const auto clipped = on_screen(screen, sourceValue);
+        if (clipped.empty()) {
             continue;
         }
         CBubblePassElement::SData data;
         data.renderer = renderer;
         data.frame.size = {.x = bounds.w, .y = bounds.h};
-        data.draw.canvas = CLIPPED.size();
-        data.draw.source = SOURCE;
-        data.draw.output_origin = {.x = CLIPPED.x, .y = CLIPPED.y};
+        data.draw.canvas = clipped.size();
+        data.draw.source = sourceValue;
+        data.draw.output_origin = {.x = clipped.x, .y = clipped.y};
         data.draw.on_glass = true;
         data.draw.glass_count = 1;
         auto &particle = data.draw.glass_particles.front();
@@ -271,9 +274,9 @@ void CBubbleVestige::queue(Render::CRenderContext &ctx,
         particle.tail = particle.centre;
         particle.radius = deposit.impact_radius * (1.0 + (.3 * std::min(deposit.age / .03, 1.0))) *
                           std::sqrt(std::max(0.0, 1.0 - (deposit.age / deposit.lifetime)));
-        data.box = CLIPPED;
+        data.box = clipped;
         data.scale = screen.scale;
-        data.damage = CRegion{CLIPPED};
+        data.damage = CRegion{clipped};
         Render::IHyprRenderer::addPassElement(ctx, makeUnique<CBubblePassElement>(std::move(data)));
     }
     // Wakes whose window was not drawn this frame (closed, or on a hidden workspace) lie over the
@@ -289,8 +292,8 @@ void CBubbleVestige::queue(Render::CRenderContext &ctx,
 }
 
 bool CBubbleVestige::active(MonitorId monitor) const {
-    const auto HERE = [&](const auto &entry) { return entry.monitor == monitor; };
-    return std::ranges::any_of(m_deposits, HERE) || std::ranges::any_of(m_wakes, HERE);
+    const auto here = [&](const auto &entry) { return entry.monitor == monitor; };
+    return std::ranges::any_of(m_deposits, here) || std::ranges::any_of(m_wakes, here);
 }
 
 void CBubbleVestige::set_enabled(bool enabled) {

@@ -27,9 +27,9 @@ namespace hyprimate::workspace {
         facts.exclusive_input =
             g_pInputManager != nullptr && !g_pInputManager->m_exclusiveKeyboardLSes.empty();
         facts.input_method = ime_composing;
-        const auto FOCUS = Desktop::focusState();
+        const auto focus = Desktop::focusState();
         facts.non_window_focus =
-            FOCUS != nullptr && FOCUS->surface() != nullptr && FOCUS->window() == nullptr;
+            focus != nullptr && focus->surface() != nullptr && focus->window() == nullptr;
         // Include inactive, unmapped and fading views: retained pixels can outlive
         // native screenshare masks at their original output coordinates.
         for (const auto &window : Desktop::windowState()->windows()) {
@@ -45,15 +45,15 @@ namespace hyprimate::workspace {
                 facts.invalid_fadeout = true;
                 continue;
             }
-            const auto SOURCE = fadeout->source();
-            facts.protected_content = facts.protected_content || SOURCE.noScreenShare;
-            const auto FRAMEBUFFER = fadeout->framebuffer();
-            facts.invalid_fadeout = facts.invalid_fadeout ||
-                                    (SOURCE.type != Desktop::eFadeoutSource::WINDOW &&
-                                        SOURCE.type != Desktop::eFadeoutSource::LAYER) ||
-                                    FRAMEBUFFER == nullptr || !FRAMEBUFFER->isAllocated() ||
-                                    FRAMEBUFFER->getTexture() == nullptr ||
-                                    !std::isfinite(fadeout->alpha());
+            const auto sourceValue = fadeout->source();
+            facts.protected_content = facts.protected_content || sourceValue.noScreenShare;
+            const auto framebufferValue = fadeout->framebuffer();
+            facts.invalid_fadeout =
+                facts.invalid_fadeout ||
+                (sourceValue.type != Desktop::eFadeoutSource::WINDOW &&
+                    sourceValue.type != Desktop::eFadeoutSource::LAYER) ||
+                framebufferValue == nullptr || !framebufferValue->isAllocated() ||
+                framebufferValue->getTexture() == nullptr || !std::isfinite(fadeout->alpha());
         }
         return facts;
     }

@@ -36,7 +36,7 @@ namespace hyprimate::shader::test {
                 requests[2].translated_resize_move || !requests[3].path.empty())
                 return fail(
                     error, "Swarm defaults did not replace only inactive Open/Close/Move requests");
-            const auto configured_move = requests[2];
+            const auto configuredMove = requests[2];
 
             requests = {};
             requests[0].path = "other-package";
@@ -44,37 +44,37 @@ namespace hyprimate::shader::test {
             requests[2].path = "other-package";
             requests[2].parameters = R"({"explicit_move_parameter": 2})";
             requests[2].duration = -1;
-            const auto explicit_open = requests[0];
-            const auto invalid_move = requests[2];
+            const auto explicitOpen = requests[0];
+            const auto invalidMove = requests[2];
             apply_swarm_package_defaults(settings, requests);
-            const auto invalid_alternate =
+            const auto invalidAlternate =
                 std::exchange(requests[2].translated_resize_move, std::nullopt);
-            if (requests[0] != explicit_open || requests[2] != invalid_move)
+            if (requests[0] != explicitOpen || requests[2] != invalidMove)
                 return fail(
                     error, "Swarm defaults displaced an active or invalid explicit request");
-            if (!invalid_alternate || invalid_alternate->path != configured_move.path)
+            if (!invalidAlternate || invalidAlternate->path != configuredMove.path)
                 return fail(error, "invalid explicit Move displaced configured translated Resize");
 
             requests[2].duration = 15;
             requests[3].path = "disabled-resize";
-            const auto explicit_move = requests[2];
-            const auto disabled_resize = requests[3];
+            const auto explicitMove = requests[2];
+            const auto disabledResize = requests[3];
             apply_swarm_package_defaults(settings, requests);
             const auto alternate = std::exchange(requests[2].translated_resize_move, std::nullopt);
-            if (requests[2] != explicit_move || requests[3] != disabled_resize || !alternate ||
-                alternate->path != configured_move.path ||
-                alternate->asset_key != configured_move.asset_key ||
-                alternate->asset_hook != configured_move.asset_hook ||
-                alternate->mapped != configured_move.mapped)
+            if (requests[2] != explicitMove || requests[3] != disabledResize || !alternate ||
+                alternate->path != configuredMove.path ||
+                alternate->asset_key != configuredMove.asset_key ||
+                alternate->asset_hook != configuredMove.asset_hook ||
+                alternate->mapped != configuredMove.mapped)
                 return fail(error,
                     "explicit Move and disabled Resize did not keep a separate configured Move");
 
             for (const double duration : {-1.0, 25.0}) {
                 requests[2].translated_resize_move = alternate;
                 requests[3].duration = duration;
-                const auto claimed_resize = requests[3];
+                const auto claimedResize = requests[3];
                 apply_swarm_package_defaults(settings, requests);
-                if (requests[2] != explicit_move || requests[3] != claimed_resize)
+                if (requests[2] != explicitMove || requests[3] != claimedResize)
                     return fail(
                         error, "claimed Resize did not remove the separate configured Move");
             }
@@ -107,13 +107,13 @@ namespace hyprimate::shader::test {
                 {.name = "sprite_core_share", .initial = {}},
                 {.name = "speed", .initial = {}}};
             layout.live_parameter_mask = (std::uint64_t{1} << 0) | (std::uint64_t{1} << 2);
-            const auto short_mask = layout.live_parameter_mask;
+            const auto shortMask = layout.live_parameter_mask;
             Values short_target{value(1), value(2)};
-            SPackageWindowBackend::refresh_selection_values(short_target, source, short_mask);
+            SPackageWindowBackend::refresh_selection_values(short_target, source, shortMask);
             if (short_target != Values{value(10), value(2)})
                 return fail(error, "short Swarm target did not refresh its available live value");
             target.assign(layout.parameters.size(), value(0));
-            SPackageWindowBackend::refresh_selection_values(target, Values{value(7)}, short_mask);
+            SPackageWindowBackend::refresh_selection_values(target, Values{value(7)}, shortMask);
             if (target != Values{value(7), value(0), value(0)})
                 return fail(error, "short Swarm source did not leave unavailable values unchanged");
             return true;
@@ -141,18 +141,18 @@ namespace hyprimate::shader::test {
             std::ranges::find(package.parameters, std::string_view{"count"}, &Parameter::name);
         if (count == package.parameters.end() || count->initial.type != ValueType::Int)
             return fail(error, "Swarm package is missing its integer count parameter");
-        const auto count_index = static_cast<std::size_t>(count - package.parameters.begin());
-        if (count_index >= values.size() || values[count_index].type != ValueType::Int)
+        const auto countIndex = static_cast<std::size_t>(count - package.parameters.begin());
+        if (countIndex >= values.size() || values[countIndex].type != ValueType::Int)
             return fail(error, "Swarm count value has the wrong type");
         auto changed_controls = values;
-        const auto current_count = static_cast<std::int64_t>(changed_controls[count_index].integer);
-        auto changed_count = current_count + 1;
-        if (changed_count > count->maximum) changed_count = current_count - 1;
+        const auto currentCount = static_cast<std::int64_t>(changed_controls[countIndex].integer);
+        auto changed_count = currentCount + 1;
+        if (changed_count > count->maximum) changed_count = currentCount - 1;
         if (changed_count < count->minimum || changed_count > count->maximum ||
             changed_count < std::numeric_limits<int>::min() ||
             changed_count > std::numeric_limits<int>::max())
             return fail(error, "Swarm count range has no alternate valid selection value");
-        changed_controls[count_index].integer = static_cast<int>(changed_count);
+        changed_controls[countIndex].integer = static_cast<int>(changed_count);
         auto controls_reuse = prepare(package, changed_controls);
         if (!controls_reuse.program || controls_reuse.program != base.program ||
             controls_reuse.values != changed_controls)
@@ -160,7 +160,7 @@ namespace hyprimate::shader::test {
                 error, "Swarm generation did not reuse across independent event value banks");
 
         Package changed_mask = package;
-        changed_mask.live_parameter_mask ^= std::uint64_t{1} << count_index;
+        changed_mask.live_parameter_mask ^= std::uint64_t{1} << countIndex;
         auto mask_generation = prepare(changed_mask, values);
         if (!mask_generation.program || mask_generation.program == base.program)
             return fail(error,
@@ -189,22 +189,22 @@ namespace hyprimate::shader::test {
                 error, "changed RGBA image bytes reused a stale Swarm generation: " + detail);
 
         Package changed_dimensions = package;
-        const auto dimension_image =
+        const auto dimensionImage =
             std::ranges::find_if(changed_dimensions.textures, [](const Texture &texture) {
                 return texture.format == Format::RGBA8 && !texture.image.empty() &&
                        !texture.image_depth;
             });
-        if (dimension_image == changed_dimensions.textures.end())
+        if (dimensionImage == changed_dimensions.textures.end())
             return fail(error, "Swarm package is missing its RGBA8 atlas dimensions");
-        const std::uint64_t pixels = dimension_image->image.size() / 4;
+        const std::uint64_t pixels = dimensionImage->image.size() / 4;
         bool dimensions_changed = false;
         for (unsigned width = 1; width <= 4096; ++width) {
             if (pixels % width) continue;
             const auto height = pixels / width;
-            if (height <= 4096 && (width != dimension_image->image_width ||
-                                      height != dimension_image->image_height)) {
-                dimension_image->image_width = width;
-                dimension_image->image_height = static_cast<unsigned>(height);
+            if (height <= 4096 &&
+                (width != dimensionImage->image_width || height != dimensionImage->image_height)) {
+                dimensionImage->image_width = width;
+                dimensionImage->image_height = static_cast<unsigned>(height);
                 dimensions_changed = true;
                 break;
             }
@@ -218,10 +218,10 @@ namespace hyprimate::shader::test {
                 error, "changed RGBA image dimensions reused a stale Swarm generation: " + detail);
 
         Package changed_defaults = package;
-        auto &count_default = changed_defaults.parameters[count_index];
-        const auto current_default = static_cast<std::int64_t>(count_default.initial.integer);
-        auto next_default = current_default + 1;
-        if (next_default > count_default.maximum) next_default = current_default - 1;
+        auto &count_default = changed_defaults.parameters[countIndex];
+        const auto currentDefault = static_cast<std::int64_t>(count_default.initial.integer);
+        auto next_default = currentDefault + 1;
+        if (next_default > count_default.maximum) next_default = currentDefault - 1;
         if (next_default < count_default.minimum || next_default > count_default.maximum ||
             next_default < std::numeric_limits<int>::min() ||
             next_default > std::numeric_limits<int>::max())

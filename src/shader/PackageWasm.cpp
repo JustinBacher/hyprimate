@@ -19,7 +19,7 @@ namespace hyprimate::shader {
             prepared.capture_export = count;
             exports[count++] = package.window_lifecycle->capture_projection->project;
         }
-        const auto import_profile =
+        const auto importProfile =
             package.window_lifecycle
                 ? (package.window_lifecycle->worker_version == 3
                           ? (package.window_lifecycle->worker_obstacles
@@ -39,7 +39,7 @@ namespace hyprimate::shader {
                 : wasm::ImportProfile::Legacy;
         if (auto ready = prepared.module->prepare(std::as_bytes(std::span(package.wasm)),
                 {exports.data(), count},
-                import_profile,
+                importProfile,
                 !package.continuations.empty());
             !ready)
             return std::unexpected{"WASM module: " + ready.error()};

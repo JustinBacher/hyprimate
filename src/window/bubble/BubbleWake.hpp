@@ -96,32 +96,32 @@ namespace hyprimate {
         [[nodiscard]] ViewFacts for_each_view(EmitNode &&emit_node,
             EmitSegment &&emit_segment,
             EmitBubble &&emit_bubble) const noexcept {
-            const Box BOX = bounds();
-            ViewFacts facts{.bounds = BOX, .size = {.x = BOX.w, .y = BOX.h}, .seed = seed};
-            const Vec2 CENTRE{.x = BOX.x + (BOX.w * .5), .y = BOX.y + (BOX.h * .5)};
+            const Box box = bounds();
+            ViewFacts facts{.bounds = box, .size = {.x = box.w, .y = box.h}, .seed = seed};
+            const Vec2 CENTRE{.x = box.x + (box.w * .5), .y = box.y + (box.h * .5)};
             std::size_t base = 0;
             for (const auto &item : strands) {
                 if (item.count < 2) {
                     continue;
                 }
-                const auto ACTIVE = std::span{item.nodes}.first(item.count);
+                const auto active = std::span{item.nodes}.first(item.count);
                 std::array<double, K_BUBBLE_WAKE_STRAND_NODES> arcs{};
                 double arc = 0;
                 for (std::size_t i = 0; i < item.count; ++i) {
-                    const auto &node = ACTIVE[i];
+                    const auto &node = active[i];
                     if (i > 0) {
-                        arc += std::hypot(node.position.x - ACTIVE[i - 1].position.x,
-                            node.position.y - ACTIVE[i - 1].position.y);
+                        arc += std::hypot(node.position.x - active[i - 1].position.x,
+                            node.position.y - active[i - 1].position.y);
                     }
                     arcs[i] = arc;
-                    const auto &before = ACTIVE[i > 0 ? i - 1 : i].position;
-                    const auto &after = ACTIVE[std::min(i + 1, item.count - 1)].position;
+                    const auto &before = active[i > 0 ? i - 1 : i].position;
+                    const auto &after = active[std::min(i + 1, item.count - 1)].position;
                     const Vec2 SPAN{.x = after.x - before.x, .y = after.y - before.y};
-                    const double LENGTH = std::hypot(SPAN.x, SPAN.y);
+                    const double length = std::hypot(SPAN.x, SPAN.y);
                     emit_node(BubbleWakeView::Node{.position = {.x = node.position.x - CENTRE.x,
                                                        .y = node.position.y - CENTRE.y},
-                        .direction = LENGTH > 1e-6
-                                         ? Vec2{.x = SPAN.x / LENGTH, .y = SPAN.y / LENGTH}
+                        .direction = length > 1e-6
+                                         ? Vec2{.x = SPAN.x / length, .y = SPAN.y / length}
                                          : Vec2{.x = 1, .y = 0},
                         .half_width = node.half_width,
                         .arc = arc,
@@ -129,7 +129,7 @@ namespace hyprimate {
                         .evaporated = node.evaporated});
                 }
                 // Runs of film between breaks and fully dried patches.
-                const auto CLOSE = [&](std::size_t first,
+                const auto close = [&](std::size_t first,
                                        std::size_t last,
                                        double from,
                                        double end) {
@@ -142,19 +142,19 @@ namespace hyprimate {
                 std::size_t first = 0;
                 double from = arcs.front() + item.tail;
                 for (std::size_t i = 1; i < item.count; ++i) {
-                    const auto &node = ACTIVE[i];
+                    const auto &node = active[i];
                     const double ARC = arcs[i];
                     if (dry(node) && !node.provisional) {
-                        CLOSE(first, i, from, ARC);
+                        close(first, i, from, ARC);
                         first = i;
                         from = ARC;
                     } else if (node.cut > 0 && i + 1 < item.count) {
-                        CLOSE(first, i, from, ARC - node.cut);
+                        close(first, i, from, ARC - node.cut);
                         first = i;
                         from = ARC + node.cut;
                     }
                 }
-                CLOSE(first, item.count - 1, from, arcs[item.count - 1] - item.head);
+                close(first, item.count - 1, from, arcs[item.count - 1] - item.head);
                 base += item.count;
             }
             std::array<BubbleMicro, K_BUBBLE_WAKE_BUBBLES> bubbles{};

@@ -45,7 +45,7 @@ namespace {
     void no_owner_before_valid_admission() {
         SClothRuntimeResources resources;
         ClothFlutter cloth;
-        const unsigned BEFORE = thread_attempts;
+        const unsigned before = thread_attempts;
         CHECK(!registry_available());
         auto bad_params = ClothParams{};
         bad_params.shine = std::numeric_limits<double>::quiet_NaN();
@@ -70,34 +70,34 @@ namespace {
         CHECK(ClothFlutter::can_update_movement(WINDOW, 0));
         CHECK(ClothFlutter::can_update_movement(WINDOW, STALL_SECONDS));
         CHECK(!registry_available());
-        CHECK(thread_attempts == BEFORE);
+        CHECK(thread_attempts == before);
     }
 
     void movement_only_and_retry() {
         SClothRuntimeResources resources;
         ClothFlutter cloth;
-        const unsigned BEFORE = thread_attempts;
+        const unsigned before = thread_attempts;
         fail_next_thread = true;  // The first thread is the registry reaper.
         resources.begin_movement(cloth, {}, 2, WINDOW, WINDOW, 0);
         CHECK(!fail_next_thread);
-        CHECK(thread_attempts == BEFORE + 1);
+        CHECK(thread_attempts == before + 1);
         CHECK(!registry_available());
         CHECK(!cloth.active());
 
         resources.begin_movement(cloth, {}, 2, WINDOW, WINDOW, 0);
         CHECK(registry_available());
         CHECK(cloth.moving());
-        const unsigned AFTER_START = thread_attempts;
+        const unsigned afterStart = thread_attempts;
         fail_next_thread = true;
         count_allocations = true;
         cloth.update_movement(WINDOW, 0);
-        const bool RUNNING = cloth.advance(0);
+        const bool running = cloth.advance(0);
         count_allocations = false;
-        CHECK(RUNNING);
+        CHECK(running);
         CHECK(allocations == 0);
         CHECK(fail_next_thread);
         fail_next_thread = false;
-        CHECK(thread_attempts == AFTER_START);
+        CHECK(thread_attempts == afterStart);
     }
 
     void transition_owner_failure_and_retry(Transition kind) {
@@ -116,8 +116,8 @@ namespace {
         ClothFlutter retained_from_live_slot;
         {
             SClothRuntimeResources resources;
-            const auto slot_handle = resources.animations.emplace();
-            auto *slot = resources.animations.get(slot_handle);
+            const auto slotHandle = resources.animations.emplace();
+            auto *slot = resources.animations.get(slotHandle);
             CHECK(slot != nullptr);
             if (slot == nullptr) {
                 return;
@@ -130,8 +130,8 @@ namespace {
             CHECK(retained.active());
             CHECK(retained.wait_for_recording(0));
             CHECK(retained.advance(0));
-            const auto live_handle = resources.animations.emplace();
-            auto *live = resources.animations.get(live_handle);
+            const auto liveHandle = resources.animations.emplace();
+            auto *live = resources.animations.get(liveHandle);
             CHECK(live != nullptr);
             if (live != nullptr) {
                 CHECK(begin(resources, live->state.cloth, Transition::Open));

@@ -223,11 +223,11 @@ namespace hyprimate::construction::studies {
         Vec3 hips{root.x + s * (.025 * f + .034 * push),
             root.y + s * (-.469 + .101 * brace + .016 * pressure),
             0};
-        const Vec3 neck_offset{s * (f * (.038 + .089 * brace) + push * (.037 + .012 * pressure)),
+        const Vec3 neckOffset{s * (f * (.038 + .089 * brace) + push * (.037 + .012 * pressure)),
             -.308 * s,
             -.009 * s * push};
-        const std::array shoulders{neck_offset + Vec3{f * s * .018, s * .067, s * .048},
-            neck_offset + Vec3{-f * s * (.072 - .035 * reach), s * .092, -s * .077}};
+        const std::array shoulders{neckOffset + Vec3{f * s * .018, s * .067, s * .048},
+            neckOffset + Vec3{-f * s * (.072 - .035 * reach), s * .092, -s * .077}};
         const Vec3 glove{
             f * s * std::lerp(.088, .101, reach), s * std::lerp(.077, -.099, reach), 0};
         std::array<Vec3, 2> sole_offset, ankle, leg_offset, socket;
@@ -272,7 +272,7 @@ namespace hyprimate::construction::studies {
 
         pose.station = root;
         pose.hips = hips;
-        pose.neck = hips + neck_offset;
+        pose.neck = hips + neckOffset;
         pose.head = pose.neck + Vec3{s * (.023 * f + .054 * push * brace), -.013 * s, .024 * s};
         pose.height = s;
         pose.opacity = alpha;
@@ -320,16 +320,16 @@ namespace hyprimate::construction::studies {
     }
 
     void intact_transport_detail::Episode::CarryState::begin_release(double work_age) noexcept {
-        const double long_hold = ease((work_age - .66) / 2);
-        settle = std::lerp(.108, .184, long_hold);
-        exit = std::lerp(.378, .612, long_hold);
+        const double longHold = ease((work_age - .66) / 2);
+        settle = std::lerp(.108, .184, longHold);
+        exit = std::lerp(.378, .612, longHold);
         release_pressure = pressure;
     }
 
     void intact_transport_detail::Episode::place_crew(CarryState &carry, Box apron) noexcept {
         if (carry.crew_count == CarryState::MAX_BEARERS) return;
         const Box body = m_face.source;
-        const double w = body.w, h = body.h, room_b = bottom(apron) - bottom(body);
+        const double w = body.w, h = body.h, roomB = bottom(apron) - bottom(body);
         const double size =
             .075 * std::min(w, h) * (carry.worker_size == 0 ? 1 : carry.worker_size);
         std::uint64_t rng = m_seed ^ 0x57BAE2;
@@ -370,12 +370,11 @@ namespace hyprimate::construction::studies {
             if (filled(slot) || room < .31 * size) continue;
             const double s = size * (1 + draw(-2.3, 2.8) / 42);
             const double edge = facing == 1 ? 0 : w;
-            const double bottom_grip = h - std::min(8.0, h * .18);
-            const double hp = std::clamp(bottom(apron) - body.y - s * .76, 0.0, bottom_grip);
+            const double bottomGrip = h - std::min(8.0, h * .18);
+            const double hp = std::clamp(bottom(apron) - body.y - s * .76, 0.0, bottomGrip);
             const Vec2 near{edge, hp};
-            const Vec2 far = hp == bottom_grip
-                                 ? Vec2{edge + facing * std::min(s * .049, w * .22), h}
-                                 : Vec2{edge, std::max(0.0, hp - s * .15)};
+            const Vec2 far = hp == bottomGrip ? Vec2{edge + facing * std::min(s * .049, w * .22), h}
+                                              : Vec2{edge, std::max(0.0, hp - s * .15)};
             const Vec2 stance{edge - facing * std::min(.305 * s, room * .67), hp + .76 * s};
             add(slot,
                 near,
@@ -390,7 +389,7 @@ namespace hyprimate::construction::studies {
         }
         const double lo = std::max(w * .10, apron.x + 25 - body.x),
                      hi = std::min(w * .90, right(apron) - 25 - body.x);
-        if (room_b < size * .42 || hi <= lo) return;
+        if (roomB < size * .42 || hi <= lo) return;
         const int count = 1 + static_cast<int>(std::min(3.0, (hi - lo) / 162));
         for (int i = 0; i < count; ++i) {
             const unsigned slot = 2U + static_cast<unsigned>(i);
@@ -407,8 +406,8 @@ namespace hyprimate::construction::studies {
             add(slot,
                 {sx, h},
                 {sx - facing * spread, h},
-                {sx - facing * s * .215, h + std::clamp(room_b - 3, s * .63, s * .79)},
-                {-facing * draw(25, 43), std::min(draw(12, 24), std::max(0.0, room_b - s * .64))},
+                {sx - facing * s * .215, h + std::clamp(roomB - 3, s * .63, s * .79)},
+                {-facing * draw(25, 43), std::min(draw(12, 24), std::max(0.0, roomB - s * .64))},
                 facing,
                 s,
                 false,
@@ -459,14 +458,14 @@ namespace hyprimate::construction::studies {
                                  1.65 * imbalance / std::max(supporting, 1);
             // Closed form of the preview's damped 141/18.8 response, with the sampled drive held
             // constant.
-            constexpr double DAMPING = 9.4, RATE_SQ = 141;
-            static const double rate = std::sqrt(RATE_SQ - DAMPING * DAMPING);
-            const double decay = std::exp(-DAMPING * dt);
+            constexpr double damping = 9.4, rateSq = 141;
+            static const double rate = std::sqrt(rateSq - damping * damping);
+            const double decay = std::exp(-damping * dt);
             const double c = std::cos(rate * dt), s = std::sin(rate * dt) / rate;
             const double error = m_angle - drive, v = m_angular_velocity;
             m_angle =
-                std::clamp(drive + decay * (error * c + (v + DAMPING * error) * s), -3.8, 3.8);
-            m_angular_velocity = decay * (v * c - (RATE_SQ * error + DAMPING * v) * s);
+                std::clamp(drive + decay * (error * c + (v + damping * error) * s), -3.8, 3.8);
+            m_angular_velocity = decay * (v * c - (rateSq * error + damping * v) * s);
         } else if (velocity.x != 0 || velocity.y != 0) {
             m_velocity = velocity;
         }
@@ -474,7 +473,7 @@ namespace hyprimate::construction::studies {
         const double radians =
             std::clamp(m_angle / radius, -std::numbers::pi / 90, std::numbers::pi / 90);
         pose_face(resizing ? 0 : 2.78 * pressure, radians * pressure);
-        const auto publish_bearers = [&](double load) {
+        const auto publishBearers = [&](double load) {
             int attached = 0;
             carry.bearer_count = 0;
             for (std::size_t i = 0; i < carry.crew_count; ++i) {
@@ -487,13 +486,13 @@ namespace hyprimate::construction::studies {
             }
             return attached;
         };
-        const int current_support = publish_bearers(pressure);
-        if (m_face.lift > 0 && current_support < 2) {
+        const int currentSupport = publishBearers(pressure);
+        if (m_face.lift > 0 && currentSupport < 2) {
             // Reversals can put the load beyond today's palms even when yesterday's lift was full.
             // The displayed face and hands must agree on support this tick, not on the next sample.
             carry.pressure = carry.release_pressure = 0;
             pose_face(0, 0);
-            publish_bearers(0);
+            publishBearers(0);
         }
         if (m_face.lift > 0)
             m_shadow = {body.x - body.w * .02, bottom(body) - 2, body.w * 1.04, 14};

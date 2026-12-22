@@ -50,9 +50,9 @@ bool CHyprAnimationCanvas::workspace_switch() const {
         WorkspaceCaptureScope::is_destination_live(ctx)) {
         return WorkspaceCaptureScope::is_workspace_switch(ctx);
     }
-    const auto monitor = ctx.m_data.pMonitor.lock();
+    const auto MONITOR = ctx.m_data.pMonitor.lock();
     for (const auto &state : m_resources->workspace_switches) {
-        if (monitor && state.monitor.lock() == monitor) {
+        if (MONITOR && state.monitor.lock() == MONITOR) {
             return state.active;
         }
     }
@@ -114,6 +114,6 @@ hyprimate::Vec2 CHyprAnimationCanvas::image_size(const Image &image) {
     if (!image || !image->getTexture()) {
         return {};
     }
-    const auto SIZE = image->getTexture()->m_size;
-    return {.x = SIZE.x, .y = SIZE.y};
+    const auto size = image->getTexture()->m_size;
+    return {.x = size.x, .y = size.y};
 }

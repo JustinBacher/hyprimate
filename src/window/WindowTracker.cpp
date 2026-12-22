@@ -44,37 +44,37 @@ namespace hyprimate::animation {
                 !dragged_across(previous, current))) {
             return std::nullopt;
         }
-        const auto OLD_OFFSET = workspace_movement ? previous.workspace_offset : Vec2{};
-        const auto NEW_OFFSET = workspace_movement ? current.workspace_offset : Vec2{};
-        const auto OLD_BODY = translated(previous.body, OLD_OFFSET);
-        const auto NEW_BODY = translated(current.body, NEW_OFFSET);
-        const auto OLD_CAPTURE = translated(previous.capture, OLD_OFFSET);
-        const auto NEW_CAPTURE = translated(current.capture, NEW_OFFSET);
-        if (!is_usable(OLD_BODY) || !is_usable(NEW_BODY) || !is_usable(OLD_CAPTURE) ||
-            !is_usable(NEW_CAPTURE)) {
+        const auto oldOffset = workspace_movement ? previous.workspace_offset : Vec2{};
+        const auto newOffset = workspace_movement ? current.workspace_offset : Vec2{};
+        const auto oldBody = translated(previous.body, oldOffset);
+        const auto newBody = translated(current.body, newOffset);
+        const auto oldCapture = translated(previous.capture, oldOffset);
+        const auto newCapture = translated(current.capture, newOffset);
+        if (!is_usable(oldBody) || !is_usable(newBody) || !is_usable(oldCapture) ||
+            !is_usable(newCapture)) {
             return std::nullopt;
         }
-        const bool MOVED = OLD_BODY.x != NEW_BODY.x || OLD_BODY.y != NEW_BODY.y;
-        const bool RESIZED = OLD_BODY.w != NEW_BODY.w || OLD_BODY.h != NEW_BODY.h;
-        const bool CAPTURE_CHANGED = !same_box(OLD_CAPTURE, NEW_CAPTURE);
-        const double LARGEST =
+        const bool moved = oldBody.x != newBody.x || oldBody.y != newBody.y;
+        const bool RESIZED = oldBody.w != newBody.w || oldBody.h != newBody.h;
+        const bool captureChanged = !same_box(oldCapture, newCapture);
+        const double largest =
             std::max({previous.body.w, previous.body.h, current.body.w, current.body.h});
         // A wallpaper sweep is clipped to the output, not extrapolated as window velocity.
         // All other styles rebaseline teleports; workspace slides can be arbitrarily large.
         if ((!sweep_large_moves && std::hypot(current.body.x - previous.body.x,
-                                       current.body.y - previous.body.y) > 1.5 * LARGEST) ||
-            (!MOVED && !RESIZED && !CAPTURE_CHANGED)) {
+                                       current.body.y - previous.body.y) > 1.5 * largest) ||
+            (!moved && !RESIZED && !captureChanged)) {
             return std::nullopt;
         }
-        return Motion{.from_body = OLD_BODY,
-            .from_capture = OLD_CAPTURE,
-            .body = NEW_BODY,
-            .capture = NEW_CAPTURE,
-            .translated = MOVED,
+        return Motion{.from_body = oldBody,
+            .from_capture = oldCapture,
+            .body = newBody,
+            .capture = newCapture,
+            .translated = moved,
             .resized = RESIZED,
-            .capture_changed = CAPTURE_CHANGED,
+            .capture_changed = captureChanged,
             .layout_animated = current.layout_animated,
             .workspace_moving = workspace_movement && current.workspace_moving,
-            .workspace_shifted = OLD_OFFSET.x != NEW_OFFSET.x || OLD_OFFSET.y != NEW_OFFSET.y};
+            .workspace_shifted = oldOffset.x != newOffset.x || oldOffset.y != newOffset.y};
     }
 }  // namespace hyprimate::animation

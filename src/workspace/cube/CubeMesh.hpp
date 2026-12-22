@@ -53,15 +53,15 @@ namespace hyprimate::workspace::cube::detail {
 
         void quad(
             const Quad &points, Chart chart, const Rgb &color, const Shades &shades = FULL_LIGHT) {
-            for (const auto INDEX : {0U, 1U, 2U, 0U, 2U, 3U}) {
+            for (const auto index : {0U, 1U, 2U, 0U, 2U, 3U}) {
                 // Reflect travel, not lettering. Keep the original quad diagonal,
                 // including on the floor/ceiling where it affects the gradient.
-                const auto &uv = FACE_UVS[INDEX];
-                const Uv COORD{m_backward ? 1.0F - uv[0] : uv[0], uv[1]};
-                const GLfloat LIGHT = shades[INDEX];
-                push({points[INDEX],
-                    COORD,
-                    {color[0] * LIGHT, color[1] * LIGHT, color[2] * LIGHT},
+                const auto &uv = FACE_UVS[index];
+                const Uv coord{m_backward ? 1.0F - uv[0] : uv[0], uv[1]};
+                const GLfloat light = shades[index];
+                push({points[index],
+                    coord,
+                    {color[0] * light, color[1] * light, color[2] * light},
                     chart});
             }
         }

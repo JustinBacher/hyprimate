@@ -126,15 +126,15 @@ namespace hyprimate {
                     if (mask == 0) {
                         break;
                     }
-                    const auto BIT = static_cast<unsigned>(std::countr_zero(mask));
-                    const auto INDEX = static_cast<std::uint32_t>(block_index * BLOCK_SIZE + BIT);
-                    auto &slot = slot_at(INDEX);
+                    const auto bit = static_cast<unsigned>(std::countr_zero(mask));
+                    const auto index = static_cast<std::uint32_t>(block_index * BLOCK_SIZE + bit);
+                    auto &slot = slot_at(index);
                     if (!slot.occupied) {
-                        cursor = BIT + 1;
+                        cursor = bit + 1;
                         continue;
                     }
-                    callable(SHandle{INDEX, slot.generation}, *slot.value);
-                    cursor = BIT + 1;
+                    callable(SHandle{index, slot.generation}, *slot.value);
+                    cursor = bit + 1;
                 }
             }
         }
@@ -154,15 +154,15 @@ namespace hyprimate {
                     if (mask == 0) {
                         break;
                     }
-                    const auto BIT = static_cast<unsigned>(std::countr_zero(mask));
-                    const auto INDEX = static_cast<std::uint32_t>(block_index * BLOCK_SIZE + BIT);
-                    const auto &slot = slot_at(INDEX);
+                    const auto bit = static_cast<unsigned>(std::countr_zero(mask));
+                    const auto index = static_cast<std::uint32_t>(block_index * BLOCK_SIZE + bit);
+                    const auto &slot = slot_at(index);
                     if (!slot.occupied) {
-                        cursor = BIT + 1;
+                        cursor = bit + 1;
                         continue;
                     }
-                    callable(SHandle{INDEX, slot.generation}, *slot.value);
-                    cursor = BIT + 1;
+                    callable(SHandle{index, slot.generation}, *slot.value);
+                    cursor = bit + 1;
                 }
             }
         }
@@ -211,15 +211,15 @@ namespace hyprimate {
             }
             auto block = std::make_unique<SBlock>();
             m_blocks.push_back(std::move(block));
-            const auto COUNT =
+            const auto count =
                 std::min(BLOCK_SIZE, static_cast<std::size_t>(INVALID_HANDLE.index) - m_capacity);
-            for (std::size_t i = COUNT; i > 0; --i) {
+            for (std::size_t i = count; i > 0; --i) {
                 const auto INDEX = static_cast<std::uint32_t>(m_capacity + i - 1);
                 auto &slot = slot_at(INDEX);
                 slot.next = m_free;
                 m_free = INDEX;
             }
-            m_capacity += COUNT;
+            m_capacity += count;
         }
 
         std::vector<std::unique_ptr<SBlock>> m_blocks;

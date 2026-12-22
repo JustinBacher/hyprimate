@@ -98,10 +98,10 @@ namespace lava_renderer_tests {
                 glGetIntegerv(GL_SAMPLER_BINDING, &state.samplers[static_cast<std::size_t>(unit)]);
             }
             glActiveTexture(static_cast<GLenum>(state.active_texture));
-            constexpr std::array<GLenum, 5> CAPS{
+            constexpr std::array<GLenum, 5> capsValue{
                 GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_SCISSOR_TEST, GL_STENCIL_TEST};
-            for (std::size_t i = 0; i < CAPS.size(); ++i) {
-                state.caps[i] = glIsEnabled(CAPS[i]);
+            for (std::size_t i = 0; i < capsValue.size(); ++i) {
+                state.caps[i] = glIsEnabled(capsValue[i]);
             }
             return state;
         }
@@ -116,7 +116,7 @@ namespace lava_renderer_tests {
         int height,
         const Material &material,
         WindowPlanes planes) {
-        const GlState ORIGINAL = gl_state();
+        const GlState original = gl_state();
         GLuint vao = 0;
         GLuint sampler = 0;
         glGenVertexArrays(1, &vao);
@@ -135,7 +135,7 @@ namespace lava_renderer_tests {
         glEnable(GL_STENCIL_TEST);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
-        const GlState BEFORE = gl_state();
+        const GlState before = gl_state();
         CHECK(draw(renderer,
             source,
             destination,
@@ -147,31 +147,31 @@ namespace lava_renderer_tests {
             Direction::Forward,
             material,
             planes));
-        CHECK(gl_state() == BEFORE);
+        CHECK(gl_state() == before);
 
-        glBindVertexArray(static_cast<GLuint>(ORIGINAL.vertex_array));
-        glUseProgram(static_cast<GLuint>(ORIGINAL.program));
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(ORIGINAL.read_framebuffer));
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(ORIGINAL.draw_framebuffer));
+        glBindVertexArray(static_cast<GLuint>(original.vertex_array));
+        glUseProgram(static_cast<GLuint>(original.program));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(original.read_framebuffer));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(original.draw_framebuffer));
         glViewport(
-            ORIGINAL.viewport[0], ORIGINAL.viewport[1], ORIGINAL.viewport[2], ORIGINAL.viewport[3]);
-        constexpr std::array<GLenum, 5> CAPS{
+            original.viewport[0], original.viewport[1], original.viewport[2], original.viewport[3]);
+        constexpr std::array<GLenum, 5> capsValue{
             GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_SCISSOR_TEST, GL_STENCIL_TEST};
-        for (std::size_t i = 0; i < CAPS.size(); ++i) {
-            if (ORIGINAL.caps[i] != 0U) {
-                glEnable(CAPS[i]);
+        for (std::size_t i = 0; i < capsValue.size(); ++i) {
+            if (original.caps[i] != 0U) {
+                glEnable(capsValue[i]);
             } else {
-                glDisable(CAPS[i]);
+                glDisable(capsValue[i]);
             }
         }
         for (int unit = 0; unit != 6; ++unit) {
             glActiveTexture(GL_TEXTURE0 + unit);
             glBindTexture(GL_TEXTURE_2D,
-                static_cast<GLuint>(ORIGINAL.textures[static_cast<std::size_t>(unit)]));
+                static_cast<GLuint>(original.textures[static_cast<std::size_t>(unit)]));
             glBindSampler(static_cast<GLuint>(unit),
-                static_cast<GLuint>(ORIGINAL.samplers[static_cast<std::size_t>(unit)]));
+                static_cast<GLuint>(original.samplers[static_cast<std::size_t>(unit)]));
         }
-        glActiveTexture(static_cast<GLenum>(ORIGINAL.active_texture));
+        glActiveTexture(static_cast<GLenum>(original.active_texture));
         glDeleteSamplers(1, &sampler);
         glDeleteVertexArrays(1, &vao);
     }
@@ -202,10 +202,10 @@ namespace lava_renderer_tests {
 
         bool check_extended_range(
             Renderer &renderer, GLenum internal_format, const char *format_name) {
-            const std::array<float, 4> SOURCE_COLOR{0.75F, 1.10F, 1.45F, 1.F};
-            const std::array<float, 4> DESTINATION_COLOR{2.25F, 1.75F, 1.30F, 1.F};
-            const GLuint SOURCE = float_texture(SOURCE_COLOR, internal_format);
-            const GLuint DESTINATION = float_texture(DESTINATION_COLOR, internal_format);
+            const std::array<float, 4> sourceColor{0.75F, 1.10F, 1.45F, 1.F};
+            const std::array<float, 4> destinationColor{2.25F, 1.75F, 1.30F, 1.F};
+            const GLuint source = float_texture(sourceColor, internal_format);
+            const GLuint destination = float_texture(destinationColor, internal_format);
             GLuint output = 0;
             glGenTextures(1, &output);
             glBindTexture(GL_TEXTURE_2D, output);
@@ -220,65 +220,65 @@ namespace lava_renderer_tests {
                 GL_RGBA,
                 GL_FLOAT,
                 nullptr);
-            const GLuint FBO = framebuffer_for(output);
+            const GLuint fbo = framebuffer_for(output);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-                glDeleteFramebuffers(1, &FBO);
+                glDeleteFramebuffers(1, &fbo);
                 glDeleteTextures(1, &output);
-                glDeleteTextures(1, &DESTINATION);
-                glDeleteTextures(1, &SOURCE);
+                glDeleteTextures(1, &destination);
+                glDeleteTextures(1, &source);
                 return false;
             }
-            const auto READ_FLOAT = [&] {
+            const auto readFloat = [&] {
                 std::vector<float> pixels(static_cast<std::size_t>(WIDTH) * HEIGHT * 4);
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, FBO);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
                 glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_FLOAT, pixels.data());
                 return pixels;
             };
-            const Material MATERIAL = default_material(3);
+            const Material material = default_material(3);
             CHECK(draw(renderer,
-                SOURCE,
-                DESTINATION,
+                source,
+                destination,
                 output,
-                FBO,
+                fbo,
                 WIDTH,
                 HEIGHT,
                 1.0,
                 Direction::Forward,
-                MATERIAL));
-            const std::vector<float> ENDPOINT = READ_FLOAT();
-            for (std::size_t i = 0; i < ENDPOINT.size(); i += 4) {
+                material));
+            const std::vector<float> endpoint = readFloat();
+            for (std::size_t i = 0; i < endpoint.size(); i += 4) {
                 for (std::size_t channel = 0; channel < 4; ++channel) {
-                    CHECK(std::abs(ENDPOINT[i + channel] - DESTINATION_COLOR[channel]) < 0.003F);
+                    CHECK(std::abs(endpoint[i + channel] - destinationColor[channel]) < 0.003F);
                 }
             }
-            CHECK(ENDPOINT[0] > 2.F);
+            CHECK(endpoint[0] > 2.F);
             CHECK(draw(renderer,
-                SOURCE,
-                DESTINATION,
+                source,
+                destination,
                 output,
-                FBO,
+                fbo,
                 WIDTH,
                 HEIGHT,
                 0.9999,
                 Direction::Forward,
-                MATERIAL));
-            const std::vector<float> NEAR_END = READ_FLOAT();
+                material));
+            const std::vector<float> nearEnd = readFloat();
             float maximum_error = 0.F;
-            for (std::size_t i = 0; i < NEAR_END.size(); i += 4) {
+            for (std::size_t i = 0; i < nearEnd.size(); i += 4) {
                 for (std::size_t channel = 0; channel < 3; ++channel) {
-                    maximum_error = std::max(maximum_error,
-                        std::abs(NEAR_END[i + channel] - DESTINATION_COLOR[channel]));
+                    maximum_error = std::max(
+                        maximum_error, std::abs(nearEnd[i + channel] - destinationColor[channel]));
                 }
             }
             CHECK(maximum_error < 0.03F);
-            CHECK(NEAR_END[0] > 2.F);
+            CHECK(nearEnd[0] > 2.F);
             std::printf("extended-range %s capture/output: supported near_end_max_error=%.5f\n",
                 format_name,
                 maximum_error);
-            glDeleteFramebuffers(1, &FBO);
+            glDeleteFramebuffers(1, &fbo);
             glDeleteTextures(1, &output);
-            glDeleteTextures(1, &DESTINATION);
-            glDeleteTextures(1, &SOURCE);
+            glDeleteTextures(1, &destination);
+            glDeleteTextures(1, &source);
             return true;
         }
         void check_extended_formats(Renderer &renderer) {
@@ -300,28 +300,28 @@ namespace lava_renderer_tests {
         GLuint fbo,
         WindowPlanes burn_planes,
         const Material &base_material) {
-        const GLuint SOURCE_TEXTURE = source_texture;
-        const GLuint DESTINATION_TEXTURE = destination_texture;
-        const GLuint OUTPUT = output;
-        const GLuint FBO = fbo;
+        const GLuint sourceTexture = source_texture;
+        const GLuint destinationTexture = destination_texture;
+        const GLuint outputValue = output;
+        const GLuint fboValue = fbo;
         const Material &BASE = base_material;
         // Invalid calls are rejected before touching the caller's output or GL bindings/state.
-        const Pixels SENTINEL(static_cast<std::size_t>(WIDTH) * HEIGHT * 4, 0x5a);
-        glBindTexture(GL_TEXTURE_2D, OUTPUT);
+        const Pixels sentinel(static_cast<std::size_t>(WIDTH) * HEIGHT * 4, 0x5a);
+        glBindTexture(GL_TEXTURE_2D, outputValue);
         glTexSubImage2D(
-            GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, SENTINEL.data());
-        const auto BEFORE = read_output(FBO, WIDTH, HEIGHT);
-        const auto EXPECT_REJECT = [&](GLuint src,
-                                       GLuint dst,
-                                       GLuint out,
-                                       GLuint target_fbo,
-                                       int width,
-                                       int height,
-                                       double progress,
-                                       Direction direction,
-                                       Material material,
-                                       WindowPlanes planes = {}) {
-            const GlState STATE_BEFORE = gl_state();
+            GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, sentinel.data());
+        const auto before = read_output(fboValue, WIDTH, HEIGHT);
+        const auto expectReject = [&](GLuint src,
+                                      GLuint dst,
+                                      GLuint out,
+                                      GLuint target_fbo,
+                                      int width,
+                                      int height,
+                                      double progress,
+                                      Direction direction,
+                                      Material material,
+                                      WindowPlanes planes = {}) {
+            const GlState stateBefore = gl_state();
             CHECK(!draw(renderer,
                 src,
                 dst,
@@ -333,78 +333,85 @@ namespace lava_renderer_tests {
                 direction,
                 material,
                 planes));
-            CHECK(gl_state() == STATE_BEFORE);
-            CHECK(read_output(FBO, WIDTH, HEIGHT) == BEFORE);
+            CHECK(gl_state() == stateBefore);
+            CHECK(read_output(fboValue, WIDTH, HEIGHT) == before);
         };
-        EXPECT_REJECT(
-            0, DESTINATION_TEXTURE, OUTPUT, FBO, WIDTH, HEIGHT, 0.4, Direction::Forward, BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(0,
+            destinationTexture,
+            outputValue,
+            fboValue,
+            WIDTH,
+            HEIGHT,
+            0.4,
+            Direction::Forward,
+            BASE);
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             0,
             HEIGHT,
             0.4,
             Direction::Forward,
             BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             std::numeric_limits<double>::quiet_NaN(),
             Direction::Forward,
             BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             -0.01,
             Direction::Forward,
             BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             1.01,
             Direction::Forward,
             BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
             0,
             WIDTH,
             HEIGHT,
             0.4,
             Direction::Forward,
             BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            SOURCE_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(sourceTexture,
+            sourceTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,
             Direction::Forward,
             BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            SOURCE_TEXTURE,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            sourceTexture,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,
             Direction::Forward,
             BASE);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            DESTINATION_TEXTURE,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            destinationTexture,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,
@@ -412,10 +419,10 @@ namespace lava_renderer_tests {
             BASE);
         Material bad_variant = BASE;
         bad_variant.variant = 4;
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,
@@ -425,10 +432,10 @@ namespace lava_renderer_tests {
         GLuint deleted_texture = 0;
         glGenTextures(1, &deleted_texture);
         glDeleteTextures(1, &deleted_texture);
-        EXPECT_REJECT(deleted_texture,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(deleted_texture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,
@@ -437,10 +444,10 @@ namespace lava_renderer_tests {
         GLuint empty_fbo = 0;
         glGenFramebuffers(1, &empty_fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, empty_fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, FBO);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
+        glBindFramebuffer(GL_FRAMEBUFFER, fboValue);
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
             empty_fbo,
             WIDTH,
             HEIGHT,
@@ -448,9 +455,9 @@ namespace lava_renderer_tests {
             Direction::Forward,
             BASE);
         glDeleteFramebuffers(1, &empty_fbo);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
             empty_fbo,
             WIDTH,
             HEIGHT,
@@ -464,8 +471,7 @@ namespace lava_renderer_tests {
         glBindTexture(GL_TEXTURE_2D, level_one_texture);
         // Immutable storage gives both levels a complete, sampleable mip chain.
         glTexStorage2D(GL_TEXTURE_2D, 2, GL_RGBA8, WIDTH, HEIGHT);
-        const Pixels LEVEL_ONE_SENTINEL(
-            static_cast<std::size_t>(WIDTH / 2) * (HEIGHT / 2) * 4, 0x35);
+        const Pixels levelOneSentinel(static_cast<std::size_t>(WIDTH / 2) * (HEIGHT / 2) * 4, 0x35);
         glTexSubImage2D(GL_TEXTURE_2D,
             1,
             0,
@@ -474,15 +480,15 @@ namespace lava_renderer_tests {
             HEIGHT / 2,
             GL_RGBA,
             GL_UNSIGNED_BYTE,
-            LEVEL_ONE_SENTINEL.data());
+            levelOneSentinel.data());
         glGenFramebuffers(1, &level_one_fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, level_one_fbo);
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, level_one_texture, 1);
         CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-        CHECK(read_output(level_one_fbo, WIDTH / 2, HEIGHT / 2) == LEVEL_ONE_SENTINEL);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
+        CHECK(read_output(level_one_fbo, WIDTH / 2, HEIGHT / 2) == levelOneSentinel);
+        expectReject(sourceTexture,
+            destinationTexture,
             level_one_texture,
             level_one_fbo,
             WIDTH,
@@ -490,13 +496,13 @@ namespace lava_renderer_tests {
             0.4,
             Direction::Forward,
             BASE);
-        CHECK(read_output(level_one_fbo, WIDTH / 2, HEIGHT / 2) == LEVEL_ONE_SENTINEL);
+        CHECK(read_output(level_one_fbo, WIDTH / 2, HEIGHT / 2) == levelOneSentinel);
         glDeleteFramebuffers(1, &level_one_fbo);
         glDeleteTextures(1, &level_one_texture);
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,
@@ -504,21 +510,21 @@ namespace lava_renderer_tests {
             BASE);
         Material missing_planes_material = BASE;
         missing_planes_material.burn_up = true;
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,
             Direction::Forward,
             missing_planes_material);
         WindowPlanes aliased_planes = burn_planes;
-        aliased_planes.source_windows = OUTPUT;
-        EXPECT_REJECT(SOURCE_TEXTURE,
-            DESTINATION_TEXTURE,
-            OUTPUT,
-            FBO,
+        aliased_planes.source_windows = outputValue;
+        expectReject(sourceTexture,
+            destinationTexture,
+            outputValue,
+            fboValue,
             WIDTH,
             HEIGHT,
             0.4,

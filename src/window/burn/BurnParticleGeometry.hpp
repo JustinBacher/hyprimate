@@ -87,19 +87,19 @@ namespace hyprimate {
             for (unsigned row = 0; row < 2; ++row) {
                 for (unsigned column = 0; column < 2; ++column) {
                     for (const auto &corner : corners) {
-                        const double local_u = (column + corner[0]) * .5;
-                        const double local_v = (row + corner[1]) * .5;
-                        const double local_x = local_u - .5;
-                        const double local_y = local_v - .5;
-                        const Vec3 point = geometry_detail::rotate(
-                            {local_x * flake.size.x,
-                                local_y * flake.size.y,
-                                (local_x * local_x + local_y * local_y) * bend},
-                            sine,
-                            cosine);
+                        const double localU = (column + corner[0]) * .5;
+                        const double localV = (row + corner[1]) * .5;
+                        const double localX = localU - .5;
+                        const double localY = localV - .5;
+                        const Vec3 point =
+                            geometry_detail::rotate({localX * flake.size.x,
+                                                        localY * flake.size.y,
+                                                        (localX * localX + localY * localY) * bend},
+                                sine,
+                                cosine);
                         const Vec3 normal =
-                            geometry_detail::rotate({-2 * local_x * bend / flake.size.x,
-                                                        -2 * local_y * bend / flake.size.y,
+                            geometry_detail::rotate({-2 * localX * bend / flake.size.x,
+                                                        -2 * localY * bend / flake.size.y,
                                                         1},
                                 sine,
                                 cosine);
@@ -109,10 +109,10 @@ namespace hyprimate {
                             static_cast<float>(source.y - origin.y +
                                                (flake.position.y - capture.y + point.y) * sy),
                             static_cast<float>((point.z + flake.depth) * sz),
-                            static_cast<float>(flake.uv.x + local_u * flake.uv.w),
-                            static_cast<float>(flake.uv.y + local_v * flake.uv.h),
-                            static_cast<float>(local_u),
-                            static_cast<float>(local_v),
+                            static_cast<float>(flake.uv.x + localU * flake.uv.w),
+                            static_cast<float>(flake.uv.y + localV * flake.uv.h),
+                            static_cast<float>(localU),
+                            static_cast<float>(localV),
                             static_cast<float>(normal.x),
                             static_cast<float>(normal.y),
                             static_cast<float>(normal.z),

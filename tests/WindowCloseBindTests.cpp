@@ -57,11 +57,11 @@ namespace {
         }
 
         PendingCloseBindPlan validate() {
-            const auto still_pending = [&] {
+            const auto stillPending = [&] {
                 calls.emplace_back("pending");
                 return pending;
             };
-            const auto facts_current = [&] {
+            const auto factsCurrent = [&] {
                 calls.emplace_back("current");
                 return current;
             };
@@ -69,28 +69,24 @@ namespace {
                 ++report_calls;
                 calls.emplace_back("report");
             };
-            const auto identity_allowed = [&] {
+            const auto identityAllowed = [&] {
                 ++identity_calls;
                 calls.emplace_back("identity");
                 if (invalidate_on_identity) current = false;
                 return identity;
             };
-            const auto output_matches = [&] {
+            const auto outputMatches = [&] {
                 ++output_calls;
                 calls.emplace_back("output");
                 return output;
             };
-            const auto accepts_partial = [&] {
+            const auto acceptsPartial = [&] {
                 ++partial_calls;
                 calls.emplace_back("partial");
                 return partial;
             };
-            const PendingCloseBindHooks hooks{still_pending,
-                facts_current,
-                report,
-                identity_allowed,
-                output_matches,
-                accepts_partial};
+            const PendingCloseBindHooks hooks{
+                stillPending, factsCurrent, report, identityAllowed, outputMatches, acceptsPartial};
             return WindowCloseBind::validate(facts, hooks);
         }
     };

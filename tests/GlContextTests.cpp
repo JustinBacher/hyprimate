@@ -58,13 +58,13 @@ int main() {
     sheet_shade_test::run(display, draw, config, caller, owner);
     if (!eglMakeCurrent(display, draw, read, caller)) return 1;
 
-    const auto new_buffer = [] {
+    const auto newBuffer = [] {
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
         return buffer;
     };
-    const GLuint caller_buffer = new_buffer();
+    const GLuint callerBuffer = newBuffer();
     GLuint owner_buffer = 0, cached_name = 0, borrowed_name = 0;
     const hyprimate::gl::EglContextId target{display, owner};
     using Retained =
@@ -75,28 +75,27 @@ int main() {
     using hyprimate::gl::ContextOwnerState;
     using hyprimate::gl::EglContextId;
     using hyprimate::gl::detail::classify_context_owner;
-    const EglContextId caller_id{display, caller};
-    CHECK(caller_id.current());
-    CHECK(classify_context_owner({}, caller_id, false) == ContextOwnerState::current);
-    CHECK(classify_context_owner(caller_id, caller_id, true) == ContextOwnerState::current);
-    CHECK(classify_context_owner(caller_id, caller_id, false) == ContextOwnerState::replaced);
-    CHECK(classify_context_owner(caller_id, {}, true) == ContextOwnerState::unavailable);
-    const EglContextId different_display{reinterpret_cast<EGLDisplay>(&config), caller};
-    CHECK(
-        classify_context_owner(caller_id, different_display, true) == ContextOwnerState::replaced);
+    const EglContextId callerId{display, caller};
+    CHECK(callerId.current());
+    CHECK(classify_context_owner({}, callerId, false) == ContextOwnerState::current);
+    CHECK(classify_context_owner(callerId, callerId, true) == ContextOwnerState::current);
+    CHECK(classify_context_owner(callerId, callerId, false) == ContextOwnerState::replaced);
+    CHECK(classify_context_owner(callerId, {}, true) == ContextOwnerState::unavailable);
+    const EglContextId differentDisplay{reinterpret_cast<EGLDisplay>(&config), caller};
+    CHECK(classify_context_owner(callerId, differentDisplay, true) == ContextOwnerState::replaced);
     EGLContext cached_destroyed = EGL_NO_CONTEXT, borrowed_destroyed = EGL_NO_CONTEXT;
     SP<NativeBuffer> cached, borrowed;
     {
         const hyprimate::gl::ScopedEglContext enter(target);
         if (!enter || eglGetCurrentContext() != owner) return 1;
         CHECK(target.current());
-        CHECK(!caller_id.current());
-        CHECK(classify_context_owner(caller_id, target, true) == ContextOwnerState::replaced);
+        CHECK(!callerId.current());
+        CHECK(classify_context_owner(callerId, target, true) == ContextOwnerState::replaced);
         CHECK(classify_context_owner(target, target, true) == ContextOwnerState::current);
         CHECK(classify_context_owner(target, target, false) == ContextOwnerState::replaced);
-        owner_buffer = new_buffer();
-        cached = makeShared<NativeBuffer>(new_buffer(), cached_destroyed);
-        borrowed = makeShared<NativeBuffer>(new_buffer(), borrowed_destroyed);
+        owner_buffer = newBuffer();
+        cached = makeShared<NativeBuffer>(newBuffer(), cached_destroyed);
+        borrowed = makeShared<NativeBuffer>(newBuffer(), borrowed_destroyed);
         cached_name = cached->name;
         borrowed_name = borrowed->name;
         retained.keep(cached, origin);
@@ -110,15 +109,15 @@ int main() {
     }
     // Independent namespaces may or may not reuse names; the foreign sentinels must survive
     // either way, including when the driver supplies a numeric collision.
-    if (!owner_buffer || !caller_buffer || !cached_name || !borrowed_name) return 1;
+    if (!owner_buffer || !callerBuffer || !cached_name || !borrowed_name) return 1;
     CHECK(eglGetCurrentContext() == caller);
     CHECK(!retained.current(cached));
-    const hyprimate::gl::EglContextId caller_identity{
+    const hyprimate::gl::EglContextId callerIdentity{
         eglGetCurrentDisplay(), eglGetCurrentContext()};
-    CHECK(!retained.current(cached, caller_identity));
+    CHECK(!retained.current(cached, callerIdentity));
     CHECK(calls.standalone == 2 && calls.checked == 2);
-    const GLuint second_caller = new_buffer(), third_caller = new_buffer();
-    if (!second_caller || !third_caller) return 1;
+    const GLuint secondCaller = newBuffer(), thirdCaller = newBuffer();
+    if (!secondCaller || !thirdCaller) return 1;
     // The native pool still owns this borrowed reference. Never pin it in order to retire ours.
     auto pool = borrowed;
     retained.drop_borrowed(borrowed, origin);
@@ -143,10 +142,10 @@ int main() {
         retained.drop_borrowed(pool, origin);  // Now the last reference; must defer deletion.
         retained.collect();
         CHECK(cached_destroyed == EGL_NO_CONTEXT && borrowed_destroyed == EGL_NO_CONTEXT);
-        CHECK(glIsBuffer(second_caller) && glIsBuffer(third_caller));
+        CHECK(glIsBuffer(secondCaller) && glIsBuffer(thirdCaller));
         CHECK(!busy);
         if (busy) glDeleteBuffers(1, &owner_buffer);
-        CHECK(glIsBuffer(caller_buffer));
+        CHECK(glIsBuffer(callerBuffer));
         CHECK(eglGetCurrentContext() == caller);
     }
     release.release();
@@ -154,21 +153,21 @@ int main() {
     retained.collect();
     CHECK(cached_destroyed == owner && borrowed_destroyed == owner);
     {
-        const hyprimate::gl::ScopedEglContext verify_owner(target);
-        CHECK(verify_owner);
-        if (verify_owner) {
+        const hyprimate::gl::ScopedEglContext verifyOwner(target);
+        CHECK(verifyOwner);
+        if (verifyOwner) {
             CHECK(!glIsBuffer(cached_name) && !glIsBuffer(borrowed_name));
             CHECK(glIsBuffer(owner_buffer));
         }
     }
     CHECK(eglGetCurrentContext() == caller);
-    CHECK(glIsBuffer(second_caller) && glIsBuffer(third_caller));
-    glDeleteBuffers(1, &second_caller);
-    glDeleteBuffers(1, &third_caller);
+    CHECK(glIsBuffer(secondCaller) && glIsBuffer(thirdCaller));
+    glDeleteBuffers(1, &secondCaller);
+    glDeleteBuffers(1, &thirdCaller);
 
     if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) return 1;
-    CHECK(!caller_id.current() && !target.current());
-    CHECK(classify_context_owner(caller_id, {}, false) == ContextOwnerState::unavailable);
+    CHECK(!callerId.current() && !target.current());
+    CHECK(classify_context_owner(callerId, {}, false) == ContextOwnerState::unavailable);
     CHECK(classify_context_owner({}, {}, false) == ContextOwnerState::unavailable);
     {
         const hyprimate::gl::ScopedEglContext retry(target);
@@ -179,16 +178,16 @@ int main() {
     }
     CHECK(eglGetCurrentContext() == EGL_NO_CONTEXT);
     if (!eglMakeCurrent(display, draw, draw, caller)) return 1;
-    CHECK(glIsBuffer(caller_buffer));
-    glDeleteBuffers(1, &caller_buffer);
+    CHECK(glIsBuffer(callerBuffer));
+    glDeleteBuffers(1, &callerBuffer);
     eglDestroySurface(display, read);
     eglDestroyContext(display, owner);
     // Destroy an offscreen context while a cached texture is still referenced,
     // then replace its backend with a distinct unshared context. This is EGL
     // context recreation, not a graphics-reset or compositor-loss witness.
-    const EGLContext old_context = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
+    const EGLContext oldContext = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
     const EGLContext replacement = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
-    if (old_context == EGL_NO_CONTEXT || replacement == EGL_NO_CONTEXT) return 1;
+    if (oldContext == EGL_NO_CONTEXT || replacement == EGL_NO_CONTEXT) return 1;
     {
         using namespace sheet_shade_test;
         Anchors anchors;
@@ -212,15 +211,15 @@ int main() {
             return anchors.disarm_replaced(
                 texture, current, [](Texture &stale) { stale.m_texID = 0; });
         };
-        if (!eglMakeCurrent(display, draw, draw, old_context)) return 1;
-        backend = {display, old_context};
+        if (!eglMakeCurrent(display, draw, draw, oldContext)) return 1;
+        backend = {display, oldContext};
         auto old = cache.texture(create, retain, retire);
         if (!old) return 1;
         old->delete_calls = &stale_deletes;
-        const GLuint old_name = old->m_texID;
-        CHECK(old_name != 0 && uploads == 1);
+        const GLuint oldName = old->m_texID;
+        CHECK(oldName != 0 && uploads == 1);
         if (!eglMakeCurrent(display, draw, draw, replacement)) return 1;
-        CHECK(eglDestroyContext(display, old_context));
+        CHECK(eglDestroyContext(display, oldContext));
         backend = {display, replacement};
         GLuint sentinel = 0;
         glGenTextures(1, &sentinel);

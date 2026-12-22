@@ -9,12 +9,12 @@ namespace hyprimate::animation::detail {
         std::size_t &stall_count,
         std::array<Clock::time_point, STALL_LIMIT> &stalls,
         const FrameStamp &stamp) {
-        const double ELAPSED =
+        const double elapsed =
             stepped ? std::chrono::duration<double>(stamp.now - last_step).count() : 0;
-        if (!std::isfinite(ELAPSED) || ELAPSED < 0 || ELAPSED > STALL_WINDOW_SECONDS) {
+        if (!std::isfinite(elapsed) || elapsed < 0 || elapsed > STALL_WINDOW_SECONDS) {
             return std::nullopt;
         }
-        if (ELAPSED > STALL_SECONDS) {
+        if (elapsed > STALL_SECONDS) {
             std::size_t kept = 0;
             for (std::size_t index = 0; index < stall_count; ++index) {
                 if (std::chrono::duration<double>(stamp.now - stalls[index]).count() <=
@@ -31,6 +31,6 @@ namespace hyprimate::animation::detail {
         last_frame = stamp.frame;
         last_step = stamp.now;
         stepped = true;
-        return ELAPSED;
+        return elapsed;
     }
 }  // namespace hyprimate::animation::detail

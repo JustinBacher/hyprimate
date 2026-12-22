@@ -42,14 +42,14 @@ namespace hyprimate::compute {
         }
 
         [[nodiscard]] bool fixed_from_texel(const std::byte *texel, long long &scaled) noexcept {
-            const auto byte_at = [&](unsigned index) {
+            const auto byteAt = [&](unsigned index) {
                 return static_cast<unsigned>(std::to_integer<std::uint8_t>(texel[index]));
             };
-            const auto sign = byte_at(3);
+            const auto sign = byteAt(3);
             if (sign > 1) return false;
-            const auto magnitude = static_cast<long long>(byte_at(0)) |
-                                   (static_cast<long long>(byte_at(1)) << 8) |
-                                   (static_cast<long long>(byte_at(2)) << 16);
+            const auto magnitude = static_cast<long long>(byteAt(0)) |
+                                   (static_cast<long long>(byteAt(1)) << 8) |
+                                   (static_cast<long long>(byteAt(2)) << 16);
             scaled = sign == 1 ? -magnitude : magnitude;
             return true;
         }
@@ -217,17 +217,17 @@ namespace hyprimate::compute {
                 return std::unexpected(
                     "GLES 2.0 compute requires at least 23 bits of fragment highp float precision "
                     "and an exponent range covering -23 through 24");
-            const bool typed_uint = plan.passes[0].output.type.scalar == Element::Uint;
+            const bool typedUint = plan.passes[0].output.type.scalar == Element::Uint;
             glGetShaderPrecisionFormat(
                 GL_FRAGMENT_SHADER, GL_HIGH_INT, int_range.data(), &int_precision);
             if (int_range[0] < 31 || int_range[1] < 30)
                 return std::unexpected(
                     "GLES 2.0 compute requires signed 32-bit fragment highp int");
-            if (typed_uint &&
+            if (typedUint &&
                 !gl::gles2_detail::supports_uint32_prelude(precision, float_range, int_range))
                 return std::unexpected(
                     "packed uint compute requires the qualified GLES 2.0 uint32 precision profile");
-            return typed_uint;
+            return typedUint;
         }
 
         [[nodiscard]] Result<void> check_texture_units(const Gles2ComputePlan &plan) {
@@ -835,7 +835,7 @@ namespace hyprimate::compute {
         if (auto scanned = scan_kernel_body(desc, *body, allowed_helpers, typed_uint); !scanned)
             return std::unexpected(scanned.error());
         std::vector<Gles2ComputePass> passes;
-        const std::string typed_vertex = typed_uint ? typed_vertex_source() : std::string{};
+        const std::string typedVertex = typed_uint ? typed_vertex_source() : std::string{};
         for (std::size_t p = 0; p < desc.outputs.size(); ++p) {
             const auto &slot = desc.outputs[p];
             const auto &layout = output_layouts[p];
@@ -848,7 +848,7 @@ namespace hyprimate::compute {
                     desc.name + ".pass" + std::to_string(p) + ".frag";
                 shader::Gles2SidecarSourceRequest request;
                 const std::string fragment = uint_pass_source(desc, *body, p);
-                request.vertex_source = typed_vertex;
+                request.vertex_source = typedVertex;
                 request.fragment_source = fragment;
                 request.pass = desc.name;
                 request.vertex_label = vertex_label;
@@ -908,8 +908,8 @@ namespace hyprimate::compute {
         if (logical.size() != layout.logical_bytes)
             return std::unexpected("packed input size does not match the field's logical bytes");
         const auto lanes = desc.type.lanes;
-        const auto row_stride = std::size_t{layout.width} * lanes * 4;
-        std::vector<std::byte> texels(row_stride * layout.height);
+        const auto rowStride = std::size_t{layout.width} * lanes * 4;
+        std::vector<std::byte> texels(rowStride * layout.height);
         for (std::size_t i = 0; i < layout.elements; ++i)
             for (unsigned lane = 0; lane < lanes; ++lane) {
                 if (desc.type.scalar == Element::Uint) {
@@ -917,7 +917,7 @@ namespace hyprimate::compute {
                     // as four little-endian bytes; every value is representable.
                     std::uint32_t value;
                     std::memcpy(&value, logical.data() + i * lanes * 4 + lane * 4, sizeof(value));
-                    auto *texel = texels.data() + texel_offset(i, lane, layout.width, row_stride);
+                    auto *texel = texels.data() + texel_offset(i, lane, layout.width, rowStride);
                     texel[0] = static_cast<std::byte>(value & 0xff);
                     texel[1] = static_cast<std::byte>((value >> 8) & 0xff);
                     texel[2] = static_cast<std::byte>((value >> 16) & 0xff);
@@ -933,7 +933,7 @@ namespace hyprimate::compute {
                                            ": the GLES 2.0 fixed-point encoding requires an "
                                            "exact multiple of 2^-16 within +/-128");
                 fixed_to_bytes(
-                    scaled, texels.data() + texel_offset(i, lane, layout.width, row_stride));
+                    scaled, texels.data() + texel_offset(i, lane, layout.width, rowStride));
             }
         return texels;
     }
@@ -941,22 +941,22 @@ namespace hyprimate::compute {
     Result<std::vector<std::byte>> gles2_unpack_output(
         const FieldDesc &desc, const Layout &layout, std::span<const std::byte> texels) {
         const auto lanes = desc.type.lanes;
-        const auto row_stride = std::size_t{layout.width} * lanes * 4;
-        if (texels.size() != row_stride * layout.height)
+        const auto rowStride = std::size_t{layout.width} * lanes * 4;
+        if (texels.size() != rowStride * layout.height)
             return std::unexpected("output texel size does not match the pass geometry");
         std::vector<std::byte> logical(layout.logical_bytes);
         for (std::size_t i = 0; i < layout.elements; ++i)
             for (unsigned lane = 0; lane < lanes; ++lane) {
-                const auto *texel = texels.data() + texel_offset(i, lane, layout.width, row_stride);
+                const auto *texel = texels.data() + texel_offset(i, lane, layout.width, rowStride);
                 if (desc.type.scalar == Element::Uint) {
                     // Typed uint decoding: the four texel bytes are the uint32
                     // little-endian; A = 3 is data, never a sentinel.
-                    const auto byte_at = [&](unsigned index) {
+                    const auto byteAt = [&](unsigned index) {
                         return static_cast<std::uint32_t>(
                             std::to_integer<std::uint8_t>(texel[index]));
                     };
                     const std::uint32_t value =
-                        byte_at(0) | (byte_at(1) << 8) | (byte_at(2) << 16) | (byte_at(3) << 24);
+                        byteAt(0) | (byteAt(1) << 8) | (byteAt(2) << 16) | (byteAt(3) << 24);
                     std::memcpy(logical.data() + i * lanes * 4 + lane * 4, &value, sizeof(value));
                     continue;
                 }
@@ -1018,7 +1018,7 @@ namespace hyprimate::compute {
         {
             std::vector<unsigned> units(plan.inputs.size());
             std::iota(units.begin(), units.end(), 0U);
-            const auto saved_units = restore_texture_units(units);
+            const auto savedUnits = restore_texture_units(units);
             const auto alignment = pixel_alignment(GL_UNPACK_ALIGNMENT, 4);
             for (std::size_t i = 0; i < plan.inputs.size(); ++i) {
                 glGenTextures(1, &state.input_textures[i]);
@@ -1069,14 +1069,14 @@ namespace hyprimate::compute {
         for (std::size_t i = 0; i < bindings.size(); ++i) {
             const auto lanes = plan.inputs[i].type.lanes;
             const auto &layout = plan.input_layouts[i];
-            const auto expected_width = static_cast<std::uint64_t>(layout.width) * lanes;
-            const auto expected_height = static_cast<std::uint64_t>(layout.height);
-            if (bindings[i].width != expected_width || bindings[i].height != expected_height)
+            const auto expectedWidth = static_cast<std::uint64_t>(layout.width) * lanes;
+            const auto expectedHeight = static_cast<std::uint64_t>(layout.height);
+            if (bindings[i].width != expectedWidth || bindings[i].height != expectedHeight)
                 return std::unexpected(
                     "binding " + std::to_string(i) + ": supplied producer grid is " +
                     std::to_string(bindings[i].width) + "x" + std::to_string(bindings[i].height) +
-                    ", the planned input grid is " + std::to_string(expected_width) + "x" +
-                    std::to_string(expected_height));
+                    ", the planned input grid is " + std::to_string(expectedWidth) + "x" +
+                    std::to_string(expectedHeight));
         }
         state_ = std::make_shared<State>();
         auto &state = *state_;
@@ -1103,12 +1103,12 @@ namespace hyprimate::compute {
         auto vertex = compile_shader(GL_VERTEX_SHADER,
             "attribute vec4 hc_position;\nvoid main() { gl_Position = hc_position; }\n");
         if (!vertex) return std::unexpected(vertex.error());
-        const ScopeExit delete_vertex{[shader = *vertex] { glDeleteShader(shader); }};
+        const ScopeExit deleteVertex{[shader = *vertex] { glDeleteShader(shader); }};
         GLint saved_program = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
-        const ScopeExit restore_program{
+        const ScopeExit restoreProgram{
             [saved_program] { glUseProgram(static_cast<GLuint>(saved_program)); }};
-        const auto array_buffer = restore_array_buffer();
+        const auto arrayBuffer = restore_array_buffer();
         glGenBuffers(1, &state.vertex_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, state.vertex_buffer);
         constexpr std::array<GLfloat, 24> vertices{-1.0F,
@@ -1140,7 +1140,7 @@ namespace hyprimate::compute {
         state.parameter_count = plan.parameters.size();
         state.passes.resize(plan.passes.size());
         state.output_textures.resize(plan.passes.size());
-        const auto saved_units = restore_texture_units(std::array<unsigned, 1>{0});
+        const auto savedUnits = restore_texture_units(std::array<unsigned, 1>{0});
         for (std::size_t p = 0; p < plan.passes.size(); ++p) {
             auto &pass = state.passes[p];
             const auto &planned = plan.passes[p];
@@ -1238,18 +1238,18 @@ namespace hyprimate::compute {
         const auto framebuffer = restore_framebuffer();
         const auto viewport = restore_viewport();
         const auto raster = restore_raster_flags();
-        const auto color_mask = restore_color_mask();
+        const auto colorMask = restore_color_mask();
         const auto dither = restore_dither();
         std::array<GLfloat, 4> previous_clear{};
         glGetFloatv(GL_COLOR_CLEAR_VALUE, previous_clear.data());
-        const ScopeExit restore_clear{[&]() noexcept {
+        const ScopeExit restoreClear{[&]() noexcept {
             glClearColor(
                 previous_clear[0], previous_clear[1], previous_clear[2], previous_clear[3]);
         }};
-        const auto array_attrib = restore_array_attrib_state();
+        const auto arrayAttrib = restore_array_attrib_state();
         GLint saved_program = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
-        const ScopeExit restore_program{
+        const ScopeExit restoreProgram{
             [saved_program] { glUseProgram(static_cast<GLuint>(saved_program)); }};
         glUseProgram(pass.program);
         if (state.dynamic_dispatch) {
@@ -1387,13 +1387,13 @@ namespace hyprimate::compute {
             if (parameters[p].type() != Type{Element::Float, state.passes[0].parameter_lanes[p]})
                 return std::unexpected("wrong parameter type");
 
-        const ScopeExit restore_bindings{[&]() noexcept {
+        const ScopeExit restoreBindings{[&]() noexcept {
             std::ranges::fill(state.output_textures, 0);
             state.dynamic_dispatch = false;
         }};
         std::vector<unsigned> units(inputs.size());
         std::iota(units.begin(), units.end(), 0U);
-        const auto saved_units = restore_texture_units(units);
+        const auto savedUnits = restore_texture_units(units);
         for (std::size_t i = 0; i < inputs.size(); ++i) {
             state.input_textures[i] = inputs[i].texture;
             state.input_domains[i] = inputs[i].domain;
@@ -1429,7 +1429,7 @@ namespace hyprimate::compute {
         {
             std::vector<unsigned> units(state.input_textures.size());
             std::iota(units.begin(), units.end(), 0U);
-            const auto saved_units = restore_texture_units(units);
+            const auto savedUnits = restore_texture_units(units);
             for (std::size_t i = 0; i < state.input_textures.size(); ++i) {
                 glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
                 glBindTexture(GL_TEXTURE_2D, state.input_textures[i]);
@@ -1510,7 +1510,7 @@ namespace hyprimate::compute {
         {
             std::vector<unsigned> units(state.input_textures.size());
             std::iota(units.begin(), units.end(), 0U);
-            const auto saved_units = restore_texture_units(units);
+            const auto savedUnits = restore_texture_units(units);
             for (std::size_t i = 0; i < state.input_textures.size(); ++i) {
                 glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
                 glBindTexture(GL_TEXTURE_2D, state.input_textures[i]);

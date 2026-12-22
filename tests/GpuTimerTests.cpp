@@ -40,7 +40,7 @@ namespace {
     void drain_impl(unsigned expected, int line) {
         // Only the test yields between nonblocking polls. Production never waits.
         glFlush();
-        const auto drops_before = drops;
+        const auto dropsBefore = drops;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (samples < expected && std::chrono::steady_clock::now() < deadline) {
             hyprimate::perf::poll_gpu();
@@ -54,7 +54,7 @@ namespace {
                 line,
                 samples,
                 expected,
-                drops - drops_before,
+                drops - dropsBefore,
                 static_cast<int>(status),
                 disjoint_reads,
                 disjoint_events,
@@ -148,18 +148,18 @@ int main() {
     GLuint caller = 0;
     gen(1, &caller);
     begin(GL_TIME_ELAPSED_EXT, caller);
-    const auto before_drops = drops;
-    const auto before_disjoint_reads = disjoint_reads;
+    const auto beforeDrops = drops;
+    const auto beforeDisjointReads = disjoint_reads;
     poll_gpu();
-    CHECK(drops == before_drops + 1);
-    CHECK(disjoint_reads == before_disjoint_reads);
+    CHECK(drops == beforeDrops + 1);
+    CHECK(disjoint_reads == beforeDisjointReads);
     draw();
     poll_gpu();
     GLint active = 0;
     target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
     CHECK(static_cast<GLuint>(active) == caller);
-    CHECK(drops == before_drops + 2);  // Skipped scope plus invalidated pending sample.
-    CHECK(disjoint_reads == before_disjoint_reads);
+    CHECK(drops == beforeDrops + 2);  // Skipped scope plus invalidated pending sample.
+    CHECK(disjoint_reads == beforeDisjointReads);
     // Cleanup must leave the caller's active query untouched as well.
     release_gpu();
     target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
@@ -167,25 +167,25 @@ int main() {
     end(GL_TIME_ELAPSED_EXT);
     erase(1, &caller);
 
-    const auto before_nested = drops;
+    const auto beforeNested = drops;
     {
         GpuScope outer(KEY);
         GpuScope inner(KEY);
         glClear(GL_COLOR_BUFFER_BIT);
     }
-    CHECK(drops == before_nested + 1);
+    CHECK(drops == beforeNested + 1);
     drain(samples + 1);
 
     // Generation changes must reject an outstanding old-session result, even if
     // availability becomes true during the following poll.
     draw();
-    const auto before_reset = samples;
+    const auto beforeReset = samples;
     ++session;
     poll_gpu();
-    CHECK(samples == before_reset);
+    CHECK(samples == beforeReset);
     CHECK(stale == 0);
     draw();
-    drain(before_reset + 1);
+    drain(beforeReset + 1);
     // Also reset while an elapsed query is still active.
     {
         GpuScope old(KEY);
@@ -264,14 +264,14 @@ int main() {
     // generation; the next scope's discovery must not overwrite it with
     // Available, while the following generation reports afresh.
     {
-        const auto before_disjoint = samples;
+        const auto beforeDisjoint = samples;
         force_disjoint_read = true;
         draw();
         CHECK(status == GpuStatus::Disjoint);
         CHECK(!force_disjoint_read);
         draw();
         CHECK(status == GpuStatus::Disjoint);
-        drain(before_disjoint + 2);
+        drain(beforeDisjoint + 2);
         ++session;
         status = GpuStatus::NoContext;
         draw();
@@ -308,15 +308,15 @@ int main() {
         EGLint lost_config_id = 0, lost_count = 0;
         EGLConfig lost_config{};
         CHECK(eglQueryContext(display, original, EGL_CONFIG_ID, &lost_config_id));
-        const EGLint lost_filter[]{EGL_CONFIG_ID, lost_config_id, EGL_NONE};
+        const EGLint lostFilter[]{EGL_CONFIG_ID, lost_config_id, EGL_NONE};
         CHECK(
-            eglChooseConfig(display, lost_filter, &lost_config, 1, &lost_count) && lost_count == 1);
-        const EGLint lost_attributes[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-        const EGLint pbuffer_attributes[]{EGL_WIDTH, 32, EGL_HEIGHT, 32, EGL_NONE};
+            eglChooseConfig(display, lostFilter, &lost_config, 1, &lost_count) && lost_count == 1);
+        const EGLint lostAttributes[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+        const EGLint pbufferAttributes[]{EGL_WIDTH, 32, EGL_HEIGHT, 32, EGL_NONE};
         std::array<EGLContext, 3> alternates{EGL_NO_CONTEXT, EGL_NO_CONTEXT, EGL_NO_CONTEXT};
         for (auto &alternate_context : alternates) {
             alternate_context =
-                eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lost_attributes);
+                eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lostAttributes);
             CHECK(alternate_context != EGL_NO_CONTEXT);
             if (alternate_context == EGL_NO_CONTEXT) continue;
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate_context));
@@ -329,18 +329,18 @@ int main() {
             CHECK(eglDestroyContext(display, alternate_context));
         }
         const EGLContext replacement =
-            eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lost_attributes);
+            eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lostAttributes);
         CHECK(replacement != EGL_NO_CONTEXT);
         if (replacement != EGL_NO_CONTEXT) {
-            const EGLSurface replacement_surface =
-                eglCreatePbufferSurface(display, lost_config, pbuffer_attributes);
-            CHECK(replacement_surface != EGL_NO_SURFACE);
-            CHECK(eglMakeCurrent(display, replacement_surface, replacement_surface, replacement));
-            const auto before_replacement = samples;
+            const EGLSurface replacementSurface =
+                eglCreatePbufferSurface(display, lost_config, pbufferAttributes);
+            CHECK(replacementSurface != EGL_NO_SURFACE);
+            CHECK(eglMakeCurrent(display, replacementSurface, replacementSurface, replacement));
+            const auto beforeReplacement = samples;
             draw();
-            drain(before_replacement + 1);
+            drain(beforeReplacement + 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
-            CHECK(eglDestroySurface(display, replacement_surface));
+            CHECK(eglDestroySurface(display, replacementSurface));
             CHECK(eglDestroyContext(display, replacement));
         }
         CHECK(eglMakeCurrent(display, surface, surface, original));
@@ -349,18 +349,18 @@ int main() {
         release_gpu();
         for (unsigned i = 0; i < 2; ++i) {
             const EGLContext fresh =
-                eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lost_attributes);
+                eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lostAttributes);
             CHECK(fresh != EGL_NO_CONTEXT);
             if (fresh == EGL_NO_CONTEXT) continue;
-            const EGLSurface fresh_surface =
-                eglCreatePbufferSurface(display, lost_config, pbuffer_attributes);
-            CHECK(fresh_surface != EGL_NO_SURFACE);
-            CHECK(eglMakeCurrent(display, fresh_surface, fresh_surface, fresh));
-            const auto before_fresh = samples;
+            const EGLSurface freshSurface =
+                eglCreatePbufferSurface(display, lost_config, pbufferAttributes);
+            CHECK(freshSurface != EGL_NO_SURFACE);
+            CHECK(eglMakeCurrent(display, freshSurface, freshSurface, fresh));
+            const auto beforeFresh = samples;
             draw();
-            drain(before_fresh + 1);
+            drain(beforeFresh + 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
-            CHECK(eglDestroySurface(display, fresh_surface));
+            CHECK(eglDestroySurface(display, freshSurface));
             CHECK(eglDestroyContext(display, fresh));
         }
         CHECK(eglMakeCurrent(display, surface, surface, original));

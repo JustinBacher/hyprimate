@@ -42,9 +42,9 @@ namespace {
 
     void crew_built_opening() {
         ConstructionSite site;
-        constexpr Box BODY{96, 96, 800, 550};
-        constexpr Box AREA{0, 0, 1280, 720};
-        site.build(BODY, BODY, AREA, 42, OPEN_SECONDS);
+        constexpr Box bodyValue{96, 96, 800, 550};
+        constexpr Box area{0, 0, 1280, 720};
+        site.build(bodyValue, bodyValue, area, 42, OPEN_SECONDS);
         bool parallel_work = false, different_pitch = false, above_sill = false, below_sill = false,
              machine = false;
         for (int i = 0; i < 80 && site.active(); ++i) {
@@ -73,12 +73,12 @@ namespace {
             parallel_work |= workers >= 3 && moving_faces >= 2;
             different_pitch |= moving_faces >= 2 && max_pitch - min_pitch > .04;
             site.step({.elapsed = 1.0 / 120,
-                .body = BODY,
-                .capture = BODY,
-                .goal_body = BODY,
-                .rest_capture = BODY,
-                .screen = AREA,
-                .work_area = AREA,
+                .body = bodyValue,
+                .capture = bodyValue,
+                .goal_body = bodyValue,
+                .rest_capture = bodyValue,
+                .screen = area,
+                .work_area = area,
                 .motion = {},
                 .open_enabled = true});
         }
@@ -354,8 +354,8 @@ namespace {
     }
 
     OpeningTrace opening_trace(std::uint64_t seed) {
-        constexpr Box BODY{96, 96, 800, 550}, AREA{0, 0, 1280, 960};
-        constexpr int DURATION_MS = 620;
+        constexpr Box bodyValue{96, 96, 800, 550}, area{0, 0, 1280, 960};
+        constexpr int durationMs = 620;
         struct FaceState {
             FaceRect source;
             bool moving = false, seated = false;
@@ -364,18 +364,18 @@ namespace {
         std::size_t face_count = 0;
         OpeningTrace trace;
         ConstructionSite site, replay;
-        site.build(BODY, BODY, AREA, seed, OPEN_SECONDS);
-        replay.build(BODY, BODY, AREA, seed, OPEN_SECONDS);
+        site.build(bodyValue, bodyValue, area, seed, OPEN_SECONDS);
+        replay.build(bodyValue, bodyValue, area, seed, OPEN_SECONDS);
         CHECK(site.active() && replay.active());
 
-        for (int ms = 0; ms <= DURATION_MS; ++ms) {
+        for (int ms = 0; ms <= durationMs; ++ms) {
             const auto &batch = site.batch();
             CHECK(!batch.overflow);
             CHECK(same_publication(batch, replay.batch()));
             std::size_t client_count = 0;
             for (std::size_t i = 0; i < batch.count; ++i) {
                 const auto &q = batch.quads[i];
-                if (!body_face(q, BODY)) continue;
+                if (!body_face(q, bodyValue)) continue;
                 ++client_count;
                 const FaceRect source = q.uv;
                 std::size_t index = 0;
@@ -393,22 +393,22 @@ namespace {
                     identity_mapping(q)) {
                     faces[index].seated = true;
                     trace.seated.push_back(source);
-                    if (std::abs(double(source[1]) + source[3] - BODY.h) <= .002 &&
+                    if (std::abs(double(source[1]) + source[3] - bodyValue.h) <= .002 &&
                         has_published_sill(batch, q))
                         trace.supported_seat = true;
                 }
             }
             trace.client_counts.push_back(client_count);
-            if (site.active() && complete_identity_coverage(batch, BODY))
+            if (site.active() && complete_identity_coverage(batch, bodyValue))
                 trace.active_identity = true;
-            if (ms != DURATION_MS) {
+            if (ms != durationMs) {
                 const animation::Step tick{.elapsed = .001,
-                    .body = BODY,
-                    .capture = BODY,
-                    .goal_body = BODY,
-                    .rest_capture = BODY,
-                    .screen = AREA,
-                    .work_area = AREA,
+                    .body = bodyValue,
+                    .capture = bodyValue,
+                    .goal_body = bodyValue,
+                    .rest_capture = bodyValue,
+                    .screen = area,
+                    .work_area = area,
                     .motion = {},
                     .open_enabled = true};
                 site.step(tick);
@@ -417,12 +417,12 @@ namespace {
         }
         CHECK(trace.active_identity);
         const animation::Step retire{.elapsed = .001,
-            .body = BODY,
-            .capture = BODY,
-            .goal_body = BODY,
-            .rest_capture = BODY,
-            .screen = AREA,
-            .work_area = AREA,
+            .body = bodyValue,
+            .capture = bodyValue,
+            .goal_body = bodyValue,
+            .rest_capture = bodyValue,
+            .screen = area,
+            .work_area = area,
             .motion = {},
             .open_enabled = true};
         site.step(retire);
@@ -483,7 +483,7 @@ namespace {
         }
         CHECK(multiple_counts_at_same_time);
 
-        const auto seat_order = [](const std::vector<FaceRect> &seated) {
+        const auto seatOrder = [](const std::vector<FaceRect> &seated) {
             std::vector<std::size_t> rows(seated.size());
             for (std::size_t i = 0; i < rows.size(); ++i) rows[i] = i;
             std::sort(rows.begin(), rows.end(), [&](std::size_t a, std::size_t b) {
@@ -512,51 +512,53 @@ namespace {
                 non_mirrored_layout_difference |= direct > .012 && reflected > .012;
                 if (traces[i].seated.size() == traces[j].seated.size())
                     seat_order_difference |=
-                        seat_order(traces[i].seated) != seat_order(traces[j].seated);
+                        seatOrder(traces[i].seated) != seatOrder(traces[j].seated);
             }
         }
         CHECK(non_mirrored_layout_difference || seat_order_difference);
     }
 
     MarkerTrace contacts(std::uint64_t seed) {
-        constexpr Box BODY{96, 96, 800, 550}, AREA{0, 0, 1280, 960};
-        constexpr int FRAMES = static_cast<int>(OPEN_SECONDS * 1000) - 1;
+        constexpr Box bodyValue{96, 96, 800, 550}, area{0, 0, 1280, 960};
+        constexpr int frames = static_cast<int>(OPEN_SECONDS * 1000) - 1;
         const animation::Step tick{.elapsed = .001,
-            .body = BODY,
-            .capture = BODY,
-            .goal_body = BODY,
-            .rest_capture = BODY,
-            .screen = AREA,
-            .work_area = AREA,
+            .body = bodyValue,
+            .capture = bodyValue,
+            .goal_body = bodyValue,
+            .rest_capture = bodyValue,
+            .screen = area,
+            .work_area = area,
             .motion = {},
             .open_enabled = true};
         ConstructionSite site, repeat;
-        site.build(BODY, BODY, AREA, seed, OPEN_SECONDS);
-        repeat.build(BODY, BODY, AREA, seed, OPEN_SECONDS);
+        site.build(bodyValue, bodyValue, area, seed, OPEN_SECONDS);
+        repeat.build(bodyValue, bodyValue, area, seed, OPEN_SECONDS);
         MarkerTrace trace;
-        std::array<ContactSample, FRAMES + 1> samples{};
+        std::array<ContactSample, frames + 1> samples{};
         int first_bolt = -1;
         bool deterministic = true, split_covered = false, checked_coverage = false;
-        for (int ms = 0; ms <= FRAMES; ++ms) {
+        for (int ms = 0; ms <= frames; ++ms) {
             if (ms) {
                 site.step(tick);
                 repeat.step(tick);
             }
             const auto &batch = site.batch();
             deterministic &= same_publication(batch, repeat.batch());
-            trace_marker(trace, batch, BODY, ms);
-            const auto *bolt = receiving_bolt(batch, BODY);
+            trace_marker(trace, batch, bodyValue, ms);
+            const auto *bolt = receiving_bolt(batch, bodyValue);
             if (bolt && first_bolt < 0) first_bolt = ms;
-            if (const auto *face = marker_face(batch, BODY)) {
-                if (!full_identity(*face, BODY)) {
-                    samples[ms] = sample_contacts(
-                        batch, *face, bolt, .075 * std::min(BODY.w, BODY.h) / CREW_HEIGHT);
-                    split_covered = complete_identity_coverage(batch, BODY);
+            if (const auto *face = marker_face(batch, bodyValue)) {
+                if (!full_identity(*face, bodyValue)) {
+                    samples[ms] = sample_contacts(batch,
+                        *face,
+                        bolt,
+                        .075 * std::min(bodyValue.w, bodyValue.h) / CREW_HEIGHT);
+                    split_covered = complete_identity_coverage(batch, bodyValue);
                 } else if (!checked_coverage) {
                     // Verify the last assembled split frame as well as the active
                     // coalesced identity frame; the latter cannot hide a missing bay.
-                    CHECK(
-                        site.active() && split_covered && complete_identity_coverage(batch, BODY));
+                    CHECK(site.active() && split_covered &&
+                          complete_identity_coverage(batch, bodyValue));
                     checked_coverage = true;
                 }
             }
@@ -565,31 +567,31 @@ namespace {
         CHECK(
             trace.missing_before > 0 && trace.missing_before == trace.first && !trace.lost_marker);
         CHECK(trace.first_tilted && trace.seat > trace.first && trace.max_step > .1);
-        CHECK(length(trace.first_position - marker_source_point(BODY)) > 1);
+        CHECK(length(trace.first_position - marker_source_point(bodyValue)) > 1);
         CHECK(trace.seat >= 0 && first_bolt == trace.seat);
         if (trace.first < 0 || trace.seat <= trace.first) return trace;
 
         // Recover the receiving clock from first publication and exact seating.
         // The face publishes at job phase .067, before the guide is latched.
-        constexpr double FIRST_FACE_PHASE = .067;
-        const double span_ms = (trace.seat - trace.first) / (PANEL_SEAT - FIRST_FACE_PHASE);
-        const int guide_start =
-            trace.seat - static_cast<int>(std::lround((PANEL_SEAT - GUIDE_LATCH) * span_ms));
-        constexpr int GUIDE_WAIT_SAMPLE =
+        constexpr double firstFacePhase = .067;
+        const double spanMs = (trace.seat - trace.first) / (PANEL_SEAT - firstFacePhase);
+        const int guideStart =
+            trace.seat - static_cast<int>(std::lround((PANEL_SEAT - GUIDE_LATCH) * spanMs));
+        constexpr int guideWaitSample =
             static_cast<int>(OPEN_SECONDS * 400);  // Both guides have planted.
-        CHECK(guide_start > GUIDE_WAIT_SAMPLE && guide_start < trace.seat);
+        CHECK(guideStart > guideWaitSample && guideStart < trace.seat);
         double grip_error = 0, stance_error = 0, contact_error = INFINITY;
-        for (int ms = GUIDE_WAIT_SAMPLE; ms <= trace.seat; ++ms) {
-            if (ms >= guide_start) grip_error = std::max(grip_error, samples[ms].grip);
+        for (int ms = guideWaitSample; ms <= trace.seat; ++ms) {
+            if (ms >= guideStart) grip_error = std::max(grip_error, samples[ms].grip);
             stance_error = std::max(stance_error, samples[ms].stance);
         }
-        for (int ms = trace.seat + 1; ms <= std::min(trace.seat + 100, FRAMES); ++ms) {
+        for (int ms = trace.seat + 1; ms <= std::min(trace.seat + 100, frames); ++ms) {
             if (samples[ms].hammer < contact_error) {
                 contact_error = samples[ms].hammer;
                 trace.strike = ms;
             }
         }
-        const double rebound = trace.strike > trace.seat && trace.strike + 25 <= FRAMES
+        const double rebound = trace.strike > trace.seat && trace.strike + 25 <= frames
                                    ? samples[trace.strike + 25].hammer
                                    : INFINITY;
         CHECK(grip_error <= .5 && stance_error <= .5);
@@ -601,7 +603,7 @@ namespace {
             trace.first,
             trace.seat,
             trace.strike,
-            trace.seat - guide_start + 1,
+            trace.seat - guideStart + 1,
             stance_error,
             grip_error,
             contact_error,
@@ -679,16 +681,17 @@ namespace {
     }
 
     void animated_capture_keeps_the_opening_pose_and_clock() {
-        constexpr Box BODY{170, 160, 800, 550}, AREA{0, 0, 1400, 900};
-        constexpr Box INITIAL{168, 158, 804, 554};
+        constexpr Box bodyValue{170, 160, 800, 550}, area{0, 0, 1400, 900};
+        constexpr Box initial{168, 158, 804, 554};
         ConstructionSite reference, animated;
-        reference.build(BODY, INITIAL, AREA, 42, OPEN_SECONDS);
-        animated.build(BODY, INITIAL, AREA, 42, OPEN_SECONDS);
-        Box capture = INITIAL;
+        reference.build(bodyValue, initial, area, 42, OPEN_SECONDS);
+        animated.build(bodyValue, initial, area, 42, OPEN_SECONDS);
+        Box capture = initial;
         const auto world = [&](const ConstructionQuad &quad, int corner, Box domain) {
             const auto p = point(quad, corner & 1, corner >> 1);
-            const Vec2 center{BODY.x - domain.x + BODY.w * .5, BODY.y - domain.y + BODY.h * .5};
-            const double w = 1 - p.z / (4 * std::max(BODY.w, BODY.h));
+            const Vec2 center{bodyValue.x - domain.x + bodyValue.w * .5,
+                bodyValue.y - domain.y + bodyValue.h * .5};
+            const double w = 1 - p.z / (4 * std::max(bodyValue.w, bodyValue.h));
             return Vec2{domain.x + center.x + (p.x - center.x) / w,
                 domain.y + center.y + (p.y - center.y) / w};
         };
@@ -698,16 +701,16 @@ namespace {
             capture = {168, 158 - trim, 804, 554 + 2 * trim};
             const auto tick = [&](ConstructionSite &site, Box domain) {
                 site.step({.elapsed = 1.0 / 120,
-                    .body = BODY,
+                    .body = bodyValue,
                     .capture = domain,
-                    .goal_body = BODY,
+                    .goal_body = bodyValue,
                     .rest_capture = domain,
-                    .screen = AREA,
-                    .work_area = AREA,
+                    .screen = area,
+                    .work_area = area,
                     .motion = {},
                     .open_enabled = true});
             };
-            tick(reference, INITIAL);
+            tick(reference, initial);
             tick(animated, capture);
             CHECK(animated.active() == reference.active());
             CHECK(animated.capture().x == capture.x && animated.capture().y == capture.y &&
@@ -718,7 +721,7 @@ namespace {
                 CHECK(before.quads[i].surface == after.quads[i].surface);
                 if (before.quads[i].surface == ConstructionSurface::Client) continue;
                 for (int corner = 0; corner < 4; ++corner) {
-                    const auto a = world(before.quads[i], corner, INITIAL);
+                    const auto a = world(before.quads[i], corner, initial);
                     const auto b = world(after.quads[i], corner, capture);
                     CHECK(std::abs(a.x - b.x) < .005 && std::abs(a.y - b.y) < .005);
                 }
@@ -812,10 +815,10 @@ namespace {
                             saw_workers = true;
                             const double scale =
                                 .075 * std::min(body.w, body.h) / CREW_HEIGHT * multiplier;
-                            const double head_height = 56 * (CREW_HEIGHT - 23.1 - 13.2 - .9) /
-                                                       (HEAD.pivot.y - HEAD.tip.y) * scale;
-                            CHECK(std::abs(length(Vec3{q.v[0], q.v[1], q.v[2]}) - head_height) <
-                                  .002);
+                            const double headHeight = 56 * (CREW_HEIGHT - 23.1 - 13.2 - .9) /
+                                                      (HEAD.pivot.y - HEAD.tip.y) * scale;
+                            CHECK(
+                                std::abs(length(Vec3{q.v[0], q.v[1], q.v[2]}) - headHeight) < .002);
                         }
                         if (q.surface != ConstructionSurface::Client) continue;
                         saw_client = true;
@@ -823,11 +826,11 @@ namespace {
                         // Source origins and sizes are independently rounded to float.
                         const double tolerance =
                             2 * std::numeric_limits<float>::epsilon() * std::max(body.w, body.h);
-                        const bool in_bounds = q.uv[0] >= 0 && q.uv[1] >= 0 && q.uv[2] > 0 &&
-                                               q.uv[3] > 0 &&
-                                               double(q.uv[0]) + q.uv[2] <= body.w + tolerance &&
-                                               double(q.uv[1]) + q.uv[3] <= body.h + tolerance;
-                        if (!in_bounds)
+                        const bool inBounds = q.uv[0] >= 0 && q.uv[1] >= 0 && q.uv[2] > 0 &&
+                                              q.uv[3] > 0 &&
+                                              double(q.uv[0]) + q.uv[2] <= body.w + tolerance &&
+                                              double(q.uv[1]) + q.uv[3] <= body.h + tolerance;
+                        if (!inBounds)
                             std::fprintf(stderr,
                                 "client source xywh=(%.9g,%.9g,%.9g,%.9g) capture=(%.9g,%.9g) "
                                 "tolerance=%.9g\n",
@@ -838,7 +841,7 @@ namespace {
                                 body.w,
                                 body.h,
                                 tolerance);
-                        CHECK(in_bounds);
+                        CHECK(inBounds);
                         scaled_sources.push_back(q.uv);
                     }
                     const animation::Step tick{.elapsed = 1.0 / 120,
@@ -853,12 +856,12 @@ namespace {
                     reference.step(tick);
                     scaled.step(tick);
                 }
-                const auto unique_sources = [](auto &sources) {
+                const auto uniqueSources = [](auto &sources) {
                     std::sort(sources.begin(), sources.end());
                     sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
                 };
-                unique_sources(reference_sources);
-                unique_sources(scaled_sources);
+                uniqueSources(reference_sources);
+                uniqueSources(scaled_sources);
                 // Station availability may retime or repose a panel; its captured
                 // source rectangles must still be the same over the whole opening.
                 CHECK(reference_sources == scaled_sources);
@@ -870,10 +873,10 @@ namespace {
 
     void straddling_guide_must_fit_the_output() {
         constexpr Box body{0, 0, 1920, 1080};
-        constexpr Box open_area{-2000, -1000, 6000, 4000};
+        constexpr Box openArea{-2000, -1000, 6000, 4000};
         constexpr double scale = .075 * 1080 / CREW_HEIGHT * 2;
         ConstructionSite reference;
-        reference.build(body, body, open_area, 42, OPEN_SECONDS, 2);
+        reference.build(body, body, openArea, 42, OPEN_SECONDS, 2);
         CHECK(reference.active());
         if (!reference.active()) return;
         reference.step({.elapsed = OPEN_SECONDS * .4,
@@ -881,8 +884,8 @@ namespace {
             .capture = body,
             .goal_body = body,
             .rest_capture = body,
-            .screen = open_area,
-            .work_area = open_area,
+            .screen = openArea,
+            .work_area = openArea,
             .motion = {},
             .open_enabled = true});
         const auto *face = marker_face(reference.batch(), body);

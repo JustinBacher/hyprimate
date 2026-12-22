@@ -40,13 +40,13 @@ namespace hyprimate::animation {
         const auto observation = hooks.observe(owner);
         if (!check()) return stale();
         // Short-circuit preserved: source_allowed is not probed without an observation.
-        const bool allowed_source = observation && hooks.source_allowed(owner, *observation);
+        const bool allowedSource = observation && hooks.source_allowed(owner, *observation);
         if (!check()) return stale();
         if (!observation) {
             result.denial = Denial::NoObservation;
             return result;
         }
-        if (!allowed_source) {
+        if (!allowedSource) {
             result.denial = Denial::SourceAdmission;
             return result;
         }
@@ -54,13 +54,13 @@ namespace hyprimate::animation {
         entry = borrow_record();
         if (!entry || !entry->is_mapped()) return stale();
         // Short-circuit preserved: blur is not probed when mapped blur is allowed.
-        const bool needs_blur = !entry->mapped().allows_mapped_blur && hooks.blur_required(owner);
+        const bool needsBlur = !entry->mapped().allows_mapped_blur && hooks.blur_required(owner);
         if (!check()) return stale();
 
         // One consistent previous receipt for every later comparison in this pass.
         const auto previous = hooks.previous(owner);
         if (!check()) return stale();
-        if (needs_blur) {
+        if (needsBlur) {
             result.observation = observation;
             result.previous = previous;
             result.denial = Denial::BlurRequired;
@@ -70,16 +70,16 @@ namespace hyprimate::animation {
         entry = borrow_record();
         if (!entry || !entry->is_mapped()) return stale();
         const bool window_lifecycle = entry->window_lifecycle;
-        const bool publish_projected = entry->current.publish_projected_work;
-        const MonitorId entry_monitor = entry->monitor;
+        const bool publishProjected = entry->current.publish_projected_work;
+        const MonitorId entryMonitor = entry->monitor;
         const double captured_scale = entry->captured_scale;
-        const WindowId entry_origin = entry->origin;
-        const FrameId entry_frame = entry->last_frame;
+        const WindowId entryOrigin = entry->origin;
+        const FrameId entryFrame = entry->last_frame;
         const auto superseded = [&] {
             auto *now = borrow_record();
-            return !now || !now->is_mapped() || now->monitor != entry_monitor ||
-                   now->captured_scale != captured_scale || now->last_frame != entry_frame ||
-                   now->origin != entry_origin;
+            return !now || !now->is_mapped() || now->monitor != entryMonitor ||
+                   now->captured_scale != captured_scale || now->last_frame != entryFrame ||
+                   now->origin != entryOrigin;
         };
 
         // Handoff probe: the previous owner is only replaying the last
@@ -90,7 +90,7 @@ namespace hyprimate::animation {
         const auto motion = entry->mapped().mapped_motion;
         if (window_lifecycle && (!motion || *motion == MotionKind::Move) &&
             !entry->current.owner_pending && facts.real_pass && !facts.includes_desktop_pixels &&
-            facts.window == entry_origin && facts.monitor == entry_monitor && previous &&
+            facts.window == entryOrigin && facts.monitor == entryMonitor && previous &&
             previous->monitor == facts.monitor && observation->monitor != 0 &&
             observation->monitor != facts.monitor && captured_scale == facts.scale &&
             facts.scale == observation->scale && previous->scale == facts.scale &&
@@ -119,8 +119,8 @@ namespace hyprimate::animation {
                 }
             }
         }
-        if (window_lifecycle && publish_projected &&
-            (observation->monitor != entry_monitor || !previous ||
+        if (window_lifecycle && publishProjected &&
+            (observation->monitor != entryMonitor || !previous ||
                 observation->workspace != previous->workspace)) {
             result.observation = observation;
             result.previous = previous;
@@ -132,9 +132,9 @@ namespace hyprimate::animation {
         if (window_lifecycle && facts.real_pass) {
             const bool captures = hooks.canvas_captures_pixels();
             if (!check() || superseded()) return stale();
-            profile_owner = !captures && facts.monitor != 0 && facts.monitor == entry_monitor;
+            profile_owner = !captures && facts.monitor != 0 && facts.monitor == entryMonitor;
         }
-        const auto queued_matches = [&] {
+        const auto queuedMatches = [&] {
             if (!facts.queued_source || !previous) return false;
             const auto &queued = *facts.queued_source;
             auto current = *observation;
@@ -147,10 +147,10 @@ namespace hyprimate::animation {
         };
         const bool allowed =
             !profile_owner ||
-            (observation->monitor == entry_monitor && observation->scale == captured_scale &&
+            (observation->monitor == entryMonitor && observation->scale == captured_scale &&
                 previous &&
                 (detail::same_box(facts.source, detail::source_device(*observation)) ||
-                    queued_matches()) &&
+                    queuedMatches()) &&
                 detail::same_box(facts.source, detail::source_device(*previous)));
         if (!allowed) {
             result.observation = observation;
@@ -162,21 +162,21 @@ namespace hyprimate::animation {
         // Short-circuit preserved in hook order: pass, then captures, then
         // only pure probe conjuncts, then monitor facts. Every fast return
         // first stores the hook result and revalidates after the hook.
-        const bool workspace_source = hooks.canvas_pass() == PassKind::WorkspaceSource;
+        const bool workspaceSource = hooks.canvas_pass() == PassKind::WorkspaceSource;
         if (!check() || superseded()) return stale();
-        if (!workspace_source) {
+        if (!workspaceSource) {
             result.allowed = true;
             return result;
         }
-        const bool captures_pixels = hooks.canvas_captures_pixels();
+        const bool capturesPixels = hooks.canvas_captures_pixels();
         if (!check() || superseded()) return stale();
-        if (!captures_pixels) {
+        if (!capturesPixels) {
             result.allowed = true;
             return result;
         }
-        if (!facts.includes_desktop_pixels && previous && observation->monitor == entry_monitor &&
+        if (!facts.includes_desktop_pixels && previous && observation->monitor == entryMonitor &&
             observation->scale == captured_scale &&
-            (!facts.window || facts.window == entry_origin) &&
+            (!facts.window || facts.window == entryOrigin) &&
             facts.monitor == observation->monitor && facts.scale == observation->scale &&
             facts.output_transform == observation->output_transform &&
             previous->output_transform == observation->output_transform &&

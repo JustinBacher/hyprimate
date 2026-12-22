@@ -31,14 +31,14 @@ namespace hyprimate::animation::detail {
     }
 
     Box source_device(const Observation &observation) {
-        const Vec2 OFFSET{
+        const Vec2 offset{
             observation.workspace_offset.x + observation.floating_offset.x - observation.screen.x,
             observation.workspace_offset.y + observation.floating_offset.y - observation.screen.y};
-        const auto SOURCE = translated(observation.capture, OFFSET);
-        return {SOURCE.x * observation.scale,
-            SOURCE.y * observation.scale,
-            SOURCE.w * observation.scale,
-            SOURCE.h * observation.scale};
+        const auto source = translated(observation.capture, offset);
+        return {source.x * observation.scale,
+            source.y * observation.scale,
+            source.w * observation.scale,
+            source.h * observation.scale};
     }
 
     Box rest_capture(const Observation &observation, const Box &goal) {

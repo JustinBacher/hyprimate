@@ -169,10 +169,10 @@ namespace hyprimate::compute::detail {
     Result<GLuint> prepare_raster(const KernelDesc &desc) {
         std::string error;
         const auto source = kernel_source(desc, Backend::Slibs);
-        const GLuint fragment_shader = gl::compile_shader(GL_FRAGMENT_SHADER, source, error);
-        if (!fragment_shader) return std::unexpected("kernel '" + desc.name + "' SLIBS " + error);
-        auto result = prepare_raster(desc, fragment_shader);
-        glDeleteShader(fragment_shader);
+        const GLuint fragmentShader = gl::compile_shader(GL_FRAGMENT_SHADER, source, error);
+        if (!fragmentShader) return std::unexpected("kernel '" + desc.name + "' SLIBS " + error);
+        auto result = prepare_raster(desc, fragmentShader);
+        glDeleteShader(fragmentShader);
         return result;
     }
 

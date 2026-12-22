@@ -163,7 +163,7 @@ namespace hyprimate {
             if (address % std::atomic_ref<void *>::required_alignment != 0 ||
                 !contains(info, address, sizeof(void *), PF_R | PF_W, PF_X))
                 return false;
-            const auto slot_end = address + sizeof(void *);
+            const auto slotEnd = address + sizeof(void *);
             for (std::size_t index = 0; index < info.dlpi_phnum; ++index) {
                 const auto &segment = info.dlpi_phdr[index];
                 if (segment.p_type != PT_GNU_RELRO || segment.p_memsz == 0) continue;
@@ -174,7 +174,7 @@ namespace hyprimate {
                 begin -= begin % page;
                 const auto remainder = end % page;
                 if (remainder != 0 && !add(end, page - remainder, end)) return false;
-                if (address < end && begin < slot_end) return false;
+                if (address < end && begin < slotEnd) return false;
             }
             return true;
         }
@@ -185,10 +185,9 @@ namespace hyprimate {
             std::size_t dynamic_size,
             const std::array<const char *, N> &names,
             Address page) {
-            const auto dynamic_address = reinterpret_cast<Address>(dynamic);
-            if (dynamic_address % alignof(ElfW(Dyn)) != 0 ||
-                dynamic_size % sizeof(ElfW(Dyn)) != 0 ||
-                !contains(info, dynamic_address, dynamic_size, PF_R))
+            const auto dynamicAddress = reinterpret_cast<Address>(dynamic);
+            if (dynamicAddress % alignof(ElfW(Dyn)) != 0 || dynamic_size % sizeof(ElfW(Dyn)) != 0 ||
+                !contains(info, dynamicAddress, dynamic_size, PF_R))
                 return {};
 
             Address symbol_pointer = 0, string_pointer = 0, jump_pointer = 0;
@@ -243,20 +242,20 @@ namespace hyprimate {
 
             // In the supported fixture layout .dynstr follows .dynsym. Bound
             // each referenced symbol by both that boundary and the readable load.
-            const auto symbol_limit = (strings - symbols) / symbol_entry;
+            const auto symbolLimit = (strings - symbols) / symbol_entry;
             const auto *relocations = reinterpret_cast<const ElfW(Rela) *>(jump);
             std::array<void **, N> result{};
             for (std::size_t index = 0; index < jump_size / rela_entry; ++index) {
                 const auto &relocation = relocations[index];
                 if (ELF64_R_TYPE(relocation.r_info) != R_X86_64_JUMP_SLOT) continue;
-                const auto symbol_index = ELF64_R_SYM(relocation.r_info);
-                if (symbol_index >= symbol_limit) return {};
-                const auto symbol = symbols + symbol_index * symbol_entry;
+                const auto symbolIndex = ELF64_R_SYM(relocation.r_info);
+                if (symbolIndex >= symbolLimit) return {};
+                const auto symbol = symbols + symbolIndex * symbol_entry;
                 if (!contains(info, symbol, symbol_entry, PF_R)) return {};
-                const auto name_offset = reinterpret_cast<const ElfW(Sym) *>(symbol)->st_name;
-                if (name_offset >= string_size) return {};
-                const auto *name = reinterpret_cast<const char *>(strings + name_offset);
-                if (!std::memchr(name, '\0', string_size - name_offset)) return {};
+                const auto nameOffset = reinterpret_cast<const ElfW(Sym) *>(symbol)->st_name;
+                if (nameOffset >= string_size) return {};
+                const auto *name = reinterpret_cast<const char *>(strings + nameOffset);
+                if (!std::memchr(name, '\0', string_size - nameOffset)) return {};
 
                 Address slot = 0;
                 if (!add(info.dlpi_addr, relocation.r_offset, slot) ||

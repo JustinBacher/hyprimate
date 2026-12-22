@@ -49,8 +49,8 @@ namespace hyprimate::hyprland {
         if (!encoding) return deny("acquire_layer: scene has no image description");
         auto *slot = available_layer_slot(w.output, width, height);
         if (!slot) return deny("acquire_layer: no slot or byte budget available");
-        const bool allocated = !slot->image;
-        if (allocated) {
+        const bool ALLOCATED = !slot->image;
+        if (ALLOCATED) {
             try {
                 gl::CRawGlBracket<1> guard({.framebuffer = 0});
                 auto image =
@@ -83,7 +83,7 @@ namespace hyprimate::hyprland {
             placement,
             geometry,
             State::Candidate};
-        return {.layer = slot->lease, .allocated = allocated};
+        return {.layer = slot->lease, .allocated = ALLOCATED};
     }
 
     [[nodiscard]] bool ContinuationLayerPool::independent_image(Render::CRenderContext &ctx,
@@ -96,15 +96,15 @@ namespace hyprimate::hyprland {
         auto *scene_fb = dynamic_cast<Render::GL::CGLFramebuffer *>(scene.get());
         auto *out_fb = dynamic_cast<Render::GL::CGLFramebuffer *>(output.get());
         const auto color = image->getTexture();
-        const auto scene_color = scene->getTexture();
-        const auto output_color = output->getTexture();
+        const auto sceneColor = scene->getTexture();
+        const auto outputColor = output->getTexture();
         if (!fb || !scene_fb || !out_fb || !fb->getFBID() || !color || !color->m_texID ||
-            !scene_color || !scene_color->m_texID || fb->getFBID() == scene_fb->getFBID() ||
-            fb->getFBID() == out_fb->getFBID() || color->m_texID == scene_color->m_texID ||
-            (output_color && color->m_texID == output_color->m_texID) ||
+            !sceneColor || !sceneColor->m_texID || fb->getFBID() == scene_fb->getFBID() ||
+            fb->getFBID() == out_fb->getFBID() || color->m_texID == sceneColor->m_texID ||
+            (outputColor && color->m_texID == outputColor->m_texID) ||
             !shader::hyprland::same_encoding(scene, image))
             return false;
-        if (output_color) return output_color->m_texID != 0;
+        if (outputColor) return outputColor->m_texID != 0;
         auto *rb = dynamic_cast<Render::GL::CGLRenderbuffer *>(ctx.m_currentRenderbuffer.get());
         return rb && rb->good() && rb->getFB() == output &&
                (!witnessed_renderbuffer ||
@@ -192,13 +192,13 @@ namespace hyprimate::hyprland {
         const auto bytes = std::uint64_t(width) * height * 4;
         if (bytes > MAX_LAYER_BYTES) return nullptr;
         const Vector2D size{double(width), double(height)};
-        const auto image_bytes = [](const Slot &slot) {
+        const auto imageBytes = [](const Slot &slot) {
             return std::uint64_t(slot.image->m_size.x) * std::uint64_t(slot.image->m_size.y) * 4;
         };
         std::uint64_t total = 0, reclaimable = 0;
         Slot *empty = nullptr, *idle = nullptr;
         for (auto &slot : m_slots) {
-            const auto stored = slot.image ? image_bytes(slot) : 0;
+            const auto stored = slot.image ? imageBytes(slot) : 0;
             total += stored;
             if (slot.lease.lease || slot.borrowed) continue;
             if (!slot.image) {
@@ -215,7 +215,7 @@ namespace hyprimate::hyprland {
         const auto budget = MAX_LAYER_BYTES - bytes;
         if (!slot || total - reclaimable > budget) return nullptr;
         const auto evict = [&](Slot &entry) {
-            total -= image_bytes(entry);
+            total -= imageBytes(entry);
             entry = {};
         };
         if (slot->image) evict(*slot);

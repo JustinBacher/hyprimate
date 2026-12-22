@@ -152,21 +152,21 @@ namespace hyprimate::gl {
             if (m_has_indexed_state) {
                 for (GLint index = 0; index < m_indexed_count; ++index) {
                     auto &saved = indexed_state(static_cast<std::size_t>(index));
-                    const auto DRAW_BUFFER = static_cast<GLuint>(index);
-                    saved.color_mask = read_color_mask(DRAW_BUFFER);
-                    saved.blend = m_indexed_api.enabled_slot(GL_BLEND, DRAW_BUFFER) != GL_FALSE;
-                    glGetIntegeri_v(GL_BLEND_SRC_RGB, DRAW_BUFFER, &saved.src_rgb);
-                    glGetIntegeri_v(GL_BLEND_DST_RGB, DRAW_BUFFER, &saved.dst_rgb);
-                    glGetIntegeri_v(GL_BLEND_SRC_ALPHA, DRAW_BUFFER, &saved.src_alpha);
-                    glGetIntegeri_v(GL_BLEND_DST_ALPHA, DRAW_BUFFER, &saved.dst_alpha);
-                    glGetIntegeri_v(GL_BLEND_EQUATION_RGB, DRAW_BUFFER, &saved.equation_rgb);
-                    glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA, DRAW_BUFFER, &saved.equation_alpha);
+                    const auto drawBuffer = static_cast<GLuint>(index);
+                    saved.color_mask = read_color_mask(drawBuffer);
+                    saved.blend = m_indexed_api.enabled_slot(GL_BLEND, drawBuffer) != GL_FALSE;
+                    glGetIntegeri_v(GL_BLEND_SRC_RGB, drawBuffer, &saved.src_rgb);
+                    glGetIntegeri_v(GL_BLEND_DST_RGB, drawBuffer, &saved.dst_rgb);
+                    glGetIntegeri_v(GL_BLEND_SRC_ALPHA, drawBuffer, &saved.src_alpha);
+                    glGetIntegeri_v(GL_BLEND_DST_ALPHA, drawBuffer, &saved.dst_alpha);
+                    glGetIntegeri_v(GL_BLEND_EQUATION_RGB, drawBuffer, &saved.equation_rgb);
+                    glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA, drawBuffer, &saved.equation_alpha);
                 }
             }
             write_color_mask(FULL_COLOR_MASK);
             glBlendEquation(GL_FUNC_ADD);
             glDepthRangef(0, 1);
-            const SRawGlShadowState BASELINE{
+            const SRawGlShadowState baseline{
                 .viewport = {known.viewport_x,
                     known.viewport_y,
                     known.viewport_width,
@@ -177,7 +177,7 @@ namespace hyprimate::gl {
                 .dst = static_cast<GLint>(known.blend_dst),
                 .blend = known.blend,
             };
-            apply_shadow(BASELINE);
+            apply_shadow(baseline);
         }
 
         ~CRawGlState() {
@@ -191,21 +191,21 @@ namespace hyprimate::gl {
                 glBindSampler(static_cast<GLuint>(unit), live(saved.sampler, glIsSampler));
             }
             m_prior.array_buffer = static_cast<GLint>(live(m_prior.array_buffer, glIsBuffer));
-            const GLint DRAW_FRAMEBUFFER = m_prior.draw_framebuffer;
-            const GLint READ_FRAMEBUFFER = m_prior.read_framebuffer;
-            m_prior.draw_framebuffer = static_cast<GLint>(live(DRAW_FRAMEBUFFER, glIsFramebuffer));
+            const GLint drawFramebuffer = m_prior.draw_framebuffer;
+            const GLint readFramebuffer = m_prior.read_framebuffer;
+            m_prior.draw_framebuffer = static_cast<GLint>(live(drawFramebuffer, glIsFramebuffer));
             m_prior.read_framebuffer =
-                DRAW_FRAMEBUFFER == READ_FRAMEBUFFER
+                drawFramebuffer == readFramebuffer
                     ? m_prior.draw_framebuffer
-                    : static_cast<GLint>(live(READ_FRAMEBUFFER, glIsFramebuffer));
+                    : static_cast<GLint>(live(readFramebuffer, glIsFramebuffer));
             // Host binding guards can outlive this bracket. Invalidate their saved
             // bindings too, before their own destructor gets a chance to rebind them.
-            if (DRAW_FRAMEBUFFER != 0 && m_prior.draw_framebuffer == 0) {
-                m_shadow.forget_framebuffer(static_cast<GLuint>(DRAW_FRAMEBUFFER));
+            if (drawFramebuffer != 0 && m_prior.draw_framebuffer == 0) {
+                m_shadow.forget_framebuffer(static_cast<GLuint>(drawFramebuffer));
             }
-            if (READ_FRAMEBUFFER != 0 && READ_FRAMEBUFFER != DRAW_FRAMEBUFFER &&
+            if (readFramebuffer != 0 && readFramebuffer != drawFramebuffer &&
                 m_prior.read_framebuffer == 0) {
-                m_shadow.forget_framebuffer(static_cast<GLuint>(READ_FRAMEBUFFER));
+                m_shadow.forget_framebuffer(static_cast<GLuint>(readFramebuffer));
             }
             apply_shadow(m_prior);
             // Hyprland caches only the RGB blend-factor pair.
@@ -240,26 +240,26 @@ namespace hyprimate::gl {
             write_color_mask(m_mask);
             for (GLint index = 0; index < m_indexed_count; ++index) {
                 const auto &saved = indexed_state(static_cast<std::size_t>(index));
-                const auto DRAW_BUFFER = static_cast<GLuint>(index);
-                write_color_mask(m_indexed_api.mask_slot, DRAW_BUFFER, saved.color_mask);
-                m_indexed_api.factors_slot(DRAW_BUFFER,
+                const auto drawBuffer = static_cast<GLuint>(index);
+                write_color_mask(m_indexed_api.mask_slot, drawBuffer, saved.color_mask);
+                m_indexed_api.factors_slot(drawBuffer,
                     static_cast<GLenum>(saved.src_rgb),
                     static_cast<GLenum>(saved.dst_rgb),
                     static_cast<GLenum>(saved.src_alpha),
                     static_cast<GLenum>(saved.dst_alpha));
                 if (ordinary_equation(saved.equation_rgb)) {
-                    m_indexed_api.equation_slot(DRAW_BUFFER,
+                    m_indexed_api.equation_slot(drawBuffer,
                         static_cast<GLenum>(saved.equation_rgb),
                         static_cast<GLenum>(saved.equation_alpha));
                 } else if (m_indexed_core && saved.equation_rgb != m_equation_rgb) {
                     // The global setter already restored matching advanced slots.
                     m_indexed_api.equation_single(
-                        DRAW_BUFFER, static_cast<GLenum>(saved.equation_rgb));
+                        drawBuffer, static_cast<GLenum>(saved.equation_rgb));
                 }
                 if (saved.blend) {
-                    m_indexed_api.enable_slot(GL_BLEND, DRAW_BUFFER);
+                    m_indexed_api.enable_slot(GL_BLEND, drawBuffer);
                 } else {
-                    m_indexed_api.disable_slot(GL_BLEND, DRAW_BUFFER);
+                    m_indexed_api.disable_slot(GL_BLEND, drawBuffer);
                 }
             }
             glScissor(m_scissor_box[0], m_scissor_box[1], m_scissor_box[2], m_scissor_box[3]);

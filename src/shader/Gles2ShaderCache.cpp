@@ -164,18 +164,18 @@ namespace hyprimate::shader {
         }
 
         [[nodiscard]] std::array<std::uint8_t, 32> sha256_finish(Sha256Digest digest) noexcept {
-            const std::uint64_t bit_count = digest.total_bytes * 8U;
+            const std::uint64_t bitCount = digest.total_bytes * 8U;
             // One 0x80 byte, zero padding up to the 8-byte length field,
             // then the 64-bit big-endian bit count. The padding fits in a
             // single 128-byte buffer for every block_len.
             std::uint8_t padding[128] = {0x80};
             // 0x80 then zeros so the block reaches 56 (mod 64) bytes; the
             // 8-byte length field then completes the 64-byte block.
-            const std::size_t pad_len = (digest.block_len < 56 ? 56 : 120) - digest.block_len;
-            sha256_update(digest, padding, pad_len);
+            const std::size_t padLen = (digest.block_len < 56 ? 56 : 120) - digest.block_len;
+            sha256_update(digest, padding, padLen);
             std::uint8_t length_bytes[8];
             for (std::size_t i = 0; i < 8; ++i)
-                length_bytes[i] = std::uint8_t(bit_count >> (56U - 8U * i));
+                length_bytes[i] = std::uint8_t(bitCount >> (56U - 8U * i));
             sha256_update(digest, length_bytes, 8);
             std::array<std::uint8_t, 32> out{};
             for (std::size_t i = 0; i < 8; ++i) {
@@ -452,21 +452,20 @@ namespace hyprimate::shader {
             if (fd < 0)
                 return std::unexpected(
                     "cannot create temporary file: " + std::string(std::strerror(errno)));
-            const std::string temporary_path = mutable_template.data();
+            const std::string temporaryPath = mutable_template.data();
             const auto written = ::write(fd, serialized.data(), serialized.size());
-            const bool write_ok = written == static_cast<ssize_t>(serialized.size());
-            const int close_result = ::close(fd);
-            if (!write_ok || close_result != 0) {
-                const int write_error = errno;
-                ::unlink(temporary_path.c_str());
+            const bool writeOk = written == static_cast<ssize_t>(serialized.size());
+            const int closeResult = ::close(fd);
+            if (!writeOk || closeResult != 0) {
+                const int writeError = errno;
+                ::unlink(temporaryPath.c_str());
                 return std::unexpected(
-                    std::string("temporary write failed: ") + std::strerror(write_error));
+                    std::string("temporary write failed: ") + std::strerror(writeError));
             }
-            if (::rename(temporary_path.c_str(), final_path.c_str()) != 0) {
-                const int rename_error = errno;
-                ::unlink(temporary_path.c_str());
-                return std::unexpected(
-                    std::string("rename failed: ") + std::strerror(rename_error));
+            if (::rename(temporaryPath.c_str(), final_path.c_str()) != 0) {
+                const int renameError = errno;
+                ::unlink(temporaryPath.c_str());
+                return std::unexpected(std::string("rename failed: ") + std::strerror(renameError));
             }
             return {};
         }
@@ -534,9 +533,9 @@ namespace hyprimate::shader {
             std::string raw;
             raw.resize(static_cast<std::size_t>(size));
             file.read(raw.data(), static_cast<std::streamsize>(raw.size()));
-            const std::streamsize read_count = file.gcount();
-            if (read_count != static_cast<std::streamsize>(raw.size())) return std::nullopt;
-            raw.resize(static_cast<std::size_t>(read_count));
+            const std::streamsize readCount = file.gcount();
+            if (readCount != static_cast<std::streamsize>(raw.size())) return std::nullopt;
+            raw.resize(static_cast<std::size_t>(readCount));
 
             const std::span<const std::uint8_t> bytes(
                 reinterpret_cast<const std::uint8_t *>(raw.data()), raw.size());
@@ -609,8 +608,8 @@ namespace hyprimate::shader {
                 return std::unexpected(
                     "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");
 
-            const std::filesystem::path final_path = entry_path(hex);
-            return write_entry_atomically(final_path.parent_path(), hex, final_path, serialized);
+            const std::filesystem::path finalPath = entry_path(hex);
+            return write_entry_atomically(finalPath.parent_path(), hex, finalPath, serialized);
         } catch (const std::exception &error) {
             return std::unexpected(std::string("cache store failed: ") + error.what());
         }
@@ -694,9 +693,9 @@ namespace hyprimate::shader {
             std::string raw;
             raw.resize(static_cast<std::size_t>(size));
             file.read(raw.data(), static_cast<std::streamsize>(raw.size()));
-            const std::streamsize read_count = file.gcount();
-            if (read_count != static_cast<std::streamsize>(raw.size())) return std::nullopt;
-            raw.resize(static_cast<std::size_t>(read_count));
+            const std::streamsize readCount = file.gcount();
+            if (readCount != static_cast<std::streamsize>(raw.size())) return std::nullopt;
+            raw.resize(static_cast<std::size_t>(readCount));
 
             const std::span<const std::uint8_t> bytes(
                 reinterpret_cast<const std::uint8_t *>(raw.data()), raw.size());
@@ -748,8 +747,8 @@ namespace hyprimate::shader {
             if (serialized.size() > max_entry_bytes)
                 return std::unexpected(
                     "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");
-            const std::filesystem::path final_path = entry_path(hex);
-            return write_entry_atomically(final_path.parent_path(), hex, final_path, serialized);
+            const std::filesystem::path finalPath = entry_path(hex);
+            return write_entry_atomically(finalPath.parent_path(), hex, finalPath, serialized);
         } catch (const std::exception &error) {
             return std::unexpected(std::string("cache store failed: ") + error.what());
         }
@@ -781,9 +780,9 @@ namespace hyprimate::shader {
             std::string raw;
             raw.resize(static_cast<std::size_t>(size));
             file.read(raw.data(), static_cast<std::streamsize>(raw.size()));
-            const std::streamsize read_count = file.gcount();
-            if (read_count != static_cast<std::streamsize>(raw.size())) return std::nullopt;
-            raw.resize(static_cast<std::size_t>(read_count));
+            const std::streamsize readCount = file.gcount();
+            if (readCount != static_cast<std::streamsize>(raw.size())) return std::nullopt;
+            raw.resize(static_cast<std::size_t>(readCount));
 
             const std::span<const std::uint8_t> bytes(
                 reinterpret_cast<const std::uint8_t *>(raw.data()), raw.size());
@@ -844,8 +843,8 @@ namespace hyprimate::shader {
             if (serialized.size() > max_entry_bytes)
                 return std::unexpected(
                     "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");
-            const std::filesystem::path final_path = entry_path(hex);
-            return write_entry_atomically(final_path.parent_path(), hex, final_path, serialized);
+            const std::filesystem::path finalPath = entry_path(hex);
+            return write_entry_atomically(finalPath.parent_path(), hex, finalPath, serialized);
         } catch (const std::exception &error) {
             return std::unexpected(std::string("cache store failed: ") + error.what());
         }

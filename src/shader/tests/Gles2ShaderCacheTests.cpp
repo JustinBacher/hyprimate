@@ -109,7 +109,7 @@ namespace {
         CHECK(std::memcmp(empty.data(), k_empty, 32) == 0);
 
         const std::string abc{"abc"};
-        const auto abc_digest =
+        const auto abcDigest =
             hyprimate::shader::gles2_sha256(std::as_bytes(std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t *>(abc.data()), abc.size())));
         static constexpr std::uint8_t k_abc[32] = {0xba,
@@ -144,7 +144,7 @@ namespace {
             0x00,
             0x15,
             0xad};
-        CHECK(std::memcmp(abc_digest.data(), k_abc, 32) == 0);
+        CHECK(std::memcmp(abcDigest.data(), k_abc, 32) == 0);
 
         // FIPS 180-4 448-bit message.
         const std::string message{"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"};
@@ -186,10 +186,10 @@ namespace {
         CHECK(std::memcmp(digest.data(), k_expected, 32) == 0);
 
         // Multi-block input crossing the 64-byte block boundary.
-        const std::string long_message(1000, 'a');
-        const auto long_digest =
+        const std::string longMessage(1000, 'a');
+        const auto longDigest =
             hyprimate::shader::gles2_sha256(std::as_bytes(std::span<const std::uint8_t>(
-                reinterpret_cast<const std::uint8_t *>(long_message.data()), long_message.size())));
+                reinterpret_cast<const std::uint8_t *>(longMessage.data()), longMessage.size())));
         static constexpr std::uint8_t k_long[32] = {0x41,
             0xed,
             0xec,
@@ -222,7 +222,7 @@ namespace {
             0x73,
             0x7e,
             0xa3};
-        CHECK(std::memcmp(long_digest.data(), k_long, 32) == 0);
+        CHECK(std::memcmp(longDigest.data(), k_long, 32) == 0);
     }
 
     void round_trip_hit() {
@@ -330,11 +330,11 @@ namespace {
             const auto result = cache.store(fixture.key, base_entry("writer-B"));
             ::_exit(result.has_value() ? 0 : 1);
         }
-        const auto parent_result = cache.store(fixture.key, base_entry("writer-A"));
+        const auto parentResult = cache.store(fixture.key, base_entry("writer-A"));
         int status = 0;
         CHECK(::waitpid(child, &status, 0) == child);
         CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-        CHECK(parent_result.has_value());
+        CHECK(parentResult.has_value());
 
         const auto hit = cache.lookup(fixture.key);
         CHECK(hit.has_value());
@@ -354,8 +354,8 @@ namespace {
         const TempDir dir;
         const char *saved_xdg = std::getenv("XDG_CACHE_HOME");
         const char *saved_home = std::getenv("HOME");
-        const std::string saved_xdg_value = saved_xdg != nullptr ? saved_xdg : "";
-        const std::string saved_home_value = saved_home != nullptr ? saved_home : "";
+        const std::string savedXdgValue = saved_xdg != nullptr ? saved_xdg : "";
+        const std::string savedHomeValue = saved_home != nullptr ? saved_home : "";
 
         ::setenv("XDG_CACHE_HOME", dir.path.c_str(), 1);
         ::setenv("HOME", (dir.path + "/home").c_str(), 1);
@@ -367,8 +367,8 @@ namespace {
         ::unsetenv("HOME");
         CHECK(Gles2ShaderCache::resolve_base_dir().empty());
 
-        if (saved_xdg != nullptr) ::setenv("XDG_CACHE_HOME", saved_xdg_value.c_str(), 1);
-        if (saved_home != nullptr) ::setenv("HOME", saved_home_value.c_str(), 1);
+        if (saved_xdg != nullptr) ::setenv("XDG_CACHE_HOME", savedXdgValue.c_str(), 1);
+        if (saved_home != nullptr) ::setenv("HOME", savedHomeValue.c_str(), 1);
     }
 
     void size_cap_refuses_oversized_entries() {

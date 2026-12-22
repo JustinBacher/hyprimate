@@ -105,16 +105,16 @@ namespace hyprimate::hyprland {
                             .framebuffer = framebuffer});
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
                 }
-                const auto valid_target = [&] {
+                const auto validTarget = [&] {
                     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
                            gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, color, GL_TEXTURE) &&
                            gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0);
                 };
-                if (valid_target() && draw(*slot,
-                                          shader::ContinuationTarget{
-                                              framebuffer, color, layer.width, layer.height})) {
+                if (validTarget() && draw(*slot,
+                                         shader::ContinuationTarget{
+                                             framebuffer, color, layer.width, layer.height})) {
                     bind();
-                    ok = valid_target();
+                    ok = validTarget();
                 }
             }
             // Keep this storage pinned and non-reentrant through the post-route proof.

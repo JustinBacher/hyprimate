@@ -173,11 +173,11 @@ int main(int argc, char **argv) try {
     if (argc == 3) {
         std::ifstream drawable_file(argv[2], std::ios::binary);
         require(bool(drawable_file), "open drawable Bubble wasm");
-        const std::vector<char> drawable_raw{std::istreambuf_iterator<char>(drawable_file), {}};
-        const std::array<std::string_view, 2> drawable_exports{"screen_begin", "screen_step"};
+        const std::vector<char> drawableRaw{std::istreambuf_iterator<char>(drawable_file), {}};
+        const std::array<std::string_view, 2> drawableExports{"screen_begin", "screen_step"};
         w::Module drawable_module;
-        auto ready = drawable_module.prepare(std::as_bytes(std::span(drawable_raw)),
-            drawable_exports,
+        auto ready = drawable_module.prepare(std::as_bytes(std::span(drawableRaw)),
+            drawableExports,
             w::ImportProfile::WindowLifecycleV1,
             true);
         require(bool(ready), ready ? "" : ready.error().c_str());
@@ -203,10 +203,10 @@ int main(int argc, char **argv) try {
         h.notices[1].producer_token = 8;
         h.notices[1].kind = HYPRIMATE_CONTINUATION_OWNER_DETACHED;
         h.notice_count = 2;
-        const w::ContinuationInvocation drawable_invocation{
+        const w::ContinuationInvocation drawableInvocation{
             w::ContinuationPhase::ConsumerUpdate, std::span(&stride, 1), 8};
         require(bool(drawable.begin_tick()) &&
-                    bool(drawable.run_continuation(1, DrawableHost::call, &h, drawable_invocation)),
+                    bool(drawable.run_continuation(1, DrawableHost::call, &h, drawableInvocation)),
             "drawable update");
         require(h.result && h.screen_result.draw_count == 2 && h.vertices.size() == 6 &&
                     h.draws[0].producer_token == 7 &&

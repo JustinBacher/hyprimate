@@ -144,16 +144,16 @@ namespace {
             }
             return false;
         };
-        const auto put_uleb_same_width =
-            [&wasm](std::size_t at, std::size_t width, std::uint64_t value) {
-                for (std::size_t i = 0; i < width; ++i) {
-                    auto byte = static_cast<unsigned char>(value & 0x7f);
-                    value >>= 7;
-                    if (i + 1 < width) byte |= 0x80;
-                    wasm[at + i] = static_cast<char>(byte);
-                }
-            };
-        const auto fits_same_width = [](std::uint64_t value, std::size_t width) {
+        const auto putUlebSameWidth = [&wasm](
+                                          std::size_t at, std::size_t width, std::uint64_t value) {
+            for (std::size_t i = 0; i < width; ++i) {
+                auto byte = static_cast<unsigned char>(value & 0x7f);
+                value >>= 7;
+                if (i + 1 < width) byte |= 0x80;
+                wasm[at + i] = static_cast<char>(byte);
+            }
+        };
+        const auto fitsSameWidth = [](std::uint64_t value, std::size_t width) {
             return width >= 8 || value < (std::uint64_t{1} << (7 * width));
         };
         std::uint64_t imported_funcs = 0, simulate_index = UINT64_MAX;
@@ -162,7 +162,7 @@ namespace {
         std::size_t at = 8;  // wasm magic + version
         while (at < wasm.size()) {
             const auto section = static_cast<unsigned char>(wasm[at++]);
-            const std::size_t field_at = at;
+            const std::size_t fieldAt = at;
             std::uint64_t size = 0;
             if (!uleb(at, size)) return false;
             const std::size_t content = at;
@@ -215,9 +215,9 @@ namespace {
                 }
             } else if (section == 10) {
                 if (simulate_index == UINT64_MAX || simulate_index < imported_funcs) return false;
-                section_size_at = field_at;
-                section_size_width = at - field_at;
-                if (!fits_same_width(size + 1, section_size_width)) return false;
+                section_size_at = fieldAt;
+                section_size_width = at - fieldAt;
+                if (!fitsSameWidth(size + 1, section_size_width)) return false;
                 std::uint64_t count = 0;
                 if (!uleb(at, count)) return false;
                 const std::uint64_t target = simulate_index - imported_funcs;
@@ -228,7 +228,7 @@ namespace {
                     if (i == target) {
                         body_size_at = field;
                         body_size_width = at - field;
-                        if (!fits_same_width(body_size + 1, body_size_width)) return false;
+                        if (!fitsSameWidth(body_size + 1, body_size_width)) return false;
                         std::uint64_t groups = 0;
                         if (!uleb(at, groups)) return false;
                         for (std::uint64_t group = 0; group < groups; ++group) {
@@ -237,8 +237,8 @@ namespace {
                             ++at;  // value type
                         }
                         insert_at = at;
-                        put_uleb_same_width(body_size_at, body_size_width, body_size + 1);
-                        put_uleb_same_width(section_size_at, section_size_width, size + 1);
+                        putUlebSameWidth(body_size_at, body_size_width, body_size + 1);
+                        putUlebSameWidth(section_size_at, section_size_width, size + 1);
                         wasm.insert(insert_at, 1, '\0');
                         return true;
                     }
@@ -261,7 +261,7 @@ namespace {
     // whole. Section and body sizes are re-encoded canonically rather than
     // kept same-width, since the preamble is hundreds of bytes.
     bool patch_simulate_to_exhaust_host_calls(std::string &wasm, int repetitions) {
-        const auto put_uleb = [](std::string &out, std::uint64_t value) {
+        const auto putUleb = [](std::string &out, std::uint64_t value) {
             do {
                 auto byte = static_cast<unsigned char>(value & 0x7f);
                 value >>= 7;
@@ -269,7 +269,7 @@ namespace {
                 out.push_back(static_cast<char>(byte));
             } while (value);
         };
-        const auto read_uleb = [&wasm](std::size_t &at, std::uint64_t &value) {
+        const auto readUleb = [&wasm](std::size_t &at, std::uint64_t &value) {
             value = 0;
             unsigned shift = 0;
             while (at < wasm.size()) {
@@ -280,9 +280,9 @@ namespace {
             }
             return false;
         };
-        const auto read_name = [&wasm, &read_uleb](std::size_t &at, std::string &name) {
+        const auto readName = [&wasm, &readUleb](std::size_t &at, std::string &name) {
             std::uint64_t length = 0;
-            if (!read_uleb(at, length) || length > wasm.size() - at) return false;
+            if (!readUleb(at, length) || length > wasm.size() - at) return false;
             name = wasm.substr(at, static_cast<std::size_t>(length));
             at += static_cast<std::size_t>(length);
             return true;
@@ -296,35 +296,35 @@ namespace {
         std::uint64_t target_body = UINT64_MAX;
         std::size_t at = 8;
         while (at < wasm.size()) {
-            const std::size_t section_at = at;
+            const std::size_t sectionAt = at;
             const auto section = static_cast<unsigned char>(wasm[at++]);
             std::uint64_t size = 0;
-            if (!read_uleb(at, size) || size > wasm.size() - at) return false;
+            if (!readUleb(at, size) || size > wasm.size() - at) return false;
             const std::size_t end = at + static_cast<std::size_t>(size);
             if (section == 2) {
                 std::uint64_t count = 0;
-                if (!read_uleb(at, count)) return false;
+                if (!readUleb(at, count)) return false;
                 for (std::uint64_t i = 0; i < count; ++i) {
                     std::string module, name;
-                    if (!read_name(at, module) || !read_name(at, name) || at >= end) return false;
+                    if (!readName(at, module) || !readName(at, name) || at >= end) return false;
                     const auto kind = static_cast<unsigned char>(wasm[at++]);
                     if (kind == 0) {
                         if (name == "parameter") parameter_index = imported_funcs;
                         ++imported_funcs;
                         std::uint64_t type = 0;
-                        if (!read_uleb(at, type)) return false;
+                        if (!readUleb(at, type)) return false;
                     } else if (kind == 1) {
                         ++at;
                         std::uint64_t flags = 0, ignored = 0;
-                        if (!read_uleb(at, flags) || !read_uleb(at, ignored)) return false;
+                        if (!readUleb(at, flags) || !readUleb(at, ignored)) return false;
                         if (flags & 1) {
-                            if (!read_uleb(at, ignored)) return false;
+                            if (!readUleb(at, ignored)) return false;
                         }
                     } else if (kind == 2) {
                         std::uint64_t flags = 0, ignored = 0;
-                        if (!read_uleb(at, flags) || !read_uleb(at, ignored)) return false;
+                        if (!readUleb(at, flags) || !readUleb(at, ignored)) return false;
                         if (flags & 1) {
-                            if (!read_uleb(at, ignored)) return false;
+                            if (!readUleb(at, ignored)) return false;
                         }
                     } else if (kind == 3) {
                         at += 2;
@@ -334,39 +334,39 @@ namespace {
                 }
             } else if (section == 5) {
                 std::uint64_t count = 0, flags = 0, minimum = 0, ignored = 0;
-                if (!read_uleb(at, count) || count != 1 || !read_uleb(at, flags) ||
-                    !read_uleb(at, minimum))
+                if (!readUleb(at, count) || count != 1 || !readUleb(at, flags) ||
+                    !readUleb(at, minimum))
                     return false;
-                if ((flags & 1) && !read_uleb(at, ignored)) return false;
+                if ((flags & 1) && !readUleb(at, ignored)) return false;
                 memory_pages = minimum;
             } else if (section == 7) {
                 std::uint64_t count = 0;
-                if (!read_uleb(at, count)) return false;
+                if (!readUleb(at, count)) return false;
                 for (std::uint64_t i = 0; i < count; ++i) {
                     std::string name;
-                    if (!read_name(at, name) || at >= end) return false;
+                    if (!readName(at, name) || at >= end) return false;
                     const auto kind = static_cast<unsigned char>(wasm[at++]);
                     std::uint64_t index = 0;
-                    if (!read_uleb(at, index)) return false;
+                    if (!readUleb(at, index)) return false;
                     if (name == "simulate" && kind == 0) simulate_index = index;
                 }
             } else if (section == 10) {
                 if (parameter_index == UINT64_MAX || simulate_index == UINT64_MAX ||
                     simulate_index < imported_funcs || memory_pages < 2)
                     return false;
-                code_id_at = section_at;
+                code_id_at = sectionAt;
                 code_end = end;
-                if (!read_uleb(at, code_count)) return false;
-                const std::uint64_t simulate_body = simulate_index - imported_funcs;
+                if (!readUleb(at, code_count)) return false;
+                const std::uint64_t simulateBody = simulate_index - imported_funcs;
                 for (std::uint64_t i = 0; i < code_count; ++i) {
-                    const std::size_t field_at = at;
+                    const std::size_t fieldAt = at;
                     std::uint64_t body_size = 0;
-                    if (!read_uleb(at, body_size) || body_size > end - at) return false;
-                    const std::size_t body_end = at + static_cast<std::size_t>(body_size);
-                    bodies.emplace_back(field_at, body_end);
-                    at = body_end;
+                    if (!readUleb(at, body_size) || body_size > end - at) return false;
+                    const std::size_t bodyEnd = at + static_cast<std::size_t>(body_size);
+                    bodies.emplace_back(fieldAt, bodyEnd);
+                    at = bodyEnd;
                 }
-                if (simulate_body >= code_count) return false;
+                if (simulateBody >= code_count) return false;
                 // The exported `simulate` is a thunk (call impl, call late
                 // helper, end). The preamble goes at the late helper's entry:
                 // by then the impl has read the job (the worker callback
@@ -376,23 +376,23 @@ namespace {
                 // body is only calls and end, which is all that is parsed.
                 std::uint64_t late_index = UINT64_MAX;
                 {
-                    std::size_t thunk_at = bodies[static_cast<std::size_t>(simulate_body)].first;
+                    std::size_t thunk_at = bodies[static_cast<std::size_t>(simulateBody)].first;
                     std::uint64_t thunk_size = 0;
-                    if (!read_uleb(thunk_at, thunk_size)) return false;
-                    const std::size_t thunk_end = thunk_at + static_cast<std::size_t>(thunk_size);
+                    if (!readUleb(thunk_at, thunk_size)) return false;
+                    const std::size_t thunkEnd = thunk_at + static_cast<std::size_t>(thunk_size);
                     std::uint64_t groups = 0;
-                    if (!read_uleb(thunk_at, groups)) return false;
+                    if (!readUleb(thunk_at, groups)) return false;
                     for (std::uint64_t group = 0; group < groups; ++group) {
                         std::uint64_t run_length = 0;
-                        if (!read_uleb(thunk_at, run_length) || thunk_at >= thunk_end) return false;
+                        if (!readUleb(thunk_at, run_length) || thunk_at >= thunkEnd) return false;
                         ++thunk_at;
                     }
-                    while (thunk_at < thunk_end) {
+                    while (thunk_at < thunkEnd) {
                         const auto opcode = static_cast<unsigned char>(wasm[thunk_at++]);
                         if (opcode == 0x0b) break;
                         if (opcode != 0x10) return false;
                         std::uint64_t callee = 0;
-                        if (!read_uleb(thunk_at, callee)) return false;
+                        if (!readUleb(thunk_at, callee)) return false;
                         late_index = callee;
                     }
                 }
@@ -404,14 +404,14 @@ namespace {
                 {
                     std::size_t body_at = bodies[static_cast<std::size_t>(target_body)].first;
                     std::uint64_t body_size = 0;
-                    if (!read_uleb(body_at, body_size)) return false;
+                    if (!readUleb(body_at, body_size)) return false;
                     target_content_at = body_at;
                     target_end = body_at + static_cast<std::size_t>(body_size);
                     std::uint64_t groups = 0;
-                    if (!read_uleb(body_at, groups)) return false;
+                    if (!readUleb(body_at, groups)) return false;
                     for (std::uint64_t group = 0; group < groups; ++group) {
                         std::uint64_t run_length = 0;
-                        if (!read_uleb(body_at, run_length) || body_at >= target_end) return false;
+                        if (!readUleb(body_at, run_length) || body_at >= target_end) return false;
                         ++body_at;
                     }
                     target_insert_at = body_at;
@@ -421,7 +421,7 @@ namespace {
                 // the under-budget control verifies this offset is unused
                 // (offset 0 and the last page are live guest state).
                 const std::uint64_t scratch = memory_pages * 65536 / 2;
-                const auto put_sleb = [](std::string &out, std::int64_t value) {
+                const auto putSleb = [](std::string &out, std::int64_t value) {
                     bool more = true;
                     while (more) {
                         auto byte = static_cast<unsigned char>(value & 0x7f);
@@ -436,19 +436,19 @@ namespace {
                     preamble.push_back(static_cast<char>(0x41));
                     preamble.push_back(0);
                     preamble.push_back(static_cast<char>(0x41));
-                    put_sleb(preamble, static_cast<std::int64_t>(scratch));
+                    putSleb(preamble, static_cast<std::int64_t>(scratch));
                     preamble.push_back(static_cast<char>(0x10));
-                    put_uleb(preamble, parameter_index);
+                    putUleb(preamble, parameter_index);
                     preamble.push_back(static_cast<char>(0x1a));
                 }
                 std::string content;
-                put_uleb(content, code_count);
+                putUleb(content, code_count);
                 for (std::uint64_t i = 0; i < code_count; ++i) {
                     const auto [begin, body_end] = bodies[static_cast<std::size_t>(i)];
                     if (i != target_body) {
                         content.append(wasm, begin, body_end - begin);
                     } else {
-                        put_uleb(content, (target_end - target_content_at) + preamble.size());
+                        putUleb(content, (target_end - target_content_at) + preamble.size());
                         content.append(
                             wasm, target_content_at, target_insert_at - target_content_at);
                         content += preamble;
@@ -456,7 +456,7 @@ namespace {
                     }
                 }
                 std::string rebuilt = wasm.substr(0, code_id_at + 1);
-                put_uleb(rebuilt, content.size());
+                putUleb(rebuilt, content.size());
                 rebuilt += content;
                 rebuilt.append(wasm, code_end, wasm.size() - code_end);
                 wasm = std::move(rebuilt);
@@ -541,10 +541,10 @@ namespace {
         // A healthy sibling of the same package must still render.
         s::Instance sibling;
         require(sibling.initialize(healthy, WIDTH, HEIGHT, error), "sibling initialize: " + error);
-        const auto healthy_outcome = drive(sibling, pool, targets, *defaults, resize);
-        require(healthy_outcome.rendered,
+        const auto healthyOutcome = drive(sibling, pool, targets, *defaults, resize);
+        require(healthyOutcome.rendered,
             std::string(name) +
-                ": healthy sibling did not render after fault: " + healthy_outcome.error);
+                ": healthy sibling did not render after fault: " + healthyOutcome.error);
         require(
             snapshot(targets) != before, std::string(name) + ": sibling draw left sentinel pixels");
         std::printf("%s fault=%s sibling rendered\n", resize ? "resize" : "move", name);

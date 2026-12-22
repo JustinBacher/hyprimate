@@ -18,7 +18,7 @@ namespace hyprimate::detail {
         // set that fits stays resident. Fixed thread-local storage, no allocation.
         static thread_local std::array<CollapseCache, K_BUBBLE_COLLAPSE_CACHE_ENTRIES> cache;
         static thread_local std::size_t next_victim = 0;
-        const auto HOLE_COUNT = std::min(surface.hole_count, K_BUBBLE_HOLES);
+        const auto holeCount = std::min(surface.hole_count, K_BUBBLE_HOLES);
         for (auto &entry : cache) {
             bool same = entry.valid && entry.key.spherical == surface.spherical &&
                         entry.key.speed == surface.speed &&
@@ -27,7 +27,7 @@ namespace hyprimate::detail {
                         entry.key.half_size.y == surface.half_size.y;
             const auto *cached = entry.key.holes.data();
             const auto *current = surface.holes.data();
-            for (std::size_t i = 0; same && i < HOLE_COUNT; ++i) {
+            for (std::size_t i = 0; same && i < holeCount; ++i) {
                 const auto &cached_hole = *cached++;
                 const auto &current_hole = *current++;
                 same = cached_hole.start == current_hole.start &&
@@ -49,7 +49,7 @@ namespace hyprimate::detail {
             .spherical = surface.spherical,
         };
         const auto *key_hole = surface.holes.data();
-        for (std::size_t i = 0; i < HOLE_COUNT; ++i, ++key_hole) {
+        for (std::size_t i = 0; i < holeCount; ++i, ++key_hole) {
             entry.key.holes[i] = {
                 .centre = key_hole->centre,
                 .start = key_hole->start,
@@ -60,15 +60,15 @@ namespace hyprimate::detail {
         entry.time = 0;
         entry.merge_count = 0;
         entry.valid = true;
-        const auto CANDIDATE = [&](Vec3 point) {
+        const auto candidate = [&](Vec3 point) {
             double first = 1;
-            for (const auto &hole : std::span(surface.holes).first(HOLE_COUNT)) {
-                const double CANDIDATE_DISTANCE =
+            for (const auto &hole : std::span(surface.holes).first(holeCount)) {
+                const double candidateDistance =
                     surface.spherical
                         ? std::acos(std::clamp(vec_dot(point, hole.centre), -1.0, 1.0))
                         : std::hypot(point.x - hole.centre.x, point.y - hole.centre.y);
                 first = std::min(first,
-                    hole.start + (CANDIDATE_DISTANCE / surface.speed) +
+                    hole.start + (candidateDistance / surface.speed) +
                         (surface.spherical ? .05 : .075));
             }
             if (first > entry.time) {
@@ -77,7 +77,7 @@ namespace hyprimate::detail {
             }
         };
         if (surface.spherical) {
-            for (const Vec3 AXIS : {
+            for (const Vec3 axis : {
                      Vec3{.x = 1, .y = 0, .z = 0},
                      Vec3{.x = -1, .y = 0, .z = 0},
                      Vec3{.x = 0, .y = 1, .z = 0},
@@ -85,10 +85,10 @@ namespace hyprimate::detail {
                      Vec3{.x = 0, .y = 0, .z = 1},
                      Vec3{.x = 0, .y = 0, .z = -1},
                  }) {
-                CANDIDATE(AXIS);
+                candidate(axis);
             }
-            for (const auto &hole : std::span(surface.holes).first(HOLE_COUNT)) {
-                CANDIDATE({
+            for (const auto &hole : std::span(surface.holes).first(holeCount)) {
+                candidate({
                     .x = -hole.centre.x,
                     .y = -hole.centre.y,
                     .z = -hole.centre.z,
@@ -102,7 +102,7 @@ namespace hyprimate::detail {
         } else {
             for (int col = -1; col <= 1; ++col) {
                 for (int row = -1; row <= 1; ++row) {
-                    CANDIDATE({
+                    candidate({
                         .x = col * surface.half_size.x,
                         .y = row * surface.half_size.y,
                         .z = 0,
@@ -112,13 +112,13 @@ namespace hyprimate::detail {
         }
         const auto *first_hole_it = surface.holes.data();
         auto *merge = entry.merges.data();
-        for (std::size_t i = 0; i < HOLE_COUNT; ++i, ++first_hole_it) {
+        for (std::size_t i = 0; i < holeCount; ++i, ++first_hole_it) {
             const auto *second_hole_it = first_hole_it;
             ++second_hole_it;
-            for (std::size_t j = i + 1; j < HOLE_COUNT; ++j, ++second_hole_it) {
+            for (std::size_t j = i + 1; j < holeCount; ++j, ++second_hole_it) {
                 const auto &first_hole = *first_hole_it;
                 const auto &second_hole = *second_hole_it;
-                const double DISTANCE =
+                const double distance =
                     surface.spherical
                         ? std::acos(
                               std::clamp(vec_dot(first_hole.centre, second_hole.centre), -1.0, 1.0))
@@ -126,40 +126,37 @@ namespace hyprimate::detail {
                               second_hole.centre.y - first_hole.centre.y);
                 double start_time = std::max(first_hole.start, second_hole.start);
                 double end_time = 1;
-                if (radius_at(surface, first_hole, start_time) >= DISTANCE ||
+                if (radius_at(surface, first_hole, start_time) >= distance ||
                     radius_at(surface, first_hole, end_time) +
                             radius_at(surface, second_hole, end_time) <
-                        DISTANCE) {
+                        distance) {
                     continue;
                 }
                 for (int k = 0; k < 9; ++k) {
-                    const double MID = (start_time + end_time) * .5;
-                    if (radius_at(surface, first_hole, MID) + radius_at(surface, second_hole, MID) <
-                        DISTANCE) {
-                        start_time = MID;
+                    const double mid = (start_time + end_time) * .5;
+                    if (radius_at(surface, first_hole, mid) + radius_at(surface, second_hole, mid) <
+                        distance) {
+                        start_time = mid;
                     } else {
-                        end_time = MID;
+                        end_time = mid;
                     }
                 }
-                const double WEIGHT =
-                    DISTANCE > 0 ? radius_at(surface, first_hole, end_time) / DISTANCE : 0;
+                const double weight =
+                    distance > 0 ? radius_at(surface, first_hole, end_time) / distance : 0;
                 Vec3 origin{
-                    .x = (first_hole.centre.x * (1 - WEIGHT)) + (second_hole.centre.x * WEIGHT),
-                    .y = (first_hole.centre.y * (1 - WEIGHT)) + (second_hole.centre.y * WEIGHT),
-                    .z = (first_hole.centre.z * (1 - WEIGHT)) + (second_hole.centre.z * WEIGHT),
+                    .x = (first_hole.centre.x * (1 - weight)) + (second_hole.centre.x * weight),
+                    .y = (first_hole.centre.y * (1 - weight)) + (second_hole.centre.y * weight),
+                    .z = (first_hole.centre.z * (1 - weight)) + (second_hole.centre.z * weight),
                 };
                 if (surface.spherical) {
-                    const double DENOM = std::sin(DISTANCE);
-                    if (std::abs(DENOM) > 1e-8) {
-                        const double WEIGHT_A = std::sin((1 - WEIGHT) * DISTANCE) / DENOM;
-                        const double WEIGHT_B = std::sin(WEIGHT * DISTANCE) / DENOM;
+                    const double denom = std::sin(distance);
+                    if (std::abs(denom) > 1e-8) {
+                        const double weightA = std::sin((1 - weight) * distance) / denom;
+                        const double weightB = std::sin(weight * distance) / denom;
                         origin = {
-                            .x = (first_hole.centre.x * WEIGHT_A) +
-                                 (second_hole.centre.x * WEIGHT_B),
-                            .y = (first_hole.centre.y * WEIGHT_A) +
-                                 (second_hole.centre.y * WEIGHT_B),
-                            .z = (first_hole.centre.z * WEIGHT_A) +
-                                 (second_hole.centre.z * WEIGHT_B),
+                            .x = (first_hole.centre.x * weightA) + (second_hole.centre.x * weightB),
+                            .y = (first_hole.centre.y * weightA) + (second_hole.centre.y * weightB),
+                            .z = (first_hole.centre.z * weightA) + (second_hole.centre.z * weightB),
                         };
                     } else {
                         origin = normalize(origin);
@@ -170,22 +167,22 @@ namespace hyprimate::detail {
                 }
                 bool consumed = false;
                 const auto *hole_it = surface.holes.data();
-                for (std::size_t k = 0; k < HOLE_COUNT; ++k, ++hole_it) {
+                for (std::size_t k = 0; k < holeCount; ++k, ++hole_it) {
                     if (k == i || k == j || end_time <= hole_it->start) {
                         continue;
                     }
                     BubbleHole other = *hole_it;
                     other.radius = radius_at(surface, other, end_time);
-                    const double ONSET = smoothstep(.012, .045, end_time - other.start);
+                    const double onset = smoothstep(.012, .045, end_time - other.start);
                     std::size_t mode = 0;
                     for (auto &amplitude : other.amplitude) {
-                        amplitude = ONSET * (.014 - (.002 * static_cast<double>(mode++)));
+                        amplitude = onset * (.014 - (.002 * static_cast<double>(mode++)));
                     }
-                    const double OTHER_DISTANCE =
+                    const double otherDistance =
                         surface.spherical
                             ? std::acos(std::clamp(vec_dot(origin, other.centre), -1.0, 1.0))
                             : std::hypot(origin.x - other.centre.x, origin.y - other.centre.y);
-                    if (OTHER_DISTANCE <
+                    if (otherDistance <
                         bubble_hole_boundary(
                             other, bubble_hole_azimuth(other, origin, surface.spherical))) {
                         consumed = true;

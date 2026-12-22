@@ -176,11 +176,13 @@ namespace hyprimate::construction::studies {
                 const double l = edges[i], r = edges[i + 1];
                 const double sill = height - (height - head) * draw(.08, .29);
                 if (columns > 1 && unit_draw(rng) < .55) {
-                    const bool left = unit_draw(rng) < .5;
+                    const bool leftValue = unit_draw(rng) < .5;
                     const double seam = std::lerp(l, r, draw(.22, .78));
                     const double shoulder = std::lerp(sill, head, draw(.14, .36));
-                    add({l, sill, r, height}, {left ? l : seam, shoulder, left ? seam : r, sill});
-                    add({left ? seam : l, shoulder, left ? r : seam, sill}, {l, head, r, shoulder});
+                    add({l, sill, r, height},
+                        {leftValue ? l : seam, shoulder, leftValue ? seam : r, sill});
+                    add({leftValue ? seam : l, shoulder, leftValue ? r : seam, sill},
+                        {l, head, r, shoulder});
                 } else {
                     add({l, sill, r, height});
                     add({l, head, r, sill});
@@ -218,15 +220,15 @@ namespace hyprimate::construction::studies {
         const double c = std::cos(pack.roll), s = std::sin(pack.roll);
         const double pinch = std::cos(pack.tilt), pitch = std::sin(pack.tilt);
         const Vec3 u{c, s, -.085 * pitch}, v{-s * pinch, c * pinch, -.32 * pitch};
-        const double heel = (pack.hull.left + pack.hull.right) * .5, bottom = pack.hull.bottom;
-        return {origin + Vec3{heel, bottom, 4 * pitch} - u * heel - v * bottom, u, v};
+        const double heel = (pack.hull.left + pack.hull.right) * .5, bottomValue = pack.hull.bottom;
+        return {origin + Vec3{heel, bottomValue, 4 * pitch} - u * heel - v * bottomValue, u, v};
     }
 
     Vec3 PieceRelocation::station(
         const Pack &pack, const Carrier &carrier, const Basis &pose) const noexcept {
         const auto &rail = pack.rects[0];
-        const double grip_y = rail.bottom - std::min(6.0, .27 * (rail.bottom - rail.top));
-        const Vec3 grip = point(pose, carrier.socket_x, grip_y);
+        const double gripY = rail.bottom - std::min(6.0, .27 * (rail.bottom - rail.top));
+        const Vec3 grip = point(pose, carrier.socket_x, gripY);
         Vec3 foot =
             grip + Vec3{-.366 * carrier.facing * m_height, .565 * m_height, .095 * m_height};
         if (pack.job == Job::Approach) {
@@ -301,24 +303,24 @@ namespace hyprimate::construction::studies {
                 auto &boot = carrier.boots[j];
                 const double side = j == 0 ? 1 : -1;
                 const Vec3 want = foot + Vec3{side * carrier.facing * .15 * s, 0, side * .05 * s};
-                const Vec3 goal = want + velocity * lead;
+                const Vec3 goalValue = want + velocity * lead;
                 if (boot.duration > 0) {
                     boot.age = std::min(boot.duration, boot.age + dt);
                     const double progress = boot.age / boot.duration;
-                    boot.goal = mix(boot.goal, goal, std::min(1.0, dt * (1 + 34 * progress)));
+                    boot.goal = mix(boot.goal, goalValue, std::min(1.0, dt * (1 + 34 * progress)));
                     boot.sole = mix(boot.start, boot.goal, smoothstep(0, 1, progress));
                     boot.sole.y -= .13 * s * std::sin(std::numbers::pi * progress);
                     if (progress >= 1) boot.duration = 0;
                 }
                 const Vec3 hip = hip_at(pelvis, s, carrier.facing, side);
                 const Vec3 leg = boot.sole - hip;
-                const double length2 = leg.x * leg.x + leg.y * leg.y + leg.z * leg.z;
-                const bool outside = length2 < shortest * shortest || length2 > longest * longest;
+                const double lengtH2 = leg.x * leg.x + leg.y * leg.y + leg.z * leg.z;
+                const bool outside = lengtH2 < shortest * shortest || lengtH2 > longest * longest;
                 if (outside) {
                     // An unreachable plant has to peel. A swing can reach toward its
                     // goal, but the published sole never extends the leg.
-                    if (length2 > 0) {
-                        const double distance = std::sqrt(length2);
+                    if (lengtH2 > 0) {
+                        const double distance = std::sqrt(lengtH2);
                         boot.sole =
                             hip + leg * (std::clamp(distance, shortest, longest) / distance);
                     } else {
@@ -330,7 +332,7 @@ namespace hyprimate::construction::studies {
                 const double peel = carrier.boots[1 - j].duration > 0 ? .28 : .15;
                 if (outside || drift > peel * s) {
                     boot.start = boot.sole;
-                    boot.goal = goal;
+                    boot.goal = goalValue;
                     boot.age = 0;
                     boot.duration = stride;
                 }
@@ -450,7 +452,7 @@ namespace hyprimate::construction::studies {
         m_face_count = m_worker_count = 0;
         std::array<std::size_t, MAX_TRIPS> moving;
         std::size_t moving_count = 0;
-        const auto faces_for = [&](std::size_t i, Placement placement) {
+        const auto facesFor = [&](std::size_t i, Placement placement) {
             const auto &pack = m_packs[i];
             const auto pose = basis(pack);
             for (std::size_t j = 0; j < pack.rect_count; ++j) {
@@ -467,31 +469,31 @@ namespace hyprimate::construction::studies {
         // The stationary source is behind seated work and both are behind travelling faces.
         for (std::size_t i = 0; i < m_count; ++i) {
             const auto &p = m_packs[i];
-            if (p.job <= Job::Latch) faces_for(i, Placement::Source);
+            if (p.job <= Job::Latch) facesFor(i, Placement::Source);
         }
         for (std::size_t i = 0; i < m_count; ++i) {
             const auto &p = m_packs[i];
-            if (p.job >= Job::Fasten) faces_for(i, Placement::Seated);
+            if (p.job >= Job::Fasten) facesFor(i, Placement::Seated);
             if (p.job != Job::Carry && p.job != Job::Fit) continue;
-            const double bottom = p.hull.bottom + p.position.y;
+            const double bottomValue = p.hull.bottom + p.position.y;
             std::size_t pos = moving_count++;
             while (pos > 0) {
                 const auto &previous = m_packs[moving[pos - 1]];
-                if (previous.hull.bottom + previous.position.y <= bottom) break;
+                if (previous.hull.bottom + previous.position.y <= bottomValue) break;
                 moving[pos] = moving[pos - 1];
                 --pos;
             }
             moving[pos] = i;
         }
-        for (std::size_t i = 0; i < moving_count; ++i) faces_for(moving[i], Placement::Carried);
+        for (std::size_t i = 0; i < moving_count; ++i) facesFor(moving[i], Placement::Carried);
 
         for (std::size_t i = 0; i < m_count; ++i) {
             const auto &p = m_packs[i];
             if (p.job < Job::Approach || p.job > Job::Depart) continue;
-            const auto pose = basis(p);
+            const auto poseValue = basis(p);
             const double s = m_height;
             const auto &rail = p.rects[0];
-            const double grip_y = rail.bottom - std::min(6.0, .27 * (rail.bottom - rail.top));
+            const double gripY = rail.bottom - std::min(6.0, .27 * (rail.bottom - rail.top));
             const double reach = grip_amount(p);
             const double lean = std::lerp(.06, .165, reach);
             for (std::size_t j = 0; j < p.crew; ++j) {
@@ -510,7 +512,7 @@ namespace hyprimate::construction::studies {
                 w.head = w.neck + Vec3{.02 * f * s, -.10 * s, .024 * s};
                 for (std::size_t k = 0; k < 2; ++k) {
                     const double side = k == 0 ? 1 : -1;
-                    const auto grip = point(pose, k == 0 ? c.socket_x : c.other_x, grip_y);
+                    const auto grip = point(poseValue, k == 0 ? c.socket_x : c.other_x, gripY);
                     const auto hand =
                         c.stance + Vec3{(k == 0 ? .19 : -.09) * f * s, -.45 * s, side * .06 * s};
                     const auto shoulder = w.neck + Vec3{(k == 0 ? 0 : -.075) * f * s,
@@ -542,7 +544,7 @@ namespace hyprimate::construction::studies {
             const Vec2 destination{body.x, body.y};
             const Vec2 origin = m_count == 0 ? Vec2{previous.x, previous.y} : m_origin;
             const Vec2 landing = m_count == 0 ? origin : m_landing;
-            const auto include_distance = [&](Vec2 point) {
+            const auto includeDistance = [&](Vec2 point) {
                 const Vec2 delta = destination - point;
                 const double distance = length(delta);
                 if (!std::isfinite(delta.x) || !std::isfinite(delta.y) || !std::isfinite(distance))
@@ -550,10 +552,10 @@ namespace hyprimate::construction::studies {
                 haul_distance = std::max(haul_distance, distance);
                 return true;
             };
-            if (!include_distance(origin) || !include_distance(landing)) return;
+            if (!includeDistance(origin) || !includeDistance(landing)) return;
             for (std::size_t i = 0; i < m_count; ++i) {
                 const auto &p = m_packs[i];
-                if ((p.job == Job::Carry || p.job == Job::Fit) && !include_distance(p.position))
+                if ((p.job == Job::Carry || p.job == Job::Fit) && !includeDistance(p.position))
                     return;
             }
             const double reach = std::max(

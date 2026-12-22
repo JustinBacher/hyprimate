@@ -107,46 +107,46 @@ namespace hyprimate::construction::studies {
             const double bottom = smoothstep(column.knee - .075, column.knee + .075, v);
             const double drop = std::lerp(column.head, column.foot, bottom);
             if (drop == 0) return {source, p};
-            const double rest_y = p.y;
+            const double restY = p.y;
             p.y = std::min(m_floor, p.y + m_fall_distance * drop);
             p.x = std::lerp(p.x, m_cue.x, .105 * smoothstep(.035, .76, drop));
             const double toe = smoothstep(.67, 1, v) * smoothstep(.035, .28, drop);
             const double clear = smoothstep(0, .14, (m_floor - p.y) / m_body.h);
-            const double packed = smoothstep(0, 1, (p.y - rest_y) / (m_floor - rest_y));
+            const double packed = smoothstep(0, 1, (p.y - restY) / (m_floor - restY));
             // The toe bends in depth but ends on one line; leave the saved pose untouched at
             // release.
             p.z = p.z * (1 - packed) - .108 * m_scale * toe * clear * (1 - clear);
             return {source, p};
         };
-        constexpr auto NO_INDEX = std::numeric_limits<std::uint16_t>::max();
+        constexpr auto noIndex = std::numeric_limits<std::uint16_t>::max();
         struct Sample {
             Vertex vertex;
             std::uint16_t index;
         };
-        const auto append_vertex = [&out](const Vertex &vertex) {
+        const auto appendVertex = [&out](const Vertex &vertex) {
             const auto index = static_cast<std::uint16_t>(out.m_vertex_count);
             out.m_vertices[out.m_vertex_count++] = vertex;
             return index;
         };
-        const auto index_vertex = [&append_vertex](Sample &sample) {
-            if (sample.index == NO_INDEX) sample.index = append_vertex(sample.vertex);
+        const auto indexVertex = [&appendVertex](Sample &sample) {
+            if (sample.index == noIndex) sample.index = appendVertex(sample.vertex);
             return sample.index;
         };
-        const auto emit_triangle =
+        const auto emitTriangle =
             [&](Sample &a, Sample &b, Sample &c, ClipRect allowed, bool clipped) {
                 if (std::min({a.vertex.position.y, b.vertex.position.y, c.vertex.position.y}) >=
                     m_floor)
                     return;
                 if (!clipped) {
                     out.m_faces[out.m_face_count++] = {
-                        index_vertex(a), index_vertex(b), index_vertex(c)};
+                        indexVertex(a), indexVertex(b), indexVertex(c)};
                     return;
                 }
                 const Polygon polygon = clip_triangle(a.vertex, b.vertex, c.vertex, allowed);
                 if (polygon.count < 3) return;
                 const auto start = out.m_vertex_count;
-                const auto first_face = out.m_face_count;
-                for (std::size_t j = 0; j < polygon.count; ++j) append_vertex(polygon.vertices[j]);
+                const auto firstFace = out.m_face_count;
+                for (std::size_t j = 0; j < polygon.count; ++j) appendVertex(polygon.vertices[j]);
                 const auto &origin = polygon.vertices[0];
                 for (std::size_t j = 2; j < polygon.count; ++j) {
                     const auto &v = polygon.vertices[j - 1], &w = polygon.vertices[j];
@@ -160,7 +160,7 @@ namespace hyprimate::construction::studies {
                         std::uint16_t(start + j - 1),
                         std::uint16_t(start + j)};
                 }
-                if (out.m_face_count == first_face) out.m_vertex_count = start;
+                if (out.m_face_count == firstFace) out.m_vertex_count = start;
             };
         bool has_authorized_patch = false;
         for (std::size_t i = 0; i < m_patch_count; ++i) {
@@ -178,10 +178,10 @@ namespace hyprimate::construction::studies {
                 const auto vertex = [&](double x, double y) -> Vertex {
                     return {{x, y}, rest_point(patch.face, {x, y})};
                 };
-                const auto tl = append_vertex(vertex(allowed.left, allowed.top));
-                const auto tr = append_vertex(vertex(allowed.right, allowed.top));
-                const auto bl = append_vertex(vertex(allowed.left, allowed.bottom));
-                const auto br = append_vertex(vertex(allowed.right, allowed.bottom));
+                const auto tl = appendVertex(vertex(allowed.left, allowed.top));
+                const auto tr = appendVertex(vertex(allowed.right, allowed.top));
+                const auto bl = appendVertex(vertex(allowed.left, allowed.bottom));
+                const auto br = appendVertex(vertex(allowed.right, allowed.bottom));
                 out.m_faces[out.m_face_count++] = {tl, tr, bl};
                 out.m_faces[out.m_face_count++] = {bl, tr, br};
                 continue;
@@ -196,17 +196,17 @@ namespace hyprimate::construction::studies {
             for (std::size_t y = 0; y < ys.size(); ++y) {
                 auto &current = samples[y & 1U];
                 for (std::size_t x = 0; x < xs.size(); ++x)
-                    current[x] = {pose(patch.face, columns[x], {xs[x], ys[y]}), NO_INDEX};
+                    current[x] = {pose(patch.face, columns[x], {xs[x], ys[y]}), noIndex};
                 if (y == 0) continue;
                 auto &previous = samples[(y - 1) & 1U];
-                const bool clipped_row = ys[y - 1] < allowed.top || ys[y] > allowed.bottom;
+                const bool clippedRow = ys[y - 1] < allowed.top || ys[y] > allowed.bottom;
                 for (std::size_t x = 1; x < xs.size(); ++x) {
                     // A cropped vertex interpolates the fixed posed triangle, not
                     // the nonlinear motion field. Keep the full-view diagonal.
                     const bool clipped =
-                        clipped_row || xs[x - 1] < allowed.left || xs[x] > allowed.right;
-                    emit_triangle(previous[x - 1], previous[x], current[x - 1], allowed, clipped);
-                    emit_triangle(current[x - 1], previous[x], current[x], allowed, clipped);
+                        clippedRow || xs[x - 1] < allowed.left || xs[x] > allowed.right;
+                    emitTriangle(previous[x - 1], previous[x], current[x - 1], allowed, clipped);
+                    emitTriangle(current[x - 1], previous[x], current[x], allowed, clipped);
                 }
             }
         }

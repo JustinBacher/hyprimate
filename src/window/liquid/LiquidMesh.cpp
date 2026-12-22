@@ -160,20 +160,20 @@ namespace hyprimate {
         };
 
         void soft_saturate(Vec2 &displacement, Vec2 &velocity, SaturationRange range) noexcept {
-            const double KNEE = 0.75 * range.limit;
-            if (range.magnitude <= KNEE) {
+            const double knee = 0.75 * range.limit;
+            if (range.magnitude <= knee) {
                 return;
             }
-            const double SPAN = range.limit - KNEE;
-            const double CURVE = std::tanh((range.magnitude - KNEE) / SPAN);
-            const double MAPPED = KNEE + (SPAN * CURVE);
-            const double NORMAL_X = displacement.x / range.magnitude;
-            const double NORMAL_Y = displacement.y / range.magnitude;
-            const double RADIAL_VELOCITY = (velocity.x * NORMAL_X) + (velocity.y * NORMAL_Y);
-            const double SECH2 = 1.0 - (CURVE * CURVE);
-            velocity.x -= (1.0 - SECH2) * RADIAL_VELOCITY * NORMAL_X;
-            velocity.y -= (1.0 - SECH2) * RADIAL_VELOCITY * NORMAL_Y;
-            displacement = {.x = NORMAL_X * MAPPED, .y = NORMAL_Y * MAPPED};
+            const double span = range.limit - knee;
+            const double curve = std::tanh((range.magnitude - knee) / span);
+            const double mapped = knee + (span * curve);
+            const double normalX = displacement.x / range.magnitude;
+            const double normalY = displacement.y / range.magnitude;
+            const double radialVelocity = (velocity.x * normalX) + (velocity.y * normalY);
+            const double secH2 = 1.0 - (curve * curve);
+            velocity.x -= (1.0 - secH2) * radialVelocity * normalX;
+            velocity.y -= (1.0 - secH2) * radialVelocity * normalY;
+            displacement = {.x = normalX * mapped, .y = normalY * mapped};
         }
 
         bool is_zero(const Field &field) noexcept {
@@ -218,14 +218,14 @@ namespace hyprimate {
         bool is_quiet(MotionFields fields) noexcept {
             const Field &displacements = fields.displacements.get();
             const Field &velocities = fields.velocities.get();
-            constexpr double MAX_DISPLACEMENT2 = QUIET_DISPLACEMENT * QUIET_DISPLACEMENT;
-            constexpr double MAX_VELOCITY2 = QUIET_VELOCITY * QUIET_VELOCITY;
+            constexpr double maxDisplacemenT2 = QUIET_DISPLACEMENT * QUIET_DISPLACEMENT;
+            constexpr double maxVelocitY2 = QUIET_VELOCITY * QUIET_VELOCITY;
             const auto *velocity_it = velocities.data();
             for (const Vec2 &displacement : displacements) {
                 const Vec2 &velocity = *velocity_it++;
                 if ((displacement.x * displacement.x) + (displacement.y * displacement.y) >=
-                        MAX_DISPLACEMENT2 ||
-                    (velocity.x * velocity.x) + (velocity.y * velocity.y) >= MAX_VELOCITY2) {
+                        maxDisplacemenT2 ||
+                    (velocity.x * velocity.x) + (velocity.y * velocity.y) >= maxVelocitY2) {
                     return false;
                 }
             }
@@ -256,9 +256,9 @@ namespace hyprimate {
         // The ghost takes the interior neighbour's value, so the edge node feels no outward pull.
         template <typename Sample>
         double line_laplacian(Sample sample, unsigned index) noexcept {
-            const double LEFT = (index == 0) ? sample(1) : sample(index - 1);
-            const double RIGHT = (index == SIDE - 1) ? sample(SIDE - 2) : sample(index + 1);
-            return LEFT + RIGHT - (2.0 * sample(index));
+            const double left = (index == 0) ? sample(1) : sample(index - 1);
+            const double right = (index == SIDE - 1) ? sample(SIDE - 2) : sample(index + 1);
+            return left + right - (2.0 * sample(index));
         }
 
         struct LatticeColumn {
@@ -281,11 +281,11 @@ namespace hyprimate {
             LatticeRow row,
             ShearWeightX weight_x,
             ShearWeightY weight_y) noexcept {
-            const double LAPLACE_X = line_laplacian(
+            const double laplaceX = line_laplacian(
                 [&](unsigned index) { return field[index, row.value].*component; }, column.value);
-            const double LAPLACE_Y = line_laplacian(
+            const double laplaceY = line_laplacian(
                 [&](unsigned index) { return field[column.value, index].*component; }, row.value);
-            return (weight_x.value * LAPLACE_X) + (weight_y.value * LAPLACE_Y);
+            return (weight_x.value * laplaceX) + (weight_y.value * laplaceY);
         }
 
         // Catmull-Rom cubic from start to end as fraction runs from 0 to 1.
@@ -329,13 +329,13 @@ namespace hyprimate {
     void LiquidMesh::update_coefficients() noexcept {
         m_shear_damping =
             LIQUID_SHEAR_DAMPING_MIN + (LIQUID_SHEAR_DAMPING_RANGE * m_params.viscosity);
-        const double AMOUNT = std::isfinite(m_params.variation) ? m_params.variation : 0.0;
+        const double amount = std::isfinite(m_params.variation) ? m_params.variation : 0.0;
         std::array<double, 9> draws{};
         for (std::size_t i = 0; i < draws.size(); ++i) {
-            draws.at(i) = AMOUNT * m_character.at(i);
+            draws.at(i) = amount * m_character.at(i);
         }
 
-        const double OMEGA =
+        const double omega =
             LIQUID_BASE_OMEGA *
             std::exp2(m_params.elasticity - 0.5 + (VARY_OMEGA_OCTAVES * std::get<0>(draws)));
         double zeta = damping_ratio(m_params.momentum);
@@ -343,8 +343,8 @@ namespace hyprimate {
             zeta = std::clamp(
                 zeta * (1.0 + (VARY_DAMPING * std::get<1>(draws))), MIN_DAMPING_RATIO, 1.0);
         }
-        m_body_stiffness = OMEGA * OMEGA;
-        m_body_damping = 2.0 * zeta * OMEGA;
+        m_body_stiffness = omega * omega;
+        m_body_damping = 2.0 * zeta * omega;
         m_head_stiffness = LIQUID_HEAD_STIFFNESS_SCALE * m_body_stiffness;
         // Head is always critically damped, so its damping is 2 * sqrt(stiffness).
         m_head_damping = 2.0 * std::sqrt(m_head_stiffness);
@@ -384,13 +384,13 @@ namespace hyprimate {
             return;
         }
 
-        const double LENGTH = std::hypot(delta.x, delta.y);
-        if (!std::isfinite(LENGTH)) {
+        const double length = std::hypot(delta.x, delta.y);
+        if (!std::isfinite(length)) {
             reset();
             return;
         }
 
-        if (LENGTH > 0.0) {
+        if (length > 0.0) {
             // Each movement from rest gets its own character, so meshes moved by the same delta
             // still differ.
             if (settled()) {
@@ -417,145 +417,145 @@ namespace hyprimate {
         Field &displacements = m_displacements;
         Field &velocities = m_velocities;
         Field &accelerations = m_accelerations;
-        const ConstFieldView FIELD{displacements.data()};
-        const ConstFieldView VELOCITY_FIELD{velocities.data()};
-        const FieldView ACCELERATION_FIELD{accelerations.data()};
-        const ScalarView DIVERGENCE{m_divergence.data()};
-        const ConstScalarView DIVERGENCE_FIELD{m_divergence.data()};
-        const ScalarView GRIP_FIELD{m_grip.data()};
+        const ConstFieldView field{displacements.data()};
+        const ConstFieldView velocityField{velocities.data()};
+        const FieldView accelerationField{accelerations.data()};
+        const ScalarView divergence{m_divergence.data()};
+        const ConstScalarView divergenceField{m_divergence.data()};
+        const ScalarView gripField{m_grip.data()};
 
-        const Vec2 SPACING{.x = size.x / CELLS, .y = size.y / CELLS};
+        const Vec2 spacing{.x = size.x / CELLS, .y = size.y / CELLS};
         // Scale each axis's shear so the tighter axis keeps the index-space stiffness and
         // the looser axis is weakened in proportion, giving comparable physical coupling.
-        const double TIGHTER = std::min(SPACING.x, SPACING.y);
-        const double WEIGHT_X = (TIGHTER / SPACING.x) * (TIGHTER / SPACING.x);
-        const double WEIGHT_Y = (TIGHTER / SPACING.y) * (TIGHTER / SPACING.y);
-        const double WAVE_SPEED = LIQUID_WAVE_SPEED_SCALE * std::min(size.x, size.y);
-        const double WAVE_SPEED2 = WAVE_SPEED * WAVE_SPEED;
+        const double tighter = std::min(spacing.x, spacing.y);
+        const double weightX = (tighter / spacing.x) * (tighter / spacing.x);
+        const double weightY = (tighter / spacing.y) * (tighter / spacing.y);
+        const double waveSpeed = LIQUID_WAVE_SPEED_SCALE * std::min(size.x, size.y);
+        const double waveSpeeD2 = waveSpeed * waveSpeed;
 
         for (unsigned div_row = 0; div_row < SIDE; ++div_row) {
             for (unsigned div_col = 0; div_col < SIDE; ++div_col) {
-                const double SLOPE_X = line_slope(
-                    [&](unsigned column) { return FIELD[column, div_row].x; }, div_col, SPACING.x);
-                const double SLOPE_Y = line_slope(
-                    [&](unsigned row) { return FIELD[div_col, row].y; }, div_row, SPACING.y);
-                DIVERGENCE[div_col, div_row] = SLOPE_X + SLOPE_Y;
+                const double slopeX = line_slope(
+                    [&](unsigned column) { return field[column, div_row].x; }, div_col, spacing.x);
+                const double slopeY = line_slope(
+                    [&](unsigned row) { return field[div_col, row].y; }, div_row, spacing.y);
+                divergence[div_col, div_row] = slopeX + slopeY;
             }
         }
 
         // Lag magnitude in px: quadratic in speed for slow drags, about linear for fast ones.
-        const double SPEED = std::hypot(m_window_velocity.x, m_window_velocity.y);
-        const double LAG = SPEED > 0.0 ? LIQUID_LAG_SECONDS * m_lag_gain * m_strength * SPEED *
-                                             SPEED / (SPEED + LIQUID_LAG_SPEED)
+        const double speed = std::hypot(m_window_velocity.x, m_window_velocity.y);
+        const double lag = speed > 0.0 ? LIQUID_LAG_SECONDS * m_lag_gain * m_strength * speed *
+                                             speed / (speed + LIQUID_LAG_SPEED)
                                        : 0.0;
         // With no motion the lag is zero, so the direction is unused and any unit vector serves.
-        const double DIR_X = SPEED > 0.0 ? m_window_velocity.x / SPEED : 1.0;
-        const double DIR_Y = SPEED > 0.0 ? m_window_velocity.y / SPEED : 0.0;
-        const double PERP_X = -DIR_Y;
-        const double PERP_Y = DIR_X;
+        const double dirX = speed > 0.0 ? m_window_velocity.x / speed : 1.0;
+        const double dirY = speed > 0.0 ? m_window_velocity.y / speed : 0.0;
+        const double perpX = -dirY;
+        const double perpY = dirX;
         // A unit direction has |dx| + |dy| >= 1, so this normalizer is always positive.
-        const double NORMALIZER = 0.5 * (std::abs(DIR_X) + std::abs(DIR_Y));
-        const double GRIP_BLEND =
+        const double normalizer = 0.5 * (std::abs(dirX) + std::abs(dirY));
+        const double gripBlend =
             1.0 - std::exp(-LIQUID_SUBSTEP_SECONDS / LIQUID_GRIP_RELAX_SECONDS);
-        const double SHEAR_DAMPING = m_shear_damping;
+        const double shearDamping = m_shear_damping;
         // The bow's deepest point sits at s = m_skew; dividing by 1 + |skew| keeps the far corner's
         // lag at (1 - bow depth) of the deepest point, so a skewed bow never turns a trailing
         // corner forward.
-        const double SKEW_SCALE = 1.0 / (1.0 + std::abs(m_skew));
+        const double skewScale = 1.0 / (1.0 + std::abs(m_skew));
         // Landing: smoothed deceleration is a large share of speed, so the front releases at once
         // instead of waiting for the smoothed speed to fall through the quiet threshold.
-        const bool LANDING =
-            std::hypot(m_inertia.x, m_inertia.y) > LIQUID_GRIP_LANDING_RATE * SPEED;
+        const bool landing =
+            std::hypot(m_inertia.x, m_inertia.y) > LIQUID_GRIP_LANDING_RATE * speed;
 
         for (unsigned row = 0; row < SIDE; ++row) {
             for (unsigned col = 0; col < SIDE; ++col) {
                 // Lattice position relative to the centre, in [-0.5, 0.5].
-                const double LATTICE_X = (static_cast<double>(col) / CELLS) - 0.5;
-                const double LATTICE_Y = (static_cast<double>(row) / CELLS) - 0.5;
+                const double latticeX = (static_cast<double>(col) / CELLS) - 0.5;
+                const double latticeY = (static_cast<double>(row) / CELLS) - 0.5;
                 // q: -1 at the trailing edge, +1 at the leading face. s: -1..1 across the motion.
-                const double ALONG_MOTION =
-                    std::clamp(((LATTICE_X * DIR_X) + (LATTICE_Y * DIR_Y)) / NORMALIZER, -1.0, 1.0);
-                const double ACROSS_MOTION = std::clamp(
-                    ((LATTICE_X * PERP_X) + (LATTICE_Y * PERP_Y)) / NORMALIZER, -1.0, 1.0);
+                const double alongMotion =
+                    std::clamp(((latticeX * dirX) + (latticeY * dirY)) / normalizer, -1.0, 1.0);
+                const double acrossMotion =
+                    std::clamp(((latticeX * perpX) + (latticeY * perpY)) / normalizer, -1.0, 1.0);
                 // Grip relaxes toward head grip while moving and toward zero when still, so a stop
                 // releases the front.
-                GRIP_FIELD[col, row] +=
-                    ((SPEED > LIQUID_GRIP_QUIET_SPEED && !LANDING ? head_grip(ALONG_MOTION) : 0.0) -
-                        GRIP_FIELD[col, row]) *
-                    GRIP_BLEND;
-                const double GRIP = GRIP_FIELD[col, row];
-                const double STIFFNESS =
-                    (m_body_stiffness * (1.0 - GRIP)) + (m_head_stiffness * GRIP);
-                const double LEAD = std::max(ALONG_MOTION, 0.0);
-                const double TRAIL = std::max(-ALONG_MOTION, 0.0);
+                gripField[col, row] +=
+                    ((speed > LIQUID_GRIP_QUIET_SPEED && !landing ? head_grip(alongMotion) : 0.0) -
+                        gripField[col, row]) *
+                    gripBlend;
+                const double grip = gripField[col, row];
+                const double stiffness =
+                    (m_body_stiffness * (1.0 - grip)) + (m_head_stiffness * grip);
+                const double lead = std::max(alongMotion, 0.0);
+                const double trail = std::max(-alongMotion, 0.0);
                 // Inertia weights: the leading face carries the push forward and the trailing edge
                 // a weaker share.
-                const double KICK_WEIGHT =
+                const double kickWeight =
                     LIQUID_STOP_KICK * m_kick_gain * m_params.momentum *
-                    ((LEAD * LEAD) + (LIQUID_STOP_TRAIL_RATIO * TRAIL * TRAIL));
-                const double DAMPING = (m_body_damping * (1.0 - GRIP)) + (m_head_damping * GRIP);
+                    ((lead * lead) + (LIQUID_STOP_TRAIL_RATIO * trail * trail));
+                const double damping = (m_body_damping * (1.0 - grip)) + (m_head_damping * grip);
 
                 // t: 1 at the trailing edge, 0 at the leading face. The trailing edge bows back at
                 // its middle and the trailing corners taper cross-axis; both follow t^2 so the side
                 // edges curve toward the tail. The character skews the bow off-centre and leans the
                 // tail sideways (a shear along perp).
-                const double TAIL_BLEND = 0.5 * (1.0 - ALONG_MOTION);
-                const double TAIL_BLEND_SQUARED = TAIL_BLEND * TAIL_BLEND;
-                const double OFFSET = (ACROSS_MOTION - m_skew) * SKEW_SCALE;
-                const double BOW = TAIL_BLEND_SQUARED * (1.0 - (m_bow_depth * OFFSET * OFFSET));
-                const double TAPER =
-                    LAG * TAIL_BLEND_SQUARED * ((m_taper_ratio * ACROSS_MOTION) + m_lean);
-                const Vec2 LAG_FIELD{
-                    .x = -((LAG * BOW * DIR_X) + (TAPER * PERP_X)),
-                    .y = -((LAG * BOW * DIR_Y) + (TAPER * PERP_Y)),
+                const double tailBlend = 0.5 * (1.0 - alongMotion);
+                const double tailBlendSquared = tailBlend * tailBlend;
+                const double offset = (acrossMotion - m_skew) * skewScale;
+                const double bow = tailBlendSquared * (1.0 - (m_bow_depth * offset * offset));
+                const double taper =
+                    lag * tailBlendSquared * ((m_taper_ratio * acrossMotion) + m_lean);
+                const Vec2 lagField{
+                    .x = -((lag * bow * dirX) + (taper * perpX)),
+                    .y = -((lag * bow * dirY) + (taper * perpY)),
                 };
 
-                const double GRAD_X = line_slope(
-                    [&](unsigned column) { return DIVERGENCE_FIELD[column, row]; }, col, SPACING.x);
-                const double GRAD_Y = line_slope(
-                    [&](unsigned index) { return DIVERGENCE_FIELD[col, index]; }, row, SPACING.y);
+                const double gradX = line_slope(
+                    [&](unsigned column) { return divergenceField[column, row]; }, col, spacing.x);
+                const double gradY = line_slope(
+                    [&](unsigned index) { return divergenceField[col, index]; }, row, spacing.y);
 
-                const double COUPLED_X = (LIQUID_SHEAR_STIFFNESS * shear_laplacian(FIELD,
-                                                                       &Vec2::x,
-                                                                       LatticeColumn{col},
-                                                                       LatticeRow{row},
-                                                                       ShearWeightX{WEIGHT_X},
-                                                                       ShearWeightY{WEIGHT_Y})) +
-                                         (SHEAR_DAMPING * shear_laplacian(VELOCITY_FIELD,
-                                                              &Vec2::x,
-                                                              LatticeColumn{col},
-                                                              LatticeRow{row},
-                                                              ShearWeightX{WEIGHT_X},
-                                                              ShearWeightY{WEIGHT_Y})) +
-                                         (WAVE_SPEED2 * GRAD_X);
-                const double COUPLED_Y = (LIQUID_SHEAR_STIFFNESS * shear_laplacian(FIELD,
-                                                                       &Vec2::y,
-                                                                       LatticeColumn{col},
-                                                                       LatticeRow{row},
-                                                                       ShearWeightX{WEIGHT_X},
-                                                                       ShearWeightY{WEIGHT_Y})) +
-                                         (SHEAR_DAMPING * shear_laplacian(VELOCITY_FIELD,
-                                                              &Vec2::y,
-                                                              LatticeColumn{col},
-                                                              LatticeRow{row},
-                                                              ShearWeightX{WEIGHT_X},
-                                                              ShearWeightY{WEIGHT_Y})) +
-                                         (WAVE_SPEED2 * GRAD_Y);
+                const double coupledX = (LIQUID_SHEAR_STIFFNESS * shear_laplacian(field,
+                                                                      &Vec2::x,
+                                                                      LatticeColumn{col},
+                                                                      LatticeRow{row},
+                                                                      ShearWeightX{weightX},
+                                                                      ShearWeightY{weightY})) +
+                                        (shearDamping * shear_laplacian(velocityField,
+                                                            &Vec2::x,
+                                                            LatticeColumn{col},
+                                                            LatticeRow{row},
+                                                            ShearWeightX{weightX},
+                                                            ShearWeightY{weightY})) +
+                                        (waveSpeeD2 * gradX);
+                const double coupledY = (LIQUID_SHEAR_STIFFNESS * shear_laplacian(field,
+                                                                      &Vec2::y,
+                                                                      LatticeColumn{col},
+                                                                      LatticeRow{row},
+                                                                      ShearWeightX{weightX},
+                                                                      ShearWeightY{weightY})) +
+                                        (shearDamping * shear_laplacian(velocityField,
+                                                            &Vec2::y,
+                                                            LatticeColumn{col},
+                                                            LatticeRow{row},
+                                                            ShearWeightX{weightX},
+                                                            ShearWeightY{weightY})) +
+                                        (waveSpeeD2 * gradY);
 
-                ACCELERATION_FIELD[col, row] = {
-                    .x = (-STIFFNESS * (FIELD[col, row].x - LAG_FIELD.x)) -
-                         (DAMPING * VELOCITY_FIELD[col, row].x) + COUPLED_X +
-                         (m_inertia.x * KICK_WEIGHT),
-                    .y = (-STIFFNESS * (FIELD[col, row].y - LAG_FIELD.y)) -
-                         (DAMPING * VELOCITY_FIELD[col, row].y) + COUPLED_Y +
-                         (m_inertia.y * KICK_WEIGHT),
+                accelerationField[col, row] = {
+                    .x = (-stiffness * (field[col, row].x - lagField.x)) -
+                         (damping * velocityField[col, row].x) + coupledX +
+                         (m_inertia.x * kickWeight),
+                    .y = (-stiffness * (field[col, row].y - lagField.y)) -
+                         (damping * velocityField[col, row].y) + coupledY +
+                         (m_inertia.y * kickWeight),
                 };
             }
         }
         // The pseudo-force decays exponentially across each tick, so its shape does not depend on
         // the tick length.
-        const double INERTIA_DECAY = std::exp(-LIQUID_SUBSTEP_SECONDS / LIQUID_INERTIA_SECONDS);
-        m_inertia = {.x = m_inertia.x * INERTIA_DECAY, .y = m_inertia.y * INERTIA_DECAY};
+        const double inertiaDecay = std::exp(-LIQUID_SUBSTEP_SECONDS / LIQUID_INERTIA_SECONDS);
+        m_inertia = {.x = m_inertia.x * inertiaDecay, .y = m_inertia.y * inertiaDecay};
 
         for (std::size_t i = 0; i < displacements.size(); ++i) {
             velocities.at(i).x += accelerations.at(i).x * LIQUID_SUBSTEP_SECONDS;
@@ -577,12 +577,12 @@ namespace hyprimate {
         // Its change between ticks gives the inertia pseudo-force: only deceleration or reversal
         // along the previous motion is carried forward.
         if (elapsed_seconds > 0.0) {
-            const double DECAY = std::exp(-elapsed_seconds / m_velocity_seconds);
+            const double decay = std::exp(-elapsed_seconds / m_velocity_seconds);
             m_smooth_delta = {
-                .x = (m_smooth_delta.x * DECAY) + m_pending_delta.x,
-                .y = (m_smooth_delta.y * DECAY) + m_pending_delta.y,
+                .x = (m_smooth_delta.x * decay) + m_pending_delta.x,
+                .y = (m_smooth_delta.y * decay) + m_pending_delta.y,
             };
-            m_smooth_time = (m_smooth_time * DECAY) + elapsed_seconds;
+            m_smooth_time = (m_smooth_time * decay) + elapsed_seconds;
             Vec2 velocity{
                 .x = m_smooth_delta.x / m_smooth_time,
                 .y = m_smooth_delta.y / m_smooth_time,
@@ -591,21 +591,21 @@ namespace hyprimate {
                 reset();
                 return false;
             }
-            const double SPEED = std::hypot(velocity.x, velocity.y);
-            const double CAP = LIQUID_MAX_SPEED_SCALE * std::min(size.x, size.y);
-            if (SPEED > CAP) {
-                velocity.x *= CAP / SPEED;
-                velocity.y *= CAP / SPEED;
+            const double speed = std::hypot(velocity.x, velocity.y);
+            const double cap = LIQUID_MAX_SPEED_SCALE * std::min(size.x, size.y);
+            if (speed > cap) {
+                velocity.x *= cap / speed;
+                velocity.y *= cap / speed;
             }
             // Slower velocity for the inertia: averaging over zero-delta frames keeps lumpy
             // arrivals from reading as deceleration, so only a real stop or reversal pushes the
             // leading face.
-            const double SLOW_DECAY = std::exp(-elapsed_seconds / LIQUID_INERTIA_SECONDS);
+            const double slowDecay = std::exp(-elapsed_seconds / LIQUID_INERTIA_SECONDS);
             m_slow_delta = {
-                .x = (m_slow_delta.x * SLOW_DECAY) + m_pending_delta.x,
-                .y = (m_slow_delta.y * SLOW_DECAY) + m_pending_delta.y,
+                .x = (m_slow_delta.x * slowDecay) + m_pending_delta.x,
+                .y = (m_slow_delta.y * slowDecay) + m_pending_delta.y,
             };
-            m_slow_time = (m_slow_time * SLOW_DECAY) + elapsed_seconds;
+            m_slow_time = (m_slow_time * slowDecay) + elapsed_seconds;
             Vec2 slow_velocity{
                 .x = m_slow_delta.x / m_slow_time,
                 .y = m_slow_delta.y / m_slow_time,
@@ -615,31 +615,31 @@ namespace hyprimate {
                 return false;
             }
             // Bound the estimate before differentiating and storing it, not just the lag speed.
-            const double SLOW_SPEED = std::hypot(slow_velocity.x, slow_velocity.y);
-            if (SLOW_SPEED > CAP) {
-                slow_velocity.x *= CAP / SLOW_SPEED;
-                slow_velocity.y *= CAP / SLOW_SPEED;
+            const double slowSpeed = std::hypot(slow_velocity.x, slow_velocity.y);
+            if (slowSpeed > cap) {
+                slow_velocity.x *= cap / slowSpeed;
+                slow_velocity.y *= cap / slowSpeed;
             }
             // Raw deceleration along the previous slow motion; zero on acceleration or steady drag.
             Vec2 raw_decel{};
-            const double PREVIOUS_SLOW_SPEED = std::hypot(m_slow_velocity.x, m_slow_velocity.y);
-            if (PREVIOUS_SLOW_SPEED > 0.0) {
-                const double DIR_X = m_slow_velocity.x / PREVIOUS_SLOW_SPEED;
-                const double DIR_Y = m_slow_velocity.y / PREVIOUS_SLOW_SPEED;
-                const double DVX = (slow_velocity.x - m_slow_velocity.x) / elapsed_seconds;
-                const double DVY = (slow_velocity.y - m_slow_velocity.y) / elapsed_seconds;
-                const double DECEL = -((DVX * DIR_X) + (DVY * DIR_Y));
-                if (DECEL > 0.0) {
-                    raw_decel = {.x = DIR_X * DECEL, .y = DIR_Y * DECEL};
+            const double previousSlowSpeed = std::hypot(m_slow_velocity.x, m_slow_velocity.y);
+            if (previousSlowSpeed > 0.0) {
+                const double dirX = m_slow_velocity.x / previousSlowSpeed;
+                const double dirY = m_slow_velocity.y / previousSlowSpeed;
+                const double dvx = (slow_velocity.x - m_slow_velocity.x) / elapsed_seconds;
+                const double dvy = (slow_velocity.y - m_slow_velocity.y) / elapsed_seconds;
+                const double decel = -((dvx * dirX) + (dvy * dirY));
+                if (decel > 0.0) {
+                    raw_decel = {.x = dirX * decel, .y = dirY * decel};
                 }
             }
             m_slow_velocity = slow_velocity;
             // Tick-start rate of an exponential pseudo-force whose integral over this tick equals
             // the velocity change: R0 * tau * (1 - exp(-dt/tau)) = raw_decel * dt. Substeps decay
             // it, so cadence does not change the push.
-            const double TICK_SHAPE = -std::expm1(-elapsed_seconds / LIQUID_INERTIA_SECONDS);
-            const double TICK_GAIN = elapsed_seconds / (LIQUID_INERTIA_SECONDS * TICK_SHAPE);
-            m_inertia = {.x = raw_decel.x * TICK_GAIN, .y = raw_decel.y * TICK_GAIN};
+            const double tickShape = -std::expm1(-elapsed_seconds / LIQUID_INERTIA_SECONDS);
+            const double tickGain = elapsed_seconds / (LIQUID_INERTIA_SECONDS * tickShape);
+            m_inertia = {.x = raw_decel.x * tickGain, .y = raw_decel.y * tickGain};
             m_window_velocity = velocity;
             m_pending_delta = {};
         }
@@ -674,11 +674,11 @@ namespace hyprimate {
 
             // The lattice may only sleep when the window is effectively still too: a driven
             // window keeps the mesh awake even while its steady lag is subpixel.
-            const bool WINDOW_QUIET =
+            const bool windowQuiet =
                 (std::hypot(m_window_velocity.x, m_window_velocity.y) < QUIET_VELOCITY);
-            const bool QUIET = WINDOW_QUIET && is_quiet({.displacements = m_displacements,
-                                                   .velocities = m_velocities});
-            if (QUIET) {
+            const bool quiet = windowQuiet && is_quiet({.displacements = m_displacements,
+                                                  .velocities = m_velocities});
+            if (quiet) {
                 if (++m_quiet_steps >= QUIET_SUBSTEPS) {
                     reset();
                     return false;
@@ -704,36 +704,36 @@ namespace hyprimate {
             return {};
         }
 
-        const double GRID_X = std::clamp(horizontal_fraction, 0.0, 1.0) * CELLS;
-        const double GRID_Y = std::clamp(vertical_fraction, 0.0, 1.0) * CELLS;
-        const int CELL_COUNT = static_cast<int>(CELLS);
-        const int COL = std::min(static_cast<int>(std::floor(GRID_X)), CELL_COUNT - 1);
-        const int ROW = std::min(static_cast<int>(std::floor(GRID_Y)), CELL_COUNT - 1);
-        const double FRACTION_X = GRID_X - COL;
-        const double FRACTION_Y = GRID_Y - ROW;
+        const double gridX = std::clamp(horizontal_fraction, 0.0, 1.0) * CELLS;
+        const double gridY = std::clamp(vertical_fraction, 0.0, 1.0) * CELLS;
+        const int cellCount = static_cast<int>(CELLS);
+        const int col = std::min(static_cast<int>(std::floor(gridX)), cellCount - 1);
+        const int rowValue = std::min(static_cast<int>(std::floor(gridY)), cellCount - 1);
+        const double fractionX = gridX - col;
+        const double fractionY = gridY - rowValue;
 
-        const ConstFieldView FIELD{m_displacements.data()};
+        const ConstFieldView field{m_displacements.data()};
         // Node values with edge clamping, so the spline reproduces the boundary field.
-        const auto NODE = [&](int column, int row) -> Vec2 {
-            const unsigned CLAMPED_COL = static_cast<unsigned>(std::clamp(column, 0, CELL_COUNT));
-            const unsigned CLAMPED_ROW = static_cast<unsigned>(std::clamp(row, 0, CELL_COUNT));
-            return FIELD[CLAMPED_COL, CLAMPED_ROW];
+        const auto node = [&](int column, int row) -> Vec2 {
+            const unsigned clampedCol = static_cast<unsigned>(std::clamp(column, 0, cellCount));
+            const unsigned clampedRow = static_cast<unsigned>(std::clamp(row, 0, cellCount));
+            return field[clampedCol, clampedRow];
         };
 
         // Interpolate along x for the four rows around the sample, then along y.
         std::array<Vec2, 4> column{};
         int row_offset = 0;
         for (auto &sample : column) {
-            const int ROW_INDEX = ROW - 1 + row_offset++;
-            const Vec2 SAMPLE_BACK = NODE(COL - 1, ROW_INDEX);
-            const Vec2 SAMPLE_LEFT = NODE(COL, ROW_INDEX);
-            const Vec2 SAMPLE_RIGHT = NODE(COL + 1, ROW_INDEX);
-            const Vec2 SAMPLE_NEXT = NODE(COL + 2, ROW_INDEX);
+            const int rowIndex = rowValue - 1 + row_offset++;
+            const Vec2 sampleBack = node(col - 1, rowIndex);
+            const Vec2 sampleLeft = node(col, rowIndex);
+            const Vec2 sampleRight = node(col + 1, rowIndex);
+            const Vec2 sampleNext = node(col + 2, rowIndex);
             sample = {
-                .x = catmull_rom(
-                    SAMPLE_BACK.x, SAMPLE_LEFT.x, SAMPLE_RIGHT.x, SAMPLE_NEXT.x, FRACTION_X),
-                .y = catmull_rom(
-                    SAMPLE_BACK.y, SAMPLE_LEFT.y, SAMPLE_RIGHT.y, SAMPLE_NEXT.y, FRACTION_X),
+                .x =
+                    catmull_rom(sampleBack.x, sampleLeft.x, sampleRight.x, sampleNext.x, fractionX),
+                .y =
+                    catmull_rom(sampleBack.y, sampleLeft.y, sampleRight.y, sampleNext.y, fractionX),
             };
         }
         return {
@@ -741,12 +741,12 @@ namespace hyprimate {
                 std::get<1>(column).x,
                 std::get<2>(column).x,
                 std::get<3>(column).x,
-                FRACTION_Y),
+                fractionY),
             .y = catmull_rom(std::get<0>(column).y,
                 std::get<1>(column).y,
                 std::get<2>(column).y,
                 std::get<3>(column).y,
-                FRACTION_Y),
+                fractionY),
         };
     }
 
@@ -758,13 +758,14 @@ namespace hyprimate {
             }
         }
 
-        const double LIMIT = displacement_limit(size);
+        const double limitValue = displacement_limit(size);
         for (std::size_t i = 0; i < m_displacements.size(); ++i) {
             Vec2 &displacement = m_displacements.at(i);
             Vec2 &velocity = m_velocities.at(i);
-            const double MAGNITUDE = std::hypot(displacement.x, displacement.y);
-            if (MAGNITUDE > 0.0) {
-                soft_saturate(displacement, velocity, {.magnitude = MAGNITUDE, .limit = LIMIT});
+            const double magnitudeValue = std::hypot(displacement.x, displacement.y);
+            if (magnitudeValue > 0.0) {
+                soft_saturate(
+                    displacement, velocity, {.magnitude = magnitudeValue, .limit = limitValue});
             }
         }
 
@@ -790,22 +791,22 @@ namespace hyprimate {
     }
 
     bool LiquidMesh::valid_triangles(Vec2 size) const noexcept {
-        const ConstFieldView FIELD{m_displacements.data()};
+        const ConstFieldView field{m_displacements.data()};
         for (unsigned cell_row = 0; cell_row < CELLS; ++cell_row) {
             for (unsigned cell_column = 0; cell_column < CELLS; ++cell_column) {
                 for (unsigned triangle = 0; triangle < 2; ++triangle) {
-                    const auto CORNERS =
+                    const auto corners =
                         triangle_corners({.x = cell_column, .y = cell_row}, triangle);
                     std::array<Vec2, 3> rest{};
                     std::array<Vec2, 3> deformed{};
                     auto *rest_point = rest.data();
                     auto *deformed_point = deformed.data();
-                    for (const GridPoint &corner : CORNERS) {
+                    for (const GridPoint &corner : corners) {
                         *rest_point = rest_position(corner, size);
-                        const Vec2 DISPLACEMENT = FIELD[corner.x, corner.y];
+                        const Vec2 displacement = field[corner.x, corner.y];
                         *deformed_point = {
-                            .x = rest_point->x + DISPLACEMENT.x,
-                            .y = rest_point->y + DISPLACEMENT.y,
+                            .x = rest_point->x + displacement.x,
+                            .y = rest_point->y + displacement.y,
                         };
                         ++rest_point;
                         ++deformed_point;
@@ -813,14 +814,14 @@ namespace hyprimate {
 
                     // Rest orientation is the same sign for all triangles, so the ratio is positive
                     // while orientation is kept and negative or zero after a foldover or collapse.
-                    const double REST_AREA =
+                    const double restArea =
                         signed_area(std::get<0>(rest), std::get<1>(rest), std::get<2>(rest));
-                    if (!std::isfinite(REST_AREA) || REST_AREA == 0.0) {
+                    if (!std::isfinite(restArea) || restArea == 0.0) {
                         return false;
                     }
-                    const double AREA = signed_area(
+                    const double area = signed_area(
                         std::get<0>(deformed), std::get<1>(deformed), std::get<2>(deformed));
-                    if (!(AREA / REST_AREA >= MIN_AREA_RATIO)) {
+                    if (!(area / restArea >= MIN_AREA_RATIO)) {
                         return false;
                     }
                 }

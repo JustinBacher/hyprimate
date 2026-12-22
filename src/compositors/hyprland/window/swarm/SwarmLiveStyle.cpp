@@ -34,24 +34,24 @@ namespace {
             return false;
         }
         hyprimate::SwarmSpriteSheet sheet;
-        constexpr unsigned FRAMES = 8;
+        constexpr unsigned framesValue = 8;
         if (!hyprimate::bake_swarm_atlas(sprite,
                 HYPRIMATE_SPRITE_DIR,
                 HYPRIMATE_EMBED_BUILTIN_SPRITES,
                 sheet,
                 texture->image) ||
-            sheet.frames.size() != FRAMES) {
+            sheet.frames.size() != framesValue) {
             error = "cannot load Swarm sprite: ";
             error += sprite;
             return false;
         }
-        texture->image_width =
-            (FRAMES + hyprimate::swarm_geometry::SHAPE_CELLS) * hyprimate::swarm_geometry::CELL_PX;
+        texture->image_width = (framesValue + hyprimate::swarm_geometry::SHAPE_CELLS) *
+                               hyprimate::swarm_geometry::CELL_PX;
         texture->image_height = hyprimate::swarm_geometry::CELL_PX;
         texture->image_depth = 0;
 
         // The guest reconstructs the original doubles from four exact 16-bit words.
-        const auto set_exact = [&](std::string_view name, double metric) {
+        const auto setExact = [&](std::string_view name, double metric) {
             const auto it = std::ranges::find(package.parameters, name, &shader::Parameter::name);
             if (it == package.parameters.end() || it->initial.type != shader::ValueType::Vec4) {
                 error = "Swarm package is missing parameter ";
@@ -61,7 +61,7 @@ namespace {
             values[static_cast<std::size_t>(it - package.parameters.begin())] = exact(metric);
             return true;
         };
-        if (!set_exact("sprite_core_share", sheet.core_share)) return false;
+        if (!setExact("sprite_core_share", sheet.core_share)) return false;
         constexpr std::array<std::string_view, 4> fields{"centre_x", "centre_y", "core", "reach"};
         constexpr std::string_view prefix = "sprite_frame_0_";
         std::string name{prefix};
@@ -73,7 +73,7 @@ namespace {
             for (std::size_t j = 0; j < fields.size(); ++j) {
                 name.resize(prefix.size());
                 name += fields[j];
-                if (!set_exact(name, components[j])) return false;
+                if (!setExact(name, components[j])) return false;
             }
         }
         return true;
@@ -86,8 +86,8 @@ namespace {
 
         using hyprimate::backend::int_value;
         using hyprimate::backend::real_value;
-        constexpr bool HAS_SIDES = requires { settings.loneWindowSides; };
-        spec.mapped.reserve(HAS_SIDES ? 10 : 9);
+        constexpr bool hasSides = requires { settings.loneWindowSides; };
+        spec.mapped.reserve(hasSides ? 10 : 9);
         spec.mapped = {{"count", int_value(settings.count)},
             {"speed", real_value(settings.speed)},
             {"stagger", real_value(settings.stagger)},
@@ -97,7 +97,7 @@ namespace {
             {"settling", real_value(settings.settling)},
             {"wander", real_value(settings.wander)},
             {"variation", real_value(settings.variation)}};
-        if constexpr (HAS_SIDES) {
+        if constexpr (hasSides) {
             const auto sides = swarm_sides(settings.loneWindowSides);
             int bits = 0;
             using hyprimate::Edge;
@@ -136,7 +136,8 @@ void apply_swarm_package_defaults(const hyprimate::config::SSwarmSettings &setti
     } else {
         // A nonzero explicit Move still owns Move, even if later preparation fails.
         // It must not replace the configured effect for an unclaimed translated Resize.
-        if (!move.translated_resize_move) move.translated_resize_move.emplace();
+        if (!move.translated_resize_move)
+            move.translated_resize_move = SPackageWindowRequest::PackageSpec{};
         configure_package(*move.translated_resize_move, settings.movement);
     }
 }

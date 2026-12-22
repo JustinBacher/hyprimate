@@ -277,8 +277,8 @@ namespace hyprimate::perf {
             next->rss_peak = next->current.rss;
             next->memory_time = 0;
             if (!running) next->stopped = next->started;
-            const auto next_token = (token.load(std::memory_order_relaxed) & ~std::uint64_t{1}) + 2;
-            next->session_token = next_token | static_cast<std::uint64_t>(running);
+            const auto nextToken = (token.load(std::memory_order_relaxed) & ~std::uint64_t{1}) + 2;
+            next->session_token = nextToken | static_cast<std::uint64_t>(running);
             next->running = running;
             // A fresh generation discards any stopped report. Running generations are
             // the only mutable state; an inactive generation is retained immutably
@@ -293,8 +293,7 @@ namespace hyprimate::perf {
                 retained_state = next;
                 state.reset();
             }
-            token.store(
-                next_token | static_cast<std::uint64_t>(running), std::memory_order_release);
+            token.store(nextToken | static_cast<std::uint64_t>(running), std::memory_order_release);
         }
         std::uint64_t collector_storage_bytes(const State &data) noexcept {
             std::uint64_t bytes = sizeof(State);
@@ -426,7 +425,7 @@ namespace hyprimate::perf {
         }
         template <typename Data>
         std::string state_json_impl(const Data &data) {
-            constexpr std::array<std::string_view, 4> GPU_STATUSES{
+            constexpr std::array<std::string_view, 4> gpuStatuses{
                 "no_context", "unsupported", "available", "disjoint"};
             std::ostringstream out;
             out.precision(9);
@@ -435,7 +434,7 @@ namespace hyprimate::perf {
                 << ",\"generation\":" << data.session_token << ",\"elapsed_ms\":"
                 << static_cast<double>((data.stopped ? data.stopped : now()) - data.started) / 1e6
                 << ",\"retained_samples_per_series\":" << SAMPLES << ",\"gpu_status\":"
-                << quoted(GPU_STATUSES[static_cast<std::size_t>(data.gpu_status)])
+                << quoted(gpuStatuses[static_cast<std::size_t>(data.gpu_status)])
                 << ",\"gpu_dropped_samples\":" << data.dropped_gpu
                 << ",\"dropped_frame_aggregates\":" << data.dropped_frame_aggregates
                 << ",\"gpu_disjoint_events\":" << data.disjoint_events
@@ -634,11 +633,11 @@ namespace hyprimate::perf {
         const auto stamp = now();
         std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
-        const auto stopped_token = token.load(std::memory_order_relaxed) & ~std::uint64_t{1};
+        const auto stoppedToken = token.load(std::memory_order_relaxed) & ~std::uint64_t{1};
         state->stopped = stamp;
         state->current = memory;
         if (state->current.valid) state->rss_peak = std::max(state->rss_peak, state->current.rss);
-        state->session_token = stopped_token;
+        state->session_token = stoppedToken;
         state->running = false;
         // Frame aggregates and monitors are dead once stopped (report reads only
         // rows, output timings, outside intervals and counters; pending GPU
@@ -663,7 +662,7 @@ namespace hyprimate::perf {
         // callers, including ones that never poll report().
         retained_state = state;
         state.reset();
-        token.store(stopped_token, std::memory_order_release);
+        token.store(stoppedToken, std::memory_order_release);
     }
     void reset() {
         const auto memory = process_memory();
@@ -946,7 +945,7 @@ namespace hyprimate::perf {
         const double interval = monitor->present_time && stamp > monitor->present_time
                                     ? static_cast<double>(stamp - monitor->present_time) / 1e6
                                     : 0;
-        const double callback_interval =
+        const double callbackInterval =
             monitor->callback_time && arrival > monitor->callback_time
                 ? static_cast<double>(arrival - monitor->callback_time) / 1e6
                 : 0;
@@ -957,8 +956,8 @@ namespace hyprimate::perf {
             auto &row = *state->rows[i];
             ++row.presentations;
             if (!stamp) ++row.untimestamped_presentations;
-            if (callback_interval > 0 && monitor->previous_callback[i])
-                row.presentation_callback_intervals.add(callback_interval);
+            if (callbackInterval > 0 && monitor->previous_callback[i])
+                row.presentation_callback_intervals.add(callbackInterval);
             if (interval <= 0 || !monitor->previous_present[i]) continue;
             row.presentation_intervals.add(interval);
             if (hz > 0 && interval > 1500.0 / hz) {

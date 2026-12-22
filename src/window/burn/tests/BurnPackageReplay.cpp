@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -27,7 +28,7 @@ using hyprimate::Box;
 namespace {
     constexpr unsigned WIDTH = 96, HEIGHT = 64, CANVAS_W = 384, CANVAS_H = 256;
     constexpr Box CAPTURE{200, 180, WIDTH, HEIGHT};
-    std::uint64_t SEED = 0x879a43d6f219b012ULL;
+    std::uint64_t replay_seed = 0x879a43d6f219b012ULL;
     constexpr double DT = 1.0 / 64.0, DURATION = 1.5;
     void require(bool ok, const std::string &message) {
         if (!ok) throw std::runtime_error(message);
@@ -41,8 +42,8 @@ namespace {
     HyprimateWindowObservationV1 observation(std::uint64_t tick) {
         HyprimateWindowObservationV1 o{};
         o.tick = tick;
-        o.acquisition_seed = SEED + 1;
-        o.event_seed = SEED;
+        o.acquisition_seed = replay_seed + 1;
+        o.event_seed = replay_seed;
         o.event = HYPRIMATE_OPEN;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
         o.phase = HYPRIMATE_WINDOW_OBSERVE;
@@ -145,17 +146,17 @@ namespace {
             return false;  // Caller retries at later ticks; seeded fronts expose corners at
                            // different ticks.
         const auto edge = (std::size_t(window_y + 3) * canvas_width + window_x + 3) * 4;
-        const int square_alpha = square[edge + 3], rounded_alpha = circle[edge + 3];
-        require(square_alpha > 16 && rounded_alpha * 4 > square_alpha &&
-                    rounded_alpha * 4 < square_alpha * 3,
+        const int squareAlpha = square[edge + 3], roundedAlpha = circle[edge + 3];
+        require(squareAlpha > 16 && roundedAlpha * 4 > squareAlpha &&
+                    roundedAlpha * 4 < squareAlpha * 3,
             "rounded-edge probe is not partially covering translucent source");
         for (unsigned c = 0; c < 3; ++c)
-            require(std::abs(int(circle[edge + c]) * square_alpha -
-                             int(square[edge + c]) * rounded_alpha) <= 2 * square_alpha,
+            require(std::abs(int(circle[edge + c]) * squareAlpha -
+                             int(square[edge + c]) * roundedAlpha) <= 2 * squareAlpha,
                 "premultiplied edge RGB did not scale with rounded alpha");
-        const unsigned center_x = window_width / 2, center_y = window_height / 2;
+        const unsigned centerX = window_width / 2, centerY = window_height / 2;
         const auto center =
-            (std::size_t(window_y + center_y) * canvas_width + window_x + center_x) * 4;
+            (std::size_t(window_y + centerY) * canvas_width + window_x + centerX) * 4;
         for (unsigned c = 0; c < 4; ++c)
             require(std::abs(int(square[center + c]) - int(circle[center + c])) <= 3 &&
                         std::abs(int(square[center + c]) - int(superellipse[center + c])) <= 3,
@@ -187,16 +188,16 @@ namespace {
         const auto rounded = pixels(rounded_target.framebuffer, CANVAS_W, CANVAS_H);
         const std::array<std::array<unsigned, 2>, 4> corners{
             {{0, 0}, {WIDTH - 13, 0}, {0, HEIGHT - 13}, {WIDTH - 13, HEIGHT - 13}}};
-        for (const auto &[corner_x, corner_y] : corners) {
+        for (const auto &[cornerX, cornerY] : corners) {
             for (unsigned dy = 0; dy < 13; ++dy)
                 for (unsigned dx = 0; dx < 13; ++dx) {
-                    const unsigned x = corner_x + dx, y = corner_y + dy;
+                    const unsigned x = cornerX + dx, y = cornerY + dy;
                     constexpr float radius = 12.0F, smoothing = 0.58788F;
-                    const unsigned edge_x = corner_x == 0 ? dx : 12 - dx;
-                    const unsigned edge_y = corner_y == 0 ? dy : 12 - dy;
-                    const float px = 12.0F - (static_cast<float>(edge_x) + 0.5F) +
+                    const unsigned edgeX = cornerX == 0 ? dx : 12 - dx;
+                    const unsigned edgeY = cornerY == 0 ? dy : 12 - dy;
+                    const float px = 12.0F - (static_cast<float>(edgeX) + 0.5F) +
                                      1.0F / static_cast<float>(WIDTH);
-                    const float py = 12.0F - (static_cast<float>(edge_y) + 0.5F) +
+                    const float py = 12.0F - (static_cast<float>(edgeY) + 0.5F) +
                                      1.0F / static_cast<float>(HEIGHT);
                     if (px + py <= radius || std::hypot(px, py) <= radius + smoothing + 0.5F)
                         continue;
@@ -223,23 +224,24 @@ namespace {
     };
     void tail_cost(
         s::Program &program, std::string &error, bool buffers, bool finish_after_update) {
-        constexpr unsigned W = 1280, H = 960, WARM = 96, PHASE = 96, LIMIT = 2048, SCRATCH = 64;
+        constexpr unsigned wValue = 1280, hValue = 960, warm = 96, phase = 96, limit = 2048,
+                           scratchValue = 64;
         constexpr Box capture{200, 180, 440, 300};
-        const GLuint color = texture(W, H), fbo = framebuffer(color);
-        const GLuint scratch_color = texture(SCRATCH, SCRATCH),
-                     scratch_fbo = framebuffer(scratch_color);
-        const s::Target scratch{scratch_fbo, scratch_color, SCRATCH, SCRATCH};
-        s::Target target{fbo, color, W, H};
+        const GLuint color = texture(wValue, hValue), fbo = framebuffer(color);
+        const GLuint scratchColor = texture(scratchValue, scratchValue),
+                     scratchFbo = framebuffer(scratchColor);
+        const s::Target scratch{scratchFbo, scratchColor, scratchValue, scratchValue};
+        s::Target target{fbo, color, wValue, hValue};
         target.clear_before_render = true;
         s::Instance visual;
-        require(visual.initialize_continuation(program, 1, W, H, error), error);
-        HyprimateContinuationScreenV1 screen{1, 0, DT, W, H, {0, 0}};
-        const HyprimateContinuationOutputV1 output{{0, 0, W, H}, 1, 11, 0, 1};
+        require(visual.initialize_continuation(program, 1, wValue, hValue, error), error);
+        HyprimateContinuationScreenV1 screen{1, 0, DT, wValue, hValue, {0, 0}};
+        const HyprimateContinuationOutputV1 output{{0, 0, wValue, hValue}, 1, 11, 0, 1};
         BurnGroundRecord record{};
         record.event = HYPRIMATE_CLOSE;
         record.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_DYING;
-        record.seed_lo = static_cast<std::uint32_t>(SEED);
-        record.seed_hi = static_cast<std::uint32_t>(SEED >> 32);
+        record.seed_lo = static_cast<std::uint32_t>(replay_seed);
+        record.seed_hi = static_cast<std::uint32_t>(replay_seed >> 32);
         record.capture[0] = capture.x;
         record.capture[1] = capture.y;
         record.capture[2] = capture.w;
@@ -254,19 +256,19 @@ namespace {
         record.gravity_strength = 300;
         record.scorch_lifetime = 1.4F;
         record.healing_duration = 1.8F;
-        hyprimate::BurnParams params;
+        hyprimate::BurnParams const params;
         hyprimate::BurnSimulation simulation;
-        simulation.close(capture, params, SEED);
+        simulation.close(capture, params, replay_seed);
         std::vector<TailSample> samples;
-        samples.reserve(PHASE);
+        samples.reserve(phase);
         unsigned terminal = 0, phase_updates = 0;
         std::uint64_t frame_checksum = 0;
-        for (unsigned tick = 1; tick <= LIMIT; ++tick) {
+        for (unsigned tick = 1; tick <= limit; ++tick) {
             screen.tick = tick;
             screen.elapsed_s = tick * DT;
             s::ContinuationInput input{71, 0, 11, std::as_bytes(std::span(&record, 1))};
             std::span<const s::ContinuationInput> inputs;
-            if (tick <= WARM) {
+            if (tick <= warm) {
                 simulation.advance(DT, capture);
                 record.progress = static_cast<float>(simulation.front().progress);
                 input.progress = record.progress;
@@ -274,55 +276,55 @@ namespace {
             }
             HyprimateContinuationFrameResultV1 result{};
             std::array<HyprimateContinuationDrawV1, 1> draws{};
-            const bool measured = tick > WARM && tick <= WARM + PHASE;
+            const bool measured = tick > warm && tick <= warm + phase;
             if (measured) ++phase_updates;
-            const auto before_upload = visual.statistics().upload_bytes;
-            const auto wall_start = std::chrono::steady_clock::now();
-            const double cpu_start = thread_cpu_ms();
+            const auto beforeUpload = visual.statistics().upload_bytes;
+            const auto wallStart = std::chrono::steady_clock::now();
+            const double cpuStart = thread_cpu_ms();
             const bool updated = buffers && tick > 1
                                      ? visual.update_continuation_buffers(
                                            screen, output, inputs, result, draws, error)
                                      : visual.update_continuation(
                                            screen, output, inputs, scratch, result, draws, error);
-            const double cpu_update = thread_cpu_ms();
-            const auto wall_update = std::chrono::steady_clock::now();
+            const double cpuUpdate = thread_cpu_ms();
+            const auto wallUpdate = std::chrono::steady_clock::now();
             require(updated, "tail update: " + error);
             require(result.draw_count <= 1, "unexpected visual draw count");
             double finish_cpu = 0, finish_wall = 0;
             if (finish_after_update) {
-                const auto finish_start = std::chrono::steady_clock::now();
-                const double finish_cpu_start = thread_cpu_ms();
+                const auto finishStart = std::chrono::steady_clock::now();
+                const double finishCpuStart = thread_cpu_ms();
                 glFinish();
-                finish_cpu = thread_cpu_ms() - finish_cpu_start;
+                finish_cpu = thread_cpu_ms() - finishCpuStart;
                 finish_wall = std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - finish_start)
+                    std::chrono::steady_clock::now() - finishStart)
                                   .count();
             }
             double render_cpu = 0, render_wall = 0;
             if (result.draw_count) {
-                const auto render_start = std::chrono::steady_clock::now();
-                const double render_cpu_start = thread_cpu_ms();
+                const auto renderStart = std::chrono::steady_clock::now();
+                const double renderCpuStart = thread_cpu_ms();
                 const bool rendered = visual.render_continuation(0, target, error);
-                render_cpu = thread_cpu_ms() - render_cpu_start;
+                render_cpu = thread_cpu_ms() - renderCpuStart;
                 render_wall = std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - render_start)
+                    std::chrono::steady_clock::now() - renderStart)
                                   .count();
                 require(rendered, "tail render: " + error);
             }
             require(visual.accept_continuation(tick), "tail candidate acceptance");
             if (measured && result.draw_count) {
                 samples.push_back(
-                    {std::chrono::duration<double, std::milli>(wall_update - wall_start).count(),
-                        cpu_update - cpu_start,
+                    {std::chrono::duration<double, std::milli>(wallUpdate - wallStart).count(),
+                        cpuUpdate - cpuStart,
                         finish_wall,
                         finish_cpu,
                         render_wall,
                         render_cpu,
-                        visual.statistics().upload_bytes - before_upload});
+                        visual.statistics().upload_bytes - beforeUpload});
             }
-            if (tick == WARM + PHASE && result.draw_count) {
+            if (tick == warm + phase && result.draw_count) {
                 // Read only after the last measured submission, never inside the timing scopes.
-                const auto rgba = pixels(fbo, W, H);
+                const auto rgba = pixels(fbo, wValue, hValue);
                 require(glGetError() == GL_NO_ERROR, "tail checkpoint readback failed");
                 frame_checksum = 14695981039346656037ULL;
                 for (const auto byte : rgba)
@@ -334,7 +336,7 @@ namespace {
             }
             require(result.status == HYPRIMATE_CONTINUATION_RUNNING, "unexpected tail status");
         }
-        require(terminal > WARM + PHASE && phase_updates == PHASE && samples.size() == PHASE,
+        require(terminal > warm + phase && phase_updates == phase && samples.size() == phase,
             "tail did not draw the full measured phase and complete");
         const auto report = [&](const char *name, auto value) {
             std::vector<double> values;
@@ -355,10 +357,10 @@ namespace {
             "Tail cost: seed=0x%llx dt=%.9f warm=%u phase=%.3fs "
             "phase_updates=%u accepted_drawn=%zu complete_tick=%u checkpoint_rgba64=%016llx "
             "update=%s finish_after_update=%s\n",
-            static_cast<unsigned long long>(SEED),
+            static_cast<unsigned long long>(replay_seed),
             DT,
-            WARM,
-            PHASE * DT,
+            warm,
+            phase * DT,
             phase_updates,
             samples.size(),
             terminal,
@@ -377,8 +379,8 @@ namespace {
         report("uploaded bytes/frame", [](const TailSample &s) { return double(s.upload); });
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &color);
-        glDeleteFramebuffers(1, &scratch_fbo);
-        glDeleteTextures(1, &scratch_color);
+        glDeleteFramebuffers(1, &scratchFbo);
+        glDeleteTextures(1, &scratchColor);
     }
     std::array<std::uint64_t, 2> visual_continuation_scope(s::Program &program,
         GLuint pkg_fbo,
@@ -397,17 +399,17 @@ namespace {
             const HyprimateContinuationOutputV1 output{{0, 0, 960, 640}, 1, 11, 0, 1};
             HyprimateContinuationFrameResultV1 result{};
             std::array<HyprimateContinuationDrawV1, 1> draws{};
-            const auto empty_upload_bytes = visual.statistics().upload_bytes;
-            const auto initial_allocations = visual.statistics().allocations;
-            const auto initial_bytes = visual.statistics().allocated_bytes;
-            const bool empty_updated =
+            const auto emptyUploadBytes = visual.statistics().upload_bytes;
+            const auto initialAllocations = visual.statistics().allocations;
+            const auto initialBytes = visual.statistics().allocated_bytes;
+            const bool emptyUpdated =
                 visual.update_continuation(screen, output, {}, visual_target, result, draws, error);
-            require(empty_updated, "empty visual update: " + error);
-            require(visual.statistics().allocations == initial_allocations,
+            require(emptyUpdated, "empty visual update: " + error);
+            require(visual.statistics().allocations == initialAllocations,
                 "update-only scratch allocated an output depth group");
             require(result.status == HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count == 0,
                 "empty visual prefix produced a draw");
-            require(visual.statistics().upload_bytes == empty_upload_bytes,
+            require(visual.statistics().upload_bytes == emptyUploadBytes,
                 "empty visual prefix uploaded bytes");
             require(visual.accept_continuation(screen.tick), "empty visual candidate acceptance");
 
@@ -434,16 +436,16 @@ namespace {
             const s::ContinuationInput input{71, .6F, 11, std::as_bytes(std::span(&record, 1))};
             screen.tick = 2;
             screen.elapsed_s = DT;
-            const bool nonempty_updated = visual.update_continuation(
+            const bool nonemptyUpdated = visual.update_continuation(
                 screen, output, std::span(&input, 1), visual_target, result, draws, error);
-            require(nonempty_updated, "nonempty visual update: " + error);
-            require(visual.statistics().allocations == initial_allocations,
+            require(nonemptyUpdated, "nonempty visual update: " + error);
+            require(visual.statistics().allocations == initialAllocations,
                 "update-only scratch allocated an output depth group");
             require(result.status == HYPRIMATE_CONTINUATION_RUNNING && result.draw_count == 1 &&
                         draws[0].count > 0 &&
                         draws[0].placement == HYPRIMATE_CONTINUATION_POST_WALLPAPER,
                 "scoped visual record did not produce a draw");
-            require(visual.statistics().upload_bytes > empty_upload_bytes,
+            require(visual.statistics().upload_bytes > emptyUploadBytes,
                 "nonempty visual prefix was not uploaded");
             if (depth_required && reject_without_proof) {
                 const auto before = pixels(pkg_fbo);
@@ -452,7 +454,7 @@ namespace {
                     "depthful continuation accepted an unproven output");
                 require(
                     pixels(pkg_fbo) == before, "rejected depthful continuation changed the target");
-                return {initial_allocations, initial_bytes};
+                return {initialAllocations, initialBytes};
             }
             if (depth_required)
                 visual_target.private_output =
@@ -460,18 +462,18 @@ namespace {
             const bool rendered = visual.render_continuation(0, visual_target, error);
             require(rendered, "visual draw: " + error);
             if (!depth_required)
-                require(visual.statistics().allocations == initial_allocations,
+                require(visual.statistics().allocations == initialAllocations,
                     "depth-free continuation allocated an unselected output depth group");
-            const auto visual_pixels = pixels(pkg_fbo);
+            const auto visualPixels = pixels(pkg_fbo);
             bool visible = false;
-            for (std::size_t p = 3; p < visual_pixels.size(); p += 4)
-                visible |= visual_pixels[p] != 0;
+            for (std::size_t p = 3; p < visualPixels.size(); p += 4)
+                visible |= visualPixels[p] != 0;
             const auto &clip = draws[0].clip;
             for (unsigned y = 0; y < CANVAS_H; ++y)
                 for (unsigned x = 0; x < CANVAS_W; ++x)
                     if (x < clip[0] || y < clip[1] || x >= clip[0] + clip[2] ||
                         y >= clip[1] + clip[3])
-                        require(visual_pixels[((CANVAS_H - 1 - y) * CANVAS_W + x) * 4 + 3] == 0,
+                        require(visualPixels[((CANVAS_H - 1 - y) * CANVAS_W + x) * 4 + 3] == 0,
                             "visual ground escaped its draw clip");
             require(visible, "scoped visual draw was transparent");
             // Scene coordinates start at the top; glReadPixels rows start at the bottom.
@@ -479,12 +481,12 @@ namespace {
             std::uint64_t upper_alpha = 0, reflected_alpha = 0;
             for (unsigned scene_y = 32; scene_y < 120; ++scene_y)
                 for (unsigned x = 40; x < 140; ++x) {
-                    upper_alpha += visual_pixels[((CANVAS_H - 1 - scene_y) * CANVAS_W + x) * 4 + 3];
-                    reflected_alpha += visual_pixels[(scene_y * CANVAS_W + x) * 4 + 3];
+                    upper_alpha += visualPixels[((CANVAS_H - 1 - scene_y) * CANVAS_W + x) * 4 + 3];
+                    reflected_alpha += visualPixels[(scene_y * CANVAS_W + x) * 4 + 3];
                 }
             require(upper_alpha > reflected_alpha, "visual ground was reflected vertically");
             require(visual.accept_continuation(screen.tick), "visual candidate acceptance");
-            return {initial_allocations, initial_bytes};
+            return {initialAllocations, initialBytes};
         }
     }
 
@@ -492,7 +494,7 @@ namespace {
         const auto color = texture(CANVAS_W, CANVAS_H), fbo = framebuffer(color);
         const auto baseline = visual_continuation_scope(program, fbo, color);
         auto variant = program.package();
-        auto ground = std::find_if(variant.passes.begin(),
+        auto const ground = std::find_if(variant.passes.begin(),
             variant.passes.end(),
             [](const s::Pass &pass) { return pass.name == "ground_field"; });
         require(ground != variant.passes.end(), "missing ground continuation pass");
@@ -508,16 +510,16 @@ namespace {
         const auto unselected = visual_continuation_scope(other_depth, fbo, color);
         require(unselected == baseline,
             "unselected continuation depth group consumed instance storage");
-        auto visual = std::find_if(variant.passes.begin(),
+        auto const visual = std::find_if(variant.passes.begin(),
             variant.passes.end(),
             [](const s::Pass &pass) { return pass.name == "visual_field"; });
         require(visual != variant.passes.end(), "missing visual continuation pass");
         visual->depth_test = s::DepthTest::LessEqual;
         visual->depth_attachment = s::DepthAttachmentOptions{"selected_visual_depth", true, true};
         s::Program visual_depth;
-        const bool depth_initialized =
+        const bool depthInitialized =
             visual_depth.initialize_window(std::move(variant), *values, error, eglGetProcAddress);
-        require(depth_initialized, "selected continuation depth program: " + error);
+        require(depthInitialized, "selected continuation depth program: " + error);
         visual_continuation_scope(visual_depth, fbo, color, true, true);
         visual_continuation_scope(visual_depth, fbo, color, true, false);
         glDeleteFramebuffers(1, &fbo);
@@ -526,27 +528,27 @@ namespace {
 
 }  // namespace
 int main(int argc, char **argv) try {
-    const bool scope_only =
-        (argc == 3 || argc == 4) && std::string_view(argv[2]) == "--continuation-depth-scope-only";
-    const bool es30 = (argc == 3 && std::string_view(argv[2]) == "--require-es30") ||
-                      (scope_only && argc == 4 && std::string_view(argv[3]) == "--require-es30");
-    const bool tail = argc >= 3 && std::string_view(argv[2]) == "--tail-cost";
-    const bool seed_only = argc == 3 && std::string_view(argv[2]).starts_with("--seed=");
+    const std::span<char *const> args(argv, static_cast<std::size_t>(argc));
+    const bool scopeOnly =
+        (argc == 3 || argc == 4) && std::string_view(args[2]) == "--continuation-depth-scope-only";
+    const bool es30 = (argc == 3 && std::string_view(args[2]) == "--require-es30") ||
+                      (scopeOnly && argc == 4 && std::string_view(args[3]) == "--require-es30");
+    const bool tail = argc >= 3 && std::string_view(args[2]) == "--tail-cost";
+    const bool seedOnly = argc == 3 && std::string_view(args[2]).starts_with("--seed=");
     bool valid_seed = true;
-    if (seed_only) {
+    if (seedOnly) {
         const std::string text(
-            std::string_view(argv[2]).substr(std::string_view("--seed=").size()));
+            std::string_view(args[2]).substr(std::string_view("--seed=").size()));
         char *end = nullptr;
         const auto parsed = std::strtoull(text.c_str(), &end, 0);
         valid_seed = end != text.c_str() && *end == '\0' && parsed != 0;
-        if (valid_seed) SEED = parsed;
+        if (valid_seed) replay_seed = parsed;
     }
-    bool buffers = false, finish_after_update = false, update_set = false, seed_set = seed_only;
+    bool buffers = false, finish_after_update = false, update_set = false, seed_set = seedOnly;
     std::string_view render_node;
-    bool valid =
-        argc == 2 || es30 || tail || (scope_only && argc == 3) || (seed_only && valid_seed);
+    bool valid = argc == 2 || es30 || tail || (scopeOnly && argc == 3) || (seedOnly && valid_seed);
     for (int i = 3; tail && valid && i < argc; ++i) {
-        const std::string_view flag = argv[i];
+        const std::string_view flag = args[i];
         if (flag == "--tail-finish-after-update" && !finish_after_update) {
             finish_after_update = true;
         } else if (flag.starts_with("--tail-update=") && !update_set) {
@@ -559,7 +561,7 @@ int main(int argc, char **argv) try {
             char *end = nullptr;
             const auto parsed = std::strtoull(text.c_str(), &end, 0);
             valid = end != text.c_str() && *end == '\0' && parsed != 0;
-            if (valid) SEED = parsed;
+            if (valid) replay_seed = parsed;
             seed_set = true;
         } else if (flag.starts_with("--tail-render-node=") && render_node.empty()) {
             render_node = flag.substr(std::string_view("--tail-render-node=").size());
@@ -603,7 +605,7 @@ int main(int argc, char **argv) try {
             renderer,
             version);
     }
-    auto loaded = s::load_package(argv[1]);
+    auto loaded = s::load_package(args[1]);
     require(bool(loaded), loaded ? "" : loaded.error());
     require(loaded->supports(s::Event::Open) && loaded->supports(s::Event::Close) &&
                 loaded->supports(s::Event::Move) && loaded->supports(s::Event::Resize),
@@ -620,24 +622,24 @@ int main(int argc, char **argv) try {
         tail_cost(program, error, buffers, finish_after_update);
         return 0;
     }
-    if (scope_only) {
+    if (scopeOnly) {
         continuation_depth_scope_only(program);
         return 0;
     }
-    const auto parameter_index = [&](std::string_view name) {
+    const auto parameterIndex = [&](std::string_view name) {
         const auto &parameters = program.package().parameters;
         const auto it = std::find_if(
             parameters.begin(), parameters.end(), [&](const auto &p) { return p.name == name; });
         require(it != parameters.end(), "missing parameter: " + std::string(name));
         return static_cast<std::size_t>(it - parameters.begin());
     };
-    const auto scorch_index = parameter_index("scorch_opacity");
-    require((*defaults)[scorch_index].numbers[0] == 0, "default window scorch must be disabled");
+    const auto scorchIndex = parameterIndex("scorch_opacity");
+    require((*defaults)[scorchIndex].numbers[0] == 0, "default window scorch must be disabled");
     auto native_values = *defaults;
-    native_values[parameter_index("opening_rim")].numbers[0] = 0;
+    native_values[parameterIndex("opening_rim")].numbers[0] = 0;
     auto rim_values = *defaults;
-    rim_values[parameter_index("ember_density")].numbers[0] = 0;
-    rim_values[parameter_index("fragment_density")].numbers[0] = 0;
+    rim_values[parameterIndex("ember_density")].numbers[0] = 0;
+    rim_values[parameterIndex("fragment_density")].numbers[0] = 0;
     std::vector<unsigned char> image(WIDTH * HEIGHT * 4);
     for (unsigned y = 0; y < HEIGHT; ++y)
         for (unsigned x = 0; x < WIDTH; ++x) {
@@ -649,12 +651,12 @@ int main(int argc, char **argv) try {
         }
     const GLuint src = texture(WIDTH, HEIGHT, image.data()), pkg = texture(CANVAS_W, CANVAS_H),
                  ref = texture(CANVAS_W, CANVAS_H);
-    const GLuint pkg_fbo = framebuffer(pkg), ref_fbo = framebuffer(ref);
-    const GLuint native_program =
+    const GLuint pkgFbo = framebuffer(pkg), refFbo = framebuffer(ref);
+    const GLuint nativeProgram =
         gl_harness::build_program(burn_shader::vertex(), burn_shader::fragment());
-    require(native_program != 0, "native shader compile failed");
+    require(nativeProgram != 0, "native shader compile failed");
     CBurnMaterial material;
-    require(material.initialize(native_program), "native material initialization failed");
+    require(material.initialize(nativeProgram), "native material initialization failed");
     const SBurnTarget placement{.canvas = {CANVAS_W, CANVAS_H},
         .origin = {0, 0},
         .source = {144, 96, WIDTH, HEIGHT},
@@ -668,7 +670,7 @@ int main(int argc, char **argv) try {
         s::IsolatedSnapshotSampling{{static_cast<GLint>(WIDTH + 8), static_cast<GLint>(HEIGHT + 8)},
             {4, 4},
             {4, 4, static_cast<float>(WIDTH), static_cast<float>(HEIGHT)}};
-    s::Target target{pkg_fbo, pkg, CANVAS_W, CANVAS_H};
+    s::Target target{pkgFbo, pkg, CANVAS_W, CANVAS_H};
     target.domain = {-1.5F, -1.5F, 4, 4};
     target.clear_before_render = true;
     target.private_output = s::PrivateOutput{CANVAS_W, CANVAS_H, CANVAS_W * CANVAS_H * 4};
@@ -686,7 +688,7 @@ int main(int argc, char **argv) try {
     params.fragment_density = static_cast<float>(.55);
     params.variation = static_cast<float>(.7);
     hyprimate::BurnSimulation native;
-    native.open(CAPTURE, params, SEED);
+    native.open(CAPTURE, params, replay_seed);
     unsigned compared = 0, complete = 0;
     bool particles = false, opening_rim = false, open_rounding_checked = false,
          open_debris_rounding_checked = false;
@@ -699,10 +701,10 @@ int main(int argc, char **argv) try {
         const bool observed = instance.observe_window(wire, native_values, step, error);
         require(observed, "observe tick " + std::to_string(tick) + ": " + error);
         HyprimateWindowStepResultV1 default_step{};
-        const bool default_observed =
+        const bool defaultObserved =
             default_open.observe_window(wire, *defaults, default_step, error);
         require(
-            default_observed, "default open observe tick " + std::to_string(tick) + ": " + error);
+            defaultObserved, "default open observe tick " + std::to_string(tick) + ": " + error);
         HyprimateWindowStepResultV1 rim_step{};
         require(rim_open.observe_window(wire, rim_values, rim_step, error),
             "Open rim probe observe tick " + std::to_string(tick) + ": " + error);
@@ -719,8 +721,8 @@ int main(int argc, char **argv) try {
         }
         wire.phase = HYPRIMATE_WINDOW_PROJECT;
         wire.delta_s = 0;
-        s::Frame frame{.tick = tick,
-            .seed = SEED,
+        s::Frame const frame{.tick = tick,
+            .seed = replay_seed,
             .event = s::Event::Open,
             .elapsed = float(tick * DT),
             .duration = float(DURATION),
@@ -743,9 +745,9 @@ int main(int argc, char **argv) try {
             "render: " + error);
         const auto gpu = instance.statistics().upload_bytes;
         const auto calls = instance.wasm_statistics().host_calls;
-        auto actual = pixels(pkg_fbo);
-        require(material.draw(native, placement, src, ref_fbo), "native material draw");
-        auto reference = pixels(ref_fbo);
+        auto actual = pixels(pkgFbo);
+        require(material.draw(native, placement, src, refFbo), "native material draw");
+        auto reference = pixels(refFbo);
         compare(reference, actual, tick);
         ++compared;
         particles |= !native.particles().empty();
@@ -754,7 +756,7 @@ int main(int argc, char **argv) try {
         require(instance.statistics().upload_bytes == gpu &&
                     instance.wasm_statistics().host_calls == calls,
             "replay mutated guest or uploaded data");
-        compare(actual, pixels(pkg_fbo), tick);
+        compare(actual, pixels(pkgFbo), tick);
         if (!open_rounding_checked || !open_debris_rounding_checked) {
             const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4;
             const auto srcEdge = (std::size_t(3) * WIDTH + 3) * 4;
@@ -792,16 +794,15 @@ int main(int argc, char **argv) try {
         require(default_open.project_window(wire, frame, error), "default open project: " + error);
         require(default_open.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
             "default open render: " + error);
-        const auto warm = pixels(pkg_fbo);
+        const auto warm = pixels(pkgFbo);
         if (rim_step.status == HYPRIMATE_WINDOW_DRAW) {
             require(
                 rim_open.project_window(wire, frame, error), "Open rim probe project: " + error);
             require(rim_open.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                 "Open rim probe render: " + error);
-            const auto rim_image = pixels(pkg_fbo);
+            const auto rimImage = pixels(pkgFbo);
             if (open_rim_probe_count < open_rim_progress_samples.size() &&
-                check_open_rim_rounding(
-                    rim_open, source, target, tick, error, rim_image, reference))
+                check_open_rim_rounding(rim_open, source, target, tick, error, rimImage, reference))
                 open_rim_progress_samples[open_rim_probe_count++] =
                     static_cast<float>(native.front().progress);
         }
@@ -820,8 +821,8 @@ int main(int argc, char **argv) try {
         "Open rim rounding was not verified at two distinct progress points");
     require(native.front().progress == 1 && native.particles().empty(),
         "native handoff is not settled");
-    require(material.draw(native, placement, src, ref_fbo), "native settled draw");
-    const auto settled = pixels(ref_fbo);
+    require(material.draw(native, placement, src, refFbo), "native settled draw");
+    const auto settled = pixels(refFbo);
     for (unsigned y = 0; y < HEIGHT; ++y)
         for (unsigned x = 0; x < WIDTH; ++x)
             for (unsigned c = 0; c < 4; ++c)
@@ -840,40 +841,40 @@ int main(int argc, char **argv) try {
     // Device-aligned logical fractional placement with real 1.5x source pixels.
     // The clipped case models the host's transparent-padded authorized crop.
     {
-        constexpr unsigned PW = 144, PH = 96, CUT = 24;
-        const Box scaled_capture{200.0 + 2.0 / 3.0, 180.0 + 2.0 / 3.0, WIDTH, HEIGHT};
-        std::vector<unsigned char> scaled_pixels(PW * PH * 4);
-        for (unsigned y = 0; y < PH; ++y)
-            for (unsigned x = 0; x < PW; ++x)
+        constexpr unsigned pw = 144, ph = 96, cut = 24;
+        const Box scaledCapture{200.0 + 2.0 / 3.0, 180.0 + 2.0 / 3.0, WIDTH, HEIGHT};
+        std::vector<unsigned char> scaled_pixels(pw * ph * 4);
+        for (unsigned y = 0; y < ph; ++y)
+            for (unsigned x = 0; x < pw; ++x)
                 std::copy_n(image.data() + ((y % HEIGHT) * WIDTH + x % WIDTH) * 4,
                     4,
-                    scaled_pixels.data() + (y * PW + x) * 4);
+                    scaled_pixels.data() + (y * pw + x) * 4);
         auto clipped_pixels = scaled_pixels;
-        for (unsigned y = 0; y < PH; ++y)
-            std::fill_n(clipped_pixels.data() + y * PW * 4, CUT * 4, 0);
-        const GLuint full_texture = texture(PW, PH, scaled_pixels.data());
-        const GLuint clipped_texture = texture(PW, PH, clipped_pixels.data());
-        const SBurnTarget scaled_placement{.canvas = {CANVAS_W, CANVAS_H},
+        for (unsigned y = 0; y < ph; ++y)
+            std::fill_n(clipped_pixels.data() + y * pw * 4, cut * 4, 0);
+        const GLuint fullTexture = texture(pw, ph, scaled_pixels.data());
+        const GLuint clippedTexture = texture(pw, ph, clipped_pixels.data());
+        const SBurnTarget scaledPlacement{.canvas = {CANVAS_W, CANVAS_H},
             .origin = {0, 0},
-            .source = {144, 96, PW, PH},
+            .source = {144, 96, pw, ph},
             .texture_origin = {144, 96},
-            .texture_size = {PW, PH},
+            .texture_size = {pw, ph},
             .alpha = 1,
             .output_top_first = true};
         auto scaled_target = target;
-        scaled_target.domain = {-1.F, -1.F, float(CANVAS_W) / PW, float(CANVAS_H) / PH};
+        scaled_target.domain = {-1.F, -1.F, float(CANVAS_W) / pw, float(CANVAS_H) / ph};
         for (const bool closing : {false, true})
             for (const bool clipped : {false, true}) {
                 if (clipped && !closing) continue;
                 s::Instance subject;
-                require(subject.initialize(program, PW, PH, error), error);
+                require(subject.initialize(program, pw, ph, error), error);
                 hyprimate::BurnSimulation expected;
                 if (closing)
-                    expected.close(scaled_capture, params, SEED);
+                    expected.close(scaledCapture, params, replay_seed);
                 else
-                    expected.open(scaled_capture, params, SEED);
-                const GLuint input = clipped ? clipped_texture : full_texture;
-                const s::Source scaled_source{input, PW, PH};
+                    expected.open(scaledCapture, params, replay_seed);
+                const GLuint input = clipped ? clippedTexture : fullTexture;
+                const s::Source scaledSource{input, pw, ph};
                 for (unsigned tick = 1; tick <= 48; ++tick) {
                     auto wire = observation(tick);
                     wire.scale = 1.5;
@@ -881,11 +882,11 @@ int main(int argc, char **argv) try {
                         wire.event = HYPRIMATE_CLOSE;
                         wire.flags |= HYPRIMATE_WINDOW_DYING;
                     }
-                    put(wire.body, scaled_capture);
-                    put(wire.capture, scaled_capture);
-                    put(wire.goal_body, scaled_capture);
-                    put(wire.rest_capture, scaled_capture);
-                    expected.advance(DT, scaled_capture);
+                    put(wire.body, scaledCapture);
+                    put(wire.capture, scaledCapture);
+                    put(wire.goal_body, scaledCapture);
+                    put(wire.rest_capture, scaledCapture);
+                    expected.advance(DT, scaledCapture);
                     HyprimateWindowStepResultV1 step{};
                     require(subject.observe_window(wire, native_values, step, error),
                         "scaled observe: " + error);
@@ -893,8 +894,8 @@ int main(int argc, char **argv) try {
                     if (tick != 16 && tick != 48) continue;
                     wire.phase = HYPRIMATE_WINDOW_PROJECT;
                     wire.delta_s = 0;
-                    s::Frame frame{.tick = tick,
-                        .seed = SEED,
+                    s::Frame const frame{.tick = tick,
+                        .seed = replay_seed,
                         .event = closing ? s::Event::Close : s::Event::Open,
                         .elapsed = float(tick * DT),
                         .duration = float(DURATION),
@@ -902,46 +903,45 @@ int main(int argc, char **argv) try {
                         .height = HEIGHT,
                         .scale = 1.5F};
                     require(subject.project_window(wire, frame, error), "scaled project: " + error);
-                    require(
-                        subject.render_window(
-                            scaled_source, scaled_target, s::WindowDrawMode::Owner, tick, error),
+                    require(subject.render_window(
+                                scaledSource, scaled_target, s::WindowDrawMode::Owner, tick, error),
                         "scaled render: " + error);
-                    const auto actual = pixels(pkg_fbo);
+                    const auto actual = pixels(pkgFbo);
                     require(
                         std::any_of(actual.begin(), actual.end(), [](auto c) { return c != 0; }),
                         "scaled fixture was invisible");
-                    require(material.draw(expected, scaled_placement, input, ref_fbo),
+                    require(material.draw(expected, scaledPlacement, input, refFbo),
                         "scaled native draw");
-                    compare(pixels(ref_fbo), actual, tick);
+                    compare(pixels(refFbo), actual, tick);
                     if (!clipped) {
-                        auto snapshot = scaled_source;
+                        auto snapshot = scaledSource;
                         snapshot.snapshot_sampling =
-                            s::IsolatedSnapshotSampling{{PW + 8, PH + 8}, {4, 4}, {4, 4, PW, PH}};
+                            s::IsolatedSnapshotSampling{{pw + 8, ph + 8}, {4, 4}, {4, 4, pw, ph}};
                         require(
                             subject.render_window(
                                 snapshot, scaled_target, s::WindowDrawMode::Replay, tick, error),
                             "scaled snapshot replay: " + error);
-                        compare(actual, pixels(pkg_fbo), tick);
+                        compare(actual, pixels(pkgFbo), tick);
                     }
                 }
             }
-        glDeleteTextures(1, &full_texture);
-        glDeleteTextures(1, &clipped_texture);
+        glDeleteTextures(1, &fullTexture);
+        glDeleteTextures(1, &clippedTexture);
     }
-    const auto consume_index = parameter_index("consume");
-    const auto direction_index = parameter_index("debris_direction");
+    const auto consumeIndex = parameterIndex("consume");
+    const auto directionIndex = parameterIndex("debris_direction");
     unsigned close_compared = 0;
     bool close_rounding_checked = false;
     for (unsigned mode = 0; mode < 2; ++mode)
         for (unsigned direction = 0; direction < 4; ++direction) {
             auto values = native_values;
-            values[consume_index].integer = static_cast<int>(mode);
-            values[direction_index].integer = static_cast<int>(direction);
+            values[consumeIndex].integer = static_cast<int>(mode);
+            values[directionIndex].integer = static_cast<int>(direction);
             auto close_params = params;
             close_params.consume = mode != 0;
             close_params.direction = static_cast<hyprimate::BurnDirection>(direction);
             hyprimate::BurnSimulation expected;
-            expected.close(CAPTURE, close_params, SEED);
+            expected.close(CAPTURE, close_params, replay_seed);
             s::Instance closing;
             require(closing.initialize(program, WIDTH, HEIGHT, error), error);
             bool saw_fragments = false;
@@ -964,8 +964,8 @@ int main(int argc, char **argv) try {
                 }
                 wire.phase = HYPRIMATE_WINDOW_PROJECT;
                 wire.delta_s = 0;
-                s::Frame frame{.tick = tick,
-                    .seed = SEED,
+                s::Frame const frame{.tick = tick,
+                    .seed = replay_seed,
                     .event = s::Event::Close,
                     .elapsed = float(tick * DT),
                     .duration = float(DURATION),
@@ -986,13 +986,13 @@ int main(int argc, char **argv) try {
                 for (unsigned i = 0; i < 4; ++i)
                     require(std::abs(pose->pose.bounds[i] - bounds[i]) < .002,
                         "close native bounds differ");
-                const auto before_upload = closing.statistics().upload_bytes;
+                const auto beforeUpload = closing.statistics().upload_bytes;
                 require(
                     closing.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                     "close render: " + error);
-                const auto actual = pixels(pkg_fbo);
-                require(material.draw(expected, placement, src, ref_fbo), "native close draw");
-                compare(pixels(ref_fbo), actual, tick);
+                const auto actual = pixels(pkgFbo);
+                require(material.draw(expected, placement, src, refFbo), "native close draw");
+                compare(pixels(refFbo), actual, tick);
                 ++close_compared;
                 saw_fragments |= !expected.fragments().empty();
                 require(expected.front().progress >= 0 && expected.front().progress <= 1,
@@ -1007,13 +1007,13 @@ int main(int argc, char **argv) try {
                         "Close tick %u upload bytes: owner=%llu replay=%llu (same retained "
                         "projection)\n",
                         tick,
-                        static_cast<unsigned long long>(uploads - before_upload),
+                        static_cast<unsigned long long>(uploads - beforeUpload),
                         static_cast<unsigned long long>(
                             closing.statistics().upload_bytes - uploads));
                 require(closing.statistics().upload_bytes == uploads &&
                             closing.wasm_statistics().host_calls == calls,
                     "close replay mutated guest or uploaded");
-                compare(actual, pixels(pkg_fbo), tick);
+                compare(actual, pixels(pkgFbo), tick);
                 if (!close_rounding_checked && mode == 0 && direction == 0) {
                     const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4 + 3;
                     const auto center =
@@ -1041,23 +1041,23 @@ int main(int argc, char **argv) try {
                     require(closing.render_window(
                                 isolated, target, s::WindowDrawMode::Replay, tick, error),
                         "isolated crop replay: " + error);
-                    compare(actual, pixels(pkg_fbo), tick);
+                    compare(actual, pixels(pkgFbo), tick);
                 }
             }
-            const auto case_name =
+            const auto smallCloseCase =
                 " mode=" + std::to_string(mode) + " direction=" + std::to_string(direction);
-            require(terminal >= 96, "close did not complete at native terminal" + case_name);
+            require(terminal >= 96, "close did not complete at native terminal" + smallCloseCase);
             // This 96x64 crop cannot accrue even one fragment emission credit at
             // default density, including curl's lower 6000-pixel divisor.
-            require(
-                !saw_fragments, "small native close unexpectedly emitted fragments" + case_name);
+            require(!saw_fragments,
+                "small native close unexpectedly emitted fragments" + smallCloseCase);
             require(expected.front().progress == 0 && expected.fragments().empty() &&
                         expected.particles().empty(),
                 "close completed with visible model");
-            require(material.draw(expected, placement, src, ref_fbo), "native close terminal draw");
-            const auto terminal_pixels = pixels(ref_fbo);
-            require(std::all_of(terminal_pixels.begin(),
-                        terminal_pixels.end(),
+            require(material.draw(expected, placement, src, refFbo), "native close terminal draw");
+            const auto terminalPixels = pixels(refFbo);
+            require(std::all_of(terminalPixels.begin(),
+                        terminalPixels.end(),
                         [](unsigned char c) { return c == 0; }),
                 "close terminal is not transparent");
         }
@@ -1066,57 +1066,62 @@ int main(int argc, char **argv) try {
     // flake. Exercise the same material with a larger crop and the supported
     // maximum densities, retaining separate coverage for every close direction.
     {
-        constexpr unsigned W = 384, H = 256, CW = 768, CH = 512;
-        constexpr Box capture{200, 180, W, H};
-        std::vector<unsigned char> large_image(W * H * 4);
-        for (unsigned y = 0; y < H; ++y)
-            for (unsigned x = 0; x < W; ++x)
+        constexpr unsigned largeWidth = 384, largeHeight = 256, largeCanvasWidth = 768,
+                           largeCanvasHeight = 512;
+        constexpr Box capture{200, 180, largeWidth, largeHeight};
+        std::vector<unsigned char> large_image(largeWidth * largeHeight * 4);
+        for (unsigned y = 0; y < largeHeight; ++y)
+            for (unsigned x = 0; x < largeWidth; ++x)
                 std::copy_n(image.data() + ((y % HEIGHT) * WIDTH + x % WIDTH) * 4,
                     4,
-                    large_image.data() + (y * W + x) * 4);
-        const GLuint large_src = texture(W, H, large_image.data());
-        const GLuint large_pkg = texture(CW, CH), large_ref = texture(CW, CH);
-        const GLuint large_pkg_fbo = framebuffer(large_pkg), large_ref_fbo = framebuffer(large_ref);
-        const s::Source large_source{large_src, W, H};
-        s::Target large_target{large_pkg_fbo, large_pkg, CW, CH};
+                    large_image.data() + (y * largeWidth + x) * 4);
+        const GLuint largeSrc = texture(largeWidth, largeHeight, large_image.data());
+        const GLuint largePkg = texture(largeCanvasWidth, largeCanvasHeight),
+                     largeRef = texture(largeCanvasWidth, largeCanvasHeight);
+        const GLuint largePkgFbo = framebuffer(largePkg), largeRefFbo = framebuffer(largeRef);
+        const s::Source largeSource{largeSrc, largeWidth, largeHeight};
+        s::Target large_target{largePkgFbo, largePkg, largeCanvasWidth, largeCanvasHeight};
         large_target.domain = {-.5F, -.5F, 2, 2};
         large_target.clear_before_render = true;
-        large_target.private_output = s::PrivateOutput{CW, CH, CW * CH * 4};
-        const SBurnTarget large_placement{.canvas = {CW, CH},
+        large_target.private_output = s::PrivateOutput{
+            largeCanvasWidth, largeCanvasHeight, largeCanvasWidth * largeCanvasHeight * 4};
+        const SBurnTarget largePlacement{.canvas = {largeCanvasWidth, largeCanvasHeight},
             .origin = {0, 0},
-            .source = {W / 2, H / 2, W, H},
-            .texture_origin = {W / 2, H / 2},
-            .texture_size = {W, H},
+            .source = {largeWidth / 2, largeHeight / 2, largeWidth, largeHeight},
+            .texture_origin = {largeWidth / 2, largeHeight / 2},
+            .texture_size = {largeWidth, largeHeight},
             .alpha = 1,
             .output_top_first = true};
-        const auto read_large = [&](GLuint fbo) {
-            std::vector<unsigned char> out(CW * CH * 4);
+        const auto readLarge = [&](GLuint fbo) {
+            std::vector<unsigned char> out(largeCanvasWidth * largeCanvasHeight * 4);
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-            glReadPixels(0, 0, CW, CH, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+            glReadPixels(
+                0, 0, largeCanvasWidth, largeCanvasHeight, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
             return out;
         };
         bool escaped_debris_rounding_checked = false;
         for (unsigned mode = 0; mode < 2; ++mode)
             for (unsigned direction = 0; direction < 4; ++direction) {
                 auto values = native_values;
-                values[consume_index].integer = static_cast<int>(mode);
-                values[direction_index].integer = static_cast<int>(direction);
-                values[parameter_index("ember_density")].numbers[0] = 2;
-                values[parameter_index("fragment_density")].numbers[0] = 2;
+                values[consumeIndex].integer = static_cast<int>(mode);
+                values[directionIndex].integer = static_cast<int>(direction);
+                values[parameterIndex("ember_density")].numbers[0] = 2;
+                values[parameterIndex("fragment_density")].numbers[0] = 2;
                 auto close_params = params;
                 close_params.consume = mode != 0;
                 close_params.direction = static_cast<hyprimate::BurnDirection>(direction);
                 close_params.ember_density = 2;
                 close_params.fragment_density = 2;
                 hyprimate::BurnSimulation expected;
-                expected.close(capture, close_params, SEED);
+                expected.close(capture, close_params, replay_seed);
                 s::Instance closing;
-                require(closing.initialize(program, W, H, error), error);
+                require(closing.initialize(program, largeWidth, largeHeight, error), error);
                 s::Instance veiled_tail;
-                const bool check_tail_veil = mode == 0 && direction == 0;
+                const bool checkTailVeil = mode == 0 && direction == 0;
                 auto veil_values = values;
-                veil_values[scorch_index].numbers[0] = .22;
-                if (check_tail_veil) require(veiled_tail.initialize(program, W, H, error), error);
+                veil_values[scorchIndex].numbers[0] = .22;
+                if (checkTailVeil)
+                    require(veiled_tail.initialize(program, largeWidth, largeHeight, error), error);
                 bool checked_tail_veil = false;
                 bool compared_aged = false, compared_child = false, compared_tail = false,
                      terminal = false;
@@ -1132,7 +1137,7 @@ int main(int argc, char **argv) try {
                     HyprimateWindowStepResultV1 step{};
                     require(closing.observe_window(wire, values, step, error),
                         "large close observe: " + error);
-                    if (check_tail_veil) {
+                    if (checkTailVeil) {
                         HyprimateWindowStepResultV1 veil_step{};
                         require(veiled_tail.observe_window(wire, veil_values, veil_step, error),
                             "large veil observe: " + error);
@@ -1158,46 +1163,48 @@ int main(int argc, char **argv) try {
                         continue;
                     wire.phase = HYPRIMATE_WINDOW_PROJECT;
                     wire.delta_s = 0;
-                    s::Frame frame{.tick = tick,
-                        .seed = SEED,
+                    s::Frame const frame{.tick = tick,
+                        .seed = replay_seed,
                         .event = s::Event::Close,
                         .elapsed = float(tick * DT),
                         .duration = float(DURATION),
-                        .width = W,
-                        .height = H,
+                        .width = largeWidth,
+                        .height = largeHeight,
                         .scale = 1};
                     require(closing.project_window(wire, frame, error),
                         "large close project: " + error);
                     require(closing.render_window(
-                                large_source, large_target, s::WindowDrawMode::Owner, tick, error),
+                                largeSource, large_target, s::WindowDrawMode::Owner, tick, error),
                         "large close render: " + error);
-                    if (check_tail_veil && tail && !checked_tail_veil) {
-                        const auto clear_pixels = read_large(large_pkg_fbo);
+                    if (checkTailVeil && tail && !checked_tail_veil) {
+                        const auto clearPixels = readLarge(largePkgFbo);
                         require(veiled_tail.project_window(wire, frame, error),
                             "large tail veil project: " + error);
                         require(
                             veiled_tail.render_window(
-                                large_source, large_target, s::WindowDrawMode::Owner, tick, error),
+                                largeSource, large_target, s::WindowDrawMode::Owner, tick, error),
                             "large tail veil render: " + error);
-                        require(read_large(large_pkg_fbo) == clear_pixels,
+                        require(readLarge(largePkgFbo) == clearPixels,
                             "veil remained after the sheet was consumed");
                         std::size_t transparent = 0;
-                        for (unsigned y = H / 2; y < H / 2 + H; ++y)
-                            for (unsigned x = W / 2; x < W / 2 + W; ++x)
-                                transparent += clear_pixels[(std::size_t(y) * CW + x) * 4 + 3] == 0;
-                        require(
-                            transparent > W * H / 2, "consumed sheet did not become transparent");
+                        for (unsigned y = largeHeight / 2; y < largeHeight / 2 + largeHeight; ++y)
+                            for (unsigned x = largeWidth / 2; x < largeWidth / 2 + largeWidth; ++x)
+                                transparent +=
+                                    clearPixels[(std::size_t(y) * largeCanvasWidth + x) * 4 + 3] ==
+                                    0;
+                        require(transparent > largeWidth * largeHeight / 2,
+                            "consumed sheet did not become transparent");
                         checked_tail_veil = true;
                     }
                     if (!escaped_debris_rounding_checked && mode == 0 && direction == 0 && tail) {
-                        const auto square = read_large(large_pkg_fbo);
+                        const auto square = readLarge(largePkgFbo);
                         auto rounded = large_target;
                         rounded.window_rounding = 12;
                         rounded.window_rounding_power = 2;
                         require(closing.render_window(
-                                    large_source, rounded, s::WindowDrawMode::Replay, tick, error),
+                                    largeSource, rounded, s::WindowDrawMode::Replay, tick, error),
                             "rounded escaped-debris replay: " + error);
-                        const auto masked = read_large(large_pkg_fbo);
+                        const auto masked = readLarge(largePkgFbo);
                         std::size_t visible = 0;
                         for (std::size_t p = 0; p < square.size(); p += 4) {
                             visible += square[p + 3] > 4;
@@ -1209,21 +1216,21 @@ int main(int argc, char **argv) try {
                             visible > 0, "post-sheet debris fixture rendered no visible pixels");
                         escaped_debris_rounding_checked = true;
                     }
-                    require(material.draw(expected, large_placement, large_src, large_ref_fbo),
+                    require(material.draw(expected, largePlacement, largeSrc, largeRefFbo),
                         "large native close draw");
-                    compare(read_large(large_ref_fbo), read_large(large_pkg_fbo), tick);
+                    compare(readLarge(largeRefFbo), readLarge(largePkgFbo), tick);
                     compared_aged |= aged;
                     compared_child |= child;
                     compared_tail |= tail;
                 }
-                const auto case_name =
+                const auto largeCloseCase =
                     " mode=" + std::to_string(mode) + " direction=" + std::to_string(direction);
-                require(terminal, "large close did not terminate" + case_name);
-                require(compared_aged, "no aged fragment was compared" + case_name);
+                require(terminal, "large close did not terminate" + largeCloseCase);
+                require(compared_aged, "no aged fragment was compared" + largeCloseCase);
                 require(mode != 0 || compared_child,
-                    "no subdivided curl fragment was compared" + case_name);
-                require(compared_tail, "no post-sheet debris was compared" + case_name);
-                require(!check_tail_veil || checked_tail_veil,
+                    "no subdivided curl fragment was compared" + largeCloseCase);
+                require(compared_tail, "no post-sheet debris was compared" + largeCloseCase);
+                require(!checkTailVeil || checked_tail_veil,
                     "large close did not compare the consumed-sheet veil");
             }
         require(escaped_debris_rounding_checked,
@@ -1233,54 +1240,65 @@ int main(int argc, char **argv) try {
         struct BodyCaptureFixture {
             unsigned width, height, capture_x, capture_y, left, top, right, bottom;
         };
-        constexpr std::array<BodyCaptureFixture, 2> body_capture_fixtures{
+        constexpr std::array<BodyCaptureFixture, 2> bodyCaptureFixtures{
             {{444, 304, 94, 94, 2, 2, 2, 2}, {450, 310, 90, 91, 6, 5, 4, 5}}};
         auto open_values = *defaults;
-        const auto ember_index = parameter_index("ember_density");
-        const auto fragment_index = parameter_index("fragment_density");
-        const auto smoke_index = parameter_index("smoke_density");
-        require(open_values[ember_index].numbers[0] > 0 &&
-                    open_values[fragment_index].numbers[0] > 0 &&
-                    open_values[smoke_index].numbers[0] > 0,
+        const auto emberIndex = parameterIndex("ember_density");
+        const auto fragmentIndex = parameterIndex("fragment_density");
+        const auto smokeIndex = parameterIndex("smoke_density");
+        require(open_values[emberIndex].numbers[0] > 0 &&
+                    open_values[fragmentIndex].numbers[0] > 0 &&
+                    open_values[smokeIndex].numbers[0] > 0,
             "default Open particle/smoke densities are not enabled");
-        for (const auto &fixture : body_capture_fixtures) {
-            const unsigned W = fixture.width, H = fixture.height, CW = 2 * W, CH = 2 * H;
-            const Box capture{fixture.capture_x, fixture.capture_y, W, H};
-            const Box body{capture.x + fixture.left,
-                capture.y + fixture.top,
-                W - fixture.left - fixture.right,
-                H - fixture.top - fixture.bottom};
-            std::vector<unsigned char> capture_image(W * H * 4);
-            for (unsigned y = 0; y < H; ++y)
-                for (unsigned x = 0; x < W; ++x)
+        for (const auto &fixture : bodyCaptureFixtures) {
+            const unsigned insetWidth = fixture.width, insetHeight = fixture.height,
+                           insetCanvasWidth = 2 * insetWidth, insetCanvasHeight = 2 * insetHeight;
+            const Box capture{static_cast<double>(fixture.capture_x),
+                static_cast<double>(fixture.capture_y),
+                static_cast<double>(insetWidth),
+                static_cast<double>(insetHeight)};
+            const Box body{capture.x + static_cast<double>(fixture.left),
+                capture.y + static_cast<double>(fixture.top),
+                static_cast<double>(insetWidth - fixture.left - fixture.right),
+                static_cast<double>(insetHeight - fixture.top - fixture.bottom)};
+            std::vector<unsigned char> capture_image(insetWidth * insetHeight * 4);
+            for (unsigned y = 0; y < insetHeight; ++y)
+                for (unsigned x = 0; x < insetWidth; ++x)
                     std::copy_n(image.data() + ((y % HEIGHT) * WIDTH + x % WIDTH) * 4,
                         4,
-                        capture_image.data() + (y * W + x) * 4);
-            const GLuint open_src = texture(W, H, capture_image.data());
-            const GLuint open_pkg = texture(CW, CH);
-            const GLuint open_fbo = framebuffer(open_pkg);
-            const s::Source open_source{open_src, W, H};
-            s::Target open_target{open_fbo, open_pkg, CW, CH};
+                        capture_image.data() + (y * insetWidth + x) * 4);
+            const GLuint openSrc = texture(insetWidth, insetHeight, capture_image.data());
+            const GLuint openPkg = texture(insetCanvasWidth, insetCanvasHeight);
+            const GLuint openFbo = framebuffer(openPkg);
+            const s::Source openSource{openSrc, insetWidth, insetHeight};
+            s::Target open_target{openFbo, openPkg, insetCanvasWidth, insetCanvasHeight};
             open_target.domain = {-.5F, -.5F, 2, 2};
             open_target.clear_before_render = true;
-            open_target.private_output = s::PrivateOutput{CW, CH, CW * CH * 4};
-            const auto read_open = [&]() {
-                std::vector<unsigned char> out(CW * CH * 4);
-                glBindFramebuffer(GL_FRAMEBUFFER, open_fbo);
-                glReadPixels(0, 0, CW, CH, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+            open_target.private_output = s::PrivateOutput{
+                insetCanvasWidth, insetCanvasHeight, insetCanvasWidth * insetCanvasHeight * 4};
+            const auto readOpen = [&]() {
+                std::vector<unsigned char> out(insetCanvasWidth * insetCanvasHeight * 4);
+                glBindFramebuffer(GL_FRAMEBUFFER, openFbo);
+                glReadPixels(0,
+                    0,
+                    insetCanvasWidth,
+                    insetCanvasHeight,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    out.data());
                 return out;
             };
             hyprimate::BurnSimulation expected_open;
-            expected_open.open(capture, params, SEED);
+            expected_open.open(capture, params, replay_seed);
             s::Instance opening;
-            require(opening.initialize(program, W, H, error), error);
+            require(opening.initialize(program, insetWidth, insetHeight, error), error);
             std::array<float, 2> exterior_progress{};
             unsigned exterior_samples = 0;
             bool saw_capture_margin = false, saw_outside_capture = false;
-            const unsigned capture_x = W / 2, capture_y = H / 2;
-            const unsigned body_x = capture_x + fixture.left, body_y = capture_y + fixture.top;
-            const unsigned body_width = W - fixture.left - fixture.right;
-            const unsigned body_height = H - fixture.top - fixture.bottom;
+            const unsigned captureX = insetWidth / 2, captureY = insetHeight / 2;
+            const unsigned bodyX = captureX + fixture.left, bodyY = captureY + fixture.top;
+            const unsigned bodyWidth = insetWidth - fixture.left - fixture.right;
+            const unsigned bodyHeight = insetHeight - fixture.top - fixture.bottom;
             for (unsigned tick = 1; tick < 300 && exterior_samples < 2; ++tick) {
                 auto wire = observation(tick);
                 put(wire.body, body);
@@ -1297,40 +1315,40 @@ int main(int argc, char **argv) try {
                 if (!expected_open.active()) break;
                 wire.phase = HYPRIMATE_WINDOW_PROJECT;
                 wire.delta_s = 0;
-                s::Frame frame{.tick = tick,
-                    .seed = SEED,
+                s::Frame const frame{.tick = tick,
+                    .seed = replay_seed,
                     .event = s::Event::Open,
                     .elapsed = float(tick * DT),
                     .duration = float(DURATION),
-                    .width = W,
-                    .height = H,
+                    .width = static_cast<float>(insetWidth),
+                    .height = static_cast<float>(insetHeight),
                     .scale = 1};
                 require(opening.project_window(wire, frame, error), "inset Open project: " + error);
                 require(opening.render_window(
-                            open_source, open_target, s::WindowDrawMode::Owner, tick, error),
+                            openSource, open_target, s::WindowDrawMode::Owner, tick, error),
                     "inset Open owner render: " + error);
-                const auto owner = read_open();
+                const auto owner = readOpen();
                 auto square_target = open_target;
                 square_target.window_rounding = 0;
                 square_target.window_rounding_power = 2;
                 require(opening.render_window(
-                            open_source, square_target, s::WindowDrawMode::Replay, tick, error),
+                            openSource, square_target, s::WindowDrawMode::Replay, tick, error),
                     "inset Open square replay: " + error);
-                const auto square = read_open();
+                const auto square = readOpen();
                 compare(owner, square, tick);
                 std::size_t margin_pixels = 0, outside_capture_pixels = 0;
-                for (unsigned y = 0; y < CH; ++y)
-                    for (unsigned x = 0; x < CW; ++x) {
-                        const bool in_capture = x >= capture_x && x < capture_x + W &&
-                                                y >= capture_y && y < capture_y + H;
-                        const auto p = (std::size_t(y) * CW + x) * 4;
+                for (unsigned y = 0; y < insetCanvasHeight; ++y)
+                    for (unsigned x = 0; x < insetCanvasWidth; ++x) {
+                        const bool inCapture = x >= captureX && x < captureX + insetWidth &&
+                                               y >= captureY && y < captureY + insetHeight;
+                        const auto p = (std::size_t(y) * insetCanvasWidth + x) * 4;
                         const bool visible = square[p] > 3 || square[p + 1] > 3 ||
                                              square[p + 2] > 3 || square[p + 3] > 3;
-                        if (visible && in_capture &&
-                            (x < body_x || x >= body_x + body_width || y < body_y ||
-                                y >= body_y + body_height))
+                        if (visible && inCapture &&
+                            (x < bodyX || x >= bodyX + bodyWidth || y < bodyY ||
+                                y >= bodyY + bodyHeight))
                             ++margin_pixels;
-                        if (visible && !in_capture) ++outside_capture_pixels;
+                        if (visible && !inCapture) ++outside_capture_pixels;
                     }
                 if (expected_open.particles().empty() || margin_pixels == 0 ||
                     outside_capture_pixels == 0)
@@ -1341,33 +1359,35 @@ int main(int argc, char **argv) try {
                 rounded_target.window_rounding = 12;
                 rounded_target.window_rounding_power = 2;
                 require(opening.render_window(
-                            open_source, rounded_target, s::WindowDrawMode::Replay, tick, error),
+                            openSource, rounded_target, s::WindowDrawMode::Replay, tick, error),
                     "inset Open rounded replay: " + error);
-                const auto rounded = read_open();
+                const auto rounded = readOpen();
                 constexpr float radius = 12.0F, smoothing = 0.58788F;
-                for (unsigned y = 0; y < CH; ++y)
-                    for (unsigned x = 0; x < CW; ++x) {
-                        const bool outside_body = x < body_x || x >= body_x + body_width ||
-                                                  y < body_y || y >= body_y + body_height;
-                        bool outside_rounded = outside_body;
-                        if (!outside_body) {
-                            const float px = std::abs((static_cast<float>(x - body_x) + 0.5F) -
-                                                      body_width * 0.5F) -
-                                             (body_width * 0.5F - radius) + 1.0F / body_width;
-                            const float py = std::abs((static_cast<float>(y - body_y) + 0.5F) -
-                                                      body_height * 0.5F) -
-                                             (body_height * 0.5F - radius) + 1.0F / body_height;
+                for (unsigned y = 0; y < insetCanvasHeight; ++y)
+                    for (unsigned x = 0; x < insetCanvasWidth; ++x) {
+                        const bool outsideBody = x < bodyX || x >= bodyX + bodyWidth || y < bodyY ||
+                                                 y >= bodyY + bodyHeight;
+                        bool outside_rounded = outsideBody;
+                        if (!outsideBody) {
+                            const float px = std::abs((static_cast<float>(x - bodyX) + 0.5F) -
+                                                      bodyWidth * 0.5F) -
+                                             (bodyWidth * 0.5F - radius) + 1.0F / bodyWidth;
+                            const float py = std::abs((static_cast<float>(y - bodyY) + 0.5F) -
+                                                      bodyHeight * 0.5F) -
+                                             (bodyHeight * 0.5F - radius) + 1.0F / bodyHeight;
                             outside_rounded =
                                 px + py > radius && std::hypot(px, py) > radius + smoothing + 0.5F;
                         }
                         if (!outside_rounded) continue;
-                        const auto p = (std::size_t(y) * CW + x) * 4;
+                        const auto p = (std::size_t(y) * insetCanvasWidth + x) * 4;
                         require(rounded[p] <= 3 && rounded[p + 1] <= 3 && rounded[p + 2] <= 3 &&
                                     rounded[p + 3] <= 3,
                             "rounded Open leaked premultiplied RGBA outside the client body "
                             "silhouette");
                     }
-                const auto center = (std::size_t(capture_y + H / 2) * CW + capture_x + W / 2) * 4;
+                const auto center = (std::size_t(captureY + insetHeight / 2) * insetCanvasWidth +
+                                        captureX + insetWidth / 2) *
+                                    4;
                 require(square[center + 3] > 3 && rounded[center + 3] > 3,
                     "rounded Open clipped content inside the client body");
                 exterior_progress[exterior_samples++] =
@@ -1378,15 +1398,15 @@ int main(int argc, char **argv) try {
                 "square Open replay did not expose detached particles outside capture bounds");
             require(exterior_samples == 2 && exterior_progress[1] > exterior_progress[0],
                 "rounded Open body silhouette was not checked at two active progress points");
-            glDeleteFramebuffers(1, &open_fbo);
-            glDeleteTextures(1, &open_pkg);
-            glDeleteTextures(1, &open_src);
+            glDeleteFramebuffers(1, &openFbo);
+            glDeleteTextures(1, &openPkg);
+            glDeleteTextures(1, &openSrc);
         }
-        glDeleteFramebuffers(1, &large_pkg_fbo);
-        glDeleteFramebuffers(1, &large_ref_fbo);
-        glDeleteTextures(1, &large_src);
-        glDeleteTextures(1, &large_pkg);
-        glDeleteTextures(1, &large_ref);
+        glDeleteFramebuffers(1, &largePkgFbo);
+        glDeleteFramebuffers(1, &largeRefFbo);
+        glDeleteTextures(1, &largeSrc);
+        glDeleteTextures(1, &largePkg);
+        glDeleteTextures(1, &largeRef);
     }
     // A retained close must preserve the actual presented Open solver, including
     // its seed and particles, not just restart an apparently similar front.
@@ -1394,7 +1414,7 @@ int main(int argc, char **argv) try {
         s::Instance retained;
         require(retained.initialize(program, WIDTH, HEIGHT, error), error);
         hyprimate::BurnSimulation expected;
-        expected.open(CAPTURE, params, SEED);
+        expected.open(CAPTURE, params, replay_seed);
         for (unsigned tick = 1; tick <= 24; ++tick) {
             auto wire = observation(tick);
             expected.advance(DT, CAPTURE);
@@ -1403,8 +1423,8 @@ int main(int argc, char **argv) try {
                 "retained open observe: " + error);
             wire.phase = HYPRIMATE_WINDOW_PROJECT;
             wire.delta_s = 0;
-            s::Frame frame{.tick = tick,
-                .seed = SEED,
+            s::Frame const frame{.tick = tick,
+                .seed = replay_seed,
                 .event = s::Event::Open,
                 .elapsed = float(tick * DT),
                 .duration = float(DURATION),
@@ -1415,11 +1435,11 @@ int main(int argc, char **argv) try {
             require(retained.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                 "retained open render: " + error);
         }
-        expected.close(CAPTURE, params, SEED + 19);
+        expected.close(CAPTURE, params, replay_seed + 19);
         for (unsigned tick = 25; tick < 700; ++tick) {
             auto wire = observation(tick);
             wire.event = HYPRIMATE_CLOSE;
-            wire.event_seed = SEED + 19;
+            wire.event_seed = replay_seed + 19;
             wire.previous_event = HYPRIMATE_OPEN;
             wire.flags |= HYPRIMATE_WINDOW_DYING;
             if (tick == 25)
@@ -1434,8 +1454,8 @@ int main(int argc, char **argv) try {
             if (!expected.active()) break;
             wire.phase = HYPRIMATE_WINDOW_PROJECT;
             wire.delta_s = 0;
-            s::Frame frame{.tick = tick,
-                .seed = SEED + 19,
+            s::Frame const frame{.tick = tick,
+                .seed = replay_seed + 19,
                 .event = s::Event::Close,
                 .elapsed = float((tick - 24) * DT),
                 .duration = float(DURATION),
@@ -1446,8 +1466,8 @@ int main(int argc, char **argv) try {
                 retained.project_window(wire, frame, error), "retained close project: " + error);
             require(retained.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                 "retained close render: " + error);
-            require(material.draw(expected, placement, src, ref_fbo), "native retained draw");
-            compare(pixels(ref_fbo), pixels(pkg_fbo), tick);
+            require(material.draw(expected, placement, src, refFbo), "native retained draw");
+            compare(pixels(refFbo), pixels(pkgFbo), tick);
         }
         require(!expected.active() && expected.front().progress == 0,
             "retained close did not terminate");
@@ -1459,7 +1479,7 @@ int main(int argc, char **argv) try {
         require(veiled.initialize(program, WIDTH, HEIGHT, error), error);
         require(clear.initialize(program, WIDTH, HEIGHT, error), error);
         auto veil_values = *defaults;
-        veil_values[scorch_index].numbers[0] = .22;
+        veil_values[scorchIndex].numbers[0] = .22;
         bool observed = false, terminal = false;
         for (unsigned tick = 1; tick < 700; ++tick) {
             auto wire = observation(tick);
@@ -1477,8 +1497,8 @@ int main(int argc, char **argv) try {
             if (tick != 24 && tick != 48 && tick != 72) continue;
             wire.phase = HYPRIMATE_WINDOW_PROJECT;
             wire.delta_s = 0;
-            s::Frame frame{.tick = tick,
-                .seed = SEED,
+            s::Frame const frame{.tick = tick,
+                .seed = replay_seed,
                 .event = s::Event::Close,
                 .elapsed = float(tick * DT),
                 .duration = float(DURATION),
@@ -1488,22 +1508,22 @@ int main(int argc, char **argv) try {
             require(veiled.project_window(wire, frame, error), "veil project: " + error);
             require(veiled.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                 "veil render: " + error);
-            const auto with_veil = pixels(pkg_fbo);
+            const auto withVeil = pixels(pkgFbo);
             require(clear.project_window(wire, frame, error), "clear project: " + error);
             require(clear.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                 "clear render: " + error);
-            const auto without_veil = pixels(pkg_fbo);
-            for (std::size_t p = 0; p < with_veil.size(); p += 4)
-                observed |= with_veil[p + 3] > without_veil[p + 3] + 3;
+            const auto withoutVeil = pixels(pkgFbo);
+            for (std::size_t p = 0; p < withVeil.size(); p += 4)
+                observed |= withVeil[p + 3] > withoutVeil[p + 3] + 3;
         }
         require(
             observed && terminal, "configured scorch veil did not add visible pixels or complete");
     }
-    visual_continuation_scope(program, pkg_fbo, pkg);
+    visual_continuation_scope(program, pkgFbo, pkg);
     {
         s::Instance visual;
         require(visual.initialize_continuation(program, 1, CANVAS_W, CANVAS_H, error), error);
-        s::Target visual_target{pkg_fbo, pkg, CANVAS_W, CANVAS_H};
+        s::Target visual_target{pkgFbo, pkg, CANVAS_W, CANVAS_H};
         visual_target.clear_before_render = true;
         HyprimateContinuationScreenV1 screen{1, 0, DT, CANVAS_W, CANVAS_H, {0, 0}};
         const HyprimateContinuationOutputV1 output{{0, 0, 960, 640}, 1, 11, 0, 1};
@@ -1533,7 +1553,7 @@ int main(int argc, char **argv) try {
             "settled close did not publish scorch");
         require(
             visual.render_continuation(0, visual_target, error), "scorch visual draw: " + error);
-        const auto scorch = pixels(pkg_fbo);
+        const auto scorch = pixels(pkgFbo);
         bool dark = false;
         for (std::size_t p = 0; p < scorch.size(); p += 4)
             dark |= scorch[p + 3] > 5 && scorch[p] * 2 < scorch[p + 3] &&
@@ -1557,16 +1577,16 @@ int main(int argc, char **argv) try {
             "distant scorch did not publish a draw");
         require(
             visual.render_continuation(0, visual_target, error), "distant scorch draw: " + error);
-        const auto combined = pixels(pkg_fbo);
-        const auto alpha_in = [](const auto &frame, unsigned left, unsigned right) {
+        const auto combined = pixels(pkgFbo);
+        const auto alphaIn = [](const auto &frame, unsigned left, unsigned right) {
             std::uint64_t sum = 0;
             for (unsigned y = 30; y < 150; ++y)
                 for (unsigned x = left; x < right; ++x)
                     sum += frame[((CANVAS_H - 1 - y) * CANVAS_W + x) * 4 + 3];
             return sum;
         };
-        require(alpha_in(combined, 70, 220) > 0, "earlier scorch disappeared");
-        require(alpha_in(combined, 275, 360) > alpha_in(scorch, 275, 360),
+        require(alphaIn(combined, 70, 220) > 0, "earlier scorch disappeared");
+        require(alphaIn(combined, 275, 360) > alphaIn(scorch, 275, 360),
             "distant scorch missing from opposite side");
         require(visual.accept_continuation(screen.tick), "distant scorch acceptance");
         screen.tick = 3;
@@ -1580,17 +1600,17 @@ int main(int argc, char **argv) try {
         screen.tick = 4;
         screen.elapsed_s = 10 + DT;
         record.seed_lo = 73;
-        const s::ContinuationInput reburn_input{73, 0, 11, std::as_bytes(std::span(&record, 1))};
+        const s::ContinuationInput reburnInput{73, 0, 11, std::as_bytes(std::span(&record, 1))};
         require(
             visual.update_continuation(
-                screen, output, std::span(&reburn_input, 1), visual_target, result, draws, error),
+                screen, output, std::span(&reburnInput, 1), visual_target, result, draws, error),
             "reburn visual update: " + error);
         require(result.status == HYPRIMATE_CONTINUATION_RUNNING && result.draw_count == 1,
             "reburn did not publish a draw");
         require(
             visual.render_continuation(0, visual_target, error), "reburn visual draw: " + error);
-        const auto reburn = pixels(pkg_fbo);
-        require(alpha_in(reburn, 275, 360) > 0 && alpha_in(reburn, 70, 220) == 0,
+        const auto reburn = pixels(pkgFbo);
+        require(alphaIn(reburn, 275, 360) > 0 && alphaIn(reburn, 70, 220) == 0,
             "reburn retained expired scorch or missed its new location");
         require(visual.accept_continuation(screen.tick), "reburn visual acceptance");
         screen.tick = 5;
@@ -1636,8 +1656,8 @@ int main(int argc, char **argv) try {
         HyprimateWindowStepResultV1 step{};
         require(zero.observe_window(wire, *defaults, step, error), "zero open observe: " + error);
         wire.phase = HYPRIMATE_WINDOW_PROJECT;
-        s::Frame frame{.tick = 1,
-            .seed = SEED,
+        s::Frame const frame{.tick = 1,
+            .seed = replay_seed,
             .event = s::Event::Open,
             .duration = float(DURATION),
             .width = WIDTH,
@@ -1649,9 +1669,9 @@ int main(int argc, char **argv) try {
         const bool rendered =
             zero.render_window(source, target, s::WindowDrawMode::Owner, 1, error);
         require(rendered, "zero open render: " + error);
-        const auto zero_pixels = pixels(pkg_fbo);
+        const auto zeroPixels = pixels(pkgFbo);
         require(std::all_of(
-                    zero_pixels.begin(), zero_pixels.end(), [](unsigned char c) { return c == 0; }),
+                    zeroPixels.begin(), zeroPixels.end(), [](unsigned char c) { return c == 0; }),
             "zero open did not render transparently");
         wire = observation(2);
         wire.event = HYPRIMATE_CLOSE;
@@ -1704,7 +1724,7 @@ int main(int argc, char **argv) try {
         s::Instance closing;
         require(closing.initialize(program, WIDTH, HEIGHT, error), error);
         hyprimate::BurnSimulation expected;
-        expected.close(CAPTURE, params, SEED);
+        expected.close(CAPTURE, params, replay_seed);
         bool projected = false, terminal = false;
         for (unsigned tick = 1; tick < 700; ++tick) {
             auto wire = observation(tick);
@@ -1726,8 +1746,8 @@ int main(int argc, char **argv) try {
             if (tick != 1) continue;
             wire.phase = HYPRIMATE_WINDOW_PROJECT;
             wire.delta_s = 0;
-            s::Frame frame{.tick = tick,
-                .seed = SEED,
+            s::Frame const frame{.tick = tick,
+                .seed = replay_seed,
                 .event = s::Event::Close,
                 .elapsed = float(DT),
                 .duration = float(DURATION),
@@ -1755,30 +1775,30 @@ int main(int argc, char **argv) try {
     }
     // Native Shape coverage is independent of client alpha and is not rounded twice.
     {
-        constexpr unsigned backing_w = 128, backing_h = 96;
-        std::vector<unsigned char> client_pixels(backing_w * backing_h * 4);
-        for (unsigned y = 0; y < backing_h; ++y)
-            for (unsigned x = 0; x < backing_w; ++x) {
-                const auto p = (std::size_t(y) * backing_w + x) * 4;
+        constexpr unsigned backingW = 128, backingH = 96;
+        std::vector<unsigned char> client_pixels(backingW * backingH * 4);
+        for (unsigned y = 0; y < backingH; ++y)
+            for (unsigned x = 0; x < backingW; ++x) {
+                const auto p = (std::size_t(y) * backingW + x) * 4;
                 const unsigned a = 48 + (x * 7 + y * 11) % 208;
                 client_pixels[p] = (31 + (x * 73) % 192) * a / 255;
                 client_pixels[p + 1] = (29 + (y * 113) % 198) * a / 255;
                 client_pixels[p + 2] = (51 + (x * 17 + y * 29) % 180) * a / 255;
                 client_pixels[p + 3] = a;
             }
-        std::vector<unsigned char> shape_pixels(backing_w * backing_h * 4);
-        const GLuint client_texture = texture(backing_w, backing_h, client_pixels.data());
-        const GLuint shape_texture = texture(backing_w, backing_h);
-        const GLuint matte_texture = texture(CANVAS_W, CANVAS_H),
-                     matte_fbo = framebuffer(matte_texture);
-        s::Source shape{shape_texture, backing_w, backing_h};
-        s::WindowMatteTarget matte{matte_fbo, matte_texture, &shape};
-        const auto upload_shape = [&](unsigned width, unsigned height, bool empty = false) {
+        std::vector<unsigned char> shape_pixels(backingW * backingH * 4);
+        const GLuint clientTexture = texture(backingW, backingH, client_pixels.data());
+        const GLuint shapeTexture = texture(backingW, backingH);
+        const GLuint matteTexture = texture(CANVAS_W, CANVAS_H),
+                     matteFbo = framebuffer(matteTexture);
+        s::Source shape{shapeTexture, backingW, backingH};
+        s::WindowMatteTarget const matte{matteFbo, matteTexture, &shape};
+        const auto uploadShape = [&](unsigned width, unsigned height, bool empty = false) {
             std::fill(shape_pixels.begin(), shape_pixels.end(), 0);
             bool fractional = false;
-            for (unsigned y = 0; y < backing_h; ++y)
-                for (unsigned x = 0; x < backing_w; ++x) {
-                    const auto p = (std::size_t(y) * backing_w + x) * 4;
+            for (unsigned y = 0; y < backingH; ++y)
+                for (unsigned x = 0; x < backingW; ++x) {
+                    const auto p = (std::size_t(y) * backingW + x) * 4;
                     shape_pixels[p + 3] = 255;
                     if (empty || x >= width || y >= height) continue;
                     const double qx = std::abs(x + .5 - width * .5) - (width * .5 - 10);
@@ -1791,19 +1811,19 @@ int main(int argc, char **argv) try {
                     fractional |= r > 0 && r < 255;
                 }
             require(empty || fractional, "rounded Shape fixture lacks fractional coverage");
-            glBindTexture(GL_TEXTURE_2D, shape_texture);
+            glBindTexture(GL_TEXTURE_2D, shapeTexture);
             glTexSubImage2D(GL_TEXTURE_2D,
                 0,
                 0,
                 0,
-                backing_w,
-                backing_h,
+                backingW,
+                backingH,
                 GL_RGBA,
                 GL_UNSIGNED_BYTE,
                 shape_pixels.data());
-            shape.uv = {0, 0, float(width) / backing_w, float(height) / backing_h};
+            shape.uv = {0, 0, float(width) / backingW, float(height) / backingH};
         };
-        const auto target_for = [&](unsigned width, unsigned height) {
+        const auto targetFor = [&](unsigned width, unsigned height) {
             auto result = target;
             result.domain = {
                 -144.F / width, -96.F / height, float(CANVAS_W) / width, float(CANVAS_H) / height};
@@ -1816,7 +1836,7 @@ int main(int argc, char **argv) try {
             wire.phase = HYPRIMATE_WINDOW_PROJECT;
             wire.delta_s = 0;
             s::Frame frame{.tick = wire.tick,
-                .seed = SEED,
+                .seed = replay_seed,
                 .event = static_cast<s::Event>(wire.event),
                 .elapsed = float(wire.event_elapsed_s),
                 .duration = float(DURATION),
@@ -1825,13 +1845,13 @@ int main(int argc, char **argv) try {
             frame.height = height;
             require(subject.project_window(wire, frame, error), "mapped project: " + error);
         };
-        const auto check_identity_matte = [&](unsigned width, unsigned height) {
-            const auto mask = pixels(matte_fbo);
+        const auto checkIdentityMatte = [&](unsigned width, unsigned height) {
+            const auto mask = pixels(matteFbo);
             for (unsigned y = 0; y < CANVAS_H; ++y)
                 for (unsigned x = 0; x < CANVAS_W; ++x) {
                     const int expected =
                         x >= 144 && x < 144 + width && y >= 96 && y < 96 + height
-                            ? shape_pixels[(std::size_t(y - 96) * backing_w + x - 144) * 4]
+                            ? shape_pixels[(std::size_t(y - 96) * backingW + x - 144) * 4]
                             : 0;
                     const auto p = (std::size_t(y) * CANVAS_W + x) * 4;
                     for (unsigned c = 0; c < 4; ++c)
@@ -1850,19 +1870,19 @@ int main(int argc, char **argv) try {
             for (const bool transparent : {false, true}) {
                 auto input = client_pixels;
                 if (transparent) std::fill(input.begin(), input.end(), 0);
-                glBindTexture(GL_TEXTURE_2D, client_texture);
+                glBindTexture(GL_TEXTURE_2D, clientTexture);
                 glTexSubImage2D(GL_TEXTURE_2D,
                     0,
                     0,
                     0,
-                    backing_w,
-                    backing_h,
+                    backingW,
+                    backingH,
                     GL_RGBA,
                     GL_UNSIGNED_BYTE,
                     input.data());
-                upload_shape(width, height);
-                s::Source client{client_texture, backing_w, backing_h, shape.uv};
-                auto destination = target_for(width, height);
+                uploadShape(width, height);
+                s::Source const client{clientTexture, backingW, backingH, shape.uv};
+                auto destination = targetFor(width, height);
                 s::Instance motion;
                 require(motion.initialize(program, width, height, error), error);
                 auto wire = observation(1);
@@ -1888,18 +1908,18 @@ int main(int argc, char **argv) try {
                 require(motion.render_window_pair(
                             client, destination, s::WindowDrawMode::Owner, 1, &matte, error),
                     "idle pair: " + error);
-                const auto check_motion = [&](bool active) {
-                    const auto color = pixels(pkg_fbo);
+                const auto checkMotion = [&](bool active) {
+                    const auto color = pixels(pkgFbo);
                     unsigned hot_contact = 0;
                     for (unsigned y = 0; y < height; ++y)
                         for (unsigned x = 0; x < width; ++x) {
                             const auto p = (std::size_t(y + 96) * CANVAS_W + x + 144) * 4;
-                            const auto q = (std::size_t(y) * backing_w + x) * 4;
-                            const bool moving_edge = event == HYPRIMATE_MOVE
-                                                         ? x < 14
-                                                         : x + 14 >= width || y + 14 >= height;
+                            const auto q = (std::size_t(y) * backingW + x) * 4;
+                            const bool movingEdge = event == HYPRIMATE_MOVE
+                                                        ? x < 14
+                                                        : x + 14 >= width || y + 14 >= height;
                             for (unsigned c = 0; c < 4; ++c)
-                                if (c == 3 || !active || transparent || !moving_edge)
+                                if (c == 3 || !active || transparent || !movingEdge)
                                     require(std::abs(int(color[p + c]) - int(input[q + c])) <= 3,
                                         "motion changed coverage, stationary edge or client "
                                         "interior");
@@ -1910,18 +1930,18 @@ int main(int argc, char **argv) try {
                     if (active && !transparent)
                         require(hot_contact > height / 2, "moving edge did not glow");
                 };
-                check_motion(true);
-                check_identity_matte(width, height);
+                checkMotion(true);
+                checkIdentityMatte(width, height);
                 destination.window_rounding = 11;
                 require(motion.render_window_pair(
                             client, destination, s::WindowDrawMode::Replay, 1, &matte, error),
                     "rounded pair replay: " + error);
-                check_identity_matte(width, height);
-                upload_shape(width, height, true);
+                checkIdentityMatte(width, height);
+                uploadShape(width, height, true);
                 require(motion.render_window_pair(
                             client, destination, s::WindowDrawMode::Replay, 1, &matte, error),
                     "red-zero pair: " + error);
-                const auto zero = pixels(matte_fbo);
+                const auto zero = pixels(matteFbo);
                 require(std::all_of(zero.begin(), zero.end(), [](auto c) { return c == 0; }),
                     "red-zero/alpha-one Shape produced matte");
                 wire.phase = HYPRIMATE_WINDOW_OBSERVE;
@@ -1937,13 +1957,13 @@ int main(int argc, char **argv) try {
                 }
                 project(motion, wire, width, height);
                 destination.window_rounding = 0;
-                upload_shape(width, height);
+                uploadShape(width, height);
                 require(
                     motion.render_window_pair(
                         client, destination, s::WindowDrawMode::Owner, wire.tick, &matte, error),
                     error);
-                check_motion(false);
-                check_identity_matte(width, height);
+                checkMotion(false);
+                checkIdentityMatte(width, height);
                 wire.phase = HYPRIMATE_WINDOW_OBSERVE;
                 wire.delta_s = DT;
                 ++wire.tick;
@@ -1954,20 +1974,20 @@ int main(int argc, char **argv) try {
                     step.status == HYPRIMATE_WINDOW_DECLINE, "workspace displacement must decline");
             }
         }
-        glBindTexture(GL_TEXTURE_2D, client_texture);
+        glBindTexture(GL_TEXTURE_2D, clientTexture);
         glTexSubImage2D(GL_TEXTURE_2D,
             0,
             0,
             0,
-            backing_w,
-            backing_h,
+            backingW,
+            backingH,
             GL_RGBA,
             GL_UNSIGNED_BYTE,
             client_pixels.data());
         s::Instance moving;
         require(moving.initialize(program, WIDTH, HEIGHT, error), error);
         hyprimate::BurnSimulation moving_native;
-        moving_native.open(CAPTURE, params, SEED);
+        moving_native.open(CAPTURE, params, replay_seed);
         Box previous = CAPTURE;
         for (unsigned tick = 1; tick <= 36; ++tick) {
             const auto event = tick <= 12   ? HYPRIMATE_OPEN
@@ -2022,37 +2042,37 @@ int main(int argc, char **argv) try {
             for (unsigned i = 0; i < 4; ++i)
                 require(std::abs(pose->pose.bounds[i] - expected[i]) < .002,
                     "retained material bounds differ");
-            upload_shape(width, height);
-            s::Source client{client_texture, backing_w, backing_h, shape.uv};
-            auto destination = target_for(width, height);
+            uploadShape(width, height);
+            s::Source const client{clientTexture, backingW, backingH, shape.uv};
+            auto const destination = targetFor(width, height);
             require(moving.render_window_pair(
                         client, destination, s::WindowDrawMode::Owner, tick, &matte, error),
                 "retained motion pair: " + error);
             auto native_placement = placement;
             native_placement.source.w = width;
             native_placement.source.h = height;
-            native_placement.texture_size = {backing_w, backing_h};
-            require(material.draw(moving_native, native_placement, client_texture, ref_fbo),
+            native_placement.texture_size = {backingW, backingH};
+            require(material.draw(moving_native, native_placement, clientTexture, refFbo),
                 "native retained material draw");
-            compare(pixels(ref_fbo), pixels(pkg_fbo), tick);
+            compare(pixels(refFbo), pixels(pkgFbo), tick);
             previous = capture;
         }
         // A visible source-free opening rim must never become blur coverage.
         {
             std::vector<unsigned char> transparent(client_pixels.size(), 0);
-            glBindTexture(GL_TEXTURE_2D, client_texture);
+            glBindTexture(GL_TEXTURE_2D, clientTexture);
             glTexSubImage2D(GL_TEXTURE_2D,
                 0,
                 0,
                 0,
-                backing_w,
-                backing_h,
+                backingW,
+                backingH,
                 GL_RGBA,
                 GL_UNSIGNED_BYTE,
                 transparent.data());
-            upload_shape(WIDTH, HEIGHT, true);
-            s::Source client{client_texture, backing_w, backing_h, shape.uv};
-            auto destination = target_for(WIDTH, HEIGHT);
+            uploadShape(WIDTH, HEIGHT, true);
+            s::Source const client{clientTexture, backingW, backingH, shape.uv};
+            auto const destination = targetFor(WIDTH, HEIGHT);
             s::Instance rim;
             require(rim.initialize(program, WIDTH, HEIGHT, error), error);
             auto wire = observation(1);
@@ -2060,13 +2080,13 @@ int main(int argc, char **argv) try {
             wire.event_elapsed_s = wire.delta_s;
             HyprimateWindowStepResultV1 step{};
             auto blue = rim_values;
-            blue[parameter_index("fire_color")].numbers = {0.F, .53F, 1.F, 1.F};
+            blue[parameterIndex("fire_color")].numbers = {0.F, .53F, 1.F, 1.F};
             require(rim.observe_window(wire, blue, step, error), "rim observe: " + error);
             project(rim, wire, WIDTH, HEIGHT);
             require(rim.render_window_pair(
                         client, destination, s::WindowDrawMode::Owner, 1, &matte, error),
                 "rim pair: " + error);
-            const auto color = pixels(pkg_fbo), mask = pixels(matte_fbo);
+            const auto color = pixels(pkgFbo), mask = pixels(matteFbo);
             std::size_t blue_rim = 0;
             for (std::size_t i = 0; i < color.size(); i += 4)
                 blue_rim += color[i + 2] > color[i] + 32 && color[i + 1] > color[i];
@@ -2074,16 +2094,16 @@ int main(int argc, char **argv) try {
             require(std::all_of(mask.begin(), mask.end(), [](auto c) { return c == 0; }),
                 "source-free opening emission leaked into matte");
         }
-        glDeleteFramebuffers(1, &matte_fbo);
-        glDeleteTextures(1, &matte_texture);
-        glDeleteTextures(1, &shape_texture);
-        glDeleteTextures(1, &client_texture);
+        glDeleteFramebuffers(1, &matteFbo);
+        glDeleteTextures(1, &matteTexture);
+        glDeleteTextures(1, &shapeTexture);
+        glDeleteTextures(1, &clientTexture);
     }
     require(close_compared > 0, "no close frames compared");
     material.release();
-    glDeleteProgram(native_program);
-    glDeleteFramebuffers(1, &pkg_fbo);
-    glDeleteFramebuffers(1, &ref_fbo);
+    glDeleteProgram(nativeProgram);
+    glDeleteFramebuffers(1, &pkgFbo);
+    glDeleteFramebuffers(1, &refFbo);
     glDeleteTextures(1, &src);
     glDeleteTextures(1, &pkg);
     glDeleteTextures(1, &ref);

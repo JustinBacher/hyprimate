@@ -26,9 +26,9 @@ namespace hyprimate {
         auto &window = target.buffers->window;
         auto &indices = target.buffers->window_indices;
         auto &shade = target.buffers->shade;
-        const std::size_t WINDOW_COUNT = target.indexed ? SHEET_GRID_VERTICES : SHEET_VERTEX_COUNT;
-        if (window.size() != WINDOW_COUNT) {
-            window.resize(WINDOW_COUNT);
+        const std::size_t windowCount = target.indexed ? SHEET_GRID_VERTICES : SHEET_VERTEX_COUNT;
+        if (window.size() != windowCount) {
+            window.resize(windowCount);
         }
         if (target.indexed && indices.size() != SHEET_VERTEX_COUNT) {
             indices.resize(SHEET_VERTEX_COUNT);
@@ -38,23 +38,23 @@ namespace hyprimate {
         }
         const auto &source = target.source;
         const auto &output = target.output;
-        const double CENTRE_X = source.x + (0.5 * source.w);
-        const double CENTRE_Y = source.y + (0.5 * source.h);
+        const double centreX = source.x + (0.5 * source.w);
+        const double centreY = source.y + (0.5 * source.h);
         struct ProjectedVertex {
             float x, y, u, v;
         };
         std::array<ProjectedVertex, SHEET_GRID_VERTICES> projected;
         for (std::size_t i = 0; i < projected.size(); ++i) {
             const auto &point = frame.position[i];
-            const auto TEX_COORD = sheet_uv(i);
+            const auto texCoord = sheet_uv(i);
             projected[i] = {
-                .x = static_cast<float>((CENTRE_X + (point.x * source.w) - output.x) / output.w),
-                .y = static_cast<float>((CENTRE_Y + (point.y * source.h) - output.y) / output.h),
+                .x = static_cast<float>((centreX + (point.x * source.w) - output.x) / output.w),
+                .y = static_cast<float>((centreY + (point.y * source.h) - output.y) / output.h),
                 .u = static_cast<float>(
-                    (source.x + (source.w * TEX_COORD.x) - target.image_origin.x) /
+                    (source.x + (source.w * texCoord.x) - target.image_origin.x) /
                     target.image_size.x),
                 .v = static_cast<float>(
-                    (source.y + (source.h * TEX_COORD.y) - target.image_origin.y) /
+                    (source.y + (source.h * texCoord.y) - target.image_origin.y) /
                     target.image_size.y),
             };
         }
@@ -70,8 +70,8 @@ namespace hyprimate {
             auto window_vertex = window.begin();
             auto index = indices.begin();
             auto shade_vertex = shade.begin();
-            for (const std::size_t TRI : frame.order) {
-                const auto &corners = sheet_triangle(TRI);
+            for (const std::size_t tri : frame.order) {
+                const auto &corners = sheet_triangle(tri);
                 for (std::size_t corner = 0; corner < corners.size(); ++corner) {
                     const auto &vertex = projected[corners[corner]];
                     if constexpr (INDEXED) {
@@ -81,13 +81,13 @@ namespace hyprimate {
                             .x = vertex.x, .y = vertex.y, .u = vertex.u, .v = vertex.v};
                     }
                     if constexpr (SHADED) {
-                        const double TEXEL =
+                        const double texel =
                             128 +
-                            (std::clamp(static_cast<double>(frame.shade[TRI][corner]), -1.0, 1.0) *
+                            (std::clamp(static_cast<double>(frame.shade[tri][corner]), -1.0, 1.0) *
                                 127.0);
                         *shade_vertex++ = {.x = vertex.x,
                             .y = vertex.y,
-                            .u = static_cast<float>((TEXEL + 0.5) / 256),
+                            .u = static_cast<float>((texel + 0.5) / 256),
                             .v = 0.5F};
                     }
                 }

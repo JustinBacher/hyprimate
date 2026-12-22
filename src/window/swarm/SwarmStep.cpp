@@ -138,11 +138,11 @@ namespace hyprimate {
 
         // `vector` turned clockwise on screen (y down) by `angle`.
         Vec2 turned(Vec2 vector, double angle) noexcept {
-            const double COSINE = hm_cos(angle);
-            const double SINE = hm_sin(angle);
+            const double cosine = hm_cos(angle);
+            const double sine = hm_sin(angle);
             return {
-                .x = (vector.x * COSINE) - (vector.y * SINE),
-                .y = (vector.x * SINE) + (vector.y * COSINE),
+                .x = (vector.x * cosine) - (vector.y * sine),
+                .y = (vector.x * sine) + (vector.y * cosine),
             };
         }
 
@@ -158,19 +158,19 @@ namespace hyprimate {
             if (!(cell > 0.0) || !std::isfinite(cell)) {
                 return NO_CELL;
             }
-            const double X = std::floor(position.x / cell);
-            const double Y = std::floor(position.y / cell);
+            const double xValue = std::floor(position.x / cell);
+            const double yValue = std::floor(position.y / cell);
             // int64_t's upper bound rounds to 2^63 in double: use an exclusive bound.
-            constexpr double LOW = static_cast<double>(std::numeric_limits<std::int64_t>::min());
-            constexpr double HIGH = -LOW;
-            if (!(X >= LOW && X < HIGH && Y >= LOW && Y < HIGH)) {
+            constexpr double low = static_cast<double>(std::numeric_limits<std::int64_t>::min());
+            constexpr double high = -low;
+            if (!(xValue >= low && xValue < high && yValue >= low && yValue < high)) {
                 return NO_CELL;
             }
-            const auto CELL_X = static_cast<std::uint64_t>(static_cast<std::int64_t>(X)) &
-                                static_cast<std::uint64_t>(HASH_SIDE - 1);
-            const auto CELL_Y = static_cast<std::uint64_t>(static_cast<std::int64_t>(Y)) &
-                                static_cast<std::uint64_t>(HASH_SIDE - 1);
-            return static_cast<std::uint32_t>((CELL_Y * HASH_SIDE) + CELL_X);
+            const auto cellX = static_cast<std::uint64_t>(static_cast<std::int64_t>(xValue)) &
+                               static_cast<std::uint64_t>(HASH_SIDE - 1);
+            const auto cellY = static_cast<std::uint64_t>(static_cast<std::int64_t>(yValue)) &
+                               static_cast<std::uint64_t>(HASH_SIDE - 1);
+            return static_cast<std::uint32_t>((cellY * HASH_SIDE) + cellX);
         }
 #if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
         // The sole backend split: guests batch through the package-local musl helper defined in
@@ -190,7 +190,7 @@ namespace hyprimate {
     }  // namespace
 
     void Swarm::hash() {
-        const double CELL = NEIGHBOUR_RADIUS * m_spacing;
+        const double cellValue = NEIGHBOUR_RADIUS * m_spacing;
         m_cell_start.assign(HASH_CELLS + 1, 0);
         m_cell_of.assign(m_agents.size(), NO_CELL);
         m_positions.resize(m_agents.size());
@@ -205,7 +205,7 @@ namespace hyprimate {
             if (agent.docked || agent.gone || !agent.visible) {
                 continue;
             }
-            agent_cell = bucket(agent.position, CELL);
+            agent_cell = bucket(agent.position, cellValue);
             if (agent_cell != NO_CELL) {
                 ++m_cell_start[agent_cell + 1];
             }
@@ -237,12 +237,12 @@ namespace hyprimate {
     // and FP accumulation order.
     Swarm::Crowd Swarm::crowd(std::size_t index, Vec2 forward, double force) const {
         const SwarmAgent &subject_agent = m_agents[index];
-        const double CELL = NEIGHBOUR_RADIUS * m_spacing;
+        const double cell = NEIGHBOUR_RADIUS * m_spacing;
         // Most queries reuse hash()'s cell. Newly visible/undocked agents were not inserted,
         // but still query their neighbours just as before.
-        const std::uint32_t CELL_INDEX =
-            m_cell_of[index] != NO_CELL ? m_cell_of[index] : bucket(subject_agent.position, CELL);
-        if (CELL_INDEX == NO_CELL) {
+        const std::uint32_t cellIndex =
+            m_cell_of[index] != NO_CELL ? m_cell_of[index] : bucket(subject_agent.position, cell);
+        if (cellIndex == NO_CELL) {
             return {};
         }
         const double NEAR = SEPARATION_RADIUS * m_spacing;
@@ -265,11 +265,11 @@ namespace hyprimate {
         int neighbours = 0;
         const auto accumulate = [&](std::uint32_t NEIGHBOUR_INDEX, Vec2 AWAY, double DISTANCE) {
             const SwarmAgent &neighbour = m_agents[NEIGHBOUR_INDEX];
-            if (DISTANCE > CELL) {
+            if (DISTANCE > cell) {
                 return;
             }
             // Coincident agents part along a direction fixed by their order.
-            const Vec2 NORMAL = DISTANCE > 1e-6
+            const Vec2 normal = DISTANCE > 1e-6
                                     ? AWAY * (1.0 / DISTANCE)
                                     : Vec2{.x = index < NEIGHBOUR_INDEX ? 1.0 : -1.0, .y = 0.0};
             const double CLOSING = -dot(subject_agent.velocity - neighbour.velocity, NORMAL);
@@ -279,10 +279,10 @@ namespace hyprimate {
             const double SOLID = (OVERLAP > 0.0 || IN_WAY) && OWN > 0.0
                                      ? std::min(OWN, m_transit[NEIGHBOUR_INDEX])
                                      : 0.0;
-            if (OVERLAP > 0.0) {
-                out.shove = out.shove + NORMAL * (0.5 * OVERLAP * SOLID);
-                if (CLOSING > 0.0) {
-                    out.check = out.check + NORMAL * (0.5 * CLOSING * SOLID);
+            if (overlap > 0.0) {
+                out.shove = out.shove + normal * (0.5 * overlap * solid);
+                if (closing > 0.0) {
+                    out.check = out.check + normal * (0.5 * closing * solid);
                 }
             }
             if (DISTANCE < NEAR) {
@@ -384,11 +384,11 @@ namespace hyprimate {
 
         out.steer = (push * SEPARATION_FORCE + dodge * AVOID_FORCE) * (force * m_params.separation);
         if (neighbours > 0) {
-            const double SHARE = 1.0 / neighbours;
-            out.steer = out.steer + (velocity * SHARE - subject_agent.velocity) *
+            const double share = 1.0 / neighbours;
+            out.steer = out.steer + (velocity * share - subject_agent.velocity) *
                                         (ALIGN_RATE * m_params.cohesion);
-            out.steer = out.steer + (centre * SHARE - subject_agent.position) *
-                                        (COHESION_FORCE * force * m_params.cohesion / CELL);
+            out.steer = out.steer + (centre * share - subject_agent.position) *
+                                        (COHESION_FORCE * force * m_params.cohesion / cell);
         }
         return out;
     }
@@ -399,21 +399,21 @@ namespace hyprimate {
         m_time += STEP;
         hash();
 
-        const bool CLOSING = m_phase == Phase::Closing;
-        const double FORCE = lerp(FORCE_MIN, FORCE_MAX, m_params.responsiveness);
-        const double OMEGA = lerp(SPRING_MIN, SPRING_MAX, m_params.settling);
-        const double MERGE = lerp(MERGE_MAX, MERGE_MIN, m_params.settling);
+        const bool closing = m_phase == Phase::Closing;
+        const double force = lerp(FORCE_MIN, FORCE_MAX, m_params.responsiveness);
+        const double omega = lerp(SPRING_MIN, SPRING_MAX, m_params.settling);
+        const double merge = lerp(MERGE_MAX, MERGE_MIN, m_params.settling);
         // Patience starts once the last agent has had its turn to set off.
-        const double PATIENCE =
+        const double patience =
             m_params.stagger + lerp(PATIENCE_MAX, PATIENCE_MIN, m_params.settling);
-        const double URGENCY =
-            CLOSING || wandering ? 0.0 : smoothstep(PATIENCE, PATIENCE + PATIENCE_RAMP, m_still);
-        const bool OVERDUE = !CLOSING && !wandering && m_still > PATIENCE + PATIENCE_DEADLINE;
-        const double SOLID = std::min(1.0, m_params.separation / CONTACT_FULL) * (1.0 - URGENCY);
+        const double urgency =
+            closing || wandering ? 0.0 : smoothstep(patience, patience + PATIENCE_RAMP, m_still);
+        const bool overdue = !closing && !wandering && m_still > patience + PATIENCE_DEADLINE;
+        const double solid = std::min(1.0, m_params.separation / CONTACT_FULL) * (1.0 - urgency);
 
         std::size_t agent_counter = 0;
         for (SwarmAgent &moving_agent : m_agents) {
-            const std::size_t AGENT_INDEX = agent_counter++;
+            const std::size_t agentIndex = agent_counter++;
             if (moving_agent.gone) {
                 continue;
             }
@@ -428,7 +428,7 @@ namespace hyprimate {
             // Past its delay an opening agent is on its way in, and a closing one lets go of the
             // window.
             release_agent(moving_agent);
-            if (OVERDUE && !moving_agent.docked) {
+            if (overdue && !moving_agent.docked) {
                 moving_agent.docked = true;
                 moving_agent.visible = true;
                 moving_agent.position = moving_agent.home;
@@ -444,7 +444,7 @@ namespace hyprimate {
                 if (moving_agent.turn > 0.0) {
                     moving_agent.turn = std::max(0.0, moving_agent.turn - (STEP / TURN_TIME));
                 } else {
-                    moving_agent.lock = std::min(1.0, moving_agent.lock + (STEP / MERGE));
+                    moving_agent.lock = std::min(1.0, moving_agent.lock + (STEP / merge));
                 }
                 continue;
             }
@@ -463,8 +463,8 @@ namespace hyprimate {
                                            .x = hm_cos(moving_agent.heading),
                                            .y = hm_sin(moving_agent.heading),
                                        };
-            const Crowd CROWD = this->crowd(AGENT_INDEX, FORWARD, LIMIT);
-            moving_agent.position = moving_agent.position + CROWD.shove * SOLID;
+            const Crowd crowdValue = this->crowd(agentIndex, forward, limit);
+            moving_agent.position = moving_agent.position + crowdValue.shove * solid;
             if (CROWD.shove.x != 0.0 || CROWD.shove.y != 0.0) {
                 m_positions[AGENT_INDEX] = moving_agent.position;
                 if (!moving_agent.leaving) {
@@ -477,98 +477,98 @@ namespace hyprimate {
                 moving_agent.pause -= STEP;
                 continue;
             }
-            moving_agent.velocity = moving_agent.velocity + CROWD.check * SOLID;
+            moving_agent.velocity = moving_agent.velocity + crowdValue.check * solid;
 
             moving_agent.weave += moving_agent.weave_rate * STEP;
             moving_agent.gait += moving_agent.gait_rate * STEP;
             // A moving home keeps the spring walking around the tile throughout a held drag.
             // Its radius scales with wander; the real home is restored immediately on release.
-            const double RADIUS = wandering ? m_params.wander * m_spacing : 0.0;
-            const Vec2 TARGET =
+            const double radius = wandering ? m_params.wander * m_spacing : 0.0;
+            const Vec2 target =
                 moving_agent.leaving
                     ? moving_agent.exit
                     : moving_agent.home +
                           Vec2{
-                              .x = RADIUS * hm_cos(moving_agent.weave),
-                              .y = RADIUS * hm_sin((0.73 * moving_agent.weave) + moving_agent.gait),
+                              .x = radius * hm_cos(moving_agent.weave),
+                              .y = radius * hm_sin((0.73 * moving_agent.weave) + moving_agent.gait),
                           };
             const Vec2 OFFSET = TARGET - moving_agent.position;
             const double DISTANCE = fast_length(OFFSET);
             const Vec2 TOWARD = DISTANCE > 1e-9 ? OFFSET * (1.0 / DISTANCE) : Vec2{};
 
             // Route, gait and crowd act on the way and fade out near home and as patience runs out.
-            const double FADE =
+            const double fade =
                 moving_agent.leaving
                     ? 1.0
-                    : smoothstep(ROUTE_NEAR * m_spacing, ROUTE_FAR * m_spacing, DISTANCE) *
-                          (1.0 - URGENCY);
-            const double SWAY =
+                    : smoothstep(ROUTE_NEAR * m_spacing, ROUTE_FAR * m_spacing, distance) *
+                          (1.0 - urgency);
+            const double sway =
                 (hm_sin(moving_agent.weave) + (0.5 * hm_sin((2.3 * moving_agent.weave) + 1.7))) /
                 1.5;
             const double OFF =
-                std::clamp((moving_agent.arc + (MEANDER_ANGLE * m_params.wander * SWAY)) * FADE,
+                std::clamp((moving_agent.arc + (MEANDER_ANGLE * m_params.wander * sway)) * fade,
                     -ROUTE_LIMIT,
                     ROUTE_LIMIT);
-            const double HESITATION = smoothstep(GAIT_FROM, GAIT_FULL, hm_sin(moving_agent.gait));
+            const double hesitation = smoothstep(GAIT_FROM, GAIT_FULL, hm_sin(moving_agent.gait));
 
             // Walk the route at the gait's speed; arriving agents brake over their stopping
             // distance.
-            double want = CRUISE * (1.0 - (GAIT_DEPTH * m_params.wander * HESITATION * FADE));
+            double want = cruise * (1.0 - (GAIT_DEPTH * m_params.wander * hesitation * fade));
             if (m_phase ==
                 Phase::Opening) {  // on a schedule: hurry or dawdle towards being home when due
                 want *= moving_agent.due > STEP
-                            ? std::clamp(DISTANCE / (moving_agent.due * CRUISE), DAWDLE, HURRY)
+                            ? std::clamp(distance / (moving_agent.due * cruise), DAWDLE, HURRY)
                             : HURRY;
             }
             if (!moving_agent.leaving) {
                 want *= std::min(1.0,
-                    DISTANCE /
-                        ((SLOW_MARGIN * CRUISE * CRUISE / (2.0 * LIMIT)) + (0.5 * m_spacing)));
+                    distance /
+                        ((SLOW_MARGIN * cruise * cruise / (2.0 * limit)) + (0.5 * m_spacing)));
             }
             Vec2 accel = clamp_length(
-                (turned(TOWARD, OFF) * want - moving_agent.velocity) * (1.0 / STEER_TIME), LIMIT);
-            accel = accel + CROWD.steer * FADE;
+                (turned(toward, OFF) * want - moving_agent.velocity) * (1.0 / STEER_TIME), limit);
+            accel = accel + crowdValue.steer * fade;
 
             if (!moving_agent.leaving) {
-                const double SETTLE = std::max(
-                    1.0 - smoothstep(SPRING_NEAR * m_spacing, SPRING_FAR * m_spacing, DISTANCE),
-                    URGENCY);
-                if (SETTLE > 0.0) {
-                    const Vec2 SPRING = clamp_length(
-                        OFFSET * (OMEGA * OMEGA) - moving_agent.velocity * (2.0 * OMEGA),
-                        SPRING_FORCE * LIMIT);
-                    accel = accel * (1.0 - SETTLE) + SPRING * SETTLE;
+                const double settle = std::max(
+                    1.0 - smoothstep(SPRING_NEAR * m_spacing, SPRING_FAR * m_spacing, distance),
+                    urgency);
+                if (settle > 0.0) {
+                    const Vec2 spring = clamp_length(
+                        offset * (omega * omega) - moving_agent.velocity * (2.0 * omega),
+                        SPRING_FORCE * limit);
+                    accel = accel * (1.0 - settle) + spring * settle;
                 }
             }
 
             moving_agent.velocity =
-                clamp_length(moving_agent.velocity + accel * STEP, SPEED_CAP * CRUISE);
+                clamp_length(moving_agent.velocity + accel * STEP, SPEED_CAP * cruise);
             moving_agent.position = moving_agent.position + moving_agent.velocity * STEP;
             m_positions[AGENT_INDEX] = moving_agent.position;
             const double SPEED = fast_length(moving_agent.velocity);
             moving_agent.travel += SPEED * STEP;
             // Keep the gait readable even when small agents travel many body lengths per display
             // frame.
-            const bool SETTLING =
-                !wandering && !moving_agent.leaving && DISTANCE < REST_RADIUS * m_spacing;
-            moving_agent.walk +=
-                (SETTLING ? 4.0 * moving_agent.fit : std::min(SPEED, 4.0 * moving_agent.fit)) *
-                STEP;
-            if (SPEED > HEADING_SPEED * CRUISE) {
-                const double SWING =
+            const bool settlingValue =
+                !wandering && !moving_agent.leaving && distance < REST_RADIUS * m_spacing;
+            moving_agent.walk += (settlingValue ? 4.0 * moving_agent.fit
+                                                : std::min(speedValue, 4.0 * moving_agent.fit)) *
+                                 STEP;
+            if (speedValue > HEADING_SPEED * cruise) {
+                const double swing =
                     wrap_angle(hm_atan2(moving_agent.velocity.y, moving_agent.velocity.x) -
                                moving_agent.heading);
                 moving_agent.heading = wrap_angle(
-                    moving_agent.heading + std::clamp(SWING, -TURN_RATE * STEP, TURN_RATE * STEP));
+                    moving_agent.heading + std::clamp(swing, -TURN_RATE * STEP, TURN_RATE * STEP));
             }
 
             if (moving_agent.leaving) {
                 moving_agent.turn = approach(moving_agent.turn, 1.0, STEP / TURN_TIME);
-                const double MARGIN = GONE_MARGIN * moving_agent.fit;
-                if (moving_agent.position.x < m_screen.x - MARGIN ||
-                    moving_agent.position.x > m_screen.x + m_screen.w + MARGIN ||
-                    moving_agent.position.y < m_screen.y - MARGIN ||
-                    moving_agent.position.y > m_screen.y + m_screen.h + MARGIN) {
+                const double margin = GONE_MARGIN * moving_agent.fit;
+                if (moving_agent.position.x < m_screen.x - margin ||
+                    moving_agent.position.x > m_screen.x + m_screen.w + margin ||
+                    moving_agent.position.y < m_screen.y - margin ||
+                    moving_agent.position.y > m_screen.y + m_screen.h + margin) {
                     moving_agent.gone = true;
                     moving_agent.visible = false;
                 }
@@ -579,9 +579,9 @@ namespace hyprimate {
             m_transit[AGENT_INDEX] =
                 smoothstep(TRANSIT_NEAR * m_spacing, TRANSIT_FAR * m_spacing, LEFT);
             moving_agent.turn = approach(moving_agent.turn,
-                !wandering && LEFT < REST_RADIUS * m_spacing ? 0.0 : 1.0,
+                !wandering && left < REST_RADIUS * m_spacing ? 0.0 : 1.0,
                 STEP / TURN_TIME);
-            if (!wandering && LEFT < DOCK_DISTANCE && SPEED < DOCK_SPEED &&
+            if (!wandering && left < DOCK_DISTANCE && speedValue < DOCK_SPEED &&
                 m_window_speed <= DOCK_WINDOW_SPEED * moving_agent.grip) {
                 if (m_phase == Phase::Movement && moving_agent.settle_wait < 0.0) {
                     moving_agent.settle_wait = m_params.stagger * unit_draw(m_rng);
@@ -598,15 +598,15 @@ namespace hyprimate {
                 }
             }
         }
-        const bool WHOLE = std::ranges::all_of(m_agents, [](const SwarmAgent &agent) {
+        const bool whole = std::ranges::all_of(m_agents, [](const SwarmAgent &agent) {
             return agent.docked && agent.lock >= 1.0 && agent.turn <= 0.0;
         });
-        if (CLOSING) {
+        if (closing) {
             // Preserve an interrupted opening's surface until the first piece leaves.
-            if (!WHOLE) {
+            if (!whole) {
                 m_rounding = approach(m_rounding, 1.0, STEP / CORNER_TIME);
             }
-        } else if (WHOLE && !wandering) {
+        } else if (whole && !wandering) {
             m_rounding = approach(m_rounding, 0.0, STEP / CORNER_TIME);
         } else if (m_phase == Phase::Opening) {
             m_rounding = 1.0;

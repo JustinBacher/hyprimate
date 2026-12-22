@@ -26,7 +26,7 @@
 
 namespace hyprimate::wasm {
     bool valid_worker_output_specs(std::span<const WorkerOutputSpec> specs) noexcept {
-        if (specs.size() > WorkerMaxOutputs) return false;
+        if (specs.size() > WORKER_MAX_OUTPUTS) return false;
         std::size_t total = 0;
         for (const auto &spec : specs) {
             std::uint32_t width{};
@@ -46,7 +46,7 @@ namespace hyprimate::wasm {
                 default:
                     return false;
             }
-            if (!spec.bytes || spec.bytes % width || spec.bytes > WorkerMaxPayloadBytes - total)
+            if (!spec.bytes || spec.bytes % width || spec.bytes > WORKER_MAX_PAYLOAD_BYTES - total)
                 return false;
             total += spec.bytes;
         }
@@ -54,23 +54,23 @@ namespace hyprimate::wasm {
     }
 
     namespace {
-        constexpr std::size_t MaxModules = 16;
-        constexpr std::size_t MaxInstances = 16;
-        constexpr std::size_t StackBytes = std::size_t{512} * 1024;
-        constexpr std::size_t MaxTableElements = 4096;
-        constexpr std::size_t PageBytes = 65536;
-        constexpr std::string_view ImportModule = "hyprimate_v1";
-        constexpr std::string_view WindowImportModule = "hyprimate_window_v1";
-        constexpr std::string_view WorkerImportModule = "hyprimate_window_worker_v1";
-        constexpr std::string_view WorkerV3ImportModule = "hyprimate_window_worker_v3";
-        constexpr std::string_view ContinuationImportModule = "hyprimate_continuation_v1";
-        constexpr std::string_view ContinuationV2ImportModule = "hyprimate_continuation_v2";
-        constexpr std::string_view ContinuationV3ImportModule = "hyprimate_continuation_v3";
-        constexpr std::string_view ContinuationV4ImportModule = "hyprimate_continuation_v4";
-        constexpr std::string_view MathImportModule = "hyprimate_math_v1";
+        constexpr std::size_t MAX_MODULES = 16;
+        constexpr std::size_t MAX_INSTANCES = 16;
+        constexpr std::size_t STACK_BYTES = std::size_t{512} * 1024;
+        constexpr std::size_t MAX_TABLE_ELEMENTS = 4096;
+        constexpr std::size_t PAGE_BYTES = 65536;
+        constexpr std::string_view IMPORT_MODULE = "hyprimate_v1";
+        constexpr std::string_view WINDOW_IMPORT_MODULE = "hyprimate_window_v1";
+        constexpr std::string_view WORKER_IMPORT_MODULE = "hyprimate_window_worker_v1";
+        constexpr std::string_view WORKER_V3_IMPORT_MODULE = "hyprimate_window_worker_v3";
+        constexpr std::string_view CONTINUATION_IMPORT_MODULE = "hyprimate_continuation_v1";
+        constexpr std::string_view CONTINUATION_V2_IMPORT_MODULE = "hyprimate_continuation_v2";
+        constexpr std::string_view CONTINUATION_V3_IMPORT_MODULE = "hyprimate_continuation_v3";
+        constexpr std::string_view CONTINUATION_V4_IMPORT_MODULE = "hyprimate_continuation_v4";
+        constexpr std::string_view MATH_IMPORT_MODULE = "hyprimate_math_v1";
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
         // The private fiber witness advances four 1/240s solver steps per call.
-        constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WorkerMathCallsPerQuantum;
+        constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WORKER_MATH_CALLS_PER_QUANTUM;
 #endif
 
         struct Reservations {
@@ -91,7 +91,7 @@ namespace hyprimate::wasm {
                 auto &r = reservations();
                 std::lock_guard lock(r.mutex);
                 auto &count = r.modules;
-                constexpr auto limit = MaxModules;
+                constexpr auto limit = MAX_MODULES;
                 if (count < limit) {
                     ++count;
                     held_ = true;
@@ -162,14 +162,14 @@ namespace hyprimate::wasm {
 #ifdef WASMTIME_FEATURE_ASYNC
                 wasmtime_config_async_stack_size_set(config, std::size_t{2} * 1024 * 1024);
 #endif
-                wasmtime_config_max_wasm_stack_set(config, StackBytes);
+                wasmtime_config_max_wasm_stack_set(config, STACK_BYTES);
                 wasmtime_config_wasm_simd_set(config, true);
                 wasmtime_config_wasm_memory64_set(config, false);
                 // Metadata for the exported memory covers the whole module only
                 // while Wasmtime rejects modules with additional hidden memories.
                 wasmtime_config_wasm_multi_memory_set(config, false);
                 wasmtime_config_memory_reservation_set(
-                    config, static_cast<std::uint64_t>(MemoryBytes));
+                    config, static_cast<std::uint64_t>(MEMORY_BYTES));
 #ifdef WASMTIME_FEATURE_THREADS
                 wasmtime_config_wasm_threads_set(config, false);
 #endif
@@ -235,7 +235,7 @@ namespace hyprimate::wasm {
             wasm_name_t message;
             wasm_name_new_empty(&message);
             wasmtime_error_message(error, &message);
-            const hyprimate::ScopeExit message_guard{[&] noexcept { wasm_name_delete(&message); }};
+            const hyprimate::ScopeExit messageGuard{[&] noexcept { wasm_name_delete(&message); }};
             std::string result;
             if (message.size != 0)
                 result.assign(reinterpret_cast<const char *>(message.data), message.size);
@@ -247,7 +247,7 @@ namespace hyprimate::wasm {
             wasm_name_t message;
             wasm_name_new_empty(&message);
             wasm_trap_message(trap, &message);
-            const hyprimate::ScopeExit message_guard{[&] noexcept { wasm_name_delete(&message); }};
+            const hyprimate::ScopeExit messageGuard{[&] noexcept { wasm_name_delete(&message); }};
             std::string result;
             if (message.size != 0)
                 result.assign(reinterpret_cast<const char *>(message.data), message.size);
@@ -296,140 +296,155 @@ namespace hyprimate::wasm {
                                                                                    : WASM_F64;
             }
         };
-        constexpr std::array<ImportSpec, 48> ImportSpecs{{
-            {ImportModule, "frame", 1, Operation::Frame, true, false},
-            {ImportModule, "parameter", 2, Operation::Parameter, true, true},
-            {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
-            {ImportModule, "set_parameters", 3, Operation::SetParameter, true, true},
-            {ImportModule, "output_info", 2, Operation::OutputInfo, true, true},
-            {ImportModule, "upload", 3, Operation::Upload, true, false},
-            {ImportModule, "upload_indices", 3, Operation::UploadIndices, true, false},
-            {WindowImportModule, "observation", 1, Operation::WindowObservation, false, true},
-            {WindowImportModule, "step_result", 1, Operation::WindowStepResult, false, true},
-            {WindowImportModule, "pose_result", 1, Operation::WindowPoseResult, false, true},
-            {WindowImportModule, "stage_output", 3, Operation::WindowStageOutput, false, true},
-            {WindowImportModule,
+        constexpr std::array<ImportSpec, 48> IMPORT_SPECS{{
+            {IMPORT_MODULE, "frame", 1, Operation::Frame, true, false},
+            {IMPORT_MODULE, "parameter", 2, Operation::Parameter, true, true},
+            {IMPORT_MODULE, "set_parameter", 2, Operation::SetParameter, true, true},
+            {IMPORT_MODULE, "set_parameters", 3, Operation::SetParameter, true, true},
+            {IMPORT_MODULE, "output_info", 2, Operation::OutputInfo, true, true},
+            {IMPORT_MODULE, "upload", 3, Operation::Upload, true, false},
+            {IMPORT_MODULE, "upload_indices", 3, Operation::UploadIndices, true, false},
+            {WINDOW_IMPORT_MODULE, "observation", 1, Operation::WindowObservation, false, true},
+            {WINDOW_IMPORT_MODULE, "step_result", 1, Operation::WindowStepResult, false, true},
+            {WINDOW_IMPORT_MODULE, "pose_result", 1, Operation::WindowPoseResult, false, true},
+            {WINDOW_IMPORT_MODULE, "stage_output", 3, Operation::WindowStageOutput, false, true},
+            {WINDOW_IMPORT_MODULE,
                 "last_promoted_tick",
                 1,
                 Operation::WindowLastPromotedTick,
                 false,
                 true},
-            {WindowImportModule, "edge_sides", 0, Operation::WindowEdgeSides, false, false},
-            {WindowImportModule, "output_layout", 1, Operation::WindowOutputLayout, false, true},
-            {WorkerImportModule, "job", 1, Operation::WorkerJob, false, false},
-            {WorkerImportModule, "result", 1, Operation::WorkerResult, false, false},
-            {WorkerV3ImportModule, "publication", 1, Operation::WorkerPublication, false, false},
-            {WorkerV3ImportModule, "scene_serial", 1, Operation::WorkerSceneSerial, false, false},
-            {WorkerV3ImportModule, "stage_handoff", 2, Operation::WorkerStageHandoff, false, false},
-            {WorkerV3ImportModule, "read_handoff", 2, Operation::WorkerReadHandoff, false, false},
-            {WorkerV3ImportModule, "obstacles", 1, Operation::WorkerObstacles, false, false},
-            {ContinuationImportModule,
+            {WINDOW_IMPORT_MODULE, "edge_sides", 0, Operation::WindowEdgeSides, false, false},
+            {WINDOW_IMPORT_MODULE, "output_layout", 1, Operation::WindowOutputLayout, false, true},
+            {WORKER_IMPORT_MODULE, "job", 1, Operation::WorkerJob, false, false},
+            {WORKER_IMPORT_MODULE, "result", 1, Operation::WorkerResult, false, false},
+            {WORKER_V3_IMPORT_MODULE, "publication", 1, Operation::WorkerPublication, false, false},
+            {WORKER_V3_IMPORT_MODULE,
+                "scene_serial",
+                1,
+                Operation::WorkerSceneSerial,
+                false,
+                false},
+            {WORKER_V3_IMPORT_MODULE,
+                "stage_handoff",
+                2,
+                Operation::WorkerStageHandoff,
+                false,
+                false},
+            {WORKER_V3_IMPORT_MODULE,
+                "read_handoff",
+                2,
+                Operation::WorkerReadHandoff,
+                false,
+                false},
+            {WORKER_V3_IMPORT_MODULE, "obstacles", 1, Operation::WorkerObstacles, false, false},
+            {CONTINUATION_IMPORT_MODULE,
                 "stage_records",
                 3,
                 Operation::ContinuationStageRecords,
                 false,
                 false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE,
                 "record_count",
                 0,
                 Operation::ContinuationRecordCount,
                 false,
                 false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE,
                 "read_records",
                 3,
                 Operation::ContinuationReadRecords,
                 false,
                 false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE,
                 "frame_result",
                 1,
                 Operation::ContinuationFrameResult,
                 false,
                 false},
-            {ContinuationImportModule, "screen", 1, Operation::ContinuationScreen, false, false},
-            {ContinuationImportModule, "output", 1, Operation::ContinuationOutput, false, false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE, "screen", 1, Operation::ContinuationScreen, false, false},
+            {CONTINUATION_IMPORT_MODULE, "output", 1, Operation::ContinuationOutput, false, false},
+            {CONTINUATION_IMPORT_MODULE,
                 "can_stage",
                 1,
                 Operation::ContinuationCanStage,
                 false,
                 false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE,
                 "record_info",
                 3,
                 Operation::ContinuationRecordInfo,
                 false,
                 false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE,
                 "observe_geometry",
                 1,
                 Operation::ContinuationObserveGeometry,
                 false,
                 false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE,
                 "notice_count",
                 0,
                 Operation::ContinuationNoticeCount,
                 false,
                 false},
-            {ContinuationImportModule,
+            {CONTINUATION_IMPORT_MODULE,
                 "read_notices",
                 3,
                 Operation::ContinuationReadNotices,
                 false,
                 false},
-            {ContinuationV2ImportModule,
+            {CONTINUATION_V2_IMPORT_MODULE,
                 "stage_records",
                 3,
                 Operation::ContinuationStageRecordsV2,
                 false,
                 false},
-            {ContinuationV2ImportModule,
+            {CONTINUATION_V2_IMPORT_MODULE,
                 "publication_result",
                 2,
                 Operation::ContinuationPublicationResult,
                 false,
                 false},
-            {ContinuationV3ImportModule,
+            {CONTINUATION_V3_IMPORT_MODULE,
                 "source_token",
                 2,
                 Operation::ContinuationSourceToken,
                 false,
                 false},
-            {ContinuationV3ImportModule,
+            {CONTINUATION_V3_IMPORT_MODULE,
                 "stage_records",
                 3,
                 Operation::ContinuationStageRecordsV3,
                 false,
                 false},
-            {ContinuationV4ImportModule,
+            {CONTINUATION_V4_IMPORT_MODULE,
                 "stage_records",
                 3,
                 Operation::ContinuationStageRecordsV4,
                 false,
                 false},
-            {ContinuationV4ImportModule,
+            {CONTINUATION_V4_IMPORT_MODULE,
                 "publication_result",
                 2,
                 Operation::ContinuationPublicationResultV4,
                 false,
                 false},
-            {ContinuationV4ImportModule,
+            {CONTINUATION_V4_IMPORT_MODULE,
                 "acknowledge",
                 2,
                 Operation::ContinuationAcknowledgeV4,
                 false,
                 false},
-            {MathImportModule, "sin", 1, {}, false, false, MathOperation::Sin},
-            {MathImportModule, "cos", 1, {}, false, false, MathOperation::Cos},
-            {MathImportModule, "exp", 1, {}, false, false, MathOperation::Exp},
-            {MathImportModule, "expm1", 1, {}, false, false, MathOperation::Expm1},
-            {MathImportModule, "atan2", 2, {}, false, false, MathOperation::Atan2},
-            {MathImportModule, "hypot", 2, {}, false, false, MathOperation::Hypot},
-            {MathImportModule, "hypot3", 3, {}, false, false, MathOperation::Hypot3},
-            {MathImportModule, "pow", 2, {}, false, false, MathOperation::Pow},
-            {MathImportModule, "batch", 4, {}, false, false, MathOperation::Batch},
+            {MATH_IMPORT_MODULE, "sin", 1, {}, false, false, MathOperation::Sin},
+            {MATH_IMPORT_MODULE, "cos", 1, {}, false, false, MathOperation::Cos},
+            {MATH_IMPORT_MODULE, "exp", 1, {}, false, false, MathOperation::Exp},
+            {MATH_IMPORT_MODULE, "expm1", 1, {}, false, false, MathOperation::Expm1},
+            {MATH_IMPORT_MODULE, "atan2", 2, {}, false, false, MathOperation::Atan2},
+            {MATH_IMPORT_MODULE, "hypot", 2, {}, false, false, MathOperation::Hypot},
+            {MATH_IMPORT_MODULE, "hypot3", 3, {}, false, false, MathOperation::Hypot3},
+            {MATH_IMPORT_MODULE, "pow", 2, {}, false, false, MathOperation::Pow},
+            {MATH_IMPORT_MODULE, "batch", 4, {}, false, false, MathOperation::Batch},
         }};
 
         bool worker_v3_profile(ImportProfile profile) noexcept {
@@ -452,21 +467,21 @@ namespace hyprimate::wasm {
         }
 
         constexpr bool continuation_import(const ImportSpec &spec) noexcept {
-            return spec.module == ContinuationImportModule ||
-                   spec.module == ContinuationV2ImportModule ||
-                   spec.module == ContinuationV3ImportModule ||
-                   spec.module == ContinuationV4ImportModule;
+            return spec.module == CONTINUATION_IMPORT_MODULE ||
+                   spec.module == CONTINUATION_V2_IMPORT_MODULE ||
+                   spec.module == CONTINUATION_V3_IMPORT_MODULE ||
+                   spec.module == CONTINUATION_V4_IMPORT_MODULE;
         }
 
         constexpr bool consumer_import(const ImportSpec &spec) noexcept {
             return continuation_import(spec) || spec.math != MathOperation::None ||
-                   (spec.module == ImportModule && spec.legacy &&
+                   (spec.module == IMPORT_MODULE && spec.legacy &&
                        spec.operation != Operation::Frame);
         }
 
         bool allowed(
             const ImportSpec &spec, ImportProfile profile, bool continuations = false) noexcept {
-            if (spec.module == ContinuationV3ImportModule)
+            if (spec.module == CONTINUATION_V3_IMPORT_MODULE)
                 return continuations && worker_v3_profile(profile);
             if (continuation_import(spec)) return continuations;
             // Consumer CPU passes use the bounded ordinary upload/parameter API;
@@ -478,7 +493,7 @@ namespace hyprimate::wasm {
 #endif
                 return lifecycle_profile(profile) || worker_profile(profile);
             }
-            if (spec.module == WorkerV3ImportModule) {
+            if (spec.module == WORKER_V3_IMPORT_MODULE) {
                 if (spec.operation == Operation::WorkerObstacles)
                     return profile == ImportProfile::WindowWorkerV3Obstacles;
                 if (worker_v3_profile(profile)) return true;
@@ -517,12 +532,12 @@ namespace hyprimate::wasm {
 
             for (std::size_t i = 0; i < imports.size; ++i) {
                 const auto *import = imports.data[i];
-                const auto module_name = wasm_name(*wasm_importtype_module(import));
-                const auto import_name = wasm_name(*wasm_importtype_name(import));
+                const auto moduleName = wasm_name(*wasm_importtype_module(import));
+                const auto importName = wasm_name(*wasm_importtype_name(import));
                 const auto *type = wasm_importtype_type(import);
                 const ImportSpec *spec{};
-                for (const auto &candidate : ImportSpecs)
-                    if (candidate.module == module_name && candidate.name == import_name &&
+                for (const auto &candidate : IMPORT_SPECS)
+                    if (candidate.module == moduleName && candidate.name == importName &&
                         allowed(candidate, profile, continuations)) {
                         spec = &candidate;
                         break;
@@ -549,7 +564,7 @@ namespace hyprimate::wasm {
                     const auto minimum = wasmtime_memorytype_minimum(memory_type);
                     if (name != "memory" || wasmtime_memorytype_is64(memory_type) ||
                         wasmtime_memorytype_isshared(memory_type) ||
-                        minimum > MemoryBytes / PageBytes) {
+                        minimum > MEMORY_BYTES / PAGE_BYTES) {
                         wasm_importtype_vec_delete(&imports);
                         wasm_exporttype_vec_delete(&exports);
                         return std::unexpected(
@@ -617,7 +632,7 @@ namespace hyprimate::wasm {
             struct StagedRange {
                 std::uint32_t offset{}, size{};
             };
-            std::array<StagedRange, HostCallsPerTick> staged{};
+            std::array<StagedRange, HOST_CALLS_PER_TICK> staged{};
             std::size_t staged_count{};
             bool readable{};
             std::uint64_t *host_ns{};
@@ -636,14 +651,14 @@ namespace hyprimate::wasm {
             bool read_publication{}, wrote_handoff{}, read_handoff{};
             HyprimateWindowPoseResultV1 pose{};
             HyprimateWindowWorkerResultV1 result{};
-            std::array<InstanceState::StagedRange, WorkerMaxOutputs> ranges{};
-            std::array<WorkerPacket::Continuation, WorkerMaxContinuations> continuations{};
+            std::array<InstanceState::StagedRange, WORKER_MAX_OUTPUTS> ranges{};
+            std::array<WorkerPacket::Continuation, WORKER_MAX_CONTINUATIONS> continuations{};
             std::uint32_t outputs{};
             bool read_job{}, wrote_result{}, wrote_pose{};
         };
         struct WorkerInvocation {
             WorkerCall call;
-            std::array<std::uint16_t, WorkerMaxContinuations> continuation_strides{};
+            std::array<std::uint16_t, WORKER_MAX_CONTINUATIONS> continuation_strides{};
             ContinuationInvocation continuation{};
             WorkerPacket *packet{};
             std::span<std::byte> storage;
@@ -752,14 +767,15 @@ namespace hyprimate::wasm {
             if (!args || (!batch && !results) || nargs != binding.spec->arity ||
                 nresults != (batch ? 0U : 1U))
                 return callback_trap("Invalid math callback arguments");
-            std::size_t limit = lifecycle_profile(state.import_profile) ? LifecycleMathCallsPerTick
-                                                                        : WorkerMathCallsPerQuantum;
+            std::size_t limit = lifecycle_profile(state.import_profile)
+                                    ? LIFECYCLE_MATH_CALLS_PER_TICK
+                                    : WORKER_MATH_CALLS_PER_QUANTUM;
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
             if (state.import_profile == ImportProfile::PaperOpenFiberProbe)
                 limit = PaperProbeMathCallsPerInvocation;
 #endif
 #ifdef WASMTIME_FEATURE_ASYNC
-            if (worker_profile(state.import_profile)) limit *= MaxWorkerQuanta;
+            if (worker_profile(state.import_profile)) limit *= MAX_WORKER_QUANTA;
 #endif
             if (state.math_host_calls >= limit) return callback_trap("Math call budget exceeded");
             ++state.math_host_calls;
@@ -774,14 +790,14 @@ namespace hyprimate::wasm {
                 if (op < 1 || op > 8 || count > 512)
                     return callback_trap("Invalid math batch operation or count");
                 const std::size_t arity = op <= 4 ? 1 : op == 7 ? 3 : 2;
-                const std::size_t input_bytes = std::size_t{count} * arity * sizeof(double);
-                const std::size_t output_bytes = std::size_t{count} * sizeof(double);
+                const std::size_t inputBytes = std::size_t{count} * arity * sizeof(double);
+                const std::size_t outputBytes = std::size_t{count} * sizeof(double);
                 const auto size = wasmtime_memory_data_size(state.context, &state.memory);
-                if (input > size || input_bytes > size - input || output > size ||
-                    output_bytes > size - output)
+                if (input > size || inputBytes > size - input || output > size ||
+                    outputBytes > size - output)
                     return callback_trap("Math batch memory range out of bounds");
-                if (count && std::size_t{input} < std::size_t{output} + output_bytes &&
-                    std::size_t{output} < std::size_t{input} + input_bytes)
+                if (count && std::size_t{input} < std::size_t{output} + outputBytes &&
+                    std::size_t{output} < std::size_t{input} + inputBytes)
                     return callback_trap("Math batch ranges overlap");
                 if (count > limit - state.math_calls)
                     return callback_trap("Math call budget exceeded");
@@ -837,7 +853,7 @@ namespace hyprimate::wasm {
                 return callback_trap("Invalid host callback state");
             const auto operation = binding->spec->operation;
             if (operation == Operation::ContinuationCanStage) {
-                if (nargs != 1 || !state->window_host || state->calls >= HostCallsPerTick)
+                if (nargs != 1 || !state->window_host || state->calls >= HOST_CALLS_PER_TICK)
                     return callback_trap("Invalid continuation availability query");
                 ++state->calls;
                 std::int32_t result = 0;
@@ -875,23 +891,23 @@ namespace hyprimate::wasm {
                                   state->continuation->phase != ContinuationPhase::ProducerProject)
                             : state->continuation->phase != ContinuationPhase::ConsumerUpdate)))
                 return callback_trap("Continuation import unavailable in this phase");
-            const bool count_records = operation == Operation::ContinuationRecordCount ||
-                                       operation == Operation::ContinuationNoticeCount;
-            const bool continuation_range = operation == Operation::ContinuationStageRecords ||
-                                            operation == Operation::ContinuationStageRecordsV2 ||
-                                            operation == Operation::ContinuationStageRecordsV3 ||
-                                            operation == Operation::ContinuationStageRecordsV4 ||
-                                            operation == Operation::ContinuationReadRecords ||
-                                            operation == Operation::ContinuationRecordInfo ||
-                                            operation == Operation::ContinuationReadNotices;
-            const bool edge_sides = operation == Operation::WindowEdgeSides;
+            const bool countRecords = operation == Operation::ContinuationRecordCount ||
+                                      operation == Operation::ContinuationNoticeCount;
+            const bool continuationRange = operation == Operation::ContinuationStageRecords ||
+                                           operation == Operation::ContinuationStageRecordsV2 ||
+                                           operation == Operation::ContinuationStageRecordsV3 ||
+                                           operation == Operation::ContinuationStageRecordsV4 ||
+                                           operation == Operation::ContinuationReadRecords ||
+                                           operation == Operation::ContinuationRecordInfo ||
+                                           operation == Operation::ContinuationReadNotices;
+            const bool edgeSides = operation == Operation::WindowEdgeSides;
             const bool handoff = operation == Operation::WorkerStageHandoff ||
                                  operation == Operation::WorkerReadHandoff;
             const bool upload = operation == Operation::Upload ||
                                 operation == Operation::UploadIndices ||
                                 operation == Operation::WindowStageOutput;
-            const bool parameter_batch =
-                binding->spec->name == "set_parameters" && binding->spec->module == ImportModule;
+            const bool parameterBatch =
+                binding->spec->name == "set_parameters" && binding->spec->module == IMPORT_MODULE;
             const bool record =
                 operation == Operation::Frame || operation == Operation::WindowObservation ||
                 operation == Operation::WindowStepResult ||
@@ -905,16 +921,17 @@ namespace hyprimate::wasm {
                 operation == Operation::ContinuationScreen ||
                 operation == Operation::ContinuationOutput ||
                 operation == Operation::ContinuationObserveGeometry;
-            const std::size_t required_args = edge_sides || count_records                       ? 0
-                                              : record                                          ? 1
-                                              : upload || continuation_range || parameter_batch ? 3
-                                                                                                : 2;
-            if (nargs != required_args ||
-                ((edge_sides || count_records || continuation) && !state->window_host))
+            const std::size_t requiredArgs = edgeSides || countRecords                       ? 0
+                                             : record                                        ? 1
+                                             : upload || continuationRange || parameterBatch ? 3
+                                                                                             : 2;
+            if (nargs != requiredArgs ||
+                ((edgeSides || countRecords || continuation) && !state->window_host))
                 return callback_trap("Invalid host callback arguments");
-            if (state->calls >= HostCallsPerTick) return callback_trap("Host call budget exceeded");
+            if (state->calls >= HOST_CALLS_PER_TICK)
+                return callback_trap("Host call budget exceeded");
             ++state->calls;
-            if (edge_sides || count_records) {
+            if (edgeSides || countRecords) {
                 try {
                     const auto result =
                         state->window_host(state->host_context, operation, 0, 0, {});
@@ -929,19 +946,19 @@ namespace hyprimate::wasm {
 
             auto *context = wasmtime_caller_context(caller);
             auto *base = wasmtime_memory_data(context, &state->memory);
-            const auto memory_size = wasmtime_memory_data_size(context, &state->memory);
+            const auto memorySize = wasmtime_memory_data_size(context, &state->memory);
 
             const auto ptr = static_cast<std::uint32_t>(args[record || handoff ? 0 : 1].of.i32);
             std::uint32_t slot{};
             std::uint32_t length{};
             if (record) {
                 length = static_cast<std::uint32_t>(
-                    operation == Operation::Frame               ? FrameBytes
-                    : operation == Operation::WindowObservation ? WindowObservationBytes
+                    operation == Operation::Frame               ? FRAME_BYTES
+                    : operation == Operation::WindowObservation ? WINDOW_OBSERVATION_BYTES
                     : operation == Operation::WindowOutputLayout
                         ? sizeof(HyprimateWindowOutputLayoutV1)
-                    : operation == Operation::WindowStepResult ? WindowStepResultBytes
-                    : operation == Operation::WindowPoseResult ? WindowPoseResultBytes
+                    : operation == Operation::WindowStepResult ? WINDOW_STEP_RESULT_BYTES
+                    : operation == Operation::WindowPoseResult ? WINDOW_POSE_RESULT_BYTES
                     : operation == Operation::WorkerJob        ? sizeof(HyprimateWindowWorkerJobV1)
                     : operation == Operation::WorkerResult ? sizeof(HyprimateWindowWorkerResultV1)
                     : operation == Operation::WorkerPublication ? state->worker_publication_bytes
@@ -956,10 +973,10 @@ namespace hyprimate::wasm {
                         ? sizeof(HyprimateContinuationObserveGeometryV1)
                     : operation == Operation::WorkerObstacles
                         ? sizeof(HyprimateWindowWorkerObstaclesV3)
-                        : WindowLastPromotedTickBytes);
+                        : WINDOW_LAST_PROMOTED_TICK_BYTES);
             } else if (handoff) {
                 length = static_cast<std::uint32_t>(args[1].of.i32);
-            } else if (continuation_range) {
+            } else if (continuationRange) {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
                 const auto count = static_cast<std::uint32_t>(args[2].of.i32);
                 const auto &strides = state->continuation->strides;
@@ -989,16 +1006,16 @@ namespace hyprimate::wasm {
                                              : 0));
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
-                if (parameter_batch) {
+                if (parameterBatch) {
                     const auto count = static_cast<std::uint32_t>(args[2].of.i32);
-                    if (std::uint64_t{count} * ParameterBytes > UINT32_MAX ||
+                    if (std::uint64_t{count} * PARAMETER_BYTES > UINT32_MAX ||
                         (count && count - 1 > UINT32_MAX - slot))
                         return callback_trap("Invalid parameter batch range");
-                    length = static_cast<std::uint32_t>(count * ParameterBytes);
+                    length = static_cast<std::uint32_t>(count * PARAMETER_BYTES);
                 } else
                     length = upload ? static_cast<std::uint32_t>(args[2].of.i32)
                                     : static_cast<std::uint32_t>(
-                                          operation == Operation::OutputInfo ? OutputInfoBytes
+                                          operation == Operation::OutputInfo ? OUTPUT_INFO_BYTES
                                           : operation == Operation::ContinuationPublicationResult
                                               ? sizeof(HyprimateContinuationPublicationV2)
                                           : operation == Operation::ContinuationPublicationResultV4
@@ -1009,11 +1026,11 @@ namespace hyprimate::wasm {
                                               ? sizeof(std::uint64_t)
                                           : operation == Operation::ContinuationRecordInfo
                                               ? sizeof(HyprimateContinuationRecordInfoV1)
-                                              : ParameterBytes);
+                                              : PARAMETER_BYTES);
             }
             if (operation == Operation::ContinuationFrameResult) {
-                if ((ptr & 7U) || ptr > memory_size ||
-                    sizeof(HyprimateContinuationFrameResultV1) > memory_size - ptr || !base)
+                if ((ptr & 7U) || ptr > memorySize ||
+                    sizeof(HyprimateContinuationFrameResultV1) > memorySize - ptr || !base)
                     return callback_trap("Invalid continuation frame result");
                 HyprimateContinuationFrameResultV1 header{};
                 std::memcpy(&header, base + ptr, sizeof header);
@@ -1021,29 +1038,29 @@ namespace hyprimate::wasm {
                     return callback_trap("Continuation draw count exceeds declared limit");
                 length = sizeof header + header.draw_count * sizeof(HyprimateContinuationDrawV1);
             }
-            const bool window_record = (record && operation != Operation::Frame &&
-                                           operation != Operation::ContinuationFrameResult) ||
-                                       operation == Operation::ContinuationRecordInfo ||
-                                       operation == Operation::ContinuationReadNotices ||
-                                       operation == Operation::ContinuationPublicationResult ||
-                                       operation == Operation::ContinuationSourceToken ||
-                                       operation == Operation::ContinuationStageRecordsV2 ||
-                                       operation == Operation::ContinuationStageRecordsV3 ||
-                                       operation == Operation::ContinuationStageRecordsV4 ||
-                                       operation == Operation::ContinuationPublicationResultV4 ||
-                                       operation == Operation::ContinuationAcknowledgeV4;
-            if ((ptr & (window_record ? 7U : 3U)) != 0 ||
+            const bool windowRecord = (record && operation != Operation::Frame &&
+                                          operation != Operation::ContinuationFrameResult) ||
+                                      operation == Operation::ContinuationRecordInfo ||
+                                      operation == Operation::ContinuationReadNotices ||
+                                      operation == Operation::ContinuationPublicationResult ||
+                                      operation == Operation::ContinuationSourceToken ||
+                                      operation == Operation::ContinuationStageRecordsV2 ||
+                                      operation == Operation::ContinuationStageRecordsV3 ||
+                                      operation == Operation::ContinuationStageRecordsV4 ||
+                                      operation == Operation::ContinuationPublicationResultV4 ||
+                                      operation == Operation::ContinuationAcknowledgeV4;
+            if ((ptr & (windowRecord ? 7U : 3U)) != 0 ||
                 ((operation == Operation::Upload || (operation == Operation::WindowStageOutput &&
                                                         !worker_profile(state->import_profile))) &&
                     (length & 3U) != 0) ||
                 (operation == Operation::WindowStageOutput && length == 0 && ptr != 0) ||
                 (operation == Operation::UploadIndices && (length & 1U) != 0) ||
-                static_cast<std::size_t>(ptr) > memory_size ||
-                static_cast<std::size_t>(length) > memory_size - ptr ||
+                static_cast<std::size_t>(ptr) > memorySize ||
+                static_cast<std::size_t>(length) > memorySize - ptr ||
                 (length != 0 && base == nullptr))
                 return callback_trap("Host callback memory range is invalid");
-            if (state->transferred > TransferBytesPerTick ||
-                length > TransferBytesPerTick - state->transferred)
+            if (state->transferred > TRANSFER_BYTES_PER_TICK ||
+                length > TRANSFER_BYTES_PER_TICK - state->transferred)
                 return callback_trap("Host transfer budget exceeded");
             state->transferred += length;
 
@@ -1051,14 +1068,14 @@ namespace hyprimate::wasm {
                 auto *data = length == 0 ? base : base + ptr;
                 auto span = std::span<std::byte>(reinterpret_cast<std::byte *>(data), length);
                 std::int32_t result = 0;
-                if (parameter_batch) {
-                    for (std::size_t i = 0; i < length / ParameterBytes; ++i) {
-                        auto value = span.subspan(i * ParameterBytes, ParameterBytes);
+                if (parameterBatch) {
+                    for (std::size_t i = 0; i < length / PARAMETER_BYTES; ++i) {
+                        auto value = span.subspan(i * PARAMETER_BYTES, PARAMETER_BYTES);
                         result = state->window_host
                                      ? state->window_host(state->host_context,
                                            operation,
                                            slot + static_cast<std::uint32_t>(i),
-                                           ptr + static_cast<std::uint32_t>(i * ParameterBytes),
+                                           ptr + static_cast<std::uint32_t>(i * PARAMETER_BYTES),
                                            value)
                                      : state->host(state->host_context,
                                            operation,
@@ -1133,7 +1150,7 @@ namespace hyprimate::wasm {
     struct Instance::Impl {
         InstanceState state;
         StoreReservation reservation;
-        std::array<CallbackBinding, ImportSpecs.size()> bindings{};
+        std::array<CallbackBinding, IMPORT_SPECS.size()> bindings{};
 #ifdef WASMTIME_FEATURE_ASYNC
         wasmtime_call_future_t *future{};
         wasmtime_val_t fiber_result{};
@@ -1147,7 +1164,7 @@ namespace hyprimate::wasm {
         bool initialized{};
         Impl() {
             for (std::size_t i = 0; i < bindings.size(); ++i)
-                bindings[i] = {&state, &ImportSpecs[i]};
+                bindings[i] = {&state, &IMPORT_SPECS[i]};
         }
         ~Impl() {
 #ifdef WASMTIME_FEATURE_ASYNC
@@ -1188,7 +1205,7 @@ namespace hyprimate::wasm {
         StoreReservation result;
         auto &count = reservations().instances;
         auto current = count.load(std::memory_order_relaxed);
-        while (current < MaxInstances) {
+        while (current < MAX_INSTANCES) {
             if (count.compare_exchange_weak(
                     current, current + 1, std::memory_order_relaxed, std::memory_order_relaxed)) {
                 result.held_ = true;
@@ -1203,7 +1220,7 @@ namespace hyprimate::wasm {
         ImportProfile profile,
         bool continuations) {
         if (!impl_) return std::unexpected("Module state is unavailable");
-        if (bytes.empty() || bytes.size() > MaxModuleBytes)
+        if (bytes.empty() || bytes.size() > MAX_MODULE_BYTES)
             return std::unexpected("Module size must be between 1 byte and 512 KiB");
         if (exports.empty()) return std::unexpected("At least one entry-point export is required");
         if (profile != ImportProfile::Legacy && !lifecycle_profile(profile) &&
@@ -1228,8 +1245,8 @@ namespace hyprimate::wasm {
         )
             return std::unexpected("Worker profiles require Wasmtime async support");
 #endif
-        const auto scan_error = detail::scan_module(bytes);
-        if (!scan_error.empty()) return std::unexpected(std::string(scan_error));
+        const auto scanError = detail::scan_module(bytes);
+        if (!scanError.empty()) return std::unexpected(std::string(scanError));
         if (impl_->module) return std::unexpected("Module is already prepared");
         Reservation reservation(true);
         if (!reservation) return std::unexpected("Live module limit (16) reached");
@@ -1318,14 +1335,14 @@ namespace hyprimate::wasm {
                 wasmtime_store_new(runtime.value, nullptr, nullptr));
             if (!store) return std::unexpected("Wasmtime store allocation failed");
             wasmtime_store_limiter(
-                store.get(), static_cast<std::int64_t>(MemoryBytes), MaxTableElements, 1, 1, 1);
+                store.get(), static_cast<std::int64_t>(MEMORY_BYTES), MAX_TABLE_ELEMENTS, 1, 1, 1);
             auto *context = wasmtime_store_context(store.get());
             wasmtime_linker_t *linker_raw = wasmtime_linker_new(runtime.value);
             if (!linker_raw) return std::unexpected("Wasmtime linker allocation failed");
             std::unique_ptr<wasmtime_linker_t, LinkerDelete> linker(linker_raw);
 
-            for (std::size_t i = 0; i < ImportSpecs.size(); ++i) {
-                const auto &spec = ImportSpecs[i];
+            for (std::size_t i = 0; i < IMPORT_SPECS.size(); ++i) {
+                const auto &spec = IMPORT_SPECS[i];
                 if (!allowed(spec, module.impl_->profile, module.impl_->continuations)) continue;
                 wasm_functype_t *type =
                     make_host_type(spec.arity, spec.kind(), spec.math == MathOperation::Batch);
@@ -1573,7 +1590,7 @@ namespace hyprimate::wasm {
             return std::unexpected("Paper probe ticks are managed by its fiber budget");
 #endif
         if (impl_->state.busy) return std::unexpected("Instance Store is already in use");
-        if (!fuel || fuel > MaxWorkerFuelPerQuantum)
+        if (!fuel || fuel > MAX_WORKER_FUEL_PER_QUANTUM)
             return std::unexpected("Invalid lifecycle fuel quantum");
         impl_->state.readable = false;
         impl_->state.staged_count = 0;
@@ -1605,24 +1622,24 @@ namespace hyprimate::wasm {
                 return std::unexpected("Host callback must not be null");
             if (export_index >= state.functions.size())
                 return std::unexpected("Export index is out of range");
-            const bool window_profile =
+            const bool windowProfile =
                 lifecycle_profile(state.import_profile) || state.consumer_store;
             if (worker_profile(state.import_profile) && !state.consumer_store
                     ? (!worker || !window_host || host)
-                    : (worker || ((window_host != nullptr) != window_profile)))
+                    : (worker || ((window_host != nullptr) != windowProfile)))
                 return std::unexpected("Host callback does not match the module import profile");
             state.readable = false;
             state.staged_count = 0;
             state.busy = true;
-            const auto calls_before = profile ? state.calls : 0;
-            const auto math_calls_before = profile ? state.math_calls : 0;
-            const auto math_host_calls_before = profile ? state.math_host_calls : 0;
-            const auto transferred_before = profile ? state.transferred : 0;
+            const auto callsBefore = profile ? state.calls : 0;
+            const auto mathCallsBefore = profile ? state.math_calls : 0;
+            const auto mathHostCallsBefore = profile ? state.math_host_calls : 0;
+            const auto transferredBefore = profile ? state.transferred : 0;
             state.host = host;
             state.window_host = window_host;
             state.host_context = context;
             state.host_ns = profile ? &profile->host_ns : nullptr;
-            const hyprimate::ScopeExit clear_run_state{[&] noexcept {
+            const hyprimate::ScopeExit clearRunState{[&] noexcept {
                 state.host = nullptr;
                 state.window_host = nullptr;
                 state.host_context = nullptr;
@@ -1636,13 +1653,13 @@ namespace hyprimate::wasm {
                 state.context, &state.functions[export_index], nullptr, 0, &result, 1, &trap);
             if (profile) {
                 profile->entry_calls += 1;
-                profile->host_calls += static_cast<std::uint64_t>(state.calls - calls_before);
+                profile->host_calls += static_cast<std::uint64_t>(state.calls - callsBefore);
                 profile->math_calls +=
-                    static_cast<std::uint64_t>(state.math_calls - math_calls_before);
+                    static_cast<std::uint64_t>(state.math_calls - mathCallsBefore);
                 profile->math_host_calls +=
-                    static_cast<std::uint64_t>(state.math_host_calls - math_host_calls_before);
+                    static_cast<std::uint64_t>(state.math_host_calls - mathHostCallsBefore);
                 profile->transfer_bytes +=
-                    static_cast<std::uint64_t>(state.transferred - transferred_before);
+                    static_cast<std::uint64_t>(state.transferred - transferredBefore);
                 profile->inclusive_ns += elapsed_ns(start, SteadyClock::now());
             }
             if (error) return std::unexpected(error_message(error));
@@ -1714,7 +1731,7 @@ namespace hyprimate::wasm {
             const HyprimateWindowObservationV1 &v, bool resize, bool v3) noexcept {
             const bool open = !resize && v.event == HYPRIMATE_OPEN;
             const bool close = v3 && v.event == HYPRIMATE_CLOSE;
-            const bool resize_job = resize || (v3 && v.event == HYPRIMATE_RESIZE);
+            const bool resizeJob = resize || (v3 && v.event == HYPRIMATE_RESIZE);
             if (close && !(v.flags & HYPRIMATE_WINDOW_DYING)) return false;
             if (!v.tick ||
                 (!close && !open && v.event != (resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE) &&
@@ -1729,7 +1746,7 @@ namespace hyprimate::wasm {
                 !std::isfinite(v.scale) || v.scale <= 0 ||
                 (v.flags & (HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
                                (close ? 0U : static_cast<unsigned>(HYPRIMATE_WINDOW_DYING)) |
-                               (resize_job || close
+                               (resizeJob || close
                                        ? 0U
                                        : static_cast<unsigned>(HYPRIMATE_WINDOW_RESIZE_HELD)))) ||
                 !worker_box(v.body, true) || !worker_box(v.capture, true) ||
@@ -1764,18 +1781,18 @@ namespace hyprimate::wasm {
                             !std::ranges::equal(v.body, v.goal_body) ||
                             !std::ranges::equal(v.capture, v.rest_capture)))
                 return false;
-            if (resize_job && ((v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
-                                   v.previous_event != HYPRIMATE_RESIZE &&
-                                   !(v3 && v.previous_event == HYPRIMATE_MOVE)) ||
-                                  (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
-                                                 HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
-                                  (v.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
-                                  (resize && v.scale != 1) ||
-                                  ((v.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
-                                      (!worker_box(v.motion_from_body, true) ||
-                                          !worker_box(v.motion_from_capture, true) ||
-                                          !worker_box(v.motion_body, true) ||
-                                          !worker_box(v.motion_capture, true)))))
+            if (resizeJob && ((v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
+                                  v.previous_event != HYPRIMATE_RESIZE &&
+                                  !(v3 && v.previous_event == HYPRIMATE_MOVE)) ||
+                                 (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
+                                                HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
+                                 (v.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
+                                 (resize && v.scale != 1) ||
+                                 ((v.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
+                                     (!worker_box(v.motion_from_body, true) ||
+                                         !worker_box(v.motion_from_capture, true) ||
+                                         !worker_box(v.motion_body, true) ||
+                                         !worker_box(v.motion_capture, true)))))
                 return false;
             return (v.motion_flags & HYPRIMATE_WINDOW_PRESENTED_GEOMETRY) ||
                    (worker_zero_box(v.presented_body) &&
@@ -2066,10 +2083,10 @@ namespace hyprimate::wasm {
         };
         const bool v3 = worker_v3_profile(state.import_profile);
         if (!resuming) {
-            if (fuel_per_quantum == 0 || fuel_per_quantum > MaxWorkerFuelPerQuantum)
+            if (fuel_per_quantum == 0 || fuel_per_quantum > MAX_WORKER_FUEL_PER_QUANTUM)
                 return fault("Invalid worker fuel quantum");
             const bool resize = state.import_profile == ImportProfile::WindowWorkerResizeV2;
-            const bool resize_job = resize || (v3 && job.observation.event == HYPRIMATE_RESIZE);
+            const bool resizeJob = resize || (v3 && job.observation.event == HYPRIMATE_RESIZE);
             const bool transition = v3 && exchange && exchange->open_to_close &&
                                     state.worker_started &&
                                     state.worker_identity.event == HYPRIMATE_OPEN &&
@@ -2077,7 +2094,7 @@ namespace hyprimate::wasm {
                                     (exchange->presentation_checkpoints ? exchange->rollback_serial
                                                                         : exchange->scene_serial) &&
                                     job.advance_s == 0;
-            if ((v3 && (!exchange || exchange->handoff_bytes > WorkerMaxHandoffBytes ||
+            if ((v3 && (!exchange || exchange->handoff_bytes > WORKER_MAX_HANDOFF_BYTES ||
                            (exchange->open_to_close && !transition) ||
                            (!exchange->handoff.empty() &&
                                exchange->handoff.size() != exchange->handoff_bytes))) ||
@@ -2116,7 +2133,7 @@ namespace hyprimate::wasm {
             if (transition) state.worker_identity = job.observation;
             if (transition) state.worker_complete = false;
             if (!state.worker_started) state.worker_identity.event = job.observation.event;
-            if (resize_job || job.observation.event == HYPRIMATE_OPEN) {
+            if (resizeJob || job.observation.event == HYPRIMATE_OPEN) {
                 const auto &o = job.observation;
                 if (!state.worker_started) {
                     constexpr auto translated =
@@ -2136,17 +2153,17 @@ namespace hyprimate::wasm {
                         !std::equal(std::begin(o.work_area),
                             std::end(o.work_area),
                             std::begin(id.work_area)) ||
-                        (!resize_job && (!std::ranges::equal(o.goal_body, id.goal_body) ||
-                                            !std::ranges::equal(o.capture, id.capture))) ||
+                        (!resizeJob && (!std::ranges::equal(o.goal_body, id.goal_body) ||
+                                           !std::ranges::equal(o.capture, id.capture))) ||
                         parameters.size() != state.worker_parameter_count ||
                         (!parameters.empty() && std::memcmp(parameters.data(),
                                                     state.worker_parameters.data(),
                                                     parameters.size_bytes()) != 0))
-                        return fault(resize_job ? "Incompatible resize worker identity"
-                                                : "Incompatible open worker identity");
+                        return fault(resizeJob ? "Incompatible resize worker identity"
+                                               : "Incompatible open worker identity");
                 }
             }
-            if (fuel_per_quantum > std::numeric_limits<std::uint64_t>::max() / MaxWorkerQuanta)
+            if (fuel_per_quantum > std::numeric_limits<std::uint64_t>::max() / MAX_WORKER_QUANTA)
                 return fault("Worker fuel budget overflow");
             auto pending = std::make_unique<WorkerInvocation>();
             pending->call.job = job;
@@ -2155,12 +2172,12 @@ namespace hyprimate::wasm {
             pending->call.exchange = exchange;
             pending->packet = &packet;
             pending->storage = storage;
-            pending->fuel_limit = fuel_per_quantum * MaxWorkerQuanta;
+            pending->fuel_limit = fuel_per_quantum * MAX_WORKER_QUANTA;
             pending->profile = profile;
             pending->started = profile ? SteadyClock::now() : SteadyClock::time_point{};
             if (exchange && !exchange->continuation_specs.empty()) {
                 if (!v3 || !state.continuation_enabled ||
-                    exchange->continuation_specs.size() > WorkerMaxContinuations ||
+                    exchange->continuation_specs.size() > WORKER_MAX_CONTINUATIONS ||
                     exchange->continuation_specs.size() != exchange->continuation_buffers.size())
                     return fault("Invalid worker continuation admission");
                 for (std::size_t i = 0; i < exchange->continuation_specs.size(); ++i) {
@@ -2260,9 +2277,9 @@ namespace hyprimate::wasm {
 #endif
         auto &call = impl_->worker->call;
         const auto &active_job = call.job;
-        const auto active_exchange = call.exchange;
-        const auto active_specs = call.specs;
-        const auto active_storage = impl_->worker->storage;
+        const auto activeExchange = call.exchange;
+        const auto activeSpecs = call.specs;
+        const auto activeStorage = impl_->worker->storage;
         auto &active_packet = *impl_->worker->packet;
         if (impl_->worker->profile) {
             std::uint64_t remaining{};
@@ -2273,13 +2290,13 @@ namespace hyprimate::wasm {
         }
         state.tick_active = false;
         state.readable = false;
-        const hyprimate::ScopeExit clear_continuation{
+        const hyprimate::ScopeExit clearContinuation{
             [&] noexcept { state.continuation = nullptr; }};
-        const bool worker_v3 = worker_v3_profile(state.import_profile);
-        if (!call.read_job || !call.wrote_result || (worker_v3 && !call.read_publication))
+        const bool workerV3 = worker_v3_profile(state.import_profile);
+        if (!call.read_job || !call.wrote_result || (workerV3 && !call.read_publication))
             return fault("Missing worker job, publication or result");
-        if (worker_v3 && active_job.op == HYPRIMATE_WINDOW_WORKER_BEGIN &&
-            active_job.observation.event == HYPRIMATE_CLOSE && !active_exchange->handoff.empty() &&
+        if (workerV3 && active_job.op == HYPRIMATE_WINDOW_WORKER_BEGIN &&
+            active_job.observation.event == HYPRIMATE_CLOSE && !activeExchange->handoff.empty() &&
             !call.read_handoff)
             return fault("Close worker did not read its handoff");
         if (call.result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE) {
@@ -2292,29 +2309,29 @@ namespace hyprimate::wasm {
             impl_->worker.reset();
             return WorkerStatus::Complete;
         }
-        const auto expected = (std::uint32_t{1} << active_specs.size()) - 1;
+        const auto expected = (std::uint32_t{1} << activeSpecs.size()) - 1;
         if (!call.wrote_pose || call.outputs != expected) return fault("Incomplete worker pose");
-        if (worker_v3 && active_exchange->handoff_bytes &&
+        if (workerV3 && activeExchange->handoff_bytes &&
             (active_job.observation.event == HYPRIMATE_MOVE ||
                 active_job.observation.event == HYPRIMATE_RESIZE) &&
             !call.wrote_handoff)
             return fault("Missing worker handoff");
         WorkerPacket candidate{};
         candidate.pose = call.pose;
-        candidate.output_count = static_cast<std::uint32_t>(active_specs.size());
+        candidate.output_count = static_cast<std::uint32_t>(activeSpecs.size());
         candidate.continuations = call.continuations;
-        candidate.source_token = active_exchange ? active_exchange->source.token : 0;
-        const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
+        candidate.source_token = activeExchange ? activeExchange->source.token : 0;
+        const auto memorySize = wasmtime_memory_data_size(state.context, &state.memory);
         const auto *base = wasmtime_memory_data(state.context, &state.memory);
         std::size_t used{};
-        for (std::size_t slot = 0; slot < active_specs.size(); ++slot) {
+        for (std::size_t slot = 0; slot < activeSpecs.size(); ++slot) {
             const auto range = call.ranges[slot];
-            if (range.size > WorkerMaxPayloadBytes - used ||
-                range.size > active_storage.size() - used || range.offset > memory_size ||
-                range.size > memory_size - range.offset || (range.size && !base))
+            if (range.size > WORKER_MAX_PAYLOAD_BYTES - used ||
+                range.size > activeStorage.size() - used || range.offset > memorySize ||
+                range.size > memorySize - range.offset || (range.size && !base))
                 return fault("Worker output packet exceeds bounds");
             const auto *source = range.size ? base + range.offset : nullptr;
-            const auto &spec = active_specs[slot];
+            const auto &spec = activeSpecs[slot];
             std::uint32_t maximum = 0;
             const auto width = spec.format == WorkerOutputFormat::U16 ? 2U : 4U;
             for (std::size_t at = 0; at < range.size; at += width) {
@@ -2330,17 +2347,17 @@ namespace hyprimate::wasm {
                     if (value > maximum) maximum = value;
                 }
             }
-            if (range.size) std::memcpy(active_storage.data() + used, source, range.size);
+            if (range.size) std::memcpy(activeStorage.data() + used, source, range.size);
             used += range.size;
             candidate.outputs[slot] = {static_cast<std::uint32_t>(used), maximum};
         }
         if (call.wrote_handoff) {
             const auto range = call.handoff;
-            if (range.size > WorkerMaxPayloadBytes - used ||
-                range.size > active_storage.size() - used || range.offset > memory_size ||
-                range.size > memory_size - range.offset || !base)
+            if (range.size > WORKER_MAX_PAYLOAD_BYTES - used ||
+                range.size > activeStorage.size() - used || range.offset > memorySize ||
+                range.size > memorySize - range.offset || !base)
                 return fault("Worker handoff exceeds packet bounds");
-            std::memcpy(active_storage.data() + used, base + range.offset, range.size);
+            std::memcpy(activeStorage.data() + used, base + range.offset, range.size);
             used += range.size;
         }
         candidate.handoff_end = static_cast<std::uint32_t>(used);
@@ -2415,11 +2432,11 @@ namespace hyprimate::wasm {
         if (!window_read_profile || !state.readable)
             return std::unexpected("No successfully completed window execution is available");
         if (!read) return std::unexpected("Read callback must not be null");
-        const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
+        const auto memorySize = wasmtime_memory_data_size(state.context, &state.memory);
         auto *base = wasmtime_memory_data(state.context, &state.memory);
         if ((offset & 3U) != 0 || (size & 3U) != 0 || (size == 0 && offset != 0) ||
-            static_cast<std::size_t>(offset) > memory_size ||
-            static_cast<std::size_t>(size) > memory_size - offset || (size != 0 && !base))
+            static_cast<std::size_t>(offset) > memorySize ||
+            static_cast<std::size_t>(size) > memorySize - offset || (size != 0 && !base))
             return std::unexpected("Read range is invalid");
         bool staged = false;
         for (std::size_t i = 0; i < state.staged_count; ++i) {

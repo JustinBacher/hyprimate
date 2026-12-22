@@ -8,7 +8,7 @@
 
 namespace {
 hyprimate::BubbleFormation formation;
-std::array<std::array<float, 16>, hyprimate::kBubbleFormationCapacity> instances{};
+std::array<std::array<float, 16>, hyprimate::BUBBLE_FORMATION_CAPACITY> instances{};
 }
 
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {

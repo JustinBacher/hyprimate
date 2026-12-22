@@ -126,12 +126,12 @@ namespace hyprimate::shader {
         }
         const auto &package = program.package;
         std::uint64_t bytes = 0;
-        const auto add_bytes = [&](std::uint64_t amount) {
+        const auto addBytes = [&](std::uint64_t amount) {
             if (amount > MAX_INSTANCE_BYTES || bytes > MAX_INSTANCE_BYTES - amount) return false;
             bytes += amount;
             return true;
         };
-        if (!add_bytes(asset_budget_bytes) || !add_bytes(ancillary_bytes)) {
+        if (!addBytes(asset_budget_bytes) || !addBytes(ancillary_bytes)) {
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         for (std::size_t i = 0; i < package.textures.size(); ++i) {
@@ -154,7 +154,7 @@ namespace hyprimate::shader {
             textures[i].size = size;
             const auto amount =
                 std::uint64_t{size.width} * size.height * pixel_format(desc.format).bytes;
-            if (!add_bytes(amount * (desc.ping_pong ? 2U : 1U)))
+            if (!addBytes(amount * (desc.ping_pong ? 2U : 1U)))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         if (first_owner.textures) {
@@ -163,7 +163,7 @@ namespace hyprimate::shader {
             const auto height = static_cast<std::uint64_t>(package.parameters[indices[1]].maximum);
             first_owner.reserved_bytes =
                 std::min(width * height, MAX_PIXELS) * first_owner.pixel_bytes;
-            if (!add_bytes(first_owner.reserved_bytes))
+            if (!addBytes(first_owner.reserved_bytes))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         fields.resize(package.fields.size());
@@ -186,7 +186,7 @@ namespace hyprimate::shader {
             if (!layout) return fail(error, "field '" + desc.name + "': " + layout.error());
             const auto sides = desc.ping_pong ? 2U : 1U;
             if (layout->storage_bytes > MAX_INSTANCE_BYTES / sides ||
-                !add_bytes(static_cast<std::uint64_t>(layout->storage_bytes) * sides))
+                !addBytes(static_cast<std::uint64_t>(layout->storage_bytes) * sides))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         for (const auto &pass : package.passes) {
@@ -200,11 +200,11 @@ namespace hyprimate::shader {
         for (const auto &buffer : package.buffers) {
             const auto sides = buffer.ping_pong ? 2U : 1U;
             if (buffer.bytes > MAX_INSTANCE_BYTES / sides ||
-                !add_bytes(static_cast<std::uint64_t>(buffer.bytes) * sides))
+                !addBytes(static_cast<std::uint64_t>(buffer.bytes) * sides))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         for (const auto &mesh : package.meshes) {
-            if (mesh.index_stream && !add_bytes(mesh.index_stream->bytes()))
+            if (mesh.index_stream && !addBytes(mesh.index_stream->bytes()))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         GLint max_renderbuffer = 0;
@@ -257,7 +257,7 @@ namespace hyprimate::shader {
                         "named depth attachment has incompatible color extents: " +
                             std::string(group));
                 if (!depth.size.width) {
-                    if (!add_bytes(std::uint64_t{size.width} * size.height * 4))
+                    if (!addBytes(std::uint64_t{size.width} * size.height * 4))
                         return fail(error, "shader instance exceeds its 128 MiB storage budget");
                     depth.size = size;
                 }
@@ -461,23 +461,23 @@ namespace hyprimate::shader {
                         error, "texture dimensions exceed the GLES/bounded extent: " + desc.name);
                 sizes[i] = next;
                 changed |= std::uint32_t{1} << i;
-                const auto pixel_bytes = pixel_format(desc.format).bytes;
+                const auto pixelBytes = pixel_format(desc.format).bytes;
                 if (!add(old_bytes,
                         std::uint64_t{textures[i].size.width} * textures[i].size.height *
-                            pixel_bytes) ||
-                    !add(new_bytes, std::uint64_t{next.width} * next.height * pixel_bytes))
+                            pixelBytes) ||
+                    !add(new_bytes, std::uint64_t{next.width} * next.height * pixelBytes))
                     return fail(error, "shader instance exceeds its 128 MiB storage budget");
             }
         }
-        const auto changed_texture = [&](Ref ref) {
+        const auto changedTexture = [&](Ref ref) {
             return ref.kind == ResourceKind::Texture && (changed & (std::uint32_t{1} << ref.index));
         };
         if (changed)
             for (const auto &pass : package.passes) {
                 if (pass.phase == Phase::Render) continue;
-                if (std::ranges::any_of(pass.outputs, changed_texture) ||
+                if (std::ranges::any_of(pass.outputs, changedTexture) ||
                     std::ranges::any_of(pass.inputs,
-                        [&](const Binding &binding) { return changed_texture(binding.resource); }))
+                        [&](const Binding &binding) { return changedTexture(binding.resource); }))
                     return fail(error, "window lifecycle storage cannot be resized");
             }
 
@@ -492,15 +492,15 @@ namespace hyprimate::shader {
                 if (pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Texture ||
                     !framebuffers[i].name)
                     continue;
-                const auto output_size = [&](Ref ref) {
-                    return changed_texture(ref) ? sizes[ref.index] : textures[ref.index].size;
+                const auto outputSize = [&](Ref ref) {
+                    return changedTexture(ref) ? sizes[ref.index] : textures[ref.index].size;
                 };
-                const auto extent = output_size(pass.outputs.front());
+                const auto extent = outputSize(pass.outputs.front());
                 if (!program.limits.viewport_fits(extent.width, extent.height) ||
                     std::ranges::any_of(
-                        pass.outputs, [&](Ref ref) { return output_size(ref) != extent; }))
+                        pass.outputs, [&](Ref ref) { return outputSize(ref) != extent; }))
                     return fail(error, "incompatible GLES output dimensions: " + pass.name);
-                if (std::ranges::any_of(pass.outputs, changed_texture))
+                if (std::ranges::any_of(pass.outputs, changedTexture))
                     outputs |= std::uint32_t{1} << i;
                 if (framebuffers[i].depth_index == MAX_PASSES) continue;
                 if (!max_renderbuffer) max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
@@ -566,20 +566,20 @@ namespace hyprimate::shader {
         // peak may also use the window headroom.
         const bool windowed = package.window_lifecycle.has_value();
         const auto kept = windowed ? owned - old_bytes : owned;
-        const auto peak_limit =
+        const auto peakLimit =
             limit && windowed ? std::optional{*limit + WINDOW_HEADROOM_BYTES} : limit;
         if (new_bytes > MAX_INSTANCE_BYTES || kept > MAX_INSTANCE_BYTES - new_bytes ||
             !budget_fits(limit, kept + new_bytes, asset_budget_bytes, ancillary) ||
-            !budget_fits(peak_limit, owned + new_bytes, asset_budget_bytes, ancillary))
+            !budget_fits(peakLimit, owned + new_bytes, asset_budget_bytes, ancillary))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         if (depth_size.width || depth_size.height) {
-            const auto current_depth = WindowOutputDepth::bytes(window_depth.size);
-            const auto next_depth = WindowOutputDepth::bytes(depth_size);
-            const auto retained = owned - old_bytes - current_depth;
-            if (next_depth > MAX_INSTANCE_BYTES || retained > MAX_INSTANCE_BYTES - next_depth ||
-                new_bytes > MAX_INSTANCE_BYTES - retained - next_depth ||
+            const auto currentDepth = WindowOutputDepth::bytes(window_depth.size);
+            const auto nextDepth = WindowOutputDepth::bytes(depth_size);
+            const auto retained = owned - old_bytes - currentDepth;
+            if (nextDepth > MAX_INSTANCE_BYTES || retained > MAX_INSTANCE_BYTES - nextDepth ||
+                new_bytes > MAX_INSTANCE_BYTES - retained - nextDepth ||
                 !budget_fits(
-                    limit, retained + next_depth + new_bytes, asset_budget_bytes, ancillary))
+                    limit, retained + nextDepth + new_bytes, asset_budget_bytes, ancillary))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         if (!changed) {
@@ -618,7 +618,7 @@ namespace hyprimate::shader {
 
         auto candidate_textures = textures;
         std::array<DrawFramebuffer, MAX_PASSES> candidate_framebuffers{};
-        const hyprimate::ScopeExit release_candidates{[&]() noexcept {
+        const hyprimate::ScopeExit releaseCandidates{[&]() noexcept {
             for (auto mask = outputs; mask; mask &= mask - 1) {
                 const auto name = candidate_framebuffers[std::countr_zero(mask)].name;
                 if (name) glDeleteFramebuffers(1, &name);
@@ -634,9 +634,9 @@ namespace hyprimate::shader {
             candidate_textures[std::countr_zero(mask)] = {};
         {
             PrepareState saved(program.color);
-            const auto previous_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
-            const hyprimate::ScopeExit restore_renderbuffer{
-                [&]() noexcept { glBindRenderbuffer(GL_RENDERBUFFER, previous_renderbuffer); }};
+            const auto previousRenderbuffer = integer(GL_RENDERBUFFER_BINDING);
+            const hyprimate::ScopeExit restoreRenderbuffer{
+                [&]() noexcept { glBindRenderbuffer(GL_RENDERBUFFER, previousRenderbuffer); }};
             for (auto mask = changed; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
                 auto &pair = candidate_textures[i];
@@ -713,7 +713,7 @@ namespace hyprimate::shader {
 
         std::array<TexturePair, MAX_TEXTURES> candidate_textures{};
         std::array<DrawFramebuffer, MAX_PASSES> candidate_framebuffers{};
-        const hyprimate::ScopeExit release_candidates{[&]() noexcept {
+        const hyprimate::ScopeExit releaseCandidates{[&]() noexcept {
             for (const auto &fbo : candidate_framebuffers)
                 if (fbo.name) glDeleteFramebuffers(1, &fbo.name);
             for (const auto &pair : candidate_textures)
@@ -756,10 +756,10 @@ namespace hyprimate::shader {
             const auto &desc = package.textures[i];
             textures[i] = candidate_textures[i];
             candidate_textures[i].names = {};
-            const auto side_bytes =
+            const auto sideBytes =
                 std::size_t{size.width} * size.height * pixel_format(desc.format).bytes;
-            count_storage(stats, side_bytes);
-            if (desc.ping_pong) count_storage(stats, side_bytes);
+            count_storage(stats, sideBytes);
+            if (desc.ping_pong) count_storage(stats, sideBytes);
         }
         for (auto mask = first_owner.framebuffers; mask; mask &= mask - 1) {
             const auto i = std::countr_zero(mask);
@@ -794,7 +794,7 @@ namespace hyprimate::shader {
         if (!budget_fits(limit, bytes, asset_budget_bytes, ancillary))
             return fail(error, "private output depth exceeds the shader storage budget");
         std::array<GLuint, MAX_PASSES> candidate_names{};
-        const hyprimate::ScopeExit release_candidates{[&]() noexcept {
+        const hyprimate::ScopeExit releaseCandidates{[&]() noexcept {
             for (const auto name : candidate_names)
                 if (name) glDeleteRenderbuffers(1, &name);
         }};
@@ -833,44 +833,44 @@ namespace hyprimate::shader {
         if (!size.bounded())
             return fail(error, "window output depth exceeds the GLES renderbuffer limit");
         const auto owned = owned_budget_bytes(stats.allocated_bytes);
-        const auto current_depth = WindowOutputDepth::bytes(window_depth.size);
-        const auto retained = owned > current_depth ? owned - current_depth : std::uint64_t{0};
-        const auto fits_depth = [&](Extent candidate) {
+        const auto currentDepth = WindowOutputDepth::bytes(window_depth.size);
+        const auto retained = owned > currentDepth ? owned - currentDepth : std::uint64_t{0};
+        const auto fitsDepth = [&](Extent candidate) {
             if (!candidate.bounded()) return false;
-            const auto candidate_depth = WindowOutputDepth::bytes(candidate);
-            return candidate_depth <= MAX_INSTANCE_BYTES &&
-                   retained <= MAX_INSTANCE_BYTES - candidate_depth &&
+            const auto candidateDepth = WindowOutputDepth::bytes(candidate);
+            return candidateDepth <= MAX_INSTANCE_BYTES &&
+                   retained <= MAX_INSTANCE_BYTES - candidateDepth &&
                    budget_fits(limit,
-                       retained + candidate_depth,
+                       retained + candidateDepth,
                        asset_budget_bytes,
                        std::max<std::uint64_t>(ancillary_bytes, ancillary));
         };
-        if (!fits_depth(size))
+        if (!fitsDepth(size))
             return fail(error, "window output depth exceeds the shader storage budget");
         if (window_depth.renderbuffer && window_depth.size.width >= size.width &&
-            window_depth.size.height >= size.height && fits_depth(window_depth.size))
+            window_depth.size.height >= size.height && fitsDepth(window_depth.size))
             return true;
-        const auto max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
-        if (max_renderbuffer <= 0 || size.width > static_cast<unsigned>(max_renderbuffer) ||
-            size.height > static_cast<unsigned>(max_renderbuffer))
+        const auto maxRenderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
+        if (maxRenderbuffer <= 0 || size.width > static_cast<unsigned>(maxRenderbuffer) ||
+            size.height > static_cast<unsigned>(maxRenderbuffer))
             return fail(error, "window output depth exceeds the GLES renderbuffer limit");
         // GLES3 renders to the intersection of attached dimensions, so
         // alternating clipped canvas sizes can reuse depth storage. The
         // private color extent is not changed by this capacity rounding.
-        constexpr unsigned GRANULARITY = 32;
-        const auto round_up = [](unsigned value) {
-            return (value + GRANULARITY - 1) / GRANULARITY * GRANULARITY;
+        constexpr unsigned granularity = 32;
+        const auto roundUp = [](unsigned value) {
+            return (value + granularity - 1) / granularity * granularity;
         };
-        const Extent capacity{.width = round_up(std::max(size.width, window_depth.size.width)),
-            .height = round_up(std::max(size.height, window_depth.size.height))};
-        if (capacity.width <= static_cast<unsigned>(max_renderbuffer) &&
-            capacity.height <= static_cast<unsigned>(max_renderbuffer) && fits_depth(capacity))
+        const Extent capacity{.width = roundUp(std::max(size.width, window_depth.size.width)),
+            .height = roundUp(std::max(size.height, window_depth.size.height))};
+        if (capacity.width <= static_cast<unsigned>(maxRenderbuffer) &&
+            capacity.height <= static_cast<unsigned>(maxRenderbuffer) && fitsDepth(capacity))
             size = capacity;
         if (window_depth.renderbuffer &&
             window_depth.renderbuffer == static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING)))
             return fail(error, "cannot resize bound shader depth renderbuffer");
         GLuint candidate_name = 0;
-        const hyprimate::ScopeExit release_candidate{[&]() noexcept {
+        const hyprimate::ScopeExit releaseCandidate{[&]() noexcept {
             if (candidate_name) glDeleteRenderbuffers(1, &candidate_name);
         }};
         if (!allocate_depth(candidate_name, size, error)) return false;
@@ -1016,9 +1016,9 @@ namespace hyprimate::shader {
             count_storage(stats, mesh.index_stream->bytes());
         }
         if (depth_count != 0) {
-            const auto previous_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
-            const hyprimate::ScopeExit restore_renderbuffer{
-                [&]() noexcept { glBindRenderbuffer(GL_RENDERBUFFER, previous_renderbuffer); }};
+            const auto previousRenderbuffer = integer(GL_RENDERBUFFER_BINDING);
+            const hyprimate::ScopeExit restoreRenderbuffer{
+                [&]() noexcept { glBindRenderbuffer(GL_RENDERBUFFER, previousRenderbuffer); }};
             for (unsigned i = 0; i < depth_count; ++i) {
                 auto &depth = depth_attachments[i];
                 if (!depth.size.width) continue;

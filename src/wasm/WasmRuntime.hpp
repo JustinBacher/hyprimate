@@ -15,23 +15,23 @@
 #include "window/ContinuationFacts.hpp"
 
 namespace hyprimate::wasm {
-    inline constexpr std::size_t MemoryBytes = std::size_t{32} * 1024 * 1024;
-    inline constexpr std::size_t MaxModuleBytes = std::size_t{512} * 1024;
-    inline constexpr std::size_t FrameBytes = 128;
-    inline constexpr std::size_t ParameterBytes = 24;
-    inline constexpr std::size_t OutputInfoBytes = 24;
-    inline constexpr std::size_t WindowObservationBytes = 544;
-    inline constexpr std::size_t WindowStepResultBytes = 48;
-    inline constexpr std::size_t WindowPoseResultBytes = 72;
-    inline constexpr std::size_t WindowLastPromotedTickBytes = sizeof(std::uint64_t);
-    inline constexpr std::uint64_t FuelPerTick = 32'000'000;
-    inline constexpr std::uint64_t MaxWorkerFuelPerQuantum = 128'000'000;
-    inline constexpr std::size_t HostCallsPerTick = 64;
-    inline constexpr std::size_t LifecycleMathCallsPerTick = std::size_t{1} << 21;
-    inline constexpr std::size_t WorkerMathCallsPerQuantum = 131'072;
+    inline constexpr std::size_t MEMORY_BYTES = std::size_t{32} * 1024 * 1024;
+    inline constexpr std::size_t MAX_MODULE_BYTES = std::size_t{512} * 1024;
+    inline constexpr std::size_t FRAME_BYTES = 128;
+    inline constexpr std::size_t PARAMETER_BYTES = 24;
+    inline constexpr std::size_t OUTPUT_INFO_BYTES = 24;
+    inline constexpr std::size_t WINDOW_OBSERVATION_BYTES = 544;
+    inline constexpr std::size_t WINDOW_STEP_RESULT_BYTES = 48;
+    inline constexpr std::size_t WINDOW_POSE_RESULT_BYTES = 72;
+    inline constexpr std::size_t WINDOW_LAST_PROMOTED_TICK_BYTES = sizeof(std::uint64_t);
+    inline constexpr std::uint64_t FUEL_PER_TICK = 32'000'000;
+    inline constexpr std::uint64_t MAX_WORKER_FUEL_PER_QUANTUM = 128'000'000;
+    inline constexpr std::size_t HOST_CALLS_PER_TICK = 64;
+    inline constexpr std::size_t LIFECYCLE_MATH_CALLS_PER_TICK = std::size_t{1} << 21;
+    inline constexpr std::size_t WORKER_MATH_CALLS_PER_QUANTUM = 131'072;
     // One worker invocation may resume across at most this many fuel quanta.
-    inline constexpr std::uint64_t MaxWorkerQuanta = 16;
-    inline constexpr std::size_t TransferBytesPerTick = std::size_t{8} * 1024 * 1024;
+    inline constexpr std::uint64_t MAX_WORKER_QUANTA = 16;
+    inline constexpr std::size_t TRANSFER_BYTES_PER_TICK = std::size_t{8} * 1024 * 1024;
 
     // Additive measurements for calls made with a non-null profile pointer.
     // host_calls and transfer_bytes exclude math; math_calls counts operations,
@@ -119,14 +119,14 @@ namespace hyprimate::wasm {
     };
     using ReadRange = std::expected<void, std::string> (*)(void *, std::span<const std::byte>);
 
-    inline constexpr std::size_t WorkerMaxOutputs = 16;
-    inline constexpr std::size_t WorkerMaxPacketBytes = 512 * 1024;
+    inline constexpr std::size_t WORKER_MAX_OUTPUTS = 16;
+    inline constexpr std::size_t WORKER_MAX_PACKET_BYTES = 512 * 1024;
     enum class WorkerOutputFormat { F32, U16, U32 };
     struct WorkerOutputSpec {
         WorkerOutputFormat format = WorkerOutputFormat::F32;
         std::uint32_t bytes{}, vertices{};
     };
-    inline constexpr std::size_t WorkerMaxContinuations = 8;
+    inline constexpr std::size_t WORKER_MAX_CONTINUATIONS = 8;
     struct WorkerContinuationSpec {
         std::uint16_t stride = 0, records = 0;
         std::uint32_t bytes = 0;
@@ -146,19 +146,19 @@ namespace hyprimate::wasm {
             std::uint32_t end{}, max_index{};
         };
         HyprimateWindowPoseResultV1 pose{};
-        std::array<Output, WorkerMaxOutputs> outputs{};
+        std::array<Output, WORKER_MAX_OUTPUTS> outputs{};
         std::uint32_t output_count{};
-        std::array<Continuation, WorkerMaxContinuations> continuations{};
+        std::array<Continuation, WORKER_MAX_CONTINUATIONS> continuations{};
         std::uint64_t source_token{};
         std::uint32_t handoff_end{};
     };
-    inline constexpr std::size_t WorkerMaxHandoffBytes = 80 * 1024;
+    inline constexpr std::size_t WORKER_MAX_HANDOFF_BYTES = 80 * 1024;
     inline bool valid_worker_obstacles(const HyprimateWindowWorkerObstaclesV3 &value) noexcept {
         if (value.reserved || value.count > HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES) return false;
         for (std::size_t i = 0; i < HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES; ++i) {
             const auto &box = value.boxes[i];
             if (i >= value.count) {
-                for (double lane : box)
+                for (double const lane : box)
                     if (lane != 0) return false;
             } else if (!std::isfinite(box[0]) || !std::isfinite(box[1]) || !std::isfinite(box[2]) ||
                        !std::isfinite(box[3]) || std::abs(box[0]) > 1e9 || std::abs(box[1]) > 1e9 ||
@@ -186,8 +186,8 @@ namespace hyprimate::wasm {
         std::span<const std::shared_ptr<animation::PublicationReceipt>> publication_receipts;
     };
     // Reserve space for the host publication slot's receipt and pin metadata.
-    inline constexpr std::size_t WorkerMaxPayloadBytes =
-        WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;
+    inline constexpr std::size_t WORKER_MAX_PAYLOAD_BYTES =
+        WORKER_MAX_PACKET_BYTES - sizeof(WorkerPacket) - 64;
     [[nodiscard]] bool valid_worker_output_specs(std::span<const WorkerOutputSpec> specs) noexcept;
 
     // A reservation may be acquired before enqueue and follows the store until
@@ -264,7 +264,7 @@ namespace hyprimate::wasm {
             WorkerPacket &packet,
             std::span<std::byte> storage,
             ExecutionStatistics *profile = nullptr,
-            std::uint64_t fuel_per_quantum = FuelPerTick,
+            std::uint64_t fuel_per_quantum = FUEL_PER_TICK,
             const WorkerExchange *exchange = nullptr);
         [[nodiscard]] bool worker_pending() const noexcept;
         [[nodiscard]] std::expected<void, std::string_view> cancel_worker() noexcept;
@@ -284,7 +284,8 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<void, std::string> cancel_paper_fiber();
         [[nodiscard]] std::expected<std::uint64_t, std::string> paper_fuel_consumed() const;
 #endif
-        [[nodiscard]] std::expected<void, std::string> begin_tick(std::uint64_t fuel = FuelPerTick);
+        [[nodiscard]] std::expected<void, std::string> begin_tick(
+            std::uint64_t fuel = FUEL_PER_TICK);
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index,
             Host host,
             void *context,

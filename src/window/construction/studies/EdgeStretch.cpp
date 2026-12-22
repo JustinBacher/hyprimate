@@ -87,10 +87,10 @@ namespace hyprimate::construction::studies {
             if (!usable(area)) return p;
             // Prefer screen room like the filmed apron, but don't pull a boot so
             // far away at a screen boundary that reaching the rim becomes impossible.
-            const double margin_x = std::min(16., area.w * .5);
+            const double marginX = std::min(16., area.w * .5);
             const double top = area.y + std::min(1.08 * size + 5, area.h * .5);
             const double bottom = area.y + area.h - std::min(10., area.h * .5);
-            const Vec3 inside{std::clamp(p.x, area.x + margin_x, area.x + area.w - margin_x),
+            const Vec3 inside{std::clamp(p.x, area.x + marginX, area.x + area.w - marginX),
                 std::clamp(p.y, top, bottom),
                 p.z};
             return toward(p, inside, .10 * size);
@@ -107,9 +107,9 @@ namespace hyprimate::construction::studies {
             double across = .29;
             if (action == EdgeStretchAction::Pull) across = .20;
             if (action == EdgeStretchAction::Push) across = .43;
-            constexpr std::array DOWN{.64, .64, .34, .77};
+            constexpr std::array down{.64, .64, .34, .77};
             return clip_station(grip + Vec3{-facing * size * (across + .012 * (variant % 3)),
-                                           size * DOWN[index(edge)],
+                                           size * down[index(edge)],
                                            size * (1.8 / 39)},
                 body,
                 area,
@@ -336,21 +336,21 @@ namespace hyprimate::construction::studies {
                                  : Vec3{f * s * (-.06 - .16 * job.swing), -.48 * s, -.065 * s});
             const bool reaching = assigned && (seeking || job.latched[i]);
             const Vec3 tip = targets[i];
-            const Vec3 glove_offset{f * s * (near ? .145 : .12), -(near ? .025 : .029) * s, 0};
-            const double reach_speed = reaching ? (near ? 440 : 480) : (near ? 155 : 175);
+            const Vec3 gloveOffset{f * s * (near ? .145 : .12), -(near ? .025 : .029) * s, 0};
+            const double reachSpeed = reaching ? (near ? 440 : 480) : (near ? 155 : 175);
             const auto approach = [&] {
-                return toward(job.gloves[i], reaching ? tip : free, elapsed * reach_speed);
+                return toward(job.gloves[i], reaching ? tip : free, elapsed * reachSpeed);
             };
             // A live lock tracks the current rim directly while still reachable.
             // Unreachable or released hands continue from the actually drawn tip.
-            const bool following_grip = reaching && job.latched[i];
-            Vec3 aim = following_grip ? tip : approach();
-            Joint arm = solve(shoulder, aim - glove_offset, .179 * s, .184 * s, -f);
-            if (following_grip && !arm.exact) {
+            const bool followingGrip = reaching && job.latched[i];
+            Vec3 aim = followingGrip ? tip : approach();
+            Joint arm = solve(shoulder, aim - gloveOffset, .179 * s, .184 * s, -f);
+            if (followingGrip && !arm.exact) {
                 aim = approach();
-                arm = solve(shoulder, aim - glove_offset, .179 * s, .184 * s, -f);
+                arm = solve(shoulder, aim - gloveOffset, .179 * s, .184 * s, -f);
             }
-            job.gloves[i] = arm.exact ? aim : arm.end + glove_offset;
+            job.gloves[i] = arm.exact ? aim : arm.end + gloveOffset;
             job.latched[i] = reaching && arm.exact && aim.x == tip.x && aim.y == tip.y &&
                              aim.z == tip.z && out.opacity >= .18;
             out.arms[i] = {shoulder, arm.bend, arm.end, job.gloves[i], job.latched[i]};
@@ -368,7 +368,7 @@ namespace hyprimate::construction::studies {
             const double side = near ? 1 : -1;
             const Vec3 hip =
                 out.hip + Vec3{f * s * (near ? .049 : -.04), 0, s * (near ? .043 : -.054)};
-            const Vec3 ankle_offset{0, -s * .0042 * (near ? 27.25 : 26.25), 0};
+            const Vec3 ankleOffset{0, -s * .0042 * (near ? 27.25 : 26.25), 0};
             const Vec3 want = job.foot + Vec3{side * f * s * .15, 0, side * s * .05};
             auto &boot = job.boots[i];
             if (elapsed > 0 && boot.duration > 0) {
@@ -382,12 +382,12 @@ namespace hyprimate::construction::studies {
                 else
                     boot.duration = 0;
             }
-            const Joint leg = solve(hip, boot.sole + ankle_offset, .232 * s, .247 * s, f);
-            const Vec3 sole = leg.exact ? boot.sole : leg.end - ankle_offset;
-            const double drift_limit = job.boots[1 - i].duration > 0 ? .24 : .15;
+            const Joint leg = solve(hip, boot.sole + ankleOffset, .232 * s, .247 * s, f);
+            const Vec3 sole = leg.exact ? boot.sole : leg.end - ankleOffset;
+            const double driftLimit = job.boots[1 - i].duration > 0 ? .24 : .15;
             if (elapsed > 0 && boot.duration == 0 &&
-                (length(sole - want) > s * drift_limit ||
-                    length(boot.sole + ankle_offset - hip) > .454 * s)) {
+                (length(sole - want) > s * driftLimit ||
+                    length(boot.sole + ankleOffset - hip) > .454 * s)) {
                 boot.start = sole;
                 boot.end = want + lead;
                 boot.elapsed = 0;
@@ -400,7 +400,7 @@ namespace hyprimate::construction::studies {
     void EdgeStretch::step(const EdgeStretchStep &sample) noexcept {
         const Box previous = m_body;
         m_body = usable(sample.body) ? sample.body : Box{};
-        const bool had_work = active();
+        const bool hadWork = active();
         m_count = 0;
         const double dt = sample.elapsed;
         if (!usable(m_body) || sample.stalled || !std::isfinite(dt) || dt < 0 ||
@@ -485,7 +485,7 @@ namespace hyprimate::construction::studies {
             const double extent = vertical_edge(e) ? m_body.h : m_body.w;
             return targets.has(e) && (slot == 0 || extent >= 100);
         };
-        if (targets.empty() && !had_work) return;
+        if (targets.empty() && !hadWork) return;
         const Timing timing{
             dt, -std::expm1(-dt * 28), -std::expm1(-dt * 31), -std::expm1(-dt * 22)};
         std::size_t live = 0;

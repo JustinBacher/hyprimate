@@ -40,18 +40,18 @@ namespace hyprimate::shader {
         if (ancillary_bytes > MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes)
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         const auto budget = MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes - ancillary_bytes;
-        const bool needs_targets = prepared.package.passes.size() > 1 ||
-                                   prepared.package.passes.back().depth_test != DepthTest::Disabled;
+        const bool needsTargets = prepared.package.passes.size() > 1 ||
+                                  prepared.package.passes.back().depth_test != DepthTest::Disabled;
         const bool reuse = m_impl && m_impl->owner == program.m_impl &&
                            !m_impl->transaction.faulted &&
-                           (!needs_targets || m_impl->gpu.capture == capture);
+                           (!needsTargets || m_impl->gpu.capture == capture);
         if (reuse) {
             if (m_impl->gpu.gles2_targets && m_impl->gpu.gles2_targets->bytes() > budget)
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         } else {
             auto instance = std::make_shared<Impl>();
             instance->owner = program.m_impl;
-            if (needs_targets) {
+            if (needsTargets) {
                 const auto &raster = *prepared.gles2_raster;
                 auto targets = Gles2RasterTargets::create(prepared.package,
                     raster.capabilities,
@@ -125,9 +125,9 @@ namespace hyprimate::shader {
             (target.framebuffer && glIsFramebuffer(target.framebuffer) != GL_TRUE))
             return fail(error, "invalid borrowed shader texture/framebuffer");
         {
-            const auto previous_texture = integer(GL_TEXTURE_BINDING_2D);
-            const hyprimate::ScopeExit restore_texture{
-                [&]() noexcept { glBindTexture(GL_TEXTURE_2D, previous_texture); }};
+            const auto previousTexture = integer(GL_TEXTURE_BINDING_2D);
+            const hyprimate::ScopeExit restoreTexture{
+                [&]() noexcept { glBindTexture(GL_TEXTURE_2D, previousTexture); }};
             glBindTexture(GL_TEXTURE_2D, source.texture);
             if (destination && destination != source.texture)
                 glBindTexture(GL_TEXTURE_2D, destination);
@@ -143,7 +143,7 @@ namespace hyprimate::shader {
         const auto &seed = timing.seed;
         {
             const auto framebuffer = integer(GL_FRAMEBUFFER_BINDING);
-            const hyprimate::ScopeExit restore_framebuffer{
+            const hyprimate::ScopeExit restoreFramebuffer{
                 [&]() noexcept { glBindFramebuffer(GL_FRAMEBUFFER, framebuffer); }};
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
@@ -182,17 +182,17 @@ namespace hyprimate::shader {
             std::array<GLint, 4> viewport{}, scissor{};
             glGetIntegerv(GL_VIEWPORT, viewport.data());
             glGetIntegerv(GL_SCISSOR_BOX, scissor.data());
-            const bool scissor_enabled = glIsEnabled(GL_SCISSOR_TEST);
+            const bool scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
             const bool depth = glIsEnabled(GL_DEPTH_TEST);
             const bool stencil = glIsEnabled(GL_STENCIL_TEST);
-            const hyprimate::ScopeExit restore_raster{[&]() noexcept {
+            const hyprimate::ScopeExit restoreRaster{[&]() noexcept {
                 if (stencil) glEnable(GL_STENCIL_TEST);
                 if (depth) glEnable(GL_DEPTH_TEST);
-                if (!scissor_enabled) glDisable(GL_SCISSOR_TEST);
+                if (!scissorEnabled) glDisable(GL_SCISSOR_TEST);
                 glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
                 glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
             }};
-            if (!scissor_enabled) glEnable(GL_SCISSOR_TEST);
+            if (!scissorEnabled) glEnable(GL_SCISSOR_TEST);
             if (depth) glDisable(GL_DEPTH_TEST);
             if (stencil) glDisable(GL_STENCIL_TEST);
             const auto draw = [&](const Gles2RasterPass &pass,
@@ -237,10 +237,10 @@ namespace hyprimate::shader {
                 std::array<GLboolean, 4> color_mask{};
                 glGetBooleanv(GL_COLOR_WRITEMASK, color_mask.data());
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                const hyprimate::ScopeExit restore_color{[&]() noexcept {
+                const hyprimate::ScopeExit restoreColor{[&]() noexcept {
                     glColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);
                 }};
-                const bool run_initialize = commit && !transaction.primed;
+                const bool runInitialize = commit && !transaction.primed;
                 for (std::size_t i = 0; i + 1 < passes.size(); ++i) {
                     const auto &pass = passes[i];
                     if (!pass.cpu.empty() || (pass.phase == Phase::Initialize && !run_initialize) ||

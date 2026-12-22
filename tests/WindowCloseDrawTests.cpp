@@ -68,7 +68,7 @@ namespace {
             return revoked;
         }
         Result admit(WindowCloseDraw &attempt) {
-            const auto pass_kind = [&] {
+            const auto passKind = [&] {
                 order += 'p';
                 return pass;
             };
@@ -76,7 +76,7 @@ namespace {
                 order += 'c';
                 return capture;
             };
-            const auto blur_mask = [&] {
+            const auto blurMask = [&] {
                 order += 'b';
                 return blur;
             };
@@ -84,7 +84,7 @@ namespace {
                 return validate(fadeout, bridge);
             };
             const auto revocation = [&](auto &entry) { return check_revocation(entry); };
-            return attempt.admit(facts, {pass_kind, captures, blur_mask}, {receipt, revocation});
+            return attempt.admit(facts, {passKind, captures, blurMask}, {receipt, revocation});
         }
         Result settle(WindowCloseDraw &attempt, bool drawn) {
             const auto receipt = [&](auto fadeout, const auto &bridge) {

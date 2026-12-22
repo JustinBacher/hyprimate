@@ -8,12 +8,12 @@ using namespace hyprimate;
 using namespace hyprimate::animation;
 
 namespace {
-    constexpr auto kStyle = static_cast<config::Style>(1);
-    const Box kGoal{10, 20, 300, 200};
+    constexpr auto K_STYLE = static_cast<config::Style>(1);
+    const Box K_GOAL{10, 20, 300, 200};
     struct Fixture {
         WindowAnimationCore core;
         TrackedAdmissionState admission;
-        Handle handle{.style = kStyle, .index = 3, .generation = 7};
+        Handle handle{.style = K_STYLE, .index = 3, .generation = 7};
         bool lifecycle = true, alive = true, retire_on_handoff = false, public_only = false;
         std::uint64_t incarnation = 5;
         int selection_calls = 0, handoff_calls = 0, public_calls = 0, retain_calls = 0;
@@ -117,11 +117,11 @@ namespace {
                 .animating_in = true,
                 .no_screen_share = false,
                 .driven = false,
-                .goal_body = kGoal,
-                .policy_style = kStyle,
-                .open_style = kStyle,
-                .move_style = kStyle,
-                .resize_style = kStyle,
+                .goal_body = K_GOAL,
+                .policy_style = K_STYLE,
+                .open_style = K_STYLE,
+                .move_style = K_STYLE,
+                .resize_style = K_STYLE,
                 .policy_opening = true,
                 .policy_enabled = true,
                 .policy_inert = false,
@@ -142,8 +142,8 @@ int main() {
         auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(!plan.aborted && plan.opening && plan.open_override);
         CHECK(f.admission.opening_seen && !f.admission.opening_edge);
-        CHECK(
-            f.admission.native_open_goal && detail::same_box(*f.admission.native_open_goal, kGoal));
+        CHECK(f.admission.native_open_goal &&
+              detail::same_box(*f.admission.native_open_goal, K_GOAL));
         CHECK(f.selection_calls == 1);
     }
     {
@@ -156,17 +156,17 @@ int main() {
         facts.animating_in = false;
         auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(!plan.aborted && plan.opening && plan.open_override);
-        CHECK(
-            f.admission.native_open_goal && detail::same_box(*f.admission.native_open_goal, kGoal));
+        CHECK(f.admission.native_open_goal &&
+              detail::same_box(*f.admission.native_open_goal, K_GOAL));
         CHECK(f.admission.opening_seen);
         auto second = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(!second.aborted && !second.opening && !second.open_override);
         CHECK(f.admission.opening_seen && f.admission.native_open_goal &&
-              detail::same_box(*f.admission.native_open_goal, kGoal));
+              detail::same_box(*f.admission.native_open_goal, K_GOAL));
         Fixture tiled;
         auto tiled_facts = tiled.facts();
         tiled_facts.animating_in = false;
-        tiled.admission.native_open_goal = kGoal;
+        tiled.admission.native_open_goal = K_GOAL;
         (void)WindowMappedAdmission::prepare(tiled_facts, tiled.hooks());
         CHECK(!tiled.admission.native_open_goal && !tiled.admission.opening_seen);
     }
@@ -177,34 +177,34 @@ int main() {
         CHECK(!state.opening_seen && !state.native_open_goal && !state.rejected_motion);
         Observation previous;
         previous.animating_in = true;
-        previous.goal_body = kGoal;
+        previous.goal_body = K_GOAL;
         state.reset_for_reload(previous);
         CHECK(state.opening_seen && state.native_open_goal &&
-              detail::same_box(*state.native_open_goal, kGoal));
+              detail::same_box(*state.native_open_goal, K_GOAL));
     }
     {
         Fixture f;
         auto facts = f.facts();
-        CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::Resize) == kStyle);
+        CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::Resize) == K_STYLE);
         CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::ConfiguredMove) ==
-              kStyle);
-        CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::Move) == kStyle);
+              K_STYLE);
+        CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::Move) == K_STYLE);
         CHECK(!WindowMappedAdmission::independent_motion(
-            true, false, false, false, kGoal, kGoal, true, false, false));
+            true, false, false, false, K_GOAL, K_GOAL, true, false, false));
         CHECK(WindowMappedAdmission::independent_motion(
-            true, true, false, false, kGoal, kGoal, true, false, false));
+            true, true, false, false, K_GOAL, K_GOAL, true, false, false));
         CHECK(WindowMappedAdmission::independent_motion(
-            true, false, false, false, kGoal, Box{0, 0, 1, 1}, true, false, false));
+            true, false, false, false, K_GOAL, Box{0, 0, 1, 1}, true, false, false));
         CHECK(!WindowMappedAdmission::independent_motion(
-            false, true, false, false, kGoal, kGoal, true, false, false));
+            false, true, false, false, K_GOAL, K_GOAL, true, false, false));
         CHECK(WindowMappedAdmission::open_interpolation(
-            kGoal, std::nullopt, false, false, kGoal, true, false, false, false));
+            K_GOAL, std::nullopt, false, false, K_GOAL, true, false, false, false));
         CHECK(WindowMappedAdmission::open_interpolation(
-            std::nullopt, kGoal, true, false, kGoal, false, true, true, false));
+            std::nullopt, K_GOAL, true, false, K_GOAL, false, true, true, false));
         CHECK(!WindowMappedAdmission::open_interpolation(
-            std::nullopt, kGoal, false, false, kGoal, true, false, false, false));
+            std::nullopt, K_GOAL, false, false, K_GOAL, true, false, false, false));
         CHECK(!WindowMappedAdmission::open_interpolation(
-            std::nullopt, kGoal, true, false, kGoal, true, false, false, true));
+            std::nullopt, K_GOAL, true, false, K_GOAL, true, false, false, true));
     }
     {
         Fixture f;
@@ -212,7 +212,7 @@ int main() {
         phase->pending_lifecycle_motion = MotionKind::Resize;
         auto plan = WindowMappedAdmission::prepare(f.facts(), f.hooks());
         CHECK(!plan.aborted && plan.active_motion == MotionKind::Resize &&
-              plan.motion_style == kStyle);
+              plan.motion_style == K_STYLE);
         CHECK(phase->pending_lifecycle_motion == MotionKind::Resize && plan.pending_handoff);
     }
     {
@@ -298,10 +298,10 @@ int main() {
             return false;
         };
         CHECK(WindowMappedAdmission::mapped_allowed(
-            kStyle, true, true, MotionKind::Move, false, f.hooks()));
+            K_STYLE, true, true, MotionKind::Move, false, f.hooks()));
         CHECK(calls == 0);
         CHECK(!WindowMappedAdmission::mapped_allowed(
-            kStyle, false, false, MotionKind::Move, false, f.hooks()));
+            K_STYLE, false, false, MotionKind::Move, false, f.hooks()));
         CHECK(calls == 1);
     }
     return g_failures == 0 ? 0 : 1;

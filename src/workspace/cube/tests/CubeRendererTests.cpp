@@ -74,10 +74,10 @@ namespace {
             frame.clear(CANARY);
             const bool drawn = frame.draw(material, progress, direction, settings);
             frame.read(actual);
-            const bool no_gl_error = glGetError() == GL_NO_ERROR;
-            CHECK(no_gl_error);
+            const bool noGlError = glGetError() == GL_NO_ERROR;
+            CHECK(noGlError);
             CHECK(drawn);
-            return drawn && no_gl_error;
+            return drawn && noGlError;
         }
 
         Pixel pixel(double x, double y) const {
@@ -257,12 +257,12 @@ namespace {
             check_owner_order(fixture);
             check_upright_letter(fixture, false);
             check_upright_letter(fixture, true);
-            const auto solid_above = fixture.pixel(.5, .08), solid_below = fixture.pixel(.5, .92);
+            const auto solidAbove = fixture.pixel(.5, .08), solidBelow = fixture.pixel(.5, .92);
             const auto bevel = fixture.pixel(.5, .5);
             // The outside corner floats against sky, with a lit metal seam rather than a gap.
-            CHECK(solid_above[0] < 36 && solid_below[0] < 36);
+            CHECK(solidAbove[0] < 36 && solidBelow[0] < 36);
             CHECK(!belongs_to(bevel, false) && !belongs_to(bevel, true));
-            CHECK(bevel[0] > solid_below[0] + 10);
+            CHECK(bevel[0] > solidBelow[0] + 10);
             if (!fixture.render(material, .5, direction, {Variant::InsideOut, 0.F, .45F})) continue;
             check_owner_order(fixture);
             check_upright_letter(fixture, false);
@@ -273,7 +273,7 @@ namespace {
             CHECK(belongs_to(fixture.pixel(.5, .5), true));
             CHECK(!belongs_to(ceiling, false) && !belongs_to(ceiling, true));
             CHECK(!belongs_to(floor, false) && !belongs_to(floor, true));
-            CHECK(floor[0] > solid_below[0] + 20);
+            CHECK(floor[0] > solidBelow[0] + 20);
             CHECK(floor[0] > ceiling[0] + 15);
         }
     }
@@ -283,12 +283,12 @@ namespace {
         for (const auto variant : VARIANTS) {
             const Settings settings{variant, 0.F, variant == Variant::Solid ? .25F : .45F};
             for (const auto direction : DIRECTIONS) {
-                const bool source_is_blue = direction == Direction::Backward;
+                const bool sourceIsBlue = direction == Direction::Backward;
                 if (fixture.render(material, .35, direction, settings)) {
-                    CHECK(belongs_to(fixture.pixel(.5, .5), source_is_blue));
+                    CHECK(belongs_to(fixture.pixel(.5, .5), sourceIsBlue));
                 }
                 if (fixture.render(material, .65, direction, settings)) {
-                    CHECK(belongs_to(fixture.pixel(.5, .5), !source_is_blue));
+                    CHECK(belongs_to(fixture.pixel(.5, .5), !sourceIsBlue));
                 }
             }
         }
@@ -326,19 +326,19 @@ namespace {
         for (const auto variant : VARIANTS) {
             const Settings settings{variant, 0.F, variant == Variant::Solid ? .25F : .45F};
             for (const auto direction : DIRECTIONS) {
-                constexpr double DURATION = .6;
+                constexpr double duration = .6;
                 Transition path;
-                CHECK(path.begin(direction, DURATION));
-                path.advance(DURATION / 2);
+                CHECK(path.begin(direction, duration));
+                path.advance(duration / 2);
                 const WorkspaceMotion presented = path.motion();
                 if (!fixture.render(material, presented.position, path.direction(), settings))
                     continue;
-                const Image before_return = fixture.actual;
-                path.retarget(false, DURATION, presented);
+                const Image beforeReturn = fixture.actual;
+                path.retarget(false, duration, presented);
                 CHECK(path.direction() == direction);
                 CHECK(path.progress() == presented.position);
                 if (fixture.render(material, path.progress(), path.direction(), settings)) {
-                    CHECK(fixture.actual == before_return);
+                    CHECK(fixture.actual == beforeReturn);
                 }
                 bool checked_returning_owners = false;
                 for (int i = 0; i < 120 && path.active(); ++i) {

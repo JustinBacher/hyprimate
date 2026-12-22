@@ -312,10 +312,10 @@ namespace hyprimate::shader {
             if (components > static_cast<std::size_t>(limits.feedback_components)) {
                 return fail(error, "transform feedback exceeds GL interleaved component limit");
             }
-            const unsigned primitive_size = mesh->primitive == Primitive::Triangles ? 3U
-                                            : mesh->primitive == Primitive::Lines   ? 2U
-                                                                                    : 1U;
-            if (mesh->count % primitive_size != 0) {
+            const unsigned primitiveSize = mesh->primitive == Primitive::Triangles ? 3U
+                                           : mesh->primitive == Primitive::Lines   ? 2U
+                                                                                   : 1U;
+            if (mesh->count % primitiveSize != 0) {
                 return fail(error, "transform feedback mesh must contain complete primitives");
             }
             const auto bytes =
@@ -344,7 +344,7 @@ namespace hyprimate::shader {
             // GLES links per-stage sampler/UBO limits. The v3.0 uniform interface exposes
             // combined active samplers, not their originating shader stage.
             if (!gpu.linked_shared) glUseProgram(gpu.program);
-            const auto sampler_unit = [&](Ref ref) -> std::optional<unsigned> {
+            const auto samplerUnit = [&](Ref ref) -> std::optional<unsigned> {
                 unsigned unit = 0;
                 while (unit < gpu.sampler_count && gpu.samplers[unit] != ref) ++unit;
                 if (unit == gpu.sampler_count) {
@@ -409,7 +409,7 @@ namespace hyprimate::shader {
                 if (const auto sampled = field_sampler(package, pass, uniform)) {
                     if (type != field_sampler_type(sampled->second) || elements != 1)
                         return fail(error, "typed field sampler mismatch: " + std::string(uniform));
-                    const auto unit = sampler_unit(sampled->first);
+                    const auto unit = samplerUnit(sampled->first);
                     if (!unit)
                         return fail(
                             error, "active sampler bindings exceed the GLES texture unit limit");
@@ -420,7 +420,7 @@ namespace hyprimate::shader {
                     if (type != GL_INT_VEC3 || elements != 1)
                         return fail(
                             error, "field domain uniform must be ivec3: " + std::string(uniform));
-                    const auto unit = sampler_unit(sized->first);
+                    const auto unit = samplerUnit(sized->first);
                     if (!unit)
                         return fail(
                             error, "active sampler bindings exceed the GLES texture unit limit");
@@ -466,11 +466,11 @@ namespace hyprimate::shader {
                 if (type != (volume ? GL_SAMPLER_3D : GL_SAMPLER_2D)) {
                     return fail(error, "unsupported or unmapped uniform: " + std::string(uniform));
                 }
-                const bool environment_ref = ref.kind == ResourceKind::Original ||
-                                             ref.kind == ResourceKind::Processed ||
-                                             ref.kind == ResourceKind::EnvironmentState ||
-                                             ref.kind == ResourceKind::Disturbances;
-                if (environment_ref && !package.supports(Event::Wallpaper) &&
+                const bool environmentRef = ref.kind == ResourceKind::Original ||
+                                            ref.kind == ResourceKind::Processed ||
+                                            ref.kind == ResourceKind::EnvironmentState ||
+                                            ref.kind == ResourceKind::Disturbances;
+                if (environmentRef && !package.supports(Event::Wallpaper) &&
                     pass.phase != Phase::Render) {
                     return fail(error,
                         "window packages can only sample the environment in their render phase");
@@ -535,24 +535,24 @@ namespace hyprimate::shader {
         // Projected buffers are a host ABI, so implementation-defined block
         // layouts and preprocessor-dependent declarations are not portable.
         bool portable_window_blocks(std::string_view source, std::string &error) {
-            constexpr std::string_view BAD_LAYOUT =
+            constexpr std::string_view badLayout =
                 "window lifecycle blocks require unconditional layout(std140) uniform declarations "
                 "without preprocessor directives or packed/shared qualifiers";
-            if (source.find('\\') != source.npos) return fail(error, BAD_LAYOUT);
+            if (source.find('\\') != source.npos) return fail(error, badLayout);
             gl::Lexer lex{source};
             std::array<std::string_view, 6> previous{};
             for (auto tok = lex.next(); !tok.text.empty(); tok = lex.next()) {
                 auto token = tok.text;
                 if (token == "#" || token == "packed" || token == "shared")
-                    return fail(error, BAD_LAYOUT);
+                    return fail(error, badLayout);
                 if (token == "{" && previous[4] == "uniform" &&
                     (previous[0] != "layout" || previous[1] != "(" || previous[2] != "std140" ||
                         previous[3] != ")" || !gl::is_identifier(previous[5])))
-                    return fail(error, BAD_LAYOUT);
+                    return fail(error, badLayout);
                 std::shift_left(previous.begin(), previous.end(), 1);
                 previous.back() = token;
             }
-            return lex.valid() || fail(error, BAD_LAYOUT);
+            return lex.valid() || fail(error, badLayout);
         }
 
         bool reflect_outputs(const Pass &pass,
@@ -563,12 +563,12 @@ namespace hyprimate::shader {
             if (pass.transform_feedback) {
                 return true;
             }
-            constexpr std::string_view BAD_OUTPUT =
+            constexpr std::string_view badOutput =
                 "fragment outputs require unconditional layout(location=N) out float/vecN name;";
-            constexpr std::array<std::string_view, 4> TYPES{"float", "vec2", "vec3", "vec4"};
-            constexpr std::array<std::string_view, 3> PRECISION{"lowp", "mediump", "highp"};
-            const auto is_type = [&](std::string_view type) {
-                return std::ranges::find(TYPES, type) != TYPES.end();
+            constexpr std::array<std::string_view, 4> types{"float", "vec2", "vec3", "vec4"};
+            constexpr std::array<std::string_view, 3> precision{"lowp", "mediump", "highp"};
+            const auto isType = [&](std::string_view type) {
+                return std::ranges::find(types, type) != types.end();
             };
             if (pass.fragment.find('\\') != std::string::npos) {
                 return fail(error, "fragment source does not support line splicing");
@@ -591,8 +591,8 @@ namespace hyprimate::shader {
                     } else if (kind == "define" || kind == "undef") {
                         const auto macro = directive.next().text;
                         if (!gl::is_identifier(macro) || macro == "out" || macro == "layout" ||
-                            macro == "location" || is_type(macro) ||
-                            std::ranges::find(PRECISION, macro) != PRECISION.end()) {
+                            macro == "location" || isType(macro) ||
+                            std::ranges::find(precision, macro) != precision.end()) {
                             return fail(error, "fragment macros cannot redefine output grammar");
                         }
                         macros.insert(macro);
@@ -618,35 +618,35 @@ namespace hyprimate::shader {
                         // Ordinary function out parameters are not framebuffer declarations.
                         if (braces != 0 || parens != 1 || !gl::is_identifier(paren_owner) ||
                             macros.contains(paren_owner)) {
-                            return fail(error, BAD_OUTPUT);
+                            return fail(error, badOutput);
                         }
                     } else {
                         if (braces != 0 || conditional != 0 || previous[0] != "layout" ||
                             previous[1] != "(" || previous[2] != "location" || previous[3] != "=" ||
                             previous[5] != ")" || previous[4].empty()) {
-                            return fail(error, BAD_OUTPUT);
+                            return fail(error, badOutput);
                         }
                         unsigned slot = 0;
                         const auto number = previous[4];
                         const auto result =
                             std::from_chars(number.data(), number.data() + number.size(), slot);
                         auto type = lex.next().text;
-                        if (std::ranges::find(PRECISION, type) != PRECISION.end()) {
+                        if (std::ranges::find(precision, type) != precision.end()) {
                             type = lex.next().text;
                         }
                         const auto name = lex.next().text;
                         if (result.ec != std::errc{} ||
                             result.ptr != number.data() + number.size() ||
-                            slot >= pass.outputs.size() || !names[slot].empty() || !is_type(type) ||
+                            slot >= pass.outputs.size() || !names[slot].empty() || !isType(type) ||
                             !gl::is_identifier(name) || lex.next().text != ";") {
-                            return fail(error, BAD_OUTPUT);
+                            return fail(error, badOutput);
                         }
                         const auto output = pass.outputs[slot];
-                        const bool alpha_required =
+                        const bool alphaRequired =
                             pass.blend >= BlendMode::DestinationIn ||
                             (output.kind == ResourceKind::Output ? requires_final_alpha
                                                                  : requires_alpha[output.index]);
-                        if (alpha_required && type != "vec4")
+                        if (alphaRequired && type != "vec4")
                             return fail(error,
                                 "attachments used by alpha-dependent blend modes require vec4 "
                                 "fragment outputs");
@@ -794,7 +794,7 @@ namespace hyprimate::shader {
                 return std::unexpected(
                     "GLES 2.0 requires a synchronous window with a fixed GPU grid");
             std::array<bool, MAX_TEXTURES> written{};
-            const std::size_t final_index = package.passes.size() - 1;
+            const std::size_t finalIndex = package.passes.size() - 1;
             for (std::size_t i = 0; i < package.passes.size(); ++i) {
                 const auto &pass = package.passes[i];
                 if (window && i < window->raster_begin() && !pass.cpu.empty()) continue;
@@ -805,7 +805,7 @@ namespace hyprimate::shader {
                     !pass.kernel.empty())
                     return std::unexpected(
                         pass.name + ": GLES 2.0 requires a color-only raster pass");
-                if (i == final_index && (pass.phase != Phase::Render || pass.iterations != 1))
+                if (i == finalIndex && (pass.phase != Phase::Render || pass.iterations != 1))
                     return std::unexpected(
                         pass.name + ": the final GLES 2.0 pass must be a single render iteration");
                 for (const auto &input : pass.inputs) {
@@ -827,7 +827,7 @@ namespace hyprimate::shader {
                                                "' must be an immutable volume or written by an "
                                                "earlier pass");
                 }
-                if (i == final_index) {
+                if (i == finalIndex) {
                     if (pass.outputs.size() != 1 ||
                         pass.outputs.front().kind != ResourceKind::Output)
                         return std::unexpected(
@@ -1010,7 +1010,7 @@ namespace hyprimate::shader {
         std::array<std::optional<gl::Gles2TextureAtlasLayout>, MAX_TEXTURES> volume_layouts;
         std::vector<Gles2SidecarVolumeBinding> volume_bindings;
         bool native_volume_uploaded = false;
-        const auto reflects_sampler = [](const Gles2SidecarOutcome &stage, std::string_view name) {
+        const auto reflectsSampler = [](const Gles2SidecarOutcome &stage, std::string_view name) {
             return std::ranges::any_of(stage.bindings, [&](const auto &binding) {
                 return binding.kind == Gles2SidecarBindingKind::Sampler && binding.name == name;
             });
@@ -1111,8 +1111,8 @@ namespace hyprimate::shader {
                 for (const auto &binding : pass.inputs) {
                     if (binding.resource.kind != ResourceKind::Texture ||
                         !volume_layouts[binding.resource.index] ||
-                        (!reflects_sampler(vertex, binding.name) &&
-                            !reflects_sampler(fragment, binding.name)))
+                        (!reflectsSampler(vertex, binding.name) &&
+                            !reflectsSampler(fragment, binding.name)))
                         continue;
                     const auto index = binding.resource.index;
                     auto &name = impl->assets[index];
@@ -1200,11 +1200,11 @@ namespace hyprimate::shader {
                         return fail(error,
                             pass.name +
                                 ": GLES 2.0 MRT output locations must be contiguous from zero");
-                    if (!prepare_variant(split.vertex, split.variants[j].fragment)) return false;
+                    if (!prepareVariant(split.vertex, split.variants[j].fragment)) return false;
                 }
             } else {
                 const auto [vertex, fragment] = translate_gles2_sources_via_sidecar(request);
-                if (!prepare_variant(vertex, fragment)) return false;
+                if (!prepareVariant(vertex, fragment)) return false;
             }
         }
         if (!gl_ok(error, "restoring caller state after GLES 2.0 program preparation"))
@@ -1317,10 +1317,10 @@ namespace hyprimate::shader {
                 return fail(
                     error, "32-bit float linear texture filtering is unsupported: " + texture.name);
             }
-            const auto max_size = texture.image_depth ? max_volume_size : limits.texture;
-            if (texture.image_width > static_cast<unsigned>(max_size) ||
-                texture.image_height > static_cast<unsigned>(max_size) ||
-                texture.image_depth > static_cast<unsigned>(max_size)) {
+            const auto maxSize = texture.image_depth ? max_volume_size : limits.texture;
+            if (texture.image_width > static_cast<unsigned>(maxSize) ||
+                texture.image_height > static_cast<unsigned>(maxSize) ||
+                texture.image_depth > static_cast<unsigned>(maxSize)) {
                 return fail(error, "asset exceeds GLES texture size: " + texture.name);
             }
         }
@@ -1453,14 +1453,14 @@ namespace hyprimate::shader {
                 // Source-over is associative. The first draw may replace
                 // transparent storage only if it cannot overdraw itself;
                 // subsequent draws must preserve the accumulated result.
-                const bool source_over =
+                const bool sourceOver =
                     pass.blend == BlendMode::None || pass.blend == BlendMode::Premultiplied;
                 final_source_over &=
-                    final_draws == 0 ? source_over &&
+                    final_draws == 0 ? sourceOver &&
                                            ((fullscreen && pass.iterations == 1) ||
                                                pass.blend != BlendMode::None) &&
                                            (!pass.clear || pass.iterations == 1)
-                                     : source_over && pass.blend != BlendMode::None && !pass.clear;
+                                     : sourceOver && pass.blend != BlendMode::None && !pass.clear;
                 final_draws += pass.iterations;
                 // Keep v1 gl_FragCoord relative to its private target.
                 uses_frag_coord |= pass.fragment.find("gl_FragCoord") != std::string::npos;
@@ -1520,10 +1520,10 @@ namespace hyprimate::shader {
         return true;
     }
     bool Program::Impl::upload(std::string &error) {
-        const bool has_volumes = std::ranges::any_of(
+        const bool hasVolumes = std::ranges::any_of(
             package.textures, [](const Texture &texture) { return texture.image_depth != 0; });
-        const UploadState pixels(has_volumes);
-        const auto array_buffer = integer(GL_ARRAY_BUFFER_BINDING);
+        const UploadState pixels(hasVolumes);
+        const auto arrayBuffer = integer(GL_ARRAY_BUFFER_BINDING);
         for (std::size_t i = 0; i < package.meshes.size(); ++i) {
             const auto &indices = package.meshes[i].indices;
             if (indices.empty()) {
@@ -1541,7 +1541,7 @@ namespace hyprimate::shader {
             stats.upload_bytes += bytes;
             immutable_asset_bytes += bytes;
         }
-        glBindBuffer(GL_ARRAY_BUFFER, array_buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
         for (std::size_t i = 0; i < package.textures.size(); ++i) {
             const auto &desc = package.textures[i];
             if (desc.image.empty()) {
@@ -1593,12 +1593,12 @@ namespace hyprimate::shader {
             stats.upload_bytes += desc.image.size();
             immutable_asset_bytes += desc.image.size();
         }
-        const bool source_used = std::ranges::any_of(passes, [](const CompiledPass &pass) {
+        const bool sourceUsed = std::ranges::any_of(passes, [](const CompiledPass &pass) {
             return std::ranges::any_of(
                 std::views::counted(pass.samplers.begin(), pass.sampler_count),
                 [](Ref ref) { return linear_host_image(ref.kind); });
         });
-        if (source_used) {
+        if (sourceUsed) {
             glGenSamplers(1, &source_sampler);
             if (source_sampler == 0) return fail(error, "cannot create source sampler");
             glSamplerParameteri(source_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);

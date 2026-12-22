@@ -191,12 +191,12 @@ namespace {
         (void)std::fprintf(file, "P6\n%d %d\n255\n", width, height);
         for (const auto &p : image) {
             // Composite premultiplied pixels over a neutral review background.
-            const int BACK = (255 - int(p[3])) * 60 / 255;
-            const std::array<unsigned char, 3> RGB{
-                static_cast<unsigned char>(std::min(255, p[0] + BACK)),
-                static_cast<unsigned char>(std::min(255, p[1] + BACK)),
-                static_cast<unsigned char>(std::min(255, p[2] + BACK))};
-            (void)std::fwrite(RGB.data(), 1, 3, file);
+            const int back = (255 - int(p[3])) * 60 / 255;
+            const std::array<unsigned char, 3> rgb{
+                static_cast<unsigned char>(std::min(255, p[0] + back)),
+                static_cast<unsigned char>(std::min(255, p[1] + back)),
+                static_cast<unsigned char>(std::min(255, p[2] + back))};
+            (void)std::fwrite(rgb.data(), 1, 3, file);
         }
         (void)std::fclose(file);
     }
@@ -228,16 +228,16 @@ namespace {
                 .texture_size = texture_size};
         }
         Image render(CSmokeField &field) {
-            const auto WIDTH = static_cast<GLsizei>(canvas.x);
-            const auto HEIGHT = static_cast<GLsizei>(canvas.y);
-            glViewport(0, 0, WIDTH, HEIGHT);
+            const auto width = static_cast<GLsizei>(canvas.x);
+            const auto height = static_cast<GLsizei>(canvas.y);
+            glViewport(0, 0, width, height);
             glDisable(GL_BLEND);
             require(material.simulate(field, frame, target, images()));
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glViewport(0, 0, WIDTH, HEIGHT);
+            glViewport(0, 0, width, height);
             material.draw(field, frame, target, images());
-            Image result(static_cast<std::size_t>(WIDTH) * HEIGHT);
-            glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
+            Image result(static_cast<std::size_t>(width) * height);
+            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
             return result;
         }
         // Unravels the resting window into smoke over half a second.
@@ -279,19 +279,19 @@ namespace {
         harness.frame = {};
         harness.frame.size = {TW, TH};
         CSmokeField field;
-        const Image REST = harness.render(field);
+        const Image rest = harness.render(field);
         harness.frame.color = 0xFF0000FF;
-        CHECK(harness.render(field) == REST);
+        CHECK(harness.render(field) == rest);
 
         harness.frame.color = 0;
         harness.convert(field);
-        const Image UNTINTED = harness.render(field);
+        const Image untinted = harness.render(field);
         harness.frame.color = 0x000000FF;
-        CHECK(harness.render(field) == UNTINTED);
+        CHECK(harness.render(field) == untinted);
         harness.frame.color = 0x800000FF;
-        const Image HALF_TINT = harness.render(field);
+        const Image halfTint = harness.render(field);
         harness.frame.color = 0xFF0000FF;
-        const Image TINTED = harness.render(field);
+        const Image tinted = harness.render(field);
 
         // Compare only smoke outside the window, including low-alpha wisps.
         int untinted_blue = 0, half_blue = 0, tinted_blue = 0, tinted_red = 0;
@@ -299,9 +299,9 @@ namespace {
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) {
                 if (x >= 40 && x < 40 + TW && y >= 68 && y < 68 + TH) continue;
-                const auto base = at(UNTINTED, x, y);
-                const auto half = at(HALF_TINT, x, y);
-                const auto full = at(TINTED, x, y);
+                const auto base = at(untinted, x, y);
+                const auto half = at(halfTint, x, y);
+                const auto full = at(tinted, x, y);
                 same_opacity &= base[3] == half[3] && base[3] == full[3];
                 untinted_blue += base[2];
                 half_blue += half[2];
@@ -317,25 +317,25 @@ namespace {
     }
 
     void test_stationary_close_keeps_solid_content_in_place(Harness &harness) {
-        const hyprimate::Vec2 SIZE{TW, TH};
-        for (const auto ROUTE : {hyprimate::SmokeRoute{},
+        const hyprimate::Vec2 size{TW, TH};
+        for (const auto route : {hyprimate::SmokeRoute{},
                  hyprimate::SmokeRoute{.edge = true, .direction = {0, 1}, .reach = 160}}) {
             CSmokeField field;
             hyprimate::Smoke driver;
             driver.seed(7);
-            harness.frame = driver.frame(SIZE);
-            const Image REST = harness.render(field);
-            driver.begin(hyprimate::Transition::Close, 1.6, SIZE, ROUTE);
+            harness.frame = driver.frame(size);
+            const Image rest = harness.render(field);
+            driver.begin(hyprimate::Transition::Close, 1.6, size, route);
             for (int step = 1; step <= 8; ++step) {
-                driver.advance(1.0 / 60, SIZE);
-                harness.frame = driver.frame(SIZE);
-                const Image CLOSE = harness.render(field);
+                driver.advance(1.0 / 60, size);
+                harness.frame = driver.frame(size);
+                const Image close = harness.render(field);
                 // The still-solid interior must not shift or scale as the smoke head forms.
                 for (const int y : {108, 128, 148}) {
-                    const auto EXPECTED = at(REST, 145, y);
-                    const auto ACTUAL = at(CLOSE, 145, y);
-                    CHECK(std::abs(int(ACTUAL[0]) - int(EXPECTED[0])) <= 2 &&
-                          std::abs(int(ACTUAL[1]) - int(EXPECTED[1])) <= 2 && ACTUAL[3] >= 253);
+                    const auto expected = at(rest, 145, y);
+                    const auto actual = at(close, 145, y);
+                    CHECK(std::abs(int(actual[0]) - int(expected[0])) <= 2 &&
+                          std::abs(int(actual[1]) - int(expected[1])) <= 2 && actual[3] >= 253);
                 }
             }
             field.release();
@@ -343,21 +343,21 @@ namespace {
     }
 
     void test_smoke_forms_the_window(Harness &harness, const char *capture, int frames, bool edge) {
-        const hyprimate::Vec2 SIZE{TW, TH};
-        const int LEFT = static_cast<int>(harness.target.source_pos.x);
-        const int TOP = static_cast<int>(harness.target.source_pos.y);
-        constexpr int AREA = (TW - 6) * (TH - 6);
+        const hyprimate::Vec2 size{TW, TH};
+        const int left = static_cast<int>(harness.target.source_pos.x);
+        const int top = static_cast<int>(harness.target.source_pos.y);
+        constexpr int area = (TW - 6) * (TH - 6);
         const auto interior = [&](int x, int y) {
-            return x >= LEFT + 3 && x < LEFT + TW - 3 && y >= TOP + 3 && y < TOP + TH - 3;
+            return x >= left + 3 && x < left + TW - 3 && y >= top + 3 && y < top + TH - 3;
         };
         CSmokeField field;
         hyprimate::Smoke driver;
         driver.seed(7);
-        harness.frame = driver.frame(SIZE);
-        const Image REST = harness.render(field);
+        harness.frame = driver.frame(size);
+        const Image rest = harness.render(field);
         driver.begin(hyprimate::Transition::Open,
             frames / 60.0,
-            SIZE,
+            size,
             edge ? hyprimate::SmokeRoute{.edge = true, .direction = {1, 0}, .reach = 240}
                  : hyprimate::SmokeRoute{});
         std::filesystem::path destination;
@@ -369,54 +369,54 @@ namespace {
         }
         int previous_opacity = 0, largest_gain = 0, early_smoke = 0;
         for (int i = 0; i <= frames + 30; ++i) {
-            driver.advance(i == 0 ? 0.0 : 1.0 / 60.0, SIZE);
-            harness.frame = driver.frame(SIZE);
-            const Image IMAGE = harness.render(field);
+            driver.advance(i == 0 ? 0.0 : 1.0 / 60.0, size);
+            harness.frame = driver.frame(size);
+            const Image image = harness.render(field);
             if (capture != nullptr) {
-                save(destination / (prefix + std::to_string(i) + ".ppm"), IMAGE);
+                save(destination / (prefix + std::to_string(i) + ".ppm"), image);
             }
             int solid = 0, smoke = 0, exact = 0, opacity = 0;
             for (int y = 0; y < H; ++y) {
                 for (int x = 0; x < W; ++x) {
-                    const Pixel PIXEL = at(IMAGE, x, y);
+                    const Pixel pixel = at(image, x, y);
                     if (interior(x, y)) {
-                        solid += PIXEL[3] >= 245;
-                        opacity += PIXEL[3];
-                        exact += PIXEL == at(REST, x, y);
+                        solid += pixel[3] >= 245;
+                        opacity += pixel[3];
+                        exact += pixel == at(rest, x, y);
                     }
-                    smoke += PIXEL[3] >= 24 && PIXEL[3] <= 180;
+                    smoke += pixel[3] >= 24 && pixel[3] <= 180;
                 }
             }
             if (i <= frames / 2) {
                 early_smoke = std::max(early_smoke, smoke);
-                CHECK(solid < AREA / 4);
+                CHECK(solid < area / 4);
             }
             if (i == 2 * frames / 3) {
                 // The forming window cannot reveal itself on its own clock.
                 CSmokeField empty;
-                const Image UNSEEDED = harness.render(empty);
+                const Image unseeded = harness.render(empty);
                 int unsupported = 0;
-                for (int y = TOP + 3; y < TOP + TH - 3; ++y) {
-                    for (int x = LEFT + 3; x < LEFT + TW - 3; ++x) {
-                        unsupported += at(UNSEEDED, x, y)[3] >= 192;
+                for (int y = top + 3; y < top + TH - 3; ++y) {
+                    for (int x = left + 3; x < left + TW - 3; ++x) {
+                        unsupported += at(unseeded, x, y)[3] >= 192;
                     }
                 }
                 if (capture != nullptr) {
                     std::printf("%s unsupported solid %d/%d; smoke %d\n",
                         prefix.c_str(),
                         unsupported,
-                        AREA,
+                        area,
                         smoke);
                 }
-                CHECK(unsupported < AREA / 12);
-                CHECK(smoke > AREA / 12);
+                CHECK(unsupported < area / 12);
+                CHECK(smoke > area / 12);
                 empty.release();
             }
             if (i <= frames) {
                 largest_gain = std::max(largest_gain, opacity - previous_opacity);
             }
             if (i == frames || i == frames + 30) {
-                CHECK(exact > 99 * AREA / 100);
+                CHECK(exact > 99 * area / 100);
             }
             previous_opacity = opacity;
         }
@@ -424,10 +424,10 @@ namespace {
             std::printf("%s early smoke %d; largest coverage gain %.1f%%\n",
                 prefix.c_str(),
                 early_smoke,
-                100.0 * largest_gain / (255 * AREA));
+                100.0 * largest_gain / (255 * area));
         }
-        CHECK(early_smoke > AREA / 12);
-        CHECK(largest_gain < 255 * AREA / 6);
+        CHECK(early_smoke > area / 12);
+        CHECK(largest_gain < 255 * area / 6);
         field.release();
     }
 
@@ -466,25 +466,25 @@ namespace {
         harness.frame.size = {TW, TH};
         harness.frame.seed = .37;
         harness.convert(survivor);
-        const GLuint SURVIVOR = survivor.framebuffer();
-        require(SURVIVOR != 0);
+        const GLuint survivorValue = survivor.framebuffer();
+        require(survivorValue != 0);
         // Fail early, halfway through, and at the last texture, then reject a paired
         // attachment after all textures are allocated. The survivor retains its fluid.
-        for (const unsigned OCCURRENCE : {1U, 6U, 11U, 0U}) {
+        for (const unsigned occurrence : {1U, 6U, 11U, 0U}) {
             CSmokeField pending;
             Image before;
             {
-                gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d, OCCURRENCE);
+                gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d, occurrence);
                 harness.frame.size.x += 32;
                 harness.frame.time += 1.0 / 60;
                 before = harness.render(survivor);
-                CHECK(survivor.framebuffer() == SURVIVOR);
+                CHECK(survivor.framebuffer() == survivorValue);
                 {
-                    const bool PAIR_FAILURE = OCCURRENCE == 0;
-                    AllocationTrace trace{PAIR_FAILURE};
+                    const bool pairFailure = occurrence == 0;
+                    AllocationTrace trace{pairFailure};
                     CHECK(!harness.material.simulate(
                         pending, harness.frame, harness.target, harness.images()));
-                    CHECK(trace.rejected_pair == PAIR_FAILURE);
+                    CHECK(trace.rejected_pair == pairFailure);
                     CHECK(trace.textures.size() == 11);
                     CHECK(trace.framebuffers.size() == 1);
                     for (const auto &texture : trace.textures) {
@@ -504,31 +504,31 @@ namespace {
             // The same failed field must be usable without release or reconstruction.
             require(harness.material.simulate(
                 pending, harness.frame, harness.target, harness.images()));
-            const GLuint RETRY = pending.framebuffer();
-            require(RETRY != 0 && RETRY != SURVIVOR);
-            CHECK(glIsFramebuffer(RETRY) == GL_TRUE);
+            const GLuint retry = pending.framebuffer();
+            require(retry != 0 && retry != survivorValue);
+            CHECK(glIsFramebuffer(retry) == GL_TRUE);
             CHECK(harness.render(survivor) == before);
             pending.release();
             CHECK(pending.framebuffer() == 0);
-            CHECK(glIsFramebuffer(RETRY) == GL_FALSE);
-            CHECK(glIsFramebuffer(SURVIVOR) == GL_TRUE);
+            CHECK(glIsFramebuffer(retry) == GL_FALSE);
+            CHECK(glIsFramebuffer(survivorValue) == GL_TRUE);
             CHECK(harness.render(survivor) == before);
             CHECK(glGetError() == GL_NO_ERROR);
         }
         CHECK(alpha_sum(harness.render(survivor), 0, W) > 0);
         survivor.release();
         CHECK(survivor.framebuffer() == 0);
-        CHECK(glIsFramebuffer(SURVIVOR) == GL_FALSE);
+        CHECK(glIsFramebuffer(survivorValue) == GL_FALSE);
         // A released field can be primed at an earlier frame time, like a new field.
         harness.frame = {};
         harness.frame.size = {TW, TH};
         harness.frame.seed = .37;
         harness.frame.presence = harness.frame.fade = 1;
         harness.frame.smoke = .5;
-        const Image REUSED = harness.render(survivor);
+        const Image reused = harness.render(survivor);
         require(survivor.framebuffer() != 0);
         CSmokeField fresh;
-        CHECK(harness.render(fresh) == REUSED);
+        CHECK(harness.render(fresh) == reused);
         harness.frame.time += 1.0 / 60;
         harness.frame.smoke = .8;
         CHECK(harness.render(fresh) == harness.render(survivor));
@@ -544,47 +544,47 @@ namespace {
         // Wake smoke lives briefly: passing back and forth over the same area does not pile it
         // up, and once the window stops the trail away from it clears promptly.
         {
-            constexpr int CW = 1024, CH = 512, CLEARANCE = 40;
+            constexpr int cw = 1024, ch = 512, clearance = 40;
             CSmokeField field;
             hyprimate::Smoke driver;
             driver.seed(5);
-            const hyprimate::Vec2 SIZE{TW, TH};
-            harness.canvas = {CW, CH};
-            harness.target = {.origin = {0, 0}, .source_pos = {260, 196}, .source_size = SIZE};
-            const auto AWAY = [&](const Image &image) {
-                const int X0 = static_cast<int>(harness.target.source_pos.x) - CLEARANCE;
-                const int Y0 = static_cast<int>(harness.target.source_pos.y) - CLEARANCE;
+            const hyprimate::Vec2 size{TW, TH};
+            harness.canvas = {cw, ch};
+            harness.target = {.origin = {0, 0}, .source_pos = {260, 196}, .source_size = size};
+            const auto away = [&](const Image &image) {
+                const int x0 = static_cast<int>(harness.target.source_pos.x) - clearance;
+                const int y0 = static_cast<int>(harness.target.source_pos.y) - clearance;
                 long sum = 0;
-                for (int y = 0; y < CH; ++y) {
-                    for (int x = 0; x < CW; ++x) {
-                        if (x < X0 || x >= X0 + TW + 2 * CLEARANCE || y < Y0 ||
-                            y >= Y0 + TH + 2 * CLEARANCE) {
-                            sum += image[static_cast<std::size_t>(y * CW + x)][3];
+                for (int y = 0; y < ch; ++y) {
+                    for (int x = 0; x < cw; ++x) {
+                        if (x < x0 || x >= x0 + TW + 2 * clearance || y < y0 ||
+                            y >= y0 + TH + 2 * clearance) {
+                            sum += image[static_cast<std::size_t>(y * cw + x)][3];
                         }
                     }
                 }
                 return sum;
             };
-            const auto STEP = [&](double dx) {
+            const auto step = [&](double dx) {
                 if (dx != 0) {
                     driver.drive({dx, 0});
                     harness.target.source_pos.x += dx;
                 }
-                driver.advance(1.0 / 60, SIZE);
-                harness.frame = driver.frame(SIZE);
+                driver.advance(1.0 / 60, size);
+                harness.frame = driver.frame(size);
                 return harness.render(field);
             };
             std::array<long, 6> passes{};
             for (int pass = 0; pass < 6; ++pass) {
                 for (int i = 0; i < 30; ++i) {
-                    passes[pass] = std::max(passes[pass], AWAY(STEP(pass % 2 == 0 ? 12.0 : -12.0)));
+                    passes[pass] = std::max(passes[pass], away(step(pass % 2 == 0 ? 12.0 : -12.0)));
                 }
             }
             CHECK(passes[1] > 100000 && passes[5] < passes[1]);
-            const int CLEAR = static_cast<int>(std::ceil(60.0 * 1.1 * harness.frame.life));
+            const int clear = static_cast<int>(std::ceil(60.0 * 1.1 * harness.frame.life));
             long rest = 0;
-            for (int i = 0; i < CLEAR; ++i) {
-                rest = AWAY(STEP(0));
+            for (int i = 0; i < clear; ++i) {
+                rest = away(step(0));
             }
             CHECK(rest < passes[1] / 100);
             field.release();
@@ -612,33 +612,33 @@ namespace {
                 return harness.render(field);
             };
             for (int i = 0; i < 47; ++i) step(6);
-            const Image MOVING = step(6);
-            const int LEFT = static_cast<int>(harness.target.source_pos.x);
-            const int DISTANT = alpha_sum(MOVING, 20, LEFT - 65);
+            const Image moving = step(6);
+            const int left = static_cast<int>(harness.target.source_pos.x);
+            const int distant = alpha_sum(moving, 20, left - 65);
             // Measure lateral width across the near wake, excluding the main body.
             double weight = 0, moment = 0, second_moment = 0;
             for (int y = 20; y < H - 20; ++y) {
-                for (int x = LEFT - 35; x < LEFT + 24; ++x) {
-                    const double opacity = at(MOVING, x, y)[3];
+                for (int x = left - 35; x < left + 24; ++x) {
+                    const double opacity = at(moving, x, y)[3];
                     weight += opacity;
                     moment += y * opacity;
                     second_moment += y * y * opacity;
                 }
             }
-            const double MEAN = weight > 0 ? moment / weight : 0;
-            const double WIDTH_SQUARED = weight > 0 ? second_moment / weight - MEAN * MEAN : 0;
+            const double mean = weight > 0 ? moment / weight : 0;
+            const double widthSquared = weight > 0 ? second_moment / weight - mean * mean : 0;
             for (int i = 0; i < 35; ++i) step(0);
-            const int LINGERING = alpha_sum(step(0), 20, LEFT - 65);
+            const int lingering = alpha_sum(step(0), 20, left - 65);
             field.release();
-            return Wake{DISTANT, LINGERING, WIDTH_SQUARED};
+            return Wake{distant, lingering, widthSquared};
         };
         const auto baseline = run({});
-        const auto short_reach = run({.trail_length = 35});
+        const auto shortReach = run({.trail_length = 35});
         const auto brief = run({.trail_lifetime = 0.1});
         const auto narrow = run({.trail_thickness = 0.25});
         const auto broad = run({.trail_thickness = 2.5});
         CHECK(baseline.distant_opacity > 10000);
-        CHECK(short_reach.distant_opacity < 0.1 * baseline.distant_opacity);
+        CHECK(shortReach.distant_opacity < 0.1 * baseline.distant_opacity);
         CHECK(baseline.lingering_opacity > 3000);
         CHECK(brief.lingering_opacity < 0.1 * baseline.lingering_opacity);
         CHECK(narrow.width_squared > 0 && broad.width_squared > narrow.width_squared);
@@ -655,33 +655,33 @@ namespace {
         harness.frame.mass = 1;
         harness.frame.drag_follow = 1;
         harness.convert(field);
-        const auto core_opacity = [&](const Image &image, hyprimate::Vec2 position) {
-            const int X = static_cast<int>(position.x) + TW / 2;
-            const int Y = static_cast<int>(position.y) + TH / 2;
+        const auto coreOpacity = [&](const Image &image, hyprimate::Vec2 position) {
+            const int xValue = static_cast<int>(position.x) + TW / 2;
+            const int yValue = static_cast<int>(position.y) + TH / 2;
             int sum = 0;
-            for (int y = Y - 4; y <= Y + 4; ++y) {
-                for (int x = X - 4; x <= X + 4; ++x) sum += at(image, x, y)[3];
+            for (int y = yValue - 4; y <= yValue + 4; ++y) {
+                for (int x = xValue - 4; x <= xValue + 4; ++x) sum += at(image, x, y)[3];
             }
             return sum;
         };
         const auto start = harness.target.source_pos;
-        const int BEFORE = core_opacity(harness.render(field), start);
-        CHECK(BEFORE > 5000);
+        const int before = coreOpacity(harness.render(field), start);
+        CHECK(before > 5000);
         harness.frame.position.x += 55;
         harness.target.source_pos.x += 55;
-        const Image BETWEEN = harness.render(field);
-        CHECK(core_opacity(BETWEEN, harness.target.source_pos) > 0.85 * BEFORE);
-        CHECK(core_opacity(BETWEEN, start) < 0.30 * BEFORE);
+        const Image between = harness.render(field);
+        CHECK(coreOpacity(between, harness.target.source_pos) > 0.85 * before);
+        CHECK(coreOpacity(between, start) < 0.30 * before);
         harness.frame.time += 1.0 / 120;
-        const Image STEPPED = harness.render(field);
-        CHECK(core_opacity(STEPPED, harness.target.source_pos) > 0.75 * BEFORE);
-        CHECK(core_opacity(STEPPED, start) < 0.40 * BEFORE);
+        const Image stepped = harness.render(field);
+        CHECK(coreOpacity(stepped, harness.target.source_pos) > 0.75 * before);
+        CHECK(coreOpacity(stepped, start) < 0.40 * before);
 
         // A perpendicular change of direction follows the next observed drag sample.
         harness.frame.position.y += 45;
         harness.target.source_pos.y += 45;
         harness.frame.time += 1.0 / 120;
-        CHECK(core_opacity(harness.render(field), harness.target.source_pos) > 0.65 * BEFORE);
+        CHECK(coreOpacity(harness.render(field), harness.target.source_pos) > 0.65 * before);
         field.release();
         harness.target.source_pos = origin;
         harness.frame = {};
@@ -704,23 +704,23 @@ namespace {
                 harness.target.source_pos.x += 6;
                 harness.render(field);
             }
-            const Image STEPPED = harness.render(field);
+            const Image stepped = harness.render(field);
             harness.frame.drag_follow = 1;
             harness.frame.mass = 1;
             harness.frame.position.x += 5;
             harness.target.source_pos.x += 5;
-            const Image BETWEEN = harness.render(field);
-            const int LEFT = static_cast<int>(harness.target.source_pos.x) - 40;
-            const int RIGHT = static_cast<int>(harness.target.source_pos.x) + TW + 40;
+            const Image between = harness.render(field);
+            const int left = static_cast<int>(harness.target.source_pos.x) - 40;
+            const int right = static_cast<int>(harness.target.source_pos.x) + TW + 40;
             int smoke = 0, moved = 0;
             for (int y = 0; y < H; ++y) {
                 for (int x = 0; x < W; ++x) {
-                    if (x >= LEFT && x < RIGHT) {
+                    if (x >= left && x < right) {
                         continue;
                     }
-                    const int A = at(STEPPED, x, y)[3], B = at(BETWEEN, x, y)[3];
-                    smoke += A > 8 ? 1 : 0;
-                    moved += std::abs(A - B) > 3 ? 1 : 0;
+                    const int a = at(stepped, x, y)[3], b = at(between, x, y)[3];
+                    smoke += a > 8 ? 1 : 0;
+                    moved += std::abs(a - b) > 3 ? 1 : 0;
                 }
             }
             CHECK(smoke > 500 && moved * 50 < smoke);
@@ -735,23 +735,23 @@ namespace {
             hyprimate::Smoke driver;
             driver.seed(7);
             harness.target.source_pos = {60, 68};
-            const hyprimate::Vec2 SIZE{TW, TH};
-            driver.begin(hyprimate::Transition::Open, 1.1, SIZE);
+            const hyprimate::Vec2 size{TW, TH};
+            driver.begin(hyprimate::Transition::Open, 1.1, size);
             for (int i = 0; i < 150; ++i) {
                 if (i >= 70 && i < 100) {
                     driver.drive({6, 0});
                     harness.target.source_pos.x += 6;
                 }
                 if (i == 110) {
-                    driver.begin(hyprimate::Transition::Close, 0.85, SIZE);
+                    driver.begin(hyprimate::Transition::Close, 0.85, size);
                 }
-                driver.advance(1.0 / 30, SIZE);
-                harness.frame = driver.frame(SIZE);
-                const Image IMAGE = harness.render(field);
+                driver.advance(1.0 / 30, size);
+                harness.frame = driver.frame(size);
+                const Image image = harness.render(field);
                 if (i % 10 == 0) {
                     save(std::filesystem::path(capture) /
                              ("frame-" + std::to_string(i / 10) + ".ppm"),
-                        IMAGE);
+                        image);
                 }
             }
             field.release();
@@ -771,26 +771,26 @@ namespace {
         harness.target.source_pos = {200, 340};
         for (int i = 0; i < 380; ++i) {
             // Wide sweeps of about a third of a second, each with its own speed and wobble.
-            const int SEGMENT = i / 50;
-            const double SPEED = (SEGMENT % 2 == 0 ? 1.0 : -1.0) *
-                                 (2300.0 + ((SEGMENT * 37) % 7) * 120.0) *
+            const int segment = i / 50;
+            const double speed = (segment % 2 == 0 ? 1.0 : -1.0) *
+                                 (2300.0 + ((segment * 37) % 7) * 120.0) *
                                  (0.75 + 0.25 * std::sin(i * 0.9));
-            const hyprimate::Vec2 STEP =
-                i < 250 ? hyprimate::Vec2{SPEED / 144.0,
-                              ((SEGMENT % 3) - 1) * 220.0 / 144.0 + 3.0 * std::sin(i * 1.3)}
+            const hyprimate::Vec2 step =
+                i < 250 ? hyprimate::Vec2{speed / 144.0,
+                              ((segment % 3) - 1) * 220.0 / 144.0 + 3.0 * std::sin(i * 1.3)}
                         : hyprimate::Vec2{};
-            if (STEP.x != 0 || STEP.y != 0) {
-                erratic.drive(STEP);
-                harness.target.source_pos.x += STEP.x;
-                harness.target.source_pos.y += STEP.y;
+            if (step.x != 0 || step.y != 0) {
+                erratic.drive(step);
+                harness.target.source_pos.x += step.x;
+                harness.target.source_pos.y += step.y;
             }
             erratic.advance(1.0 / 144, size);
             harness.frame = erratic.frame(size);
-            const Image IMAGE = harness.render(field);
+            const Image image = harness.render(field);
             if (i % 6 == 0) {
                 char name[32];
                 (void)std::snprintf(name, sizeof name, "erratic-%03d.ppm", i);
-                save(std::filesystem::path(capture) / name, IMAGE, width, height);
+                save(std::filesystem::path(capture) / name, image, width, height);
             }
         }
         field.release();
@@ -799,7 +799,7 @@ namespace {
     void test_resize(Harness &harness, const char *capture) {
         // Resizing must transport existing smoke, not erase and refill it. With the
         // source disabled, disappearing density cannot be hidden by fresh emission.
-        for (const bool CENTRED : {false, true}) {
+        for (const bool centred : {false, true}) {
             CSmokeField field;
             harness.frame = {};
             harness.frame.size = {TW, TH};
@@ -811,30 +811,30 @@ namespace {
             int previous = alpha_sum(harness.render(field), 0, W);
             CHECK(previous > 10000);
             for (int i = 0; i < 48; ++i) {
-                const double DX = i < 24 ? -2.0 : 2.0;
-                const double DY = i < 24 ? 2.0 : -2.0;
-                harness.frame.size.x += DX;
-                harness.frame.size.y += DY;
+                const double dx = i < 24 ? -2.0 : 2.0;
+                const double dy = i < 24 ? 2.0 : -2.0;
+                harness.frame.size.x += dx;
+                harness.frame.size.y += dy;
                 harness.target.source_size = harness.frame.size;
-                if (CENTRED) {
-                    harness.target.source_pos.x -= DX * .5;
-                    harness.target.source_pos.y -= DY * .5;
+                if (centred) {
+                    harness.target.source_pos.x -= dx * .5;
+                    harness.target.source_pos.y -= dy * .5;
                 } else {
-                    harness.frame.position.x += DX * .5;
-                    harness.frame.position.y += DY * .5;
+                    harness.frame.position.x += dx * .5;
+                    harness.frame.position.y += dy * .5;
                 }
                 harness.frame.time += 1.0 / 60;
-                const Image RESIZED = harness.render(field);
-                const int CURRENT = alpha_sum(RESIZED, 0, W);
-                CHECK(CURRENT > previous * .65);
+                const Image resized = harness.render(field);
+                const int current = alpha_sum(resized, 0, W);
+                CHECK(current > previous * .65);
                 // Rendering another monitor at the same time must not step again.
-                CHECK(harness.render(field) == RESIZED);
-                previous = CURRENT;
+                CHECK(harness.render(field) == resized);
+                previous = current;
                 if (capture != nullptr && i % 6 == 0) {
                     std::filesystem::create_directories(capture);
-                    std::string name = CENTRED ? "resize-centred-" : "resize-corner-";
+                    std::string name = centred ? "resize-centred-" : "resize-corner-";
                     name.append(std::to_string(i / 6)).append(".ppm");
-                    save(std::filesystem::path(capture) / name, RESIZED);
+                    save(std::filesystem::path(capture) / name, resized);
                 }
             }
             CHECK(previous > 1000);
@@ -846,45 +846,45 @@ namespace {
         // Wake capture of a full-size window: a fast move, a sharp change of direction, then a
         // stop while the trail dissipates.
         if (capture != nullptr) {
-            constexpr int CW = 1920, CH = 1080, WW = 640, WH = 400;
+            constexpr int cw = 1920, ch = 1080, ww = 640, wh = 400;
             std::filesystem::create_directories(capture);
-            Image content(static_cast<std::size_t>(WW) * WH);
-            for (int y = 0; y < WH; ++y) {
-                for (int x = 0; x < WW; ++x) {
-                    content[static_cast<std::size_t>(y * WW + x)] = {
-                        static_cast<unsigned char>(40 + x * 200 / WW),
-                        static_cast<unsigned char>(60 + y * 150 / WH),
-                        static_cast<unsigned char>(x < WW / 2 ? 200 : 50),
+            Image content(static_cast<std::size_t>(ww) * wh);
+            for (int y = 0; y < wh; ++y) {
+                for (int x = 0; x < ww; ++x) {
+                    content[static_cast<std::size_t>(y * ww + x)] = {
+                        static_cast<unsigned char>(40 + x * 200 / ww),
+                        static_cast<unsigned char>(60 + y * 150 / wh),
+                        static_cast<unsigned char>(x < ww / 2 ? 200 : 50),
                         255};
                 }
             }
-            harness.upload(content, WW, WH);
+            harness.upload(content, ww, wh);
             CSmokeField field;
             hyprimate::Smoke driver;
             driver.seed(11);
-            const hyprimate::Vec2 SIZE{WW, WH};
-            harness.canvas = {CW, CH};
-            harness.target = {.origin = {0, 0}, .source_pos = {120, 560}, .source_size = SIZE};
+            const hyprimate::Vec2 size{ww, wh};
+            harness.canvas = {cw, ch};
+            harness.target = {.origin = {0, 0}, .source_pos = {120, 560}, .source_size = size};
             for (int i = 0; i < 168; ++i) {
-                const hyprimate::Vec2 STEP = i < 36   ? hyprimate::Vec2{24, -4}
+                const hyprimate::Vec2 step = i < 36   ? hyprimate::Vec2{24, -4}
                                              : i < 60 ? hyprimate::Vec2{-6, -16}
                                                       : hyprimate::Vec2{};
-                if (STEP.x != 0 || STEP.y != 0) {
-                    driver.drive(STEP);
-                    harness.target.source_pos.x += STEP.x;
-                    harness.target.source_pos.y += STEP.y;
+                if (step.x != 0 || step.y != 0) {
+                    driver.drive(step);
+                    harness.target.source_pos.x += step.x;
+                    harness.target.source_pos.y += step.y;
                 }
-                driver.advance(1.0 / 60, SIZE);
-                harness.frame = driver.frame(SIZE);
-                const Image IMAGE = harness.render(field);
+                driver.advance(1.0 / 60, size);
+                harness.frame = driver.frame(size);
+                const Image image = harness.render(field);
                 if (i % 3 == 0) {
                     char name[32];
                     (void)std::snprintf(name, sizeof name, "trail-%03d.ppm", i);
-                    save(std::filesystem::path(capture) / name, IMAGE, CW, CH);
+                    save(std::filesystem::path(capture) / name, image, cw, ch);
                 }
             }
             field.release();
-            capture_erratic(harness, field, capture, SIZE, CW, CH);
+            capture_erratic(harness, field, capture, size, cw, ch);
             harness.upload(pixels);
             harness.canvas = {W, H};
             harness.target = {.origin = {0, 0}, .source_pos = {40, 68}, .source_size = {TW, TH}};
@@ -1015,8 +1015,8 @@ int main(int argc, char **argv) {
     }
     const bool context_valid = device_context ? device_context->valid() : default_context->valid();
 #else
-    const gl_harness::CContext CONTEXT(package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
-    const bool context_valid = CONTEXT.valid();
+    const gl_harness::CContext context(package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
+    const bool context_valid = context.valid();
 #endif
     if (!context_valid) {
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
@@ -1092,7 +1092,7 @@ int main(int argc, char **argv) {
         Image pixels = source_image(TW, TH);
         Harness h;
         SSmokePrograms programs;
-        const std::array<const char *, SSmokePrograms::ProgramCount> SOURCES{
+        const std::array<const char *, SSmokePrograms::ProgramCount> sources{
             smoke_shader::VELOCITY.data(),
             smoke_shader::DIVERGENCE.data(),
             smoke_shader::PRESSURE.data(),
@@ -1106,8 +1106,8 @@ int main(int argc, char **argv) {
                                               ? std::chrono::steady_clock::now()
                                               : std::chrono::steady_clock::time_point{};
 #endif
-        for (std::size_t i = 0; i < SOURCES.size(); ++i) {
-            programs.ids[i] = gl_harness::build_program(smoke_shader::VERTEX.data(), SOURCES[i]);
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            programs.ids[i] = gl_harness::build_program(smoke_shader::VERTEX.data(), sources[i]);
             require(programs.ids[i] != 0);
         }
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
@@ -1161,9 +1161,9 @@ int main(int argc, char **argv) {
         // At rest the window is drawn exactly and nothing surrounds it.
         {
             CSmokeField field;
-            const Image SETTLED = h.render(field);
-            CHECK(at(SETTLED, 100, 100) == pixels[static_cast<std::size_t>(32 * TW + 60)]);
-            CHECK(at(SETTLED, 10, 10)[3] == 0 && at(SETTLED, 300, 128)[3] == 0);
+            const Image settled = h.render(field);
+            CHECK(at(settled, 100, 100) == pixels[static_cast<std::size_t>(32 * TW + 60)]);
+            CHECK(at(settled, 10, 10)[3] == 0 && at(settled, 300, 128)[3] == 0);
             field.release();
         }
 
@@ -1182,9 +1182,9 @@ int main(int argc, char **argv) {
             h.frame.time = 0;
             h.frame.smoke = 0;
             h.convert(green_field);
-            const Image GREEN = h.render(green_field);
+            const Image greenValue = h.render(green_field);
             int green = 0, red = 0;
-            for (const auto &pixel : GREEN) {
+            for (const auto &pixel : greenValue) {
                 green += pixel[1];
                 red += pixel[0];
             }
@@ -1230,10 +1230,10 @@ int main(int argc, char **argv) {
                 h.target.source_pos.x += 8;
                 h.render(field);
             }
-            const Image MOVED = h.render(field);
-            const int RIGHT = static_cast<int>(h.target.source_pos.x) + TW;
-            const int LEFT = static_cast<int>(h.target.source_pos.x);
-            CHECK(alpha_sum(MOVED, LEFT - 70, LEFT) > 2 * alpha_sum(MOVED, RIGHT, RIGHT + 70));
+            const Image moved = h.render(field);
+            const int right = static_cast<int>(h.target.source_pos.x) + TW;
+            const int left = static_cast<int>(h.target.source_pos.x);
+            CHECK(alpha_sum(moved, left - 70, left) > 2 * alpha_sum(moved, right, right + 70));
             field.release();
         }
 
@@ -1259,7 +1259,7 @@ int main(int argc, char **argv) {
         glViewport(0, 0, 1920, 1080);
         h.material.simulate(field, h.frame, h.target, h.images());
         glFinish();
-        const auto START = std::chrono::steady_clock::now();
+        const auto start = std::chrono::steady_clock::now();
         for (int i = 0; i < 5; ++i) {
             h.frame.time += .016;
             h.frame.smoke = 0.2 * (i + 1);
@@ -1269,12 +1269,12 @@ int main(int argc, char **argv) {
             h.material.draw(field, h.frame, h.target, h.images());
         }
         glFinish();
-        const auto ELAPSED =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - START)
+        const auto elapsed =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
                 .count() /
             5.0;
         (void)std::fprintf(
-            stderr, "Smoke 1920x1080 fluid step + composite: %.2f ms/frame (5 frames)\n", ELAPSED);
+            stderr, "Smoke 1920x1080 fluid step + composite: %.2f ms/frame (5 frames)\n", elapsed);
         CHECK(glGetError() == GL_NO_ERROR);
         field.release();
         h.material.release();

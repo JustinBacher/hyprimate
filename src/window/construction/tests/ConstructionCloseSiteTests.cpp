@@ -58,12 +58,12 @@ namespace {
         const Box view{screen.x - CAPTURE.x, screen.y - CAPTURE.y, screen.w, screen.h};
         CHECK(inside({bounds.x, bounds.y}, view, 1e-7));
         CHECK(inside({bounds.x + bounds.w, bounds.y + bounds.h}, view, 1e-7));
-        constexpr double PX = BODY.x - CAPTURE.x + BODY.w / 2;
-        constexpr double PY = BODY.y - CAPTURE.y + BODY.h / 2;
-        constexpr double FOCAL = 4 * BODY.w;
+        constexpr double px = BODY.x - CAPTURE.x + BODY.w / 2;
+        constexpr double py = BODY.y - CAPTURE.y + BODY.h / 2;
+        constexpr double focal = 4 * BODY.w;
         const auto check = [&](Vec3 p) {
-            const double w = 1 - p.z / FOCAL;
-            const Vec2 projected{PX + (p.x - PX) / w, PY + (p.y - PY) / w};
+            const double w = 1 - p.z / focal;
+            const Vec2 projected{px + (p.x - px) / w, py + (p.y - py) / w};
             if (inside(projected, view)) CHECK(inside(projected, bounds, 1e-5));
         };
         for (const auto &vertex : mesh.source_vertices()) check(vertex.position);
@@ -201,9 +201,9 @@ namespace {
         check_saved_pose(*frame, std::span{client}.first(count));
         check_bounds(*frame, effects, first.bounds, SCREEN);
 
-        const Box last_crop{1, 2, LOCAL.w - 2, LOCAL.h - 4};
-        CHECK(site->emit(last_crop, *frame, effects));
-        for (const auto &vertex : frame->source_vertices()) CHECK(inside(vertex.source, last_crop));
+        const Box lastCrop{1, 2, LOCAL.w - 2, LOCAL.h - 4};
+        CHECK(site->emit(lastCrop, *frame, effects));
+        for (const auto &vertex : frame->source_vertices()) CHECK(inside(vertex.source, lastCrop));
         CHECK(!site->emit(
             {}, *frame, effects));  // Refusal cannot replay a previously populated scratch.
         CHECK(frame->source_vertices().empty() && frame->source_faces().empty() &&
@@ -324,8 +324,8 @@ namespace {
         ConstructionBatch effects;
         CHECK(site->start(BODY, CAPTURE, std::span{&moving, 1}, 19, DURATION));
         CHECK(!site->can_capture(snapshot, 1.5));
-        const Box taps_clipped{59.9, 0, LOCAL.w - 59.9, LOCAL.h};
-        CHECK(!site->can_capture(taps_clipped, 1.5));
+        const Box tapsClipped{59.9, 0, LOCAL.w - 59.9, LOCAL.h};
+        CHECK(!site->can_capture(tapsClipped, 1.5));
         const Box complete{59.5, 0, LOCAL.w - 59.5, LOCAL.h};
         CHECK(site->can_capture(complete, 1.5));
         CHECK(site->emit(complete, *frame, effects));

@@ -16,16 +16,16 @@
 namespace hyprimate::workspace::planet_hop {
     std::expected<DepthImage, std::string> read_depth_image(const std::string &path) {
         try {
-            constexpr std::uintmax_t MAX_FILE = 16ULL * 1024ULL * 1024ULL;
-            const int FD = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-            if (FD < 0) {
-                const int error = errno;
+            constexpr std::uintmax_t maxFile = 16ULL * 1024ULL * 1024ULL;
+            const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0) {
+                const int errorValue = errno;
                 return std::unexpected(
-                    "cannot open depthSource: " + std::string(std::strerror(error)));
+                    "cannot open depthSource: " + std::string(std::strerror(errorValue)));
             }
-            const hyprimate::ScopeExit close_fd{[&]() noexcept { close(FD); }};
+            const hyprimate::ScopeExit closeFd{[&]() noexcept { close(fd); }};
             struct stat info{};
-            if (fstat(FD, &info) != 0) {
+            if (fstat(fd, &info) != 0) {
                 return std::unexpected("cannot inspect depthSource");
             }
             if (!S_ISREG(info.st_mode)) {
@@ -34,13 +34,13 @@ namespace hyprimate::workspace::planet_hop {
             if (info.st_size <= 0) {
                 return std::unexpected("depthSource is empty");
             }
-            if (static_cast<std::uintmax_t>(info.st_size) > MAX_FILE) {
+            if (static_cast<std::uintmax_t>(info.st_size) > maxFile) {
                 return std::unexpected("depthSource exceeds the 16 MiB compressed input limit");
             }
             std::vector<char> bytes(static_cast<std::size_t>(info.st_size));
             std::size_t offset = 0;
             while (offset < bytes.size()) {
-                const auto COUNT = read(FD, bytes.data() + offset, bytes.size() - offset);
+                const auto COUNT = read(fd, bytes.data() + offset, bytes.size() - offset);
                 if (COUNT < 0 && errno == EINTR) {
                     continue;
                 }
@@ -51,14 +51,14 @@ namespace hyprimate::workspace::planet_hop {
             }
             png_image image{};
             image.version = PNG_IMAGE_VERSION;
-            const hyprimate::ScopeExit release_image{[&]() noexcept { png_image_free(&image); }};
-            const auto decode_error = [&image]() {
-                const std::string message = std::data(image.message);
-                return message.empty() ? std::string("depthSource: invalid PNG image")
-                                       : "depthSource: " + message;
+            const hyprimate::ScopeExit releaseImage{[&]() noexcept { png_image_free(&image); }};
+            const auto decodeError = [&image]() {
+                const std::string messageValue = std::data(image.message);
+                return messageValue.empty() ? std::string("depthSource: invalid PNG image")
+                                            : "depthSource: " + messageValue;
             };
             if (png_image_begin_read_from_memory(&image, bytes.data(), bytes.size()) == 0) {
-                return std::unexpected(decode_error());
+                return std::unexpected(decodeError());
             }
             if (image.width == 0 || image.height == 0 || image.width > 4096 ||
                 image.height > 4096) {
@@ -78,21 +78,21 @@ namespace hyprimate::workspace::planet_hop {
             // byte (offset 24: signature, chunk header, width, height) in the
             // bytes png_image_begin_read_from_memory has just validated to
             // be 8; sub-8-bit grayscale keeps the RGBA fallback as before.
-            const png_uint_32 input_format = image.format;
-            constexpr std::size_t IHDR_BIT_DEPTH_OFFSET = 24;
-            constexpr std::size_t IHDR_COLOR_TYPE_OFFSET = 25;
-            const bool plain_eight_bit_gray =
-                (input_format & (PNG_FORMAT_FLAG_COLOR | PNG_FORMAT_FLAG_ALPHA |
-                                    PNG_FORMAT_FLAG_COLORMAP | PNG_FORMAT_FLAG_LINEAR)) == 0 &&
-                bytes.size() > IHDR_BIT_DEPTH_OFFSET &&
-                static_cast<unsigned char>(bytes[IHDR_BIT_DEPTH_OFFSET]) == 8;
-            if (plain_eight_bit_gray) {
+            const png_uint_32 inputFormat = image.format;
+            constexpr std::size_t ihdrBitDepthOffset = 24;
+            constexpr std::size_t ihdrColorTypeOffset = 25;
+            const bool plainEightBitGray =
+                (inputFormat & (PNG_FORMAT_FLAG_COLOR | PNG_FORMAT_FLAG_ALPHA |
+                                   PNG_FORMAT_FLAG_COLORMAP | PNG_FORMAT_FLAG_LINEAR)) == 0 &&
+                bytes.size() > ihdrBitDepthOffset &&
+                static_cast<unsigned char>(bytes[ihdrBitDepthOffset]) == 8;
+            if (plainEightBitGray) {
                 image.format = PNG_FORMAT_GRAY;
                 DepthImage depth{.pixels = std::vector<unsigned char>(COUNT),
                     .width = image.width,
                     .height = image.height};
                 if (png_image_finish_read(&image, nullptr, depth.pixels.data(), 0, nullptr) == 0) {
-                    return std::unexpected(decode_error());
+                    return std::unexpected(decodeError());
                 }
                 return depth;
             }
@@ -104,7 +104,7 @@ namespace hyprimate::workspace::planet_hop {
             // 3 bytes per pixel instead of 4. A tRNS chunk would make the
             // image non-opaque, so it disqualifies the fast path; every
             // other format keeps the exact RGBA fallback.
-            const bool has_transparency_chunk = [&bytes]() {
+            const bool hasTransparencyChunk = [&bytes]() {
                 std::size_t offset = 8;
                 while (offset + 12 <= bytes.size()) {
                     const std::size_t length =
@@ -126,19 +126,19 @@ namespace hyprimate::workspace::planet_hop {
                 }
                 return false;
             }();
-            const bool opaque_eight_bit_rgb =
-                (input_format & PNG_FORMAT_FLAG_COLOR) != 0 &&
-                (input_format & (PNG_FORMAT_FLAG_ALPHA | PNG_FORMAT_FLAG_COLORMAP |
-                                    PNG_FORMAT_FLAG_LINEAR)) == 0 &&
-                bytes.size() > IHDR_COLOR_TYPE_OFFSET &&
-                static_cast<unsigned char>(bytes[IHDR_BIT_DEPTH_OFFSET]) == 8 &&
-                static_cast<unsigned char>(bytes[IHDR_COLOR_TYPE_OFFSET]) == PNG_COLOR_TYPE_RGB &&
-                !has_transparency_chunk;
-            if (opaque_eight_bit_rgb) {
+            const bool opaqueEightBitRgb =
+                (inputFormat & PNG_FORMAT_FLAG_COLOR) != 0 &&
+                (inputFormat & (PNG_FORMAT_FLAG_ALPHA | PNG_FORMAT_FLAG_COLORMAP |
+                                   PNG_FORMAT_FLAG_LINEAR)) == 0 &&
+                bytes.size() > ihdrColorTypeOffset &&
+                static_cast<unsigned char>(bytes[ihdrBitDepthOffset]) == 8 &&
+                static_cast<unsigned char>(bytes[ihdrColorTypeOffset]) == PNG_COLOR_TYPE_RGB &&
+                !hasTransparencyChunk;
+            if (opaqueEightBitRgb) {
                 image.format = PNG_FORMAT_RGB;
                 std::vector<unsigned char> rgb(COUNT * 3);
                 if (png_image_finish_read(&image, nullptr, rgb.data(), 0, nullptr) == 0) {
-                    return std::unexpected(decode_error());
+                    return std::unexpected(decodeError());
                 }
                 DepthImage depth{.pixels = std::vector<unsigned char>(COUNT),
                     .width = image.width,
@@ -155,7 +155,7 @@ namespace hyprimate::workspace::planet_hop {
             image.format = PNG_FORMAT_RGBA;
             std::vector<unsigned char> rgba(COUNT * 4);
             if (png_image_finish_read(&image, nullptr, rgba.data(), 0, nullptr) == 0) {
-                return std::unexpected(decode_error());
+                return std::unexpected(decodeError());
             }
             DepthImage depth{.pixels = std::vector<unsigned char>(COUNT),
                 .width = image.width,

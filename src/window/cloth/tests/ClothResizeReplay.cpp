@@ -46,16 +46,16 @@ namespace {
         ClothPhysics physics;
         ClothFlutter native;
         Box capture = REST;
-        constexpr unsigned TICKS = 24;
-        std::vector<std::array<SheetFrame, 2>> reference(TICKS + 1);
-        std::vector<float> opacity(TICKS + 1);
+        constexpr unsigned ticks = 24;
+        std::vector<std::array<SheetFrame, 2>> reference(ticks + 1);
+        std::vector<float> opacity(ticks + 1);
         std::vector<std::uint8_t> expected(RGBA_BYTES), actual(RGBA_BYTES);
         RenderErrors errors;
         unsigned compared = 0;
         std::uint64_t last_provenance = 0;
         unsigned last_aspect = 0;
         bool changed_extent_same_serial = false;
-        for (unsigned tick = 1; tick <= TICKS; ++tick) {
+        for (unsigned tick = 1; tick <= ticks; ++tick) {
             const Box previous = capture;
             capture.x += tick < 12 ? -4.25 : 4.25;
             capture.y += tick < 12 ? -2.125 : 2.125;
@@ -139,14 +139,14 @@ namespace {
                         "same serial not available at second extent");
                     require(instance.authorize_worker_window(next.tick, *pool, error),
                         "second authorization: " + error);
-                    const auto bytes_before = instance.statistics().upload_bytes;
+                    const auto bytesBefore = instance.statistics().upload_bytes;
                     require(instance.render_window(targets.src(),
                                 targets.dst(),
                                 s::WindowDrawMode::Owner,
                                 next.tick,
                                 error),
                         "changed-extent redraw: " + error);
-                    require(instance.statistics().upload_bytes == bytes_before,
+                    require(instance.statistics().upload_bytes == bytesBefore,
                         "changed-extent redraw uploaded");
                     std::vector<std::uint8_t> second(RGBA_BYTES);
                     read_rgba(targets.framebuffer, second);

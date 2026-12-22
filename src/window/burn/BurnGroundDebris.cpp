@@ -149,58 +149,58 @@ void main() {
     template <std::size_t N>
     GLuint compile_shader(
         GLenum type, const std::array<const char *, N> &sources, const GLint *lengths = nullptr) {
-        const GLuint SHADER = glCreateShader(type);
-        if (SHADER == 0) {
+        const GLuint shader = glCreateShader(type);
+        if (shader == 0) {
             return 0;
         }
-        glShaderSource(SHADER, static_cast<GLsizei>(N), sources.data(), lengths);
-        glCompileShader(SHADER);
+        glShaderSource(shader, static_cast<GLsizei>(N), sources.data(), lengths);
+        glCompileShader(shader);
         GLint compiled = GL_FALSE;
-        glGetShaderiv(SHADER, GL_COMPILE_STATUS, &compiled);
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
         if (compiled != GL_FALSE) {
-            return SHADER;
+            return shader;
         }
         std::array<GLchar, 1024> log{};
-        glGetShaderInfoLog(SHADER, static_cast<GLsizei>(log.size()), nullptr, log.data());
+        glGetShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
         (void)std::fprintf(stderr, "hyprimate: Burn ground debris shader: %s\n", log.data());
-        glDeleteShader(SHADER);
+        glDeleteShader(shader);
         return 0;
     }
 
     GLuint make_program() {
-        const GLuint VERTEX_SHADER = compile_shader(GL_VERTEX_SHADER, std::array{VERTEX});
-        if (VERTEX_SHADER == 0) {
+        const GLuint vertexShader = compile_shader(GL_VERTEX_SHADER, std::array{VERTEX});
+        if (vertexShader == 0) {
             return 0;
         }
         constexpr auto CHAR = burn_ground_shader::PRINTED_CHAR;
-        const std::array<GLint, 3> LENGTHS{-1, static_cast<GLint>(CHAR.size()), -1};
-        const GLuint FRAGMENT_SHADER = compile_shader(GL_FRAGMENT_SHADER,
+        const std::array<GLint, 3> lengths{-1, static_cast<GLint>(CHAR.size()), -1};
+        const GLuint fragmentShader = compile_shader(GL_FRAGMENT_SHADER,
             // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): glShaderSource gets the
             // explicit segment length.
             std::array{FRAGMENT_HEADER, CHAR.data(), FRAGMENT_BODY},
-            LENGTHS.data());
-        const GLuint PROGRAM = FRAGMENT_SHADER != 0 ? glCreateProgram() : 0;
+            lengths.data());
+        const GLuint program = fragmentShader != 0 ? glCreateProgram() : 0;
         GLint linked = GL_FALSE;
-        if (PROGRAM != 0) {
-            glAttachShader(PROGRAM, VERTEX_SHADER);
-            glAttachShader(PROGRAM, FRAGMENT_SHADER);
-            glLinkProgram(PROGRAM);
-            glGetProgramiv(PROGRAM, GL_LINK_STATUS, &linked);
-            glDetachShader(PROGRAM, VERTEX_SHADER);
-            glDetachShader(PROGRAM, FRAGMENT_SHADER);
+        if (program != 0) {
+            glAttachShader(program, vertexShader);
+            glAttachShader(program, fragmentShader);
+            glLinkProgram(program);
+            glGetProgramiv(program, GL_LINK_STATUS, &linked);
+            glDetachShader(program, vertexShader);
+            glDetachShader(program, fragmentShader);
         }
-        glDeleteShader(VERTEX_SHADER);
-        if (FRAGMENT_SHADER != 0) {
-            glDeleteShader(FRAGMENT_SHADER);
+        glDeleteShader(vertexShader);
+        if (fragmentShader != 0) {
+            glDeleteShader(fragmentShader);
         }
         if (linked != GL_FALSE) {
-            return PROGRAM;
+            return program;
         }
-        if (PROGRAM != 0) {
+        if (program != 0) {
             std::array<GLchar, 1024> log{};
-            glGetProgramInfoLog(PROGRAM, static_cast<GLsizei>(log.size()), nullptr, log.data());
+            glGetProgramInfoLog(program, static_cast<GLsizei>(log.size()), nullptr, log.data());
             (void)std::fprintf(stderr, "hyprimate: Burn ground debris program: %s\n", log.data());
-            glDeleteProgram(PROGRAM);
+            glDeleteProgram(program);
         }
         return 0;
     }
@@ -227,11 +227,11 @@ bool CBurnGroundDebris::initialize() {
         release();
         return false;
     }
-    constexpr std::array<GLint, 3> ATTRIBUTE_SIZES{4, 4, 3};
-    for (GLuint index = 0; index < ATTRIBUTE_SIZES.size(); ++index) {
+    constexpr std::array<GLint, 3> attributeSizes{4, 4, 3};
+    for (GLuint index = 0; index < attributeSizes.size(); ++index) {
         glEnableVertexAttribArray(index);
         glVertexAttribPointer(index,
-            ATTRIBUTE_SIZES[index],
+            attributeSizes[index],
             GL_FLOAT,
             GL_FALSE,
             static_cast<GLsizei>(sizeof(Instance)),
@@ -244,9 +244,9 @@ bool CBurnGroundDebris::initialize() {
     m_screen_scale = glGetUniformLocation(m_program, "screenScale");
     m_origin = glGetUniformLocation(m_program, "wallpaperOrigin");
     m_basis = glGetUniformLocation(m_program, "wallpaperBasis");
-    const GLint WALLPAPER = glGetUniformLocation(m_program, "wallpaper");
+    const GLint wallpaper = glGetUniformLocation(m_program, "wallpaper");
     glUseProgram(m_program);
-    glUniform1i(WALLPAPER, 0);
+    glUniform1i(wallpaper, 0);
     return true;
 }
 
@@ -268,14 +268,14 @@ CBurnGroundDebris::Instance CBurnGroundDebris::pack(
     using Kind = CBurnGround::Particle::Kind;
     static_assert(static_cast<float>(Kind::Paper) == 0.F &&
                   static_cast<float>(Kind::Smoke) == 1.F && static_cast<float>(Kind::Ember) == 2.F);
-    const bool PAPER = particle.kind == Kind::Paper;
+    const bool paper = particle.kind == Kind::Paper;
     return {
         static_cast<float>(particle.position.x - screen.x),
         static_cast<float>(particle.position.y - screen.y),
         static_cast<float>(particle.size),
         static_cast<float>(particle.angle),
-        PAPER ? static_cast<float>((particle.source.x - screen.x) / screen.w) : 0.F,
-        PAPER ? static_cast<float>((particle.source.y - screen.y) / screen.h) : 0.F,
+        paper ? static_cast<float>((particle.source.x - screen.x) / screen.w) : 0.F,
+        paper ? static_cast<float>((particle.source.y - screen.y) / screen.h) : 0.F,
         static_cast<float>(std::clamp(particle.fold, -1.0, 1.0)),
         static_cast<float>(std::clamp(particle.age / particle.lifetime, 0.0, 1.0)),
         static_cast<float>(std::clamp(particle.char_depth, 0.0, 1.0)),
@@ -295,22 +295,22 @@ void CBurnGroundDebris::draw(std::span<const Instance> instances,
         return;
     }
 
-    const std::array<GLfloat, 4> BASIS{static_cast<float>(axis_x.x),
+    const std::array<GLfloat, 4> basis{static_cast<float>(axis_x.x),
         static_cast<float>(axis_x.y),
         static_cast<float>(axis_y.x),
         static_cast<float>(axis_y.y)};
-    const double CLIP_SCALE_X = 2.0 / viewport.w;
-    const double CLIP_SCALE_Y = 2.0 / viewport.h;
+    const double clipScaleX = 2.0 / viewport.w;
+    const double clipScaleY = 2.0 / viewport.h;
     glUseProgram(m_program);
     glUniform4f(m_clip_transform,
-        static_cast<float>(CLIP_SCALE_X),
-        static_cast<float>(CLIP_SCALE_Y),
-        static_cast<float>((screen.x - viewport.x) * CLIP_SCALE_X - 1.0),
-        static_cast<float>((screen.y - viewport.y) * CLIP_SCALE_Y - 1.0));
+        static_cast<float>(clipScaleX),
+        static_cast<float>(clipScaleY),
+        static_cast<float>((screen.x - viewport.x) * clipScaleX - 1.0),
+        static_cast<float>((screen.y - viewport.y) * clipScaleY - 1.0));
     glUniform2f(
         m_screen_scale, static_cast<float>(1.0 / screen.w), static_cast<float>(1.0 / screen.h));
     glUniform2f(m_origin, static_cast<float>(origin.x), static_cast<float>(origin.y));
-    glUniformMatrix2fv(m_basis, 1, GL_FALSE, BASIS.data());
+    glUniformMatrix2fv(m_basis, 1, GL_FALSE, basis.data());
     glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_instances);
     glBufferSubData(

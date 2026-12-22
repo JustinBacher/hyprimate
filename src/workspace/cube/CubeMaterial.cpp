@@ -57,52 +57,52 @@ void main() {
 )";
 
         GLuint compile_shader(GLenum stage, const char *source) {
-            const GLuint SHADER = glCreateShader(stage);
-            if (SHADER == 0) {
+            const GLuint shader = glCreateShader(stage);
+            if (shader == 0) {
                 return 0;
             }
-            glShaderSource(SHADER, 1, &source, nullptr);
-            glCompileShader(SHADER);
+            glShaderSource(shader, 1, &source, nullptr);
+            glCompileShader(shader);
             GLint compiled = GL_FALSE;
-            glGetShaderiv(SHADER, GL_COMPILE_STATUS, &compiled);
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
             if (compiled == GL_TRUE) {
-                return SHADER;
+                return shader;
             }
             std::array<GLchar, 1024> log{};
-            glGetShaderInfoLog(SHADER, static_cast<GLsizei>(log.size()), nullptr, log.data());
+            glGetShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
             (void)std::fprintf(stderr, "hyprimate: Cube shader: %s\n", log.data());
-            glDeleteShader(SHADER);
+            glDeleteShader(shader);
             return 0;
         }
 
         GLuint make_program() {
-            const GLuint VERTEX = compile_shader(GL_VERTEX_SHADER, VERTEX_SHADER);
-            if (VERTEX == 0) {
+            const GLuint vertex = compile_shader(GL_VERTEX_SHADER, VERTEX_SHADER);
+            if (vertex == 0) {
                 return 0;
             }
-            const GLuint FRAGMENT = compile_shader(GL_FRAGMENT_SHADER, FRAGMENT_SHADER);
-            const GLuint PROGRAM = FRAGMENT != 0 ? glCreateProgram() : 0;
+            const GLuint fragment = compile_shader(GL_FRAGMENT_SHADER, FRAGMENT_SHADER);
+            const GLuint program = fragment != 0 ? glCreateProgram() : 0;
             GLint linked = GL_FALSE;
-            if (PROGRAM != 0) {
-                glAttachShader(PROGRAM, VERTEX);
-                glAttachShader(PROGRAM, FRAGMENT);
-                glLinkProgram(PROGRAM);
-                glGetProgramiv(PROGRAM, GL_LINK_STATUS, &linked);
-                glDetachShader(PROGRAM, VERTEX);
-                glDetachShader(PROGRAM, FRAGMENT);
+            if (program != 0) {
+                glAttachShader(program, vertex);
+                glAttachShader(program, fragment);
+                glLinkProgram(program);
+                glGetProgramiv(program, GL_LINK_STATUS, &linked);
+                glDetachShader(program, vertex);
+                glDetachShader(program, fragment);
             }
-            glDeleteShader(VERTEX);
-            if (FRAGMENT != 0) {
-                glDeleteShader(FRAGMENT);
+            glDeleteShader(vertex);
+            if (fragment != 0) {
+                glDeleteShader(fragment);
             }
             if (linked == GL_TRUE) {
-                return PROGRAM;
+                return program;
             }
-            if (PROGRAM != 0) {
+            if (program != 0) {
                 std::array<GLchar, 1024> log{};
-                glGetProgramInfoLog(PROGRAM, static_cast<GLsizei>(log.size()), nullptr, log.data());
+                glGetProgramInfoLog(program, static_cast<GLsizei>(log.size()), nullptr, log.data());
                 (void)std::fprintf(stderr, "hyprimate: Cube program: %s\n", log.data());
-                glDeleteProgram(PROGRAM);
+                glDeleteProgram(program);
             }
             return 0;
         }
@@ -122,12 +122,12 @@ void main() {
         if (m_program == 0) {
             return false;
         }
-        const GLint SOURCE = glGetUniformLocation(m_program, "sourceImage");
-        const GLint DESTINATION = glGetUniformLocation(m_program, "destinationImage");
+        const GLint source = glGetUniformLocation(m_program, "sourceImage");
+        const GLint destination = glGetUniformLocation(m_program, "destinationImage");
         glGenVertexArrays(1, &m_vao);
         glGenBuffers(1, &m_buffer);
         glGenSamplers(1, &m_sampler);
-        if (SOURCE < 0 || DESTINATION < 0 || m_vao == 0 || m_buffer == 0 || m_sampler == 0) {
+        if (source < 0 || destination < 0 || m_vao == 0 || m_buffer == 0 || m_sampler == 0) {
             release();
             return false;
         }
@@ -140,18 +140,18 @@ void main() {
             release();
             return false;
         }
-        constexpr std::array<GLint, 3> SIZES{3, 2, 3};
-        constexpr std::array<std::size_t, 3> OFFSETS{offsetof(detail::Vertex, clip),
+        constexpr std::array<GLint, 3> sizes{3, 2, 3};
+        constexpr std::array<std::size_t, 3> offsets{offsetof(detail::Vertex, clip),
             offsetof(detail::Vertex, uv),
             offsetof(detail::Vertex, tint)};
-        for (GLuint i = 0; i < SIZES.size(); ++i) {
+        for (GLuint i = 0; i < sizes.size(); ++i) {
             glEnableVertexAttribArray(i);
             glVertexAttribPointer(i,
-                SIZES[i],
+                sizes[i],
                 GL_FLOAT,
                 GL_FALSE,
                 sizeof(detail::Vertex),
-                attribute_offset(OFFSETS[i]));
+                attribute_offset(offsets[i]));
         }
         glEnableVertexAttribArray(3);
         glVertexAttribIPointer(3,
@@ -164,8 +164,8 @@ void main() {
         glSamplerParameteri(m_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glSamplerParameteri(m_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glUseProgram(m_program);
-        glUniform1i(SOURCE, 0);
-        glUniform1i(DESTINATION, 1);
+        glUniform1i(source, 0);
+        glUniform1i(destination, 1);
         return true;
     }
 
@@ -197,27 +197,27 @@ void main() {
             height <= 0 || !std::isfinite(progress) || progress < 0.0 || progress > 1.0) {
             return false;
         }
-        const double TILT = std::isfinite(settings.tilt_degrees)
-                                ? std::clamp(settings.tilt_degrees, -20.0F, 20.0F)
-                                : -20.0F;
-        const double ZOOM =
+        const double tiltValue = std::isfinite(settings.tilt_degrees)
+                                     ? std::clamp(settings.tilt_degrees, -20.0F, 20.0F)
+                                     : -20.0F;
+        const double zoomValue =
             std::isfinite(settings.zoom) ? std::clamp(settings.zoom, 0.0F, 1.0F) : 0.0F;
-        const detail::Pose POSE{.progress = progress,
+        const detail::Pose pose{.progress = progress,
             .half_height = static_cast<double>(height) / width,
-            .tilt = TILT * std::numbers::pi / 180.0,
-            .zoom = ZOOM,
+            .tilt = tiltValue * std::numbers::pi / 180.0,
+            .zoom = zoomValue,
             .direction = direction};
         detail::Mesh mesh(direction == Direction::Backward);
-        detail::build_mesh(mesh, POSE, settings.variant);
+        detail::build_mesh(mesh, pose, settings.variant);
         if (mesh.count() == 0) {
             return false;
         }
 
-        const std::array<GLuint, 2> INPUTS{source, destination};
-        for (GLuint i = 0; i < INPUTS.size(); ++i) {
+        const std::array<GLuint, 2> inputs{source, destination};
+        for (GLuint i = 0; i < inputs.size(); ++i) {
             glActiveTexture(GL_TEXTURE0 + i);
             glBindSampler(i, m_sampler);
-            glBindTexture(GL_TEXTURE_2D, INPUTS[i]);
+            glBindTexture(GL_TEXTURE_2D, inputs[i]);
         }
         glUseProgram(m_program);
         glBindVertexArray(m_vao);

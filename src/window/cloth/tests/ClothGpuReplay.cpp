@@ -172,37 +172,37 @@ namespace {
         slot = kernel;
         auto values = s::parameter_values(*loaded);
         require(static_cast<bool>(values), values ? "" : values.error());
-        const auto index_of = [&](std::string_view name) {
+        const auto indexOf = [&](std::string_view name) {
             const auto it = std::ranges::find(loaded->parameters, name, &s::Parameter::name);
             require(it != loaded->parameters.end(), "missing parameter " + std::string(name));
             return static_cast<std::size_t>(it - loaded->parameters.begin());
         };
-        values->at(index_of("springiness")).numbers[0] = 0.1;
-        values->at(index_of("strength")).numbers[0] = 0.65;
+        values->at(indexOf("springiness")).numbers[0] = 0.1;
+        values->at(indexOf("strength")).numbers[0] = 0.65;
 
         EGLContext owner = eglGetCurrentContext();
-        const hyprimate::compute::GlResolver compute_resolver{
+        const hyprimate::compute::GlResolver computeResolver{
             resolve_compute, compute_context_current, &owner};
         s::Program program;
         std::string error;
-        const bool program_ready = program.initialize_window(
-            std::move(*loaded), *values, error, eglGetProcAddress, compute_resolver, backend);
-        check(program_ready, "package initialize", error);
+        const bool programReady = program.initialize_window(
+            std::move(*loaded), *values, error, eglGetProcAddress, computeResolver, backend);
+        check(programReady, "package initialize", error);
         s::Instance instance;
         instance.profile_wasm(true);
-        const bool instance_ready = instance.initialize(program, W, H, error);
-        check(instance_ready, "instance initialize", error);
+        const bool instanceReady = instance.initialize(program, W, H, error);
+        check(instanceReady, "instance initialize", error);
 
         // Window-sized source and shape (the blur shape is the window alpha, opaque inside).
-        const GLuint source_tex = make_texture(W, H, [](unsigned x, unsigned y) {
+        const GLuint sourceTex = make_texture(W, H, [](unsigned x, unsigned y) {
             return std::array<std::uint8_t, 4>{
                 std::uint8_t(x * 255 / (W - 1)), std::uint8_t(y * 255 / (H - 1)), 180, 255};
         });
-        const GLuint shape_tex = make_texture(W, H, [](unsigned, unsigned) {
+        const GLuint shapeTex = make_texture(W, H, [](unsigned, unsigned) {
             return std::array<std::uint8_t, 4>{255, 255, 255, 255};
         });
-        const s::Source source{source_tex, W, H};
-        const s::Source shape{shape_tex, W, H};
+        const s::Source source{sourceTex, W, H};
+        const s::Source shape{shapeTex, W, H};
 
         // Canvas target and matte target, both screen-sized. The window is centred on the
         // canvas as in BubbleLifecycleReplay; the pose from the guest positions it on screen.
@@ -276,9 +276,9 @@ namespace {
             }
 
             // Owner paint with matte, advancing the simulation exactly once per tick.
-            const bool owner_ok = instance.render_window_pair(
+            const bool ownerOk = instance.render_window_pair(
                 source, target, s::WindowDrawMode::Owner, tick, &pair, error);
-            check(owner_ok, "owner pair render tick " + std::to_string(tick), error);
+            check(ownerOk, "owner pair render tick " + std::to_string(tick), error);
             if (tick <= 5 || tick == DRAG_TICKS || tick > MOVED_TICKS)
                 last_frame = read_canvas(canvas.fbo);
             if (tick == 2)
@@ -287,8 +287,8 @@ namespace {
             if (tick == 5) require(opaque_pixels(last_frame) > 0, "window not visible by frame 5");
 
             if (moved && tick == DRAG_TICKS) {
-                const auto owner_matte = read_canvas(matte.fbo);
-                matte_seen = matte_mass(owner_matte) > 0;
+                const auto ownerMatte = read_canvas(matte.fbo);
+                matte_seen = matte_mass(ownerMatte) > 0;
                 require(differing_pixels(last_frame, first_frame) > 0, "cloth did not deform");
                 // Motion handoff: deformation and nonzero velocities, decodable by the handoff.
                 auto handoff = instance.take_window_handoff();
@@ -325,35 +325,31 @@ namespace {
                 replay_target.width = CW / 2;
                 replay_target.private_output = s::PrivateOutput{CW / 2, CH, CANVAS_BYTES};
                 replay_target.domain[2] = float(CW / 2) / W;
-                const s::WindowMatteTarget replay_pair{replay_matte.fbo, replay_matte.tex, &shape};
+                const s::WindowMatteTarget replayPair{replay_matte.fbo, replay_matte.tex, &shape};
                 for (unsigned offset : {0U, CW / 2}) {
                     replay_target.domain[0] = float((offset - left) / W);
-                    const bool replayed = instance.render_window_pair(source,
-                        replay_target,
-                        s::WindowDrawMode::Replay,
-                        tick,
-                        &replay_pair,
-                        error);
+                    const bool replayed = instance.render_window_pair(
+                        source, replay_target, s::WindowDrawMode::Replay, tick, &replayPair, error);
                     check(replayed, "replay tick " + std::to_string(tick), error);
-                    const auto replay_frame = read_canvas(replay_color.fbo, CW / 2);
-                    const auto replay_matte_pixels = read_canvas(replay_matte.fbo, CW / 2);
-                    require(opaque_pixels(replay_frame) > 0, "replay half color is empty");
-                    require(matte_mass(replay_matte_pixels) > 0, "replay half matte is empty");
+                    const auto replayFrame = read_canvas(replay_color.fbo, CW / 2);
+                    const auto replayMattePixels = read_canvas(replay_matte.fbo, CW / 2);
+                    require(opaque_pixels(replayFrame) > 0, "replay half color is empty");
+                    require(matte_mass(replayMattePixels) > 0, "replay half matte is empty");
                     // Separately rasterized viewports can differ slightly near
                     // triangle edges, so allow a small tolerance instead of
                     // requiring an exact match with the owner's crop.
-                    const auto count_crop_mismatches = [&](const std::vector<std::uint8_t> &half,
-                                                           const std::vector<std::uint8_t> &full) {
+                    const auto countCropMismatches = [&](const std::vector<std::uint8_t> &half,
+                                                         const std::vector<std::uint8_t> &full) {
                         std::size_t count = 0;
                         for (unsigned y = 0; y < CH; ++y) {
                             for (unsigned x = 0; x < CW / 2; ++x) {
-                                const std::size_t half_offset = (std::size_t(y) * (CW / 2) + x) * 4;
-                                const std::size_t full_offset =
+                                const std::size_t halfOffset = (std::size_t(y) * (CW / 2) + x) * 4;
+                                const std::size_t fullOffset =
                                     (std::size_t(y) * CW + offset + x) * 4;
                                 bool differs = false;
                                 for (unsigned channel = 0; channel < 4; ++channel) {
-                                    if (std::abs(int(half[half_offset + channel]) -
-                                                 int(full[full_offset + channel])) > 2) {
+                                    if (std::abs(int(half[halfOffset + channel]) -
+                                                 int(full[fullOffset + channel])) > 2) {
                                         differs = true;
                                         break;
                                     }
@@ -363,18 +359,16 @@ namespace {
                         }
                         return count;
                     };
-                    const std::size_t color_mismatches =
-                        count_crop_mismatches(replay_frame, last_frame);
-                    require(color_mismatches <= (CW / 2) * CH / 200,
-                        "replay color differs from owner crop: " +
-                            std::to_string(color_mismatches) + " mismatches at half offset " +
-                            std::to_string(offset));
-                    const std::size_t matte_mismatches =
-                        count_crop_mismatches(replay_matte_pixels, owner_matte);
-                    require(matte_mismatches <= (CW / 2) * CH / 200,
-                        "replay matte differs from owner crop: " +
-                            std::to_string(matte_mismatches) + " mismatches at half offset " +
-                            std::to_string(offset));
+                    const std::size_t colorMismatches =
+                        countCropMismatches(replayFrame, last_frame);
+                    require(colorMismatches <= (CW / 2) * CH / 200,
+                        "replay color differs from owner crop: " + std::to_string(colorMismatches) +
+                            " mismatches at half offset " + std::to_string(offset));
+                    const std::size_t matteMismatches =
+                        countCropMismatches(replayMattePixels, ownerMatte);
+                    require(matteMismatches <= (CW / 2) * CH / 200,
+                        "replay matte differs from owner crop: " + std::to_string(matteMismatches) +
+                            " mismatches at half offset " + std::to_string(offset));
                 }
                 require(instance.statistics().upload_bytes == before &&
                             instance.wasm_statistics().host_calls == calls &&

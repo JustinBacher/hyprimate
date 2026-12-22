@@ -26,38 +26,38 @@ namespace {
         }
         // Fraction of the window's travel at which its moving edge reaches `normal`.
         [[nodiscard]] double crossing(double normal) const noexcept {
-            const double TRAVEL = to - from;
-            return TRAVEL == 0 ? 1. : std::clamp((normal - from) / TRAVEL, 0., 1.);
+            const double travel = to - from;
+            return travel == 0 ? 1. : std::clamp((normal - from) / travel, 0., 1.);
         }
         [[nodiscard]] Vec2 source(double start, double end, double tangent) const noexcept {
             // The projected tangent interval intersects the strip. Clip its time
             // span to the two linear edge endpoints to find a point inside it.
-            const auto CLIP = [&](double begin, double finish) {
+            const auto clip = [&](double begin, double finish) {
                 if (finish > begin) end = std::min(end, -begin / (finish - begin));
                 if (finish < begin) start = std::max(start, -begin / (finish - begin));
             };
-            CLIP(low_from - tangent, low_to - tangent);
-            CLIP(tangent - high_from, tangent - high_to);
+            clip(low_from - tangent, low_to - tangent);
+            clip(tangent - high_from, tangent - high_to);
             return point(std::lerp(from, to, (start + end) * .5), tangent);
         }
     };
     EdgeSweep edge_sweep(Box from, Box to, Edge side) noexcept {
-        const bool VERTICAL = side == Edge::Left || side == Edge::Right;
-        const bool LOW = side == Edge::Left || side == Edge::Top;
-        if (VERTICAL) {
+        const bool vertical = side == Edge::Left || side == Edge::Right;
+        const bool low = side == Edge::Left || side == Edge::Top;
+        if (vertical) {
             return {true,
-                LOW,
-                LOW ? from.x : from.x + from.w,
-                LOW ? to.x : to.x + to.w,
+                low,
+                low ? from.x : from.x + from.w,
+                low ? to.x : to.x + to.w,
                 from.y,
                 to.y,
                 from.y + from.h,
                 to.y + to.h};
         }
         return {false,
-            LOW,
-            LOW ? from.y : from.y + from.h,
-            LOW ? to.y : to.y + to.h,
+            low,
+            low ? from.y : from.y + from.h,
+            low ? to.y : to.y + to.h,
             from.x,
             to.x,
             from.x + from.w,
@@ -71,8 +71,8 @@ namespace {
             std::lerp(from.h, to.h, t)};
     }
     double separation_squared(Vec2 a, Vec2 b) noexcept {
-        const double X = a.x - b.x, Y = a.y - b.y;
-        return X * X + Y * Y;
+        const double xValue = a.x - b.x, yValue = a.y - b.y;
+        return xValue * xValue + yValue * yValue;
     }
 }  // namespace
 
@@ -88,45 +88,45 @@ float CBurnGround::Cell::movement_heat() const noexcept {
 }
 float CBurnGround::Cell::kindle(
     std::uint16_t bit, std::size_t index, float stay, float recover) noexcept {
-    const bool PREVIOUSLY_BURNED = (m_coverage & bit) != 0;
+    const bool previouslyBurned = (m_coverage & bit) != 0;
     auto &movement = m_movement;
     if (movement.age > 0) {
-        if (PREVIOUSLY_BURNED && movement.age <= movement.lifetime) return 0;
+        if (previouslyBurned && movement.age <= movement.lifetime) return 0;
         const float VISIBLE = movement_damage();
-        const float RECOVERED = movement.severity > 0 ? 1 - VISIBLE / movement.severity : 0;
+        const float recovered = movement.severity > 0 ? 1 - VISIBLE / movement.severity : 0;
         // Keep the still-visible char and the available regrown fraction
         // separate. Each touched tile can consume its share only once.
-        constexpr float MIN_REGROWTH = .04F;
-        if (PREVIOUSLY_BURNED && RECOVERED < MIN_REGROWTH) return 0;
-        m_regrown = RECOVERED >= MIN_REGROWTH ? m_coverage : 0;
-        movement.regrowth = RECOVERED;
+        constexpr float minRegrowth = .04F;
+        if (previouslyBurned && recovered < minRegrowth) return 0;
+        m_regrown = recovered >= minRegrowth ? m_coverage : 0;
+        movement.regrowth = recovered;
         movement.severity = VISIBLE;
-    } else if (PREVIOUSLY_BURNED && (m_regrown & bit) == 0) {
+    } else if (previouslyBurned && (m_regrown & bit) == 0) {
         return 0;
     }
 
-    const auto COVERED = std::popcount(m_coverage);
+    const auto covered = std::popcount(m_coverage);
     std::uint64_t hash = (index + 1) * 0x9E3779B97F4A7C15ULL;
-    const double TONE = .86 + .12 * unit_draw(hash);
-    const auto CAPACITY = [TONE](int count) {
-        const double FILL = static_cast<double>(count) / COVERAGE_BITS;
-        return TONE * FILL * (1.35 - .35 * FILL);
+    const double tone = .86 + .12 * unit_draw(hash);
+    const auto capacity = [tone](int count) {
+        const double fill = static_cast<double>(count) / COVERAGE_BITS;
+        return tone * fill * (1.35 - .35 * fill);
     };
-    const double PREVIOUS_CAPACITY = CAPACITY(COVERED);
-    const float MATERIAL = PREVIOUSLY_BURNED ? movement.regrowth : 1.F;
-    const double LIMIT = PREVIOUSLY_BURNED ? PREVIOUS_CAPACITY : CAPACITY(COVERED + 1);
-    const double GAIN = PREVIOUSLY_BURNED ? LIMIT * MATERIAL / COVERED : LIMIT - PREVIOUS_CAPACITY;
-    if (PREVIOUSLY_BURNED) {
+    const double previousCapacity = capacity(covered);
+    const float material = previouslyBurned ? movement.regrowth : 1.F;
+    const double limit = previouslyBurned ? previousCapacity : capacity(covered + 1);
+    const double gain = previouslyBurned ? limit * material / covered : limit - previousCapacity;
+    if (previouslyBurned) {
         m_regrown &= static_cast<std::uint16_t>(~bit);
     } else {
         m_coverage |= bit;
     }
     const double VISIBLE = movement.severity;
-    movement.severity = static_cast<float>(std::min(LIMIT, VISIBLE + GAIN));
+    movement.severity = static_cast<float>(std::min(limit, VISIBLE + gain));
     movement.age = 0;
     movement.lifetime = stay;
     movement.healing = recover;
-    return MATERIAL;
+    return material;
 }
 void CBurnGround::stamp_movement(Area &area,
     std::uint64_t seed,
@@ -137,22 +137,22 @@ void CBurnGround::stamp_movement(Area &area,
     const auto &to = motion.capture;
     // Keep the tether across fast samples while the client still overlaps
     // its previous placement. A disjoint jump must not transport old flakes.
-    const bool CONTIGUOUS = from.x < to.x + to.w && to.x < from.x + from.w &&
+    const bool contiguous = from.x < to.x + to.w && to.x < from.x + from.w &&
                             from.y < to.y + to.h && to.y < from.y + from.h;
-    const auto OWNER = window ? window : seed;
-    const bool WINDOW_OWNED = window != 0;
+    const auto ownerValue = window ? window : seed;
+    const bool windowOwned = window != 0;
     for (std::size_t index = 0; index < area.particle_count; ++index) {
         auto &particle = area.particles[index];
-        if (particle.owner != OWNER || particle.window_owned != WINDOW_OWNED ||
+        if (particle.owner != ownerValue || particle.window_owned != windowOwned ||
             particle.age >= particle.held_until)
             continue;
         const auto EDGE = edge_sweep(from, to, particle.edge);
         const auto ANCHOR = EDGE.anchor(
             EDGE.to, EDGE.low_to, EDGE.high_to, particle.edge_fraction, particle.edge_gap);
-        const auto PREVIOUS_ANCHOR = EDGE.anchor(
+        const auto previousAnchor = EDGE.anchor(
             EDGE.from, EDGE.low_from, EDGE.high_from, particle.edge_fraction, particle.edge_gap);
-        if (!CONTIGUOUS || !EDGE.recedes() ||
-            separation_squared(PREVIOUS_ANCHOR, particle.position) > 1 ||
+        if (!contiguous || !EDGE.recedes() ||
+            separation_squared(previousAnchor, particle.position) > 1 ||
             !inside(ANCHOR, area.screen)) {
             particle.held_until = particle.age;
         } else {
@@ -172,154 +172,158 @@ void CBurnGround::stamp_movement(Area &area,
         Emission{Kind::Smoke, .055 * std::clamp(params.smoke_density, 0., 2.), 4},
         Emission{Kind::Ember, .063 * std::clamp(params.ember_density, 0., 2.), 6},
     };
-    const double HEADING = params.wind_direction * std::numbers::pi / 180.;
-    const double STRENGTH = std::max(0., params.wind_strength);
-    const Vec2 WIND{std::cos(HEADING) * STRENGTH, std::sin(HEADING) * STRENGTH};
-    const double GRAVITY = std::max(0., params.gravity_strength);
-    const float LIFETIME = duration_as_float(params.scorch_lifetime, 0.F, 0.F);
-    const float HEALING = duration_as_float(params.healing_duration, .001F, .001F);
-    const GridAxis X{area.screen.x, area.screen.w / (WIDTH * COVERAGE_SIDE), WIDTH * COVERAGE_SIDE};
-    const GridAxis Y{
+    const double heading = params.wind_direction * std::numbers::pi / 180.;
+    const double strength = std::max(0., params.wind_strength);
+    const Vec2 wind{std::cos(heading) * strength, std::sin(heading) * strength};
+    const double gravity = std::max(0., params.gravity_strength);
+    const float lifetimeValue = duration_as_float(params.scorch_lifetime, 0.F, 0.F);
+    const float healing = duration_as_float(params.healing_duration, .001F, .001F);
+    const GridAxis xValue{
+        area.screen.x, area.screen.w / (WIDTH * COVERAGE_SIDE), WIDTH * COVERAGE_SIDE};
+    const GridAxis yValue{
         area.screen.y, area.screen.h / (HEIGHT * COVERAGE_SIDE), HEIGHT * COVERAGE_SIDE};
-    const auto DRAW = [&] { return unit_draw(m_rng); };
+    const auto draw = [&] { return unit_draw(m_rng); };
 
     // Advancing edges heat the client rim only. Receding edges expose wallpaper.
-    for (const auto SIDE : SIDES) {
-        const auto EDGE = edge_sweep(from, to, SIDE);
+    for (const auto side : SIDES) {
+        const auto EDGE = edge_sweep(from, to, side);
         if (!EDGE.recedes()) continue;
         // A receding edge sweeps just the wallpaper it reveals. At a given
         // normal coordinate, its tangent interval is the actual interpolated edge,
         // not the future client box or the entire sweep's bounding rectangle.
-        const auto &normal = EDGE.vertical ? X : Y;
-        const auto &tangent = EDGE.vertical ? Y : X;
-        const double START = std::min(EDGE.from, EDGE.to), END = std::max(EDGE.from, EDGE.to);
-        const double TRAVEL = EDGE.to - EDGE.from;
-        const auto [FIRST, LAST] = normal.crossed(START, END);
-        const Vec2 OUTWARD = EDGE.point(EDGE.low_side ? -1 : 1, 0);
+        const auto &normal = EDGE.vertical ? xValue : yValue;
+        const auto &tangent = EDGE.vertical ? yValue : xValue;
+        const double start = std::min(EDGE.from, EDGE.to), end = std::max(EDGE.from, EDGE.to);
+        const double travel = EDGE.to - EDGE.from;
+        const auto [FIRST, LAST] = normal.crossed(start, end);
+        const Vec2 outward = EDGE.point(EDGE.low_side ? -1 : 1, 0);
         Vec2 carried;
         if (motion.sample_seconds > 0 && std::isfinite(motion.sample_seconds)) {
-            const Vec2 DRAGGED = EDGE.point(
-                TRAVEL, ((EDGE.low_to - EDGE.low_from) + (EDGE.high_to - EDGE.high_from)) * .5);
+            const Vec2 dragged = EDGE.point(
+                travel, ((EDGE.low_to - EDGE.low_from) + (EDGE.high_to - EDGE.high_from)) * .5);
             // Inherit signed edge speed, smoothly capped independently of
             // wind and the fragment's outward peel impulse.
-            const double SCALE =
-                22. / (std::hypot(DRAGGED.x, DRAGGED.y) + 180. * motion.sample_seconds);
-            carried = {DRAGGED.x * SCALE, DRAGGED.y * SCALE};
+            const double scale =
+                22. / (std::hypot(dragged.x, dragged.y) + 180. * motion.sample_seconds);
+            carried = {dragged.x * scale, dragged.y * scale};
         }
         // A short-lived contact glow travels with the receding edge even
         // across spent paper. It never restarts healing or emits debris.
-        const double SAMPLE = std::max(0., motion.sample_seconds);
-        const float CONTACT = float(std::min(1., std::abs(TRAVEL) / std::max(1., 650. * SAMPLE)));
+        const double sample = std::max(0., motion.sample_seconds);
+        const float contactValue =
+            float(std::min(1., std::abs(travel) / std::max(1., 650. * sample)));
         // Near-edge sources get first use of the bounded particle budget.
         for (std::size_t layer = FIRST; layer < LAST; ++layer) {
-            const auto N = EDGE.low_side ? LAST - 1 - (layer - FIRST) : layer;
-            const double CLIPPED_LOW = std::max(START, normal.boundary(N));
-            const double CLIPPED_HIGH = std::min(END, normal.boundary(N + 1));
-            if (!(CLIPPED_LOW < CLIPPED_HIGH)) continue;
-            const double T0 = ((EDGE.low_side ? CLIPPED_LOW : CLIPPED_HIGH) - EDGE.from) / TRAVEL;
-            const double T1 = ((EDGE.low_side ? CLIPPED_HIGH : CLIPPED_LOW) - EDGE.from) / TRAVEL;
+            const auto n = EDGE.low_side ? LAST - 1 - (layer - FIRST) : layer;
+            const double clippedLow = std::max(start, normal.boundary(n));
+            const double clippedHigh = std::min(end, normal.boundary(n + 1));
+            if (!(clippedLow < clippedHigh)) continue;
+            const double t0 = ((EDGE.low_side ? clippedLow : clippedHigh) - EDGE.from) / travel;
+            const double t1 = ((EDGE.low_side ? clippedHigh : clippedLow) - EDGE.from) / travel;
             // Age from the interpolated crossing time, not a fixed pixel
             // radius per frame: fast swipes must not leave isolated stripes.
-            const float GLOW =
-                std::max(0.F, CONTACT - float((1. - T1) * SAMPLE / Cell::CONTACT_SECONDS));
+            const float glow =
+                std::max(0.F, contactValue - float((1. - t1) * sample / Cell::CONTACT_SECONDS));
             // Between overlapping samples only the previous body can be
             // uncovered. Do not light the triangle outside both placements
             // at a diagonal corner. Disjoint swipes need the full sweep.
-            double LOW = std::min(std::lerp(EDGE.low_from, EDGE.low_to, T0),
-                std::lerp(EDGE.low_from, EDGE.low_to, T1));
-            double HIGH = std::max(std::lerp(EDGE.high_from, EDGE.high_to, T0),
-                std::lerp(EDGE.high_from, EDGE.high_to, T1));
-            if (CONTIGUOUS) {
+            double LOW = std::min(std::lerp(EDGE.low_from, EDGE.low_to, t0),
+                std::lerp(EDGE.low_from, EDGE.low_to, t1));
+            double HIGH = std::max(std::lerp(EDGE.high_from, EDGE.high_to, t0),
+                std::lerp(EDGE.high_from, EDGE.high_to, t1));
+            if (contiguous) {
                 LOW = std::max(LOW, EDGE.low_from);
                 HIGH = std::min(HIGH, EDGE.high_from);
             }
             const auto [BEGIN, END_TANGENT] = tangent.crossed(LOW, HIGH);
             for (std::size_t t = BEGIN; t < END_TANGENT; ++t) {
-                const double TAN_LOW = std::max(LOW, tangent.boundary(t));
-                const double TAN_HIGH = std::min(HIGH, tangent.boundary(t + 1));
-                if (!(TAN_LOW < TAN_HIGH)) continue;
-                const auto COLUMN = EDGE.vertical ? N : t;
-                const auto ROW = EDGE.vertical ? t : N;
-                const auto INDEX = (ROW / COVERAGE_SIDE) * WIDTH + COLUMN / COVERAGE_SIDE;
-                const auto BIT = static_cast<std::uint16_t>(
-                    1U << ((ROW % COVERAGE_SIDE) * COVERAGE_SIDE + COLUMN % COVERAGE_SIDE));
-                auto &cell = area.cells[INDEX];
-                const float MATERIAL = cell.kindle(BIT, INDEX, LIFETIME, HEALING);
-                cell.m_movement.contact = std::max(cell.m_movement.contact, GLOW);
-                if (MATERIAL > 0 && (COLUMN / COVERAGE_SIDE < area.cell_left ||
-                                        COLUMN / COVERAGE_SIDE >= area.cell_right ||
-                                        ROW / COVERAGE_SIDE < area.cell_top ||
-                                        ROW / COVERAGE_SIDE >= area.cell_bottom))
-                    area.include_cell(COLUMN / COVERAGE_SIDE, ROW / COVERAGE_SIDE);
+                const double tanLow = std::max(LOW, tangent.boundary(t));
+                const double tanHigh = std::min(HIGH, tangent.boundary(t + 1));
+                if (!(tanLow < tanHigh)) continue;
+                const auto column = EDGE.vertical ? n : t;
+                const auto row = EDGE.vertical ? t : n;
+                const auto indexValue = (row / COVERAGE_SIDE) * WIDTH + column / COVERAGE_SIDE;
+                const auto bit = static_cast<std::uint16_t>(
+                    1U << ((row % COVERAGE_SIDE) * COVERAGE_SIDE + column % COVERAGE_SIDE));
+                auto &cell = area.cells[indexValue];
+                const float material = cell.kindle(bit, indexValue, lifetimeValue, healing);
+                cell.m_movement.contact = std::max(cell.m_movement.contact, glow);
+                if (material > 0 && (column / COVERAGE_SIDE < area.cell_left ||
+                                        column / COVERAGE_SIDE >= area.cell_right ||
+                                        row / COVERAGE_SIDE < area.cell_top ||
+                                        row / COVERAGE_SIDE >= area.cell_bottom))
+                    area.include_cell(column / COVERAGE_SIDE, row / COVERAGE_SIDE);
 
                 // A zero step.elapsed acquisition still deposits and sheds
                 // debris; only fresh or regenerated material may emit.
-                if (!(MATERIAL > 0) || area.particle_count == MAX_PARTICLES) continue;
+                if (!(material > 0) || area.particle_count == MAX_PARTICLES) continue;
                 for (auto &candidate : emission) {
                     if (candidate.budget == 0 || !(candidate.rate > 0) ||
-                        DRAW() >= candidate.rate * MATERIAL / COVERAGE_BITS)
+                        draw() >= candidate.rate * material / COVERAGE_BITS)
                         continue;
                     --candidate.budget;
-                    const Vec2 SOURCE = EDGE.source(T0, T1, std::lerp(TAN_LOW, TAN_HIGH, DRAW()));
-                    const double SOURCE_NORMAL = EDGE.vertical ? SOURCE.x : SOURCE.y;
-                    const bool PAPER = candidate.kind == Kind::Paper;
-                    const bool SMOKE = candidate.kind == Kind::Smoke;
-                    const double SIZE_SAMPLE = DRAW();
-                    const double SIZE = PAPER   ? 6 + 22 * SIZE_SAMPLE * SIZE_SAMPLE
-                                        : SMOKE ? 7 + 12 * SIZE_SAMPLE
-                                                : .8 + 1.8 * SIZE_SAMPLE;
-                    const double PEEL =
-                        PAPER ? 58 + DRAW() * 74 : (SMOKE ? 5 + DRAW() * 14 : 14 + DRAW() * 38);
-                    const double LIFT =
-                        PAPER ? 108 + DRAW() * 120 : (SMOKE ? 20 + DRAW() * 23 : 26 + DRAW() * 41);
-                    const double WIND_FACTOR = PAPER ? .18 : SMOKE ? .42 : .32;
-                    const double DRAG = PAPER   ? .75 + (28 - SIZE) * .037
-                                        : SMOKE ? 2.6 - (SIZE - 7) * .08
-                                                : 1.4 + (2.6 - SIZE) * .24;
+                    const Vec2 sourceValue =
+                        EDGE.source(t0, t1, std::lerp(tanLow, tanHigh, draw()));
+                    const double sourceNormal = EDGE.vertical ? sourceValue.x : sourceValue.y;
+                    const bool paper = candidate.kind == Kind::Paper;
+                    const bool smoke = candidate.kind == Kind::Smoke;
+                    const double sizeSample = draw();
+                    const double sizeValue = paper   ? 6 + 22 * sizeSample * sizeSample
+                                             : smoke ? 7 + 12 * sizeSample
+                                                     : .8 + 1.8 * sizeSample;
+                    const double peel =
+                        paper ? 58 + draw() * 74 : (smoke ? 5 + draw() * 14 : 14 + draw() * 38);
+                    const double lift =
+                        paper ? 108 + draw() * 120 : (smoke ? 20 + draw() * 23 : 26 + draw() * 41);
+                    const double windFactor = paper ? .18 : smoke ? .42 : .32;
+                    const double dragValue = paper   ? .75 + (28 - sizeValue) * .037
+                                             : smoke ? 2.6 - (sizeValue - 7) * .08
+                                                     : 1.4 + (2.6 - sizeValue) * .24;
                     auto &p = area.particles[area.particle_count++];
-                    p = {.owner = OWNER,
+                    p = {.owner = ownerValue,
                         .kind = candidate.kind,
-                        .window_owned = WINDOW_OWNED,
-                        .position = SOURCE,
-                        .source = SOURCE,
-                        .lifetime = PAPER   ? .70 + DRAW() * .47
-                                    : SMOKE ? .55 + DRAW() * .65
-                                            : .35 + DRAW() * .65,
-                        .size = SIZE,
-                        .angle = DRAW() * 2 * std::numbers::pi,
-                        .fold = PAPER ? std::sin(1.24) : 1,
+                        .window_owned = windowOwned,
+                        .position = sourceValue,
+                        .source = sourceValue,
+                        .lifetime = paper   ? .70 + draw() * .47
+                                    : smoke ? .55 + draw() * .65
+                                            : .35 + draw() * .65,
+                        .size = sizeValue,
+                        .angle = draw() * 2 * std::numbers::pi,
+                        .fold = paper ? std::sin(1.24) : 1,
                         .char_depth =
-                            PAPER ? .30 + DRAW() * .48 + .16 * cell.m_movement.severity : 0,
-                        .shape = DRAW(),
-                        .velocity = {carried.x + OUTWARD.x * PEEL + WIND.x * WIND_FACTOR +
-                                         (DRAW() - .5) * 18,
-                            carried.y + OUTWARD.y * PEEL + WIND.y * WIND_FACTOR - LIFT},
-                        .terminal = {WIND.x * WIND_FACTOR,
-                            WIND.y * WIND_FACTOR + (PAPER ? GRAVITY * (.24 + .21 * DRAW()) / DRAG
-                                                       : SMOKE ? -16 - GRAVITY * .025 / DRAG
-                                                               : -12 - GRAVITY * .055 / DRAG)},
-                        .flutter = (4 + STRENGTH * .045) * (.5 + DRAW()),
-                        .drag = DRAG,
+                            paper ? .30 + draw() * .48 + .16 * cell.m_movement.severity : 0,
+                        .shape = draw(),
+                        .velocity = {carried.x + outward.x * peel + wind.x * windFactor +
+                                         (draw() - .5) * 18,
+                            carried.y + outward.y * peel + wind.y * windFactor - lift},
+                        .terminal = {wind.x * windFactor,
+                            wind.y * windFactor +
+                                (paper      ? gravity * (.24 + .21 * draw()) / dragValue
+                                    : smoke ? -16 - gravity * .025 / dragValue
+                                            : -12 - gravity * .055 / dragValue)},
+                        .flutter = (4 + strength * .045) * (.5 + draw()),
+                        .drag = dragValue,
                         .spin =
                             [&] {
-                                const double DIRECTION = DRAW() < .5 ? -1 : 1;
-                                return DIRECTION * (1.5 + DRAW() * 5);
+                                const double direction = draw() < .5 ? -1 : 1;
+                                return direction * (1.5 + draw() * 5);
                             }(),
-                        .edge = SIDE,
+                        .edge = side,
                         .clip =
-                            CONTIGUOUS ? from : window_at(from, to, EDGE.crossing(SOURCE_NORMAL))};
-                    const double SOURCE_TANGENT = EDGE.vertical ? SOURCE.y : SOURCE.x;
-                    if (PAPER && std::abs(SOURCE_NORMAL - EDGE.to) < 14 &&
-                        SOURCE_TANGENT >= EDGE.low_to && SOURCE_TANGENT <= EDGE.high_to &&
-                        DRAW() < .52) {
+                            contiguous ? from : window_at(from, to, EDGE.crossing(sourceNormal))};
+                    const double sourceTangent = EDGE.vertical ? sourceValue.y : sourceValue.x;
+                    if (paper && std::abs(sourceNormal - EDGE.to) < 14 &&
+                        sourceTangent >= EDGE.low_to && sourceTangent <= EDGE.high_to &&
+                        draw() < .52) {
                         p.edge_fraction =
-                            (SOURCE_TANGENT - EDGE.low_to) / (EDGE.high_to - EDGE.low_to);
-                        p.edge_gap = std::min(SIZE * .42, std::abs(SOURCE_NORMAL - EDGE.to));
+                            (sourceTangent - EDGE.low_to) / (EDGE.high_to - EDGE.low_to);
+                        p.edge_gap = std::min(sizeValue * .42, std::abs(sourceNormal - EDGE.to));
                         const Vec2 ANCHOR = EDGE.anchor(
                             EDGE.to, EDGE.low_to, EDGE.high_to, p.edge_fraction, p.edge_gap);
                         if (inside(ANCHOR, area.screen)) {
                             p.position = ANCHOR;
-                            p.held_until = .045 + DRAW() * .085;
+                            p.held_until = .045 + draw() * .085;
                         }
                     }
                     if (area.particle_count == MAX_PARTICLES) break;

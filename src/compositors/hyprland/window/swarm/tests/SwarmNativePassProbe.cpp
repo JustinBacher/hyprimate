@@ -362,7 +362,7 @@ namespace {
                                  std::to_string(width) + "x" + std::to_string(height);
         SourceImage source(ctx, width, height);
         SP<Render::IFramebuffer> output;
-        const s::Source source_view{.texture = source.texture, .width = width, .height = height};
+        const s::Source sourceView{.texture = source.texture, .width = width, .height = height};
         // Swarm authors no CLIP_PRESENT flag; do not invent an optional receipt clip.
         s::Target target{.width = width, .height = height, .clear_before_render = true};
         s::Instance instance;
@@ -376,11 +376,11 @@ namespace {
                  hyprimate::Edge::Left,
                  hyprimate::Edge::Right})
             sides.add(edge);
-        constexpr std::uint32_t edge_sides =
+        constexpr std::uint32_t edgeSides =
             HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
         const Box screen{0, 0, 1920, 1080};
         Box capture{300, 210, double(width), double(height)};
-        constexpr std::uint64_t close_seed = f::EVENT_SEED ^ 0x55ULL;
+        constexpr std::uint64_t closeSeed = f::EVENT_SEED ^ 0x55ULL;
         std::uint64_t tick = 0;
         SP<Render::IFramebuffer> native_output;
         std::vector<double> native_times, package_times, project_times, render_times;
@@ -390,8 +390,8 @@ namespace {
         Json comparisons = Json::array();
         bool visual_ok = true;
         bool saw_coverage = false;
-        const bool retained_open = scenario == Scenario::RetainedOpenClose;
-        const bool retained_move = scenario == Scenario::RetainedMoveClose;
+        const bool retainedOpen = scenario == Scenario::RetainedOpenClose;
+        const bool retainedMove = scenario == Scenario::RetainedMoveClose;
 
         const auto render = [&](HyprimateWindowObservationV1 wire,
                                 bool measured,
@@ -414,14 +414,14 @@ namespace {
                 float(capture.x), float(capture.y), float(capture.w), float(capture.h)};
             frame.previous_geometry = frame.geometry;
             double native_ms = 0, package_ms = 0, project_ms = 0, render_ms = 0;
-            const bool gpu_measured = tail_gpu && measured;
+            const bool gpuMeasured = tail_gpu && measured;
             std::array<GLuint, 2> queries{};
-            if (gpu_measured) {
+            if (gpuMeasured) {
                 queries = gpu.next();
                 // Clear any earlier disjoint before starting this pair's epoch.
                 (void)gpu.disjoint();
             }
-            const auto draw_package = [&] {
+            const auto drawPackage = [&] {
                 const hyprimate::gl::CRawGlBracket<9> bracket{{}};
                 output.reset();
                 glFinish();
@@ -433,23 +433,23 @@ namespace {
                 require(output && output->getTexture(), "cannot allocate package output");
                 target.framebuffer = framebuffer_name(output);
                 target.texture = output->getTexture()->m_texID;
-                const auto project_begin = Clock::now();
+                const auto projectBegin = Clock::now();
                 timespec project_cpu_begin{}, project_cpu_end{}, submission_cpu_begin{},
                     submission_cpu_end{}, finish_cpu_begin{}, finish_cpu_end{};
                 rusage finish_usage_begin{}, finish_usage_end{};
                 if (tail_trace && measured) project_cpu_begin = thread_cpu_now();
                 const bool projected = instance.project_window(wire, frame, error);
                 if (tail_trace && measured) project_cpu_end = thread_cpu_now();
-                const auto render_begin = Clock::now();
+                const auto renderBegin = Clock::now();
                 project_ms =
-                    std::chrono::duration<double, std::milli>(render_begin - project_begin).count();
+                    std::chrono::duration<double, std::milli>(renderBegin - projectBegin).count();
                 if (tail_trace && measured) submission_cpu_begin = thread_cpu_now();
                 bool drawn = false;
                 {
-                    const TailGpuQueries::Scope query(gpu, gpu_measured, queries[1]);
+                    const TailGpuQueries::Scope query(gpu, gpuMeasured, queries[1]);
                     drawn = projected &&
                             instance.render_window(
-                                source_view, target, s::WindowDrawMode::Owner, wire.tick, error);
+                                sourceView, target, s::WindowDrawMode::Owner, wire.tick, error);
                 }
                 if (tail_trace && measured) submission_cpu_end = thread_cpu_now();
                 Clock::time_point submitted;
@@ -467,16 +467,16 @@ namespace {
                 if (tail_trace && measured) finish_cpu_end = thread_cpu_now();
                 const auto end = Clock::now();
                 package_ms = std::chrono::duration<double, std::milli>(end - begin).count();
-                render_ms = std::chrono::duration<double, std::milli>(end - render_begin).count();
+                render_ms = std::chrono::duration<double, std::milli>(end - renderBegin).count();
                 if (tail_trace && measured) {
                     const auto ms = [](Clock::duration duration) {
                         return std::chrono::duration<double, std::milli>(duration).count();
                     };
                     tail_records.push_back({wire.tick,
                         ms(acquired - begin),
-                        ms(project_begin - acquired),
-                        ms(render_begin - project_begin),
-                        ms(submitted - render_begin),
+                        ms(projectBegin - acquired),
+                        ms(renderBegin - projectBegin),
+                        ms(submitted - renderBegin),
                         ms(end - submitted),
                         package_ms,
                         thread_cpu_ms(project_cpu_begin, project_cpu_end),
@@ -504,7 +504,7 @@ namespace {
                             ": guest=" + std::to_string(committed->pose.bounds[i]) +
                             " native=" + std::to_string(expected[i]));
             };
-            const auto native_draw = [&] {
+            const auto nativeDraw = [&] {
                 GLint src = 0, dst = 0, src_alpha = 0, dst_alpha = 0;
                 glGetIntegerv(GL_BLEND_SRC_RGB, &src);
                 glGetIntegerv(GL_BLEND_DST_RGB, &dst);
@@ -517,7 +517,7 @@ namespace {
                 glFinish();
                 const auto begin = Clock::now();
                 {
-                    const TailGpuQueries::Scope query(gpu, gpu_measured, queries[0]);
+                    const TailGpuQueries::Scope query(gpu, gpuMeasured, queries[0]);
                     native_output = draw_native(
                         ctx, native, resources, canvas_resources, source, width, height);
                 }
@@ -525,13 +525,13 @@ namespace {
                 native_ms = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
             };
             if (wire.tick & 1) {
-                native_draw();
-                draw_package();
+                nativeDraw();
+                drawPackage();
             } else {
-                draw_package();
-                native_draw();
+                drawPackage();
+                nativeDraw();
             }
-            if (gpu_measured) {
+            if (gpuMeasured) {
                 const bool invalid = gpu.disjoint();
                 Json native_gpu = gpu.read(queries[0], invalid);
                 Json package_gpu = gpu.read(queries[1], invalid);
@@ -585,7 +585,7 @@ namespace {
         const auto observe = [&](const HyprimateWindowObservationV1 &wire) {
             HyprimateWindowStepResultV1 result{};
             if (!instance.observe_window(
-                    wire, values, result, error, wire.event == HYPRIMATE_MOVE ? 0 : edge_sides))
+                    wire, values, result, error, wire.event == HYPRIMATE_MOVE ? 0 : edgeSides))
                 throw std::runtime_error(
                     "guest Observe tick " + std::to_string(wire.tick) + ": " + error);
             require(result.status == HYPRIMATE_WINDOW_DRAW, "native/guest active status mismatch");
@@ -594,7 +594,7 @@ namespace {
                     require(result.body[i] == wire.goal_body[i],
                         "Open DRIVE did not request the supplied goal");
         };
-        const auto open_steps = [&](unsigned steps, bool measured) {
+        const auto openSteps = [&](unsigned steps, bool measured) {
             native.swarm.begin(hyprimate::Transition::Open,
                 parameters,
                 f::EVENT_SEED,
@@ -612,7 +612,7 @@ namespace {
                         measured && (step == 16 || step == 48 || step == 84 || step == 94));
             }
         };
-        const auto move_steps = [&](unsigned steps, bool measured) {
+        const auto moveSteps = [&](unsigned steps, bool measured) {
             native.swarm.begin_movement(parameters,
                 f::ACQUISITION_SEED,
                 {.capture = capture, .body = capture, .screen = screen});
@@ -633,15 +633,15 @@ namespace {
             }
         };
         if (scenario == Scenario::Open)
-            open_steps(95, true);
+            openSteps(95, true);
         else if (scenario == Scenario::Move)
-            move_steps(95, true);
+            moveSteps(95, true);
         else {
-            if (retained_open) open_steps(48, false);
-            if (retained_move) move_steps(40, false);
+            if (retainedOpen) openSteps(48, false);
+            if (retainedMove) moveSteps(40, false);
             native.swarm.begin(hyprimate::Transition::Close,
                 parameters,
-                close_seed,
+                closeSeed,
                 {.capture = capture, .body = capture, .screen = screen},
                 sides,
                 f::DURATION_SECONDS * 1000);
@@ -649,15 +649,15 @@ namespace {
                 auto wire = f::observation(++tick, step * f::FRAME_SECONDS, capture, screen);
                 wire.event = HYPRIMATE_CLOSE;
                 wire.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                if (retained_open)
+                if (retainedOpen)
                     wire.previous_event = HYPRIMATE_OPEN;
-                else if (retained_move)
+                else if (retainedMove)
                     wire.previous_event = HYPRIMATE_MOVE;
-                wire.event_seed = close_seed;
+                wire.event_seed = closeSeed;
                 wire.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
                 if (!step) {
                     wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-                    if (retained_open || retained_move)
+                    if (retainedOpen || retainedMove)
                         wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
                 }
                 wire.delta_s = step ? f::FRAME_SECONDS : 0;
@@ -669,7 +669,7 @@ namespace {
         visual_ok &= saw_coverage && !comparisons.empty();
         const auto nat = swarm_acceptance::summarize(native_times);
         const auto pkg = swarm_acceptance::summarize(package_times);
-        const bool timing_ok = swarm_acceptance::timing_pass(nat, pkg);
+        const bool timingOk = swarm_acceptance::timing_pass(nat, pkg);
         const auto &stats = instance.statistics();
         std::fprintf(stderr,
             "swarm-acceptance case=%s samples=%zu native_ms=%.6f/%.6f/%.6f "
@@ -683,7 +683,7 @@ namespace {
             pkg.p95,
             pkg.p99,
             visual_ok ? "PASS" : "FAIL",
-            timing_ok ? "PASS" : "FAIL");
+            timingOk ? "PASS" : "FAIL");
         std::fflush(stderr);
         Json result = {{"name", name},
             {"width", width},
@@ -704,8 +704,8 @@ namespace {
             {"package_samples_ms", package_times},
             {"comparisons", comparisons},
             {"visual_pass", visual_ok},
-            {"timing_pass", timing_ok},
-            {"pass", visual_ok && timing_ok}};
+            {"timing_pass", timingOk},
+            {"pass", visual_ok && timingOk}};
         if (tail_gpu) result["tail_gpu_trace"] = std::move(gpu_records);
         if (tail_trace) {
             result["package_tail_cpu_diagnostic"] = {{"clock", "CLOCK_THREAD_CPUTIME_ID"},
@@ -744,7 +744,7 @@ namespace {
         require(eglGetCurrentContext() != EGL_NO_CONTEXT, "no compositor EGL context");
         require(glGetError() == GL_NO_ERROR, "compositor entered probe with a GL error");
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
-        const auto draw_state = ctx.saveDrawState();
+        const auto drawState = ctx.saveDrawState();
         // Native final pieces inherit blending. Normal mapped drawing enters
         // with premultiplied blending (Hyprland drawSurface -> blend(true)).
         // The raw bracket's default ONE/ZERO unblended material baseline is
@@ -766,16 +766,15 @@ namespace {
         CHyprAnimationCanvas::Resources canvas_resources;
         std::string error;
         const char *tail_env = std::getenv("HYPRIMATE_SWARM_TAIL_TRACE");
-        const bool tail_trace = tail_env && std::string_view(tail_env) == "1";
+        const bool tailTrace = tail_env && std::string_view(tail_env) == "1";
         const char *gpu_env = std::getenv("HYPRIMATE_SWARM_TAIL_GPU");
-        const bool tail_gpu = gpu_env && std::string_view(gpu_env) == "1";
-        require(
-            !tail_gpu || tail_trace, "tail GPU diagnostic requires HYPRIMATE_SWARM_TAIL_TRACE=1");
+        const bool tailGpu = gpu_env && std::string_view(gpu_env) == "1";
+        require(!tailGpu || tailTrace, "tail GPU diagnostic requires HYPRIMATE_SWARM_TAIL_TRACE=1");
         const char *rusage_env = std::getenv("HYPRIMATE_SWARM_TAIL_RUSAGE");
-        const bool tail_rusage = rusage_env && std::string_view(rusage_env) == "1";
-        require(!tail_rusage || tail_trace,
+        const bool tailRusage = rusage_env && std::string_view(rusage_env) == "1";
+        require(!tailRusage || tailTrace,
             "tail RUSAGE_THREAD diagnostic requires HYPRIMATE_SWARM_TAIL_TRACE=1");
-        TailGpuQueries gpu(tail_gpu);
+        TailGpuQueries gpu(tailGpu);
         report = Json{{"gl_version", version},
             {"renderer", renderer},
             {"backend", requested_backend},
@@ -808,7 +807,7 @@ namespace {
             {"scenarios", Json::array()},
             {"complete", false},
             {"pass", true}};
-        if (tail_trace)
+        if (tailTrace)
             report["tail_trace_diagnostic"] = {{"qualification",
                                                    "Diagnostic instrumentation only; timing "
                                                    "results are not acceptance qualification."},
@@ -820,7 +819,7 @@ namespace {
                     "its wall wait; total spans all intervals. No GPU pass attribution is implied; "
                     "asynchronous work may complete in any interval."},
                 {"order", "native-first on odd ticks, package-first on even ticks"}};
-        if (tail_gpu)
+        if (tailGpu)
             report["tail_gpu_diagnostic"] = {
                 {"qualification", "Intrusive diagnostic only; not acceptance evidence."},
                 {"scope",
@@ -863,9 +862,9 @@ namespace {
                         scenario,
                         resources,
                         canvas_resources,
-                        tail_trace,
-                        tail_gpu,
-                        tail_rusage,
+                        tailTrace,
+                        tailGpu,
+                        tailRusage,
                         gpu);
                     report["pass"] = report["pass"].get<bool>() && result["pass"].get<bool>();
                     report["scenarios"].push_back(std::move(result));
@@ -877,10 +876,10 @@ namespace {
                         {"count", count},
                         {"pass", false},
                         {"error", error.what()}});
-                    const auto gl_error = glGetError();
-                    if (gl_error != GL_NO_ERROR)
+                    const auto glError = glGetError();
+                    if (glError != GL_NO_ERROR)
                         throw std::runtime_error(
-                            "GL error after failed case: " + std::to_string(gl_error));
+                            "GL error after failed case: " + std::to_string(glError));
                 }
                 save_result(report, false);
             }

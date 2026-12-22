@@ -54,17 +54,17 @@ namespace {
             for (const auto i : f.v) CHECK(i < mesh.nodes.size());
             const auto &a = mesh.nodes[f.v[0]].uv, &b = mesh.nodes[f.v[1]].uv,
                        &c = mesh.nodes[f.v[2]].uv;
-            const double twice_area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            CHECK(twice_area > 1e-12);
+            const double twiceArea = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            CHECK(twiceArea > 1e-12);
             const auto length = [&](Vec2 u, Vec2 v) {
                 return std::hypot(
                     (u.x - v.x) * mesh.material_size.x, (u.y - v.y) * mesh.material_size.y);
             };
             const double ab = length(a, b), ac = length(a, c), bc = length(b, c);
-            CHECK(twice_area * mesh.material_size.x * mesh.material_size.y /
+            CHECK(twiceArea * mesh.material_size.x * mesh.material_size.y /
                       std::max({ab * ac, ab * bc, ac * bc}) >=
                   0.22 - 1e-10);
-            area += twice_area / 2;
+            area += twiceArea / 2;
             for (unsigned j = 0; j < 3; ++j) ++edges[std::minmax(f.v[j], f.v[(j + 1) % 3])];
         }
         CHECK(near(area, 1));
@@ -153,13 +153,13 @@ int main() {
         CHECK(other.nodes[i].x.x == mesh.nodes[i].x.x);
         CHECK(other.nodes[i].x.y == mesh.nodes[i].x.y);
     }
-    const auto medium_count = mesh.nodes.size();
+    const auto mediumCount = mesh.nodes.size();
     params.simulation_quality = PaperQuality::High;
     other.initialize({900, 100}, 17, params);
-    CHECK(other.nodes.size() > medium_count);
+    CHECK(other.nodes.size() > mediumCount);
     params.simulation_quality = PaperQuality::Low;
     other.initialize({900, 100}, 17, params);
-    CHECK(other.nodes.size() < medium_count);
+    CHECK(other.nodes.size() < mediumCount);
     params.simulation_quality = PaperQuality::Medium;
     Topology empty;
     empty.adapt(params, 4);  // An untouched empty topology remains a no-op.
@@ -213,11 +213,11 @@ int main() {
             if (slender.nodes.size() != 180) continue;
             CHECK(near(slender.nodes.back().uv.x, 0.5));
             CHECK(near(slender.nodes.back().uv.y, 0.5));
-            const std::array<std::array<std::uint32_t, 3>, 4> expected_faces = {
+            const std::array<std::array<std::uint32_t, 3>, 4> expectedFaces = {
                 {{{2, 179, 1}}, {{0, 179, 3}}, {{179, 0, 1}}, {{179, 2, 3}}}};
-            CHECK(slender.faces.size() == expected_faces.size());
-            for (std::size_t i = 0; i < std::min(slender.faces.size(), expected_faces.size()); ++i)
-                CHECK(slender.faces[i].v == expected_faces[i]);
+            CHECK(slender.faces.size() == expectedFaces.size());
+            for (std::size_t i = 0; i < std::min(slender.faces.size(), expectedFaces.size()); ++i)
+                CHECK(slender.faces[i].v == expectedFaces[i]);
             double linear_z = 0, angular_y = 0;
             for (const auto i : {0U, 1U, 2U, 3U, 179U}) {
                 const auto &node = slender.nodes[i];
@@ -279,19 +279,19 @@ int main() {
             set_affine_state(repeated, 0.7);
             repeated.adapt(params, 8);
             const auto incremental = canonical(repeated);
-            const auto incremental_count = repeated.nodes.size();
-            CHECK(incremental_count > 4);
+            const auto incrementalCount = repeated.nodes.size();
+            CHECK(incrementalCount > 4);
             CHECK(repeated.adjacency_generation() > generation);
             // Rebuild a clone for the full-rebuild reference: public rebuild()
             // clears split history, which the collapse phase below needs.
             auto reference = repeated;
-            const auto reference_generation = reference.adjacency_generation();
+            const auto referenceGeneration = reference.adjacency_generation();
             reference.rebuild();
-            CHECK(reference.adjacency_generation() > reference_generation);
+            CHECK(reference.adjacency_generation() > referenceGeneration);
             CHECK(reference.adjacency_valid());
             check_face_edges(reference);
             const auto full = canonical(reference);
-            CHECK(reference.nodes.size() == incremental_count);
+            CHECK(reference.nodes.size() == incrementalCount);
             CHECK(std::get<0>(incremental) == std::get<0>(full));
             CHECK(std::get<1>(incremental) == std::get<1>(full));
             CHECK(near(std::get<2>(incremental), std::get<2>(full)));
@@ -307,10 +307,10 @@ int main() {
                 node.x = node.prev = material(repeated, node.uv);
                 node.velocity = {};
             }
-            const auto split_generation = repeated.adjacency_generation();
+            const auto splitGeneration = repeated.adjacency_generation();
             for (std::uint64_t tick = 40; tick <= 200 && repeated.nodes.size() > 4; tick += 4)
                 repeated.adapt(params, tick);
-            CHECK(repeated.adjacency_generation() > split_generation);
+            CHECK(repeated.adjacency_generation() > splitGeneration);
             CHECK(repeated.nodes.size() == 4);
             CHECK(repeated.hinges.size() == 5);
             for (std::size_t i = 0; i < original_ids.size(); ++i) {
@@ -325,7 +325,7 @@ int main() {
             CHECK(near(std::get<2>(collapsed), 1));
             check_face_edges(repeated);
         }
-        const auto valid_generation = snapshot.adjacency_generation();
+        const auto validGeneration = snapshot.adjacency_generation();
         snapshot.faces[0].v[2] = snapshot.faces[0].v[0];
         bool rejected = false;
         try {
@@ -334,26 +334,26 @@ int main() {
             rejected = true;
         }
         CHECK(rejected);
-        CHECK(snapshot.adjacency_generation() != valid_generation);
+        CHECK(snapshot.adjacency_generation() != validGeneration);
         CHECK(!snapshot.adjacency_valid());
-        CHECK(snapshot.face_edges(0, valid_generation).empty());
+        CHECK(snapshot.face_edges(0, validGeneration).empty());
         CHECK(snapshot.face_edge(0, 0) == SIZE_MAX);
         snapshot.faces[0].v[2] = 2;
         snapshot.rebuild();
         CHECK(snapshot.adjacency_valid());
-        CHECK(snapshot.adjacency_generation() != valid_generation);
+        CHECK(snapshot.adjacency_generation() != validGeneration);
         check_face_edges(snapshot);
     }
-    const auto reject_and_recover = [&](auto corrupt) {
+    const auto rejectAndRecover = [&](auto corrupt) {
         auto malformed = square();
         malformed.adapt(params, 4);
-        const auto valid_nodes = malformed.nodes;
-        const auto valid_faces = malformed.faces;
-        const auto valid_hinges = malformed.hinges;
+        const auto validNodes = malformed.nodes;
+        const auto validFaces = malformed.faces;
+        const auto validHinges = malformed.hinges;
         corrupt(malformed);
-        const auto supplied_faces = malformed.faces;
-        const auto supplied_nodes = malformed.nodes.size();
-        if (supplied_nodes != valid_nodes.size() || supplied_faces.size() != valid_faces.size()) {
+        const auto suppliedFaces = malformed.faces;
+        const auto suppliedNodes = malformed.nodes.size();
+        if (suppliedNodes != validNodes.size() || suppliedFaces.size() != validFaces.size()) {
             bool needs_rebuild = false;
             try {
                 malformed.adapt(params, 8);
@@ -369,14 +369,14 @@ int main() {
             rejected = true;
         }
         CHECK(rejected);
-        CHECK(malformed.nodes.size() == supplied_nodes);
-        CHECK(malformed.faces.size() == supplied_faces.size());
-        for (std::size_t i = 0; i < std::min(malformed.faces.size(), supplied_faces.size()); ++i)
-            CHECK(malformed.faces[i].v == supplied_faces[i].v);
+        CHECK(malformed.nodes.size() == suppliedNodes);
+        CHECK(malformed.faces.size() == suppliedFaces.size());
+        for (std::size_t i = 0; i < std::min(malformed.faces.size(), suppliedFaces.size()); ++i)
+            CHECK(malformed.faces[i].v == suppliedFaces[i].v);
         // A rejected late edge must not publish even a valid hinge prefix.
-        CHECK(malformed.hinges.size() == valid_hinges.size());
-        for (std::size_t i = 0; i < std::min(malformed.hinges.size(), valid_hinges.size()); ++i) {
-            const auto &actual = malformed.hinges[i], &expected = valid_hinges[i];
+        CHECK(malformed.hinges.size() == validHinges.size());
+        for (std::size_t i = 0; i < std::min(malformed.hinges.size(), validHinges.size()); ++i) {
+            const auto &actual = malformed.hinges[i], &expected = validHinges[i];
             CHECK(actual.a == expected.a && actual.b == expected.b);
             CHECK(actual.c == expected.c && actual.d == expected.d);
             CHECK(actual.length == expected.length);
@@ -389,8 +389,8 @@ int main() {
         }
         CHECK(rejected);
         // Repair the same object, including a failed partial adjacency rebuild.
-        malformed.nodes = valid_nodes;
-        malformed.faces = valid_faces;
+        malformed.nodes = validNodes;
+        malformed.faces = validFaces;
         malformed.rebuild();
         malformed.adapt(params, 12);
         check_mesh(malformed);
@@ -399,33 +399,33 @@ int main() {
         CHECK(malformed.nodes.size() > 4);
         check_mesh(malformed);
     };
-    reject_and_recover([](Topology &topology) {
+    rejectAndRecover([](Topology &topology) {
         // Three distinct faces share (0,2), not a valid two-face manifold.
         auto third = topology.nodes[3];
         third.id = 9999;
         topology.nodes.push_back(third);
         topology.faces.push_back({{0, 2, 4}});
     });
-    reject_and_recover([](Topology &topology) {
+    rejectAndRecover([](Topology &topology) {
         // Two same-direction incidences cannot define the two hinge opposites.
         topology.faces[1] = {{0, 3, 2}};
     });
-    reject_and_recover([](Topology &topology) {
+    rejectAndRecover([](Topology &topology) {
         // Reversing the same triangle does not create a distinct hinge opposite.
         topology.faces[1] = {{2, 1, 0}};
     });
-    reject_and_recover([](Topology &topology) { topology.faces[0].v[2] = 0; });
-    reject_and_recover([](Topology &topology) {
+    rejectAndRecover([](Topology &topology) { topology.faces[0].v[2] = 0; });
+    rejectAndRecover([](Topology &topology) {
         topology.faces[0].v[2] = static_cast<std::uint32_t>(topology.nodes.size());
     });
-    reject_and_recover([](Topology &topology) { topology.faces[0].v[2] = UINT32_MAX; });
-    reject_and_recover([](Topology &topology) { topology.nodes.pop_back(); });
-    reject_and_recover([](Topology &topology) { topology.nodes[1].id = topology.nodes[0].id; });
+    rejectAndRecover([](Topology &topology) { topology.faces[0].v[2] = UINT32_MAX; });
+    rejectAndRecover([](Topology &topology) { topology.nodes.pop_back(); });
+    rejectAndRecover([](Topology &topology) { topology.nodes[1].id = topology.nodes[0].id; });
     {
         auto imported = square();
         for (std::size_t i = 0; i < imported.nodes.size(); ++i) imported.nodes[i].id = 1000 + i;
         imported.rebuild();
-        const auto imported_originals = imported.nodes;
+        const auto importedOriginals = imported.nodes;
         set_affine_state(imported, 0.7);
         imported.adapt(params, 4);
         CHECK(imported.nodes.size() > 4);
@@ -450,7 +450,7 @@ int main() {
             });
         }
         CHECK(coarsened);  // Actual identity removal, not an assumed final mesh size.
-        for (const auto &original : imported_originals) {
+        for (const auto &original : importedOriginals) {
             const auto found = std::find_if(imported.nodes.begin(),
                 imported.nodes.end(),
                 [&](const Node &node) { return node.id == original.id; });
@@ -475,9 +475,9 @@ int main() {
             CHECK(exhausted.nodes[i].id < UINT64_MAX);
         }
         check_mesh(exhausted);
-        const auto exhausted_count = exhausted.nodes.size();
+        const auto exhaustedCount = exhausted.nodes.size();
         exhausted.adapt(params, 8);
-        CHECK(exhausted.nodes.size() == exhausted_count);
+        CHECK(exhausted.nodes.size() == exhaustedCount);
         check_mesh(exhausted);
         // An explicitly supplied maximal ID is valid, but cannot be advanced.
         exhausted = square();
@@ -490,23 +490,23 @@ int main() {
     }
 
     mesh.initialize({400, 300}, 17, params);
-    const auto original_nodes = mesh.nodes.size(), original_faces = mesh.faces.size();
+    const auto originalNodes = mesh.nodes.size(), originalFaces = mesh.faces.size();
     mesh.adapt(params, 4);
-    CHECK(mesh.nodes.size() == original_nodes);  // No progress-only or gratuitous refinement.
+    CHECK(mesh.nodes.size() == originalNodes);  // No progress-only or gratuitous refinement.
     set_affine_state(mesh, 0.7);
     const auto before = mesh.nodes;
-    const auto initial_momentum = momentum(mesh);
-    const auto initial_angular = angular_momentum(mesh);
+    const auto initialMomentum = momentum(mesh);
+    const auto initialAngular = angular_momentum(mesh);
     mesh.adapt(params, 8);
-    CHECK(mesh.nodes.size() > original_nodes);
+    CHECK(mesh.nodes.size() > originalNodes);
     check_mesh(mesh);
-    CHECK(near(momentum(mesh).x, initial_momentum.x));
-    CHECK(near(momentum(mesh).y, initial_momentum.y));
-    CHECK(near(momentum(mesh).z, initial_momentum.z));
-    CHECK(near(angular_momentum(mesh).x, initial_angular.x));
-    CHECK(near(angular_momentum(mesh).y, initial_angular.y));
-    CHECK(near(angular_momentum(mesh).z, initial_angular.z));
-    for (std::size_t i = 0; i < original_nodes; ++i) {
+    CHECK(near(momentum(mesh).x, initialMomentum.x));
+    CHECK(near(momentum(mesh).y, initialMomentum.y));
+    CHECK(near(momentum(mesh).z, initialMomentum.z));
+    CHECK(near(angular_momentum(mesh).x, initialAngular.x));
+    CHECK(near(angular_momentum(mesh).y, initialAngular.y));
+    CHECK(near(angular_momentum(mesh).z, initialAngular.z));
+    for (std::size_t i = 0; i < originalNodes; ++i) {
         CHECK(mesh.nodes[i].id == before[i].id);
         CHECK(mesh.nodes[i].x.x == before[i].x.x);
         CHECK(mesh.nodes[i].prev.x == before[i].prev.x);
@@ -516,42 +516,42 @@ int main() {
         CHECK(std::isfinite(n.velocity.x));
         CHECK(near(n.prev.x, n.x.x - (n.uv.x + 2 * n.uv.y) * 0.001));
     }
-    const auto refined_count = mesh.nodes.size();
+    const auto refinedCount = mesh.nodes.size();
     set_affine_state(mesh, 1);
     // Near-affine coarsening must conserve impulse, not merely interpolate velocity.
-    for (std::size_t i = original_nodes; i < mesh.nodes.size(); ++i)
+    for (std::size_t i = originalNodes; i < mesh.nodes.size(); ++i)
         mesh.nodes[i].velocity.z += 1e-7;
-    const auto coarsening_momentum = momentum(mesh);
-    const auto coarsening_angular = angular_momentum(mesh);
+    const auto coarseningMomentum = momentum(mesh);
+    const auto coarseningAngular = angular_momentum(mesh);
     mesh.adapt(params, 12);
-    CHECK(mesh.nodes.size() == refined_count);  // Coarsening hysteresis.
+    CHECK(mesh.nodes.size() == refinedCount);  // Coarsening hysteresis.
     for (auto &n : mesh.nodes) n.contact_age = 4;
     mesh.adapt(params, 48);
-    CHECK(mesh.nodes.size() == refined_count);  // Contact veto includes coarsening.
+    CHECK(mesh.nodes.size() == refinedCount);  // Contact veto includes coarsening.
     for (auto &n : mesh.nodes) n.contact_age = 0;
     for (std::uint64_t tick = 52; tick <= 80; tick += 4) mesh.adapt(params, tick);
-    CHECK(mesh.nodes.size() == original_nodes);
-    CHECK(near(momentum(mesh).x, coarsening_momentum.x));
-    CHECK(near(momentum(mesh).y, coarsening_momentum.y));
-    CHECK(near(momentum(mesh).z, coarsening_momentum.z));
-    CHECK(near(angular_momentum(mesh).x, coarsening_angular.x));
-    CHECK(near(angular_momentum(mesh).y, coarsening_angular.y));
-    CHECK(near(angular_momentum(mesh).z, coarsening_angular.z));
-    CHECK(mesh.faces.size() == original_faces);
+    CHECK(mesh.nodes.size() == originalNodes);
+    CHECK(near(momentum(mesh).x, coarseningMomentum.x));
+    CHECK(near(momentum(mesh).y, coarseningMomentum.y));
+    CHECK(near(momentum(mesh).z, coarseningMomentum.z));
+    CHECK(near(angular_momentum(mesh).x, coarseningAngular.x));
+    CHECK(near(angular_momentum(mesh).y, coarseningAngular.y));
+    CHECK(near(angular_momentum(mesh).z, coarseningAngular.z));
+    CHECK(mesh.faces.size() == originalFaces);
     check_mesh(mesh);
-    for (std::size_t i = 0; i < original_nodes; ++i) {
+    for (std::size_t i = 0; i < originalNodes; ++i) {
         CHECK(mesh.nodes[i].id == before[i].id);
         CHECK(near(mesh.nodes[i].x.x, material(mesh, mesh.nodes[i].uv).x));
     }
 
     // Full contact protection preserves exact faces even under compressive load.
     set_affine_state(mesh, 0.6);
-    const auto protected_faces = mesh.faces;
+    const auto protectedFaces = mesh.faces;
     for (auto &n : mesh.nodes) n.contact_age = 4;
     mesh.adapt(params, 84);
-    CHECK(mesh.nodes.size() == original_nodes);
+    CHECK(mesh.nodes.size() == originalNodes);
     for (std::size_t i = 0; i < mesh.faces.size(); ++i)
-        CHECK(mesh.faces[i].v == protected_faces[i].v);
+        CHECK(mesh.faces[i].v == protectedFaces[i].v);
 
     // Unprotected neighbors of contact refine without changing witness triangles.
     mesh.initialize({400, 300}, 17, params);
@@ -561,7 +561,7 @@ int main() {
     for (const auto &f : mesh.faces)
         if (std::find(f.v.begin(), f.v.end(), centre) != f.v.end()) witness.push_back(f);
     mesh.adapt(params, 4);
-    CHECK(mesh.nodes.size() > original_nodes);
+    CHECK(mesh.nodes.size() > originalNodes);
     for (const auto &f : witness)
         CHECK(std::any_of(mesh.faces.begin(), mesh.faces.end(), [&](const Face &candidate) {
             return candidate.v == f.v;
@@ -578,7 +578,7 @@ int main() {
         n.prev = n.x;
     }
     mesh.adapt(params, 4);
-    CHECK(mesh.nodes.size() > original_nodes);
+    CHECK(mesh.nodes.size() > originalNodes);
     check_mesh(mesh);
 
     // Signed plastic memory and rest angle survive physical edge subdivision.
@@ -587,14 +587,14 @@ int main() {
         mesh.hinges.begin(), mesh.hinges.end(), [](const Hinge &h) { return h.d != UINT32_MAX; });
     CHECK(hinge != mesh.hinges.end());
     const auto a = mesh.nodes[hinge->a].uv, b = mesh.nodes[hinge->b].uv;
-    const double original_length = hinge->length;
+    const double originalLength = hinge->length;
     hinge->memory = -0.8;
     hinge->rest_angle = -0.02;
     // Equivalent reversal of the directed hinge must not reverse plastic memory.
     std::swap(hinge->a, hinge->b);
     std::swap(hinge->c, hinge->d);
     mesh.adapt(params, 4);
-    CHECK(mesh.nodes.size() > original_nodes);
+    CHECK(mesh.nodes.size() > originalNodes);
     double remembered_length = 0;
     unsigned remembered_edges = 0;
     for (const auto &h : mesh.hinges)
@@ -609,47 +609,47 @@ int main() {
             ++remembered_edges;
         }
     CHECK(remembered_edges >= 2);
-    CHECK(near(remembered_length, original_length));
+    CHECK(near(remembered_length, originalLength));
     check_mesh(mesh);
 
-    const auto crease_count = mesh.nodes.size();
+    const auto creaseCount = mesh.nodes.size();
     // Flattening must not destroy stored high-memory material creases.
     for (auto &n : mesh.nodes) {
         n.x = material(mesh, n.uv);
         n.prev = n.x;
     }
     mesh.adapt(params, 40);
-    CHECK(mesh.nodes.size() >= crease_count);
+    CHECK(mesh.nodes.size() >= creaseCount);
     double retained_memory_length = 0;
     for (const auto &h : mesh.hinges)
         if (h.memory < -0.7) retained_memory_length += h.length;
-    CHECK(near(retained_memory_length, original_length));
+    CHECK(near(retained_memory_length, originalLength));
 
     // An incompatible velocity field must not be averaged away by coarsening.
     mesh.initialize({400, 300}, 17, params);
     set_affine_state(mesh, 0.7);
     mesh.adapt(params, 4);
     set_affine_state(mesh, 1);
-    for (std::size_t i = original_nodes; i < mesh.nodes.size(); ++i)
+    for (std::size_t i = originalNodes; i < mesh.nodes.size(); ++i)
         mesh.nodes[i].velocity.z = static_cast<double>(mesh.nodes[i].id * mesh.nodes[i].id);
-    const auto incompatible_count = mesh.nodes.size();
+    const auto incompatibleCount = mesh.nodes.size();
     mesh.adapt(params, 40);
-    CHECK(mesh.nodes.size() == incompatible_count);
+    CHECK(mesh.nodes.size() == incompatibleCount);
     check_mesh(mesh);
     // The horizontal grid edge is shorter than its diagonal by 1.47x. A
     // curvature-only horizontal fold must still obtain conforming refinement.
     mesh.initialize({400, 300}, 17, params);
-    const double fold_y = mesh.nodes[33].x.y;
+    const double foldY = mesh.nodes[33].x.y;
     for (auto &node : mesh.nodes) {
-        const double y = node.x.y - fold_y;
+        const double y = node.x.y - foldY;
         if (y > 0) {
-            node.x.y = fold_y + y * std::cos(0.8);
+            node.x.y = foldY + y * std::cos(0.8);
             node.x.z = y * std::sin(0.8);
         }
         node.prev = node.x;
     }
     mesh.adapt(params, 4);
-    CHECK(mesh.nodes.size() > original_nodes);
+    CHECK(mesh.nodes.size() > originalNodes);
     check_mesh(mesh);
 
     // Non-affine rotating velocities exercise all three angular components.
@@ -659,35 +659,35 @@ int main() {
         node.velocity = {-node.x.y + 0.3 * node.uv.x * node.uv.x,
             node.x.x + 0.2 * node.uv.y * node.uv.y,
             node.uv.x * node.uv.y};
-    const auto nonlinear_linear = momentum(mesh), nonlinear_angular = angular_momentum(mesh);
+    const auto nonlinearLinear = momentum(mesh), nonlinearAngular = angular_momentum(mesh);
     mesh.adapt(params, 4);
-    CHECK(mesh.nodes.size() > original_nodes);
-    CHECK(near(momentum(mesh).x, nonlinear_linear.x));
-    CHECK(near(momentum(mesh).y, nonlinear_linear.y));
-    CHECK(near(momentum(mesh).z, nonlinear_linear.z));
-    CHECK(near(angular_momentum(mesh).x, nonlinear_angular.x));
-    CHECK(near(angular_momentum(mesh).y, nonlinear_angular.y));
-    CHECK(near(angular_momentum(mesh).z, nonlinear_angular.z));
+    CHECK(mesh.nodes.size() > originalNodes);
+    CHECK(near(momentum(mesh).x, nonlinearLinear.x));
+    CHECK(near(momentum(mesh).y, nonlinearLinear.y));
+    CHECK(near(momentum(mesh).z, nonlinearLinear.z));
+    CHECK(near(angular_momentum(mesh).x, nonlinearAngular.x));
+    CHECK(near(angular_momentum(mesh).y, nonlinearAngular.y));
+    CHECK(near(angular_momentum(mesh).z, nonlinearAngular.z));
     set_affine_state(mesh, 1);
     for (auto &node : mesh.nodes)
         node.velocity = {-node.x.y + 0.001 * node.uv.x * node.uv.x,
             node.x.x + 0.002 * node.uv.y * node.uv.y,
             0.001 * node.uv.x * node.uv.y};
-    const auto rotating_linear = momentum(mesh), rotating_angular = angular_momentum(mesh);
-    const auto rotating_count = mesh.nodes.size();
+    const auto rotatingLinear = momentum(mesh), rotatingAngular = angular_momentum(mesh);
+    const auto rotatingCount = mesh.nodes.size();
     for (std::uint64_t tick = 40; tick <= 64; tick += 4) mesh.adapt(params, tick);
-    CHECK(mesh.nodes.size() < rotating_count);
-    CHECK(near(momentum(mesh).x, rotating_linear.x));
-    CHECK(near(momentum(mesh).y, rotating_linear.y));
-    CHECK(near(momentum(mesh).z, rotating_linear.z));
-    CHECK(near(angular_momentum(mesh).x, rotating_angular.x));
-    CHECK(near(angular_momentum(mesh).y, rotating_angular.y));
-    CHECK(near(angular_momentum(mesh).z, rotating_angular.z));
+    CHECK(mesh.nodes.size() < rotatingCount);
+    CHECK(near(momentum(mesh).x, rotatingLinear.x));
+    CHECK(near(momentum(mesh).y, rotatingLinear.y));
+    CHECK(near(momentum(mesh).z, rotatingLinear.z));
+    CHECK(near(angular_momentum(mesh).x, rotatingAngular.x));
+    CHECK(near(angular_momentum(mesh).y, rotatingAngular.y));
+    CHECK(near(angular_momentum(mesh).z, rotatingAngular.z));
     check_mesh(mesh);
     // Protected witness geometry survives unrelated inverse edits that compact
     // earlier vertex indices. Stable IDs identify the same material features.
     mesh.initialize({400, 300}, 17, params);
-    const auto refine_corner = [&](bool far_corner, std::uint64_t tick) {
+    const auto refineCorner = [&](bool far_corner, std::uint64_t tick) {
         const auto selected =
             std::find_if(mesh.hinges.begin(), mesh.hinges.end(), [&](const Hinge &hinge) {
                 if (hinge.d == UINT32_MAX) return false;
@@ -704,35 +704,35 @@ int main() {
             node.velocity = {};
         }
     };
-    refine_corner(false, 4);
-    const auto first_region_count = mesh.nodes.size();
-    CHECK(first_region_count > original_nodes);
+    refineCorner(false, 4);
+    const auto firstRegionCount = mesh.nodes.size();
+    CHECK(firstRegionCount > originalNodes);
     std::vector<std::uint64_t> earlier_midpoints;
-    for (std::size_t i = original_nodes; i < first_region_count; ++i)
+    for (std::size_t i = originalNodes; i < firstRegionCount; ++i)
         earlier_midpoints.push_back(mesh.nodes[i].id);
-    refine_corner(true, 8);
-    CHECK(mesh.nodes.size() > first_region_count);
-    const auto witness_vertex = static_cast<std::uint32_t>(mesh.nodes.size() - 1);
-    const auto witness_id = mesh.nodes[witness_vertex].id;
-    const auto witness_rest = material(mesh, mesh.nodes[witness_vertex].uv);
-    const double fold_plane = witness_rest.x + witness_rest.y - 0.15;
+    refineCorner(true, 8);
+    CHECK(mesh.nodes.size() > firstRegionCount);
+    const auto witnessVertex = static_cast<std::uint32_t>(mesh.nodes.size() - 1);
+    const auto witnessId = mesh.nodes[witnessVertex].id;
+    const auto witnessRest = material(mesh, mesh.nodes[witnessVertex].uv);
+    const double foldPlane = witnessRest.x + witnessRest.y - 0.15;
     ContactSolver contact_solver;
-    const auto solve_fold_contact = [&](bool first_prediction) {
+    const auto solveFoldContact = [&](bool first_prediction) {
         std::vector<double> inverse_mass;
         inverse_mass.reserve(mesh.nodes.size());
         for (auto &node : mesh.nodes) {
             inverse_mass.push_back(node.inv_mass);
             const auto rest = material(mesh, node.uv);
-            const double distance = rest.x + rest.y - fold_plane;
-            const bool upper_wing = distance > 0;
+            const double distance = rest.x + rest.y - foldPlane;
+            const bool upperWing = distance > 0;
             if (first_prediction) {
-                node.x = upper_wing ? Vec3{fold_plane - rest.y, fold_plane - rest.x, 0} : rest;
+                node.x = upperWing ? Vec3{foldPlane - rest.y, foldPlane - rest.x, 0} : rest;
                 node.prev = node.x;
-                if (upper_wing) node.prev.z = 0.05 * std::min(1.0, distance / 0.1);
+                if (upperWing) node.prev.z = 0.05 * std::min(1.0, distance / 0.1);
             } else {
                 node.prev = node.x;
             }
-            if (upper_wing)
+            if (upperWing)
                 node.x.z = -0.05 * std::min(1.0, distance / 0.1);
             else
                 node.inv_mass = 0;
@@ -742,10 +742,10 @@ int main() {
         for (std::size_t i = 0; i < mesh.nodes.size(); ++i)
             mesh.nodes[i].inv_mass = inverse_mass[i];
     };
-    solve_fold_contact(true);
-    CHECK(mesh.nodes[witness_vertex].contact);
-    CHECK(mesh.nodes[witness_vertex].contact_age >= 4);
-    CHECK(mesh.nodes[witness_vertex].x.z > 0);
+    solveFoldContact(true);
+    CHECK(mesh.nodes[witnessVertex].contact);
+    CHECK(mesh.nodes[witnessVertex].contact_age >= 4);
+    CHECK(mesh.nodes[witnessVertex].x.z > 0);
     std::map<std::uint64_t, std::pair<std::uint32_t, Node>> protected_nodes;
     for (std::uint32_t i = 0; i < mesh.nodes.size(); ++i)
         if (mesh.nodes[i].contact_age > 0)
@@ -795,10 +795,10 @@ int main() {
     check_mesh(mesh);
     // Reuse the same solver after compaction. Indices from its first call must
     // not redirect a new swept prediction to unrelated material vertices.
-    solve_fold_contact(false);
+    solveFoldContact(false);
     const auto reacquired = std::find_if(mesh.nodes.begin(),
         mesh.nodes.end(),
-        [&](const Node &node) { return node.id == witness_id; });
+        [&](const Node &node) { return node.id == witnessId; });
     CHECK(reacquired != mesh.nodes.end());
     if (reacquired != mesh.nodes.end()) {
         CHECK(reacquired->contact);
@@ -817,11 +817,11 @@ int main() {
         auto high = params;
         high.simulation_quality = PaperQuality::High;
         sparse.initialize({400, 300}, 17, high);
-        const auto original_count = sparse.nodes.size();
+        const auto originalCount = sparse.nodes.size();
         // Alternating disjoint sparse ranks: even indices jump high, odd stay
         // low, so neither ID order nor index order reveals material adjacency.
-        for (std::size_t i = 0; i < original_count; ++i)
-            sparse.nodes[i].id = (i % 2 == 0 ? original_count + i : i) * 1000003ULL + 7ULL;
+        for (std::size_t i = 0; i < originalCount; ++i)
+            sparse.nodes[i].id = (i % 2 == 0 ? originalCount + i : i) * 1000003ULL + 7ULL;
         sparse.rebuild();
         // Capture stable identities only after relabeling and rebuild.
         std::map<std::uint64_t, std::array<std::uint64_t, 2>> original_uv;
@@ -832,7 +832,7 @@ int main() {
                     std::bit_cast<std::uint64_t>(node.uv.y)});
             original_ids.insert(node.id);
         }
-        CHECK(original_ids.size() == original_count);
+        CHECK(original_ids.size() == originalCount);
         bool ids_rise = false, ids_fall = false;
         for (std::size_t i = 1; i < sparse.nodes.size(); ++i) {
             ids_rise |= sparse.nodes[i].id > sparse.nodes[i - 1].id;
@@ -852,8 +852,8 @@ int main() {
                 node.velocity = {};
             }
             for (std::uint64_t i = 0; i < 8; ++i) sparse.adapt(high, cycle * 256 + i * 4 + 4);
-            CHECK(sparse.nodes.size() > original_count);
-            const auto protected_id = sparse.nodes.back().id;
+            CHECK(sparse.nodes.size() > originalCount);
+            const auto protectedId = sparse.nodes.back().id;
             sparse.nodes.back().contact_age = 1;  // Keep a newer midpoint through compaction.
             for (auto &node : sparse.nodes) {
                 node.x = {(node.uv.x - .5) * sparse.material_size.x,
@@ -880,7 +880,7 @@ int main() {
                 }
             }
             for (auto &node : sparse.nodes)
-                if (node.id == protected_id) node.contact_age = 0;
+                if (node.id == protectedId) node.contact_age = 0;
 
             // Every original identity survives, with bit-identical UVs.
             for (const auto &[id, uv] : original_uv) {

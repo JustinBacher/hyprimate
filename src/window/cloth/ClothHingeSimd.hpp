@@ -415,28 +415,28 @@ namespace hyprimate::cloth::simd {
         const Vec3 left = gather_positions(positions, hinges, 2);
         const Vec3 right = gather_positions(positions, hinges, 3);
         const Vec3 edge = high - low;
-        const Vec3 left_tip = left - high;
-        const Vec3 right_tip = right - high;
-        Vec3 left_normal = cross(left - low, left_tip);
-        Vec3 right_normal = cross(right_tip, right - low);
-        const Float4 left_area = dot(left_normal, left_normal);
-        const Float4 right_area = dot(right_normal, right_normal);
-        const Float4 area_product = left_area * right_area;
+        const Vec3 leftTip = left - high;
+        const Vec3 rightTip = right - high;
+        Vec3 left_normal = cross(left - low, leftTip);
+        Vec3 right_normal = cross(rightTip, right - low);
+        const Float4 leftArea = dot(left_normal, left_normal);
+        const Float4 rightArea = dot(right_normal, right_normal);
+        const Float4 areaProduct = leftArea * rightArea;
         const Float4 length = Float4::square_root(dot(edge, edge));
         const Float4 invalid = Float4::less_than(length, Float4::splat(1e-6F)) |
-                               Float4::less_than(area_product, Float4::splat(1e-24F));
+                               Float4::less_than(areaProduct, Float4::splat(1e-24F));
         if (invalid.mask() == 15) {
             return;
         }
 
         const Float4 cosine = dot(left_normal, right_normal) /
-                              Float4::square_root(Float4::select(invalid, one, area_product));
+                              Float4::square_root(Float4::select(invalid, one, areaProduct));
         // std::min(abs(cosine), 1) in the scalar solver is 1 < a ? 1 : a, so a NaN
         // cosine stays NaN rather than taking a hardware minimum's other operand.
         const Float4 cleared = Float4::clear_sign(cosine);
-        const Float4 abs_cosine = Float4::select(Float4::less_than(one, cleared), one, cleared);
+        const Float4 absCosine = Float4::select(Float4::less_than(one, cleared), one, cleared);
         using namespace hinge_angle;
-        const Float4 s = (one - abs_cosine) * Float4::splat(.5F);
+        const Float4 s = (one - absCosine) * Float4::splat(.5F);
         Float4 series = Float4::splat(C11);
         series = Float4::splat(C9) + s * series;
         series = Float4::splat(C7) + s * series;
@@ -455,39 +455,39 @@ namespace hyprimate::cloth::simd {
                                   hinges[1].restAngle,
                                   hinges[2].restAngle,
                                   hinges[3].restAngle);
-        const Float4 two_pi = Float4::splat(2 * pi);
+        const Float4 twoPi = Float4::splat(2 * pi);
         const Float4 above = Float4::greater_than(bend, Float4::splat(pi));
         const Float4 below = Float4::less_than(bend, Float4::splat(-pi));
-        bend = Float4::select(above, bend - two_pi, Float4::select(below, bend + two_pi, bend));
+        bend = Float4::select(above, bend - twoPi, Float4::select(below, bend + twoPi, bend));
         const Float4 inactive = invalid | Float4::equal_to(bend, zero);
         const int active = (~inactive.mask()) & 15;
         if (active == 0) {
             return;
         }
 
-        left_normal = left_normal / Float4::select(inactive, one, left_area);
-        right_normal = right_normal / Float4::select(inactive, one, right_area);
-        const Vec3 left_grad = left_normal * length;
-        const Vec3 right_grad = right_normal * length;
-        const Vec3 low_grad =
-            (left_normal * dot(left_tip, edge) + right_normal * dot(right_tip, edge)) /
+        left_normal = left_normal / Float4::select(inactive, one, leftArea);
+        right_normal = right_normal / Float4::select(inactive, one, rightArea);
+        const Vec3 leftGrad = left_normal * length;
+        const Vec3 rightGrad = right_normal * length;
+        const Vec3 lowGrad =
+            (left_normal * dot(leftTip, edge) + right_normal * dot(rightTip, edge)) /
             Float4::select(inactive, one, length);
-        const Vec3 high_grad = Vec3{zero, zero, zero} - low_grad - left_grad - right_grad;
-        const Float4 inv_low = gather_masses(inverse_masses, hinges, 0);
-        const Float4 inv_high = gather_masses(inverse_masses, hinges, 1);
-        const Float4 inv_left = gather_masses(inverse_masses, hinges, 2);
-        const Float4 inv_right = gather_masses(inverse_masses, hinges, 3);
+        const Vec3 highGrad = Vec3{zero, zero, zero} - lowGrad - leftGrad - rightGrad;
+        const Float4 invLow = gather_masses(inverse_masses, hinges, 0);
+        const Float4 invHigh = gather_masses(inverse_masses, hinges, 1);
+        const Float4 invLeft = gather_masses(inverse_masses, hinges, 2);
+        const Float4 invRight = gather_masses(inverse_masses, hinges, 3);
         // Keep the scalar XPBD denominator's left-to-right reduction in each lane.
-        Float4 denominator = inv_low * dot(low_grad, low_grad);
-        denominator = denominator + inv_high * dot(high_grad, high_grad);
-        denominator = denominator + inv_left * dot(left_grad, left_grad);
-        denominator = denominator + inv_right * dot(right_grad, right_grad);
+        Float4 denominator = invLow * dot(lowGrad, lowGrad);
+        denominator = denominator + invHigh * dot(highGrad, highGrad);
+        denominator = denominator + invLeft * dot(leftGrad, leftGrad);
+        denominator = denominator + invRight * dot(rightGrad, rightGrad);
         denominator = denominator + Float4::splat(bend_alpha);
         const Float4 scale = -bend / Float4::select(inactive, one, denominator);
-        scatter_positions(positions, hinges, 0, low + low_grad * (scale * inv_low), active);
-        scatter_positions(positions, hinges, 1, high + high_grad * (scale * inv_high), active);
-        scatter_positions(positions, hinges, 2, left + left_grad * (scale * inv_left), active);
-        scatter_positions(positions, hinges, 3, right + right_grad * (scale * inv_right), active);
+        scatter_positions(positions, hinges, 0, low + lowGrad * (scale * invLow), active);
+        scatter_positions(positions, hinges, 1, high + highGrad * (scale * invHigh), active);
+        scatter_positions(positions, hinges, 2, left + leftGrad * (scale * invLeft), active);
+        scatter_positions(positions, hinges, 3, right + rightGrad * (scale * invRight), active);
     }
 
     // All four edges must have disjoint vertices, including within each edge.
@@ -501,11 +501,11 @@ namespace hyprimate::cloth::simd {
         const Vec3 high = gather_positions(positions, edges, 1);
         const Vec3 delta = high - low;
         const Float4 length = Float4::square_root(dot(delta, delta));
-        const Float4 inv_low = gather_masses(inverse_masses, edges, 0);
-        const Float4 inv_high = gather_masses(inverse_masses, edges, 1);
-        const Float4 denominator = length * ((inv_low + inv_high) + Float4::splat(edge_alpha));
-        const Float4 active_mask = Float4::greater_equal(denominator, Float4::splat(1e-12F));
-        const int active = active_mask.mask();
+        const Float4 invLow = gather_masses(inverse_masses, edges, 0);
+        const Float4 invHigh = gather_masses(inverse_masses, edges, 1);
+        const Float4 denominator = length * ((invLow + invHigh) + Float4::splat(edge_alpha));
+        const Float4 activeMask = Float4::greater_equal(denominator, Float4::splat(1e-12F));
+        const int active = activeMask.mask();
         if (active == 0) {
             return;
         }
@@ -514,7 +514,7 @@ namespace hyprimate::cloth::simd {
             edges[0].restLength, edges[1].restLength, edges[2].restLength, edges[3].restLength);
         // The original division runs in every lane; scatter writes only active lanes.
         const Vec3 correction = (delta * (length - rest_length)) / denominator;
-        scatter_positions(positions, edges, 0, low + correction * inv_low, active);
-        scatter_positions(positions, edges, 1, high - (correction * inv_high), active);
+        scatter_positions(positions, edges, 0, low + correction * invLow, active);
+        scatter_positions(positions, edges, 1, high - (correction * invHigh), active);
     }
 }  // namespace hyprimate::cloth::simd

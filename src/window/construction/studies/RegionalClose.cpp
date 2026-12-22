@@ -99,8 +99,8 @@ namespace hyprimate::construction::studies {
 
         m_body = body;
         m_scale = std::min(body.w, body.h);
-        const Box crew_body = valid(worker_body) ? worker_body : body;
-        const double crew_height = .075 * std::min(crew_body.w, crew_body.h) * worker_size;
+        const Box crewBody = valid(worker_body) ? worker_body : body;
+        const double crewHeight = .075 * std::min(crewBody.w, crewBody.h) * worker_size;
         double floor = body.y + body.h;
         double top = body.y;
         m_x_count = grid_axis(m_x_edges, body.x, body.w, COLUMNS);
@@ -152,9 +152,9 @@ namespace hyprimate::construction::studies {
         std::size_t cue_patch = 0;
         for (std::size_t i = 0; i < m_patch_count; ++i) {
             const auto &b = m_patches[i].visible;
-            const double inset_x = std::min(.04 * b.w, 4.0), inset_y = std::min(.04 * b.h, 4.0);
-            const Vec2 candidate{std::clamp(wanted.x, b.x + inset_x, b.x + b.w - inset_x),
-                std::clamp(wanted.y, b.y + inset_y, b.y + b.h - inset_y)};
+            const double insetX = std::min(.04 * b.w, 4.0), insetY = std::min(.04 * b.h, 4.0);
+            const Vec2 candidate{std::clamp(wanted.x, b.x + insetX, b.x + b.w - insetX),
+                std::clamp(wanted.y, b.y + insetY, b.y + b.h - insetY)};
             const double dx = candidate.x - wanted.x, dy = candidate.y - wanted.y;
             const double distance = dx * dx + dy * dy;
             if (distance >= nearest) continue;
@@ -202,11 +202,11 @@ namespace hyprimate::construction::studies {
             distribute(root + 1, m_region_count - root - 1, hi, 1);
         }
 
-        const double root_rate = 7.4 + .8 * unit_draw(seed);
+        const double rootRate = 7.4 + .8 * unit_draw(seed);
         auto &primary = m_regions[root];
-        primary.lower = {CUE + .018 + .006 * unit_draw(seed), root_rate};
+        primary.lower = {CUE + .018 + .006 * unit_draw(seed), rootRate};
         primary.upper = {std::lerp(primary.lower.start, primary.lower.at(.17), m_bite),
-            root_rate * (1 + .46 * m_bite)};
+            rootRate * (1 + .46 * m_bite)};
         for (std::size_t depth = 1; depth < m_region_count; ++depth) {
             for (int side : {-1, 1}) {
                 const int index = int(root) + int(depth) * side;
@@ -216,17 +216,17 @@ namespace hyprimate::construction::studies {
                 const double branch =
                     root == 0 || root + 1 == m_region_count ? 1.0 : (side < 0 ? 1.12 : .92);
                 const double lead = (depth == 1 ? .209 : .124) * (m_scale / body.h) * branch;
-                const double lower_start = parent.lower.at(lead * (.93 + .14 * unit_draw(seed)));
-                const double lower_finish = .78 + .018 * double(depth);
-                const double lower_window = lower_finish - lower_start;
-                region.lower = {lower_start,
-                    std::max(root_rate * (1.45 + .14 * double(depth)),
-                        1.13 / (lower_window * lower_window))};
-                const double upper_start = std::lerp(
-                    lower_start, std::max(region.lower.at(.11), parent.upper.at(.060)), m_bite);
-                const double upper_window = .83 + .014 * double(depth) - upper_start;
+                const double lowerStart = parent.lower.at(lead * (.93 + .14 * unit_draw(seed)));
+                const double lowerFinish = .78 + .018 * double(depth);
+                const double lowerWindow = lowerFinish - lowerStart;
+                region.lower = {lowerStart,
+                    std::max(rootRate * (1.45 + .14 * double(depth)),
+                        1.13 / (lowerWindow * lowerWindow))};
+                const double upperStart = std::lerp(
+                    lowerStart, std::max(region.lower.at(.11), parent.upper.at(.060)), m_bite);
+                const double upperWindow = .83 + .014 * double(depth) - upperStart;
                 region.upper = {
-                    upper_start, std::max(region.lower.rate, 1.13 / (upper_window * upper_window))};
+                    upperStart, std::max(region.lower.rate, 1.13 / (upperWindow * upperWindow))};
             }
         }
 
@@ -234,7 +234,7 @@ namespace hyprimate::construction::studies {
             auto &region = m_regions[i];
             const double left = body.x + m_edges[i] * body.w,
                          right = body.x + m_edges[i + 1] * body.w;
-            const double dust_center = std::lerp(left, right, .37 + .26 * unit_draw(seed));
+            const double dustCenter = std::lerp(left, right, .37 + .26 * unit_draw(seed));
             double lowest = -std::numeric_limits<double>::infinity();
             region.has_dust = false;
             for (std::size_t j = 0; j < m_patch_count; ++j) {
@@ -243,7 +243,7 @@ namespace hyprimate::construction::studies {
                 const double lo = std::max(left, b.x), hi = std::min(right, b.x + b.w);
                 if (lo >= hi) continue;
                 const auto contact =
-                    rest_point(patch.face, {std::clamp(dust_center, lo, hi), b.y + b.h});
+                    rest_point(patch.face, {std::clamp(dustCenter, lo, hi), b.y + b.h});
                 if (lowest >= contact.y) continue;
                 lowest = contact.y;
                 region.has_dust = true;
@@ -262,17 +262,17 @@ namespace hyprimate::construction::studies {
             for (std::size_t j = 0; j < m_patch_count; ++j)
                 if (side * (edge(m_patches[j].visible) - edge(edge_patch->visible)) > 0)
                     edge_patch = &m_patches[j];
-            const double height = crew_height * ((38 + 7 * unit_draw(seed)) / 42);
+            const double height = crewHeight * ((38 + 7 * unit_draw(seed)) / 42);
             const auto b = edge_patch->visible;
-            const double foot_y = b.y + b.h;
+            const double footY = b.y + b.h;
             const double gap = (i == 0 ? .19 : .28) * height;
             const Vec3 check = rest_point(edge_patch->face,
                 {edge(b) - side * std::min(2.0, .025 * b.w),
-                    std::clamp(foot_y + gap - .665 * height, b.y, foot_y)});
-            const Vec3 floor_at_edge = rest_point(edge_patch->face, {edge(b), foot_y});
-            m_stations[i] = {{floor_at_edge.x + side * (i == 0 ? .56 : 1.85) * height,
-                                 floor_at_edge.y + gap,
-                                 floor_at_edge.z},
+                    std::clamp(footY + gap - .665 * height, b.y, footY)});
+            const Vec3 floorAtEdge = rest_point(edge_patch->face, {edge(b), footY});
+            m_stations[i] = {{floorAtEdge.x + side * (i == 0 ? .56 : 1.85) * height,
+                                 floorAtEdge.y + gap,
+                                 floorAtEdge.z},
                 check,
                 side,
                 height};
@@ -304,11 +304,11 @@ namespace hyprimate::construction::studies {
 
             // Alternating landings in site space. The non-swinging sole stays on
             // its previous floor anchor as the pelvis moves past it.
-            constexpr int STEPS = 7;
-            const double q = travel * STEPS;
-            const int step = std::min(STEPS - 1, int(q));
+            constexpr int steps = 7;
+            const double q = travel * steps;
+            const int step = std::min(steps - 1, int(q));
             const double stride = q - step;
-            const auto landing = [](int n) { return std::clamp((n + 1.38) / STEPS, 0., 1.); };
+            const auto landing = [](int n) { return std::clamp((n + 1.38) / steps, 0., 1.); };
             for (int foot = 0; foot < 2; ++foot) {
                 const bool swinging = foot == step % 2;
                 const double anchor =
@@ -352,15 +352,15 @@ namespace hyprimate::construction::studies {
         out.m_vertex_count = out.m_face_count = out.m_crew_count = out.m_dust_count = 0;
         out.flash.reset();
         if (!active() || !view.authorized || !valid(view.crop)) return;
-        const double crop_right = view.crop.x + view.crop.w;
-        const double crop_bottom = view.crop.y + view.crop.h;
+        const double cropRight = view.crop.x + view.crop.w;
+        const double cropBottom = view.crop.y + view.crop.h;
 
-        if (!emit_mesh(view, out, crop_right, crop_bottom)) return;
+        if (!emit_mesh(view, out, cropRight, cropBottom)) return;
 
         emit_crew(out);
         if (CUE <= m_progress && m_progress < CUE + .040 && m_cue_source.x >= view.crop.x &&
-            m_cue_source.x < crop_right && m_cue_source.y >= view.crop.y &&
-            m_cue_source.y < crop_bottom) {
+            m_cue_source.x < cropRight && m_cue_source.y >= view.crop.y &&
+            m_cue_source.y < cropBottom) {
             out.flash = Flash{m_cue,
                 std::clamp(.022 * m_scale, 2., 10.),
                 1 - smoothstep(CUE + .009, CUE + .040, m_progress)};

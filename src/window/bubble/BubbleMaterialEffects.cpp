@@ -47,10 +47,10 @@ void CBubbleMaterial::draw_particles(std::span<const hyprimate::BubbleParticle> 
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): Every uploaded instance is fully
     // assigned; the unused suffix is never read or uploaded.
     [[indeterminate]] std::array<Instance, 2 * hyprimate::K_BUBBLE_MAX_PARTICLES> data;
-    const auto COUNT = std::min(particles.size(), data.size());
-    const auto INPUT = particles.first(COUNT);
-    auto input_it = INPUT.begin();
-    for (auto &instance : std::span{data}.first(COUNT)) {
+    const auto count = std::min(particles.size(), data.size());
+    const auto input = particles.first(count);
+    auto input_it = input.begin();
+    for (auto &instance : std::span{data}.first(count)) {
         const auto &particle = *input_it++;
         instance = {
             {
@@ -69,7 +69,7 @@ void CBubbleMaterial::draw_particles(std::span<const hyprimate::BubbleParticle> 
     glBindVertexArray(m_particle_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_instance);
     glBufferSubData(
-        GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(COUNT * sizeof(Instance)), data.data());
+        GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(count * sizeof(Instance)), data.data());
     const auto &uniforms = m_particle_uniforms;
     vector(std::get<0>(uniforms), target.canvas);
     vector(std::get<1>(uniforms), target.origin);
@@ -77,7 +77,7 @@ void CBubbleMaterial::draw_particles(std::span<const hyprimate::BubbleParticle> 
     vector(std::get<3>(uniforms), target.source_size);
     vector(std::get<4>(uniforms), size);
     glUniform1i(std::get<5>(uniforms), static_cast<GLint>(on_glass));
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 3, static_cast<GLsizei>(COUNT));
+    glDrawArraysInstanced(GL_TRIANGLES, 0, 3, static_cast<GLsizei>(count));
 }
 void CBubbleMaterial::draw_microbubbles(std::span<const hyprimate::BubbleMicro> bubbles,
     hyprimate::Vec2 size,
@@ -135,30 +135,30 @@ void CBubbleMaterial::draw_wake(
         glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, m_lut);
         // The film program holds 48 nodes; a strand never has more.
-        constexpr std::size_t MAX_NODES = 48;
-        static_assert(hyprimate::K_BUBBLE_WAKE_STRAND_NODES <= MAX_NODES);
-        std::array<float, 4 * MAX_NODES> nodes{}, state{};
-        const auto NODE_COUNT = std::min(wake.node_count, wake.nodes.size());
+        constexpr std::size_t maxNodes = 48;
+        static_assert(hyprimate::K_BUBBLE_WAKE_STRAND_NODES <= maxNodes);
+        std::array<float, 4 * maxNodes> nodes{}, state{};
+        const auto nodeCount = std::min(wake.node_count, wake.nodes.size());
         for (const auto &segment :
             std::span(wake.segments).first(std::min(wake.segment_count, wake.segments.size()))) {
             const auto COUNT = segment.count;
-            if (COUNT < 2 || COUNT > MAX_NODES || segment.first > NODE_COUNT ||
-                COUNT > NODE_COUNT - segment.first) {
+            if (COUNT < 2 || COUNT > maxNodes || segment.first > nodeCount ||
+                COUNT > nodeCount - segment.first) {
                 continue;
             }
-            using PackedNodes = std::mdspan<float, std::extents<std::size_t, MAX_NODES, 4>>;
-            const PackedNodes NODE_DATA{nodes.data()};
-            const PackedNodes STATE_DATA{state.data()};
+            using PackedNodes = std::mdspan<float, std::extents<std::size_t, maxNodes, 4>>;
+            const PackedNodes nodeData{nodes.data()};
+            const PackedNodes stateData{state.data()};
             std::size_t node_index = 0;
             for (const auto &node : std::span(wake.nodes).subspan(segment.first, COUNT)) {
-                NODE_DATA[node_index, 0] = static_cast<float>(node.position.x);
-                NODE_DATA[node_index, 1] = static_cast<float>(node.position.y);
-                NODE_DATA[node_index, 2] = static_cast<float>(node.half_width);
-                NODE_DATA[node_index, 3] = static_cast<float>(node.arc);
-                STATE_DATA[node_index, 0] = static_cast<float>(node.direction.x);
-                STATE_DATA[node_index, 1] = static_cast<float>(node.direction.y);
-                STATE_DATA[node_index, 2] = static_cast<float>(node.thickness);
-                STATE_DATA[node_index, 3] = static_cast<float>(node.evaporated);
+                nodeData[node_index, 0] = static_cast<float>(node.position.x);
+                nodeData[node_index, 1] = static_cast<float>(node.position.y);
+                nodeData[node_index, 2] = static_cast<float>(node.half_width);
+                nodeData[node_index, 3] = static_cast<float>(node.arc);
+                stateData[node_index, 0] = static_cast<float>(node.direction.x);
+                stateData[node_index, 1] = static_cast<float>(node.direction.y);
+                stateData[node_index, 2] = static_cast<float>(node.thickness);
+                stateData[node_index, 3] = static_cast<float>(node.evaporated);
                 ++node_index;
             }
             glUniform4fv(std::get<5>(uniforms), static_cast<GLsizei>(COUNT), nodes.data());

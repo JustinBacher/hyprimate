@@ -60,7 +60,7 @@ namespace {
     }
 
     void owner_extents_have_lattice_clearance() {
-        constexpr std::array<double, 5> ASPECTS{1, 2, .5, 4, 8};
+        constexpr std::array<double, 5> aspects{1, 2, .5, 4, 8};
         const auto endpoint = [](std::uint64_t slot, double aspect, double offset) {
             return JourneyEndpoint{.identity = static_cast<std::int64_t>(slot + 1),
                 .placement = slot,
@@ -73,24 +73,24 @@ namespace {
         const auto separated = [](const JourneyEndpoint &first,
                                    const JourneyEndpoint &second,
                                    const SceneOptions &options) {
-            const auto A = layout_position(first, options);
-            const auto B = layout_position(second, options);
-            const double DIAMETER = 2 * (options.planet_size + std::abs(options.elevation));
-            return std::hypot(A.x - B.x, A.y - B.y, A.z - B.z) >= DIAMETER - 1e-9;
+            const auto a = layout_position(first, options);
+            const auto b = layout_position(second, options);
+            const double diameter = 2 * (options.planet_size + std::abs(options.elevation));
+            return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z) >= diameter - 1e-9;
         };
-        for (const auto LAYOUT : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
+        for (const auto layout : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
             SceneOptions options;
-            options.planet_layout = LAYOUT;
+            options.planet_layout = layout;
             options.planet_separation = .1;  // Exercise the minimum clearance.
             options.solar_vertical_spread = 0;
             CHECK(separated(endpoint(1, 2, 0), endpoint(7, 1, 0), options));
             for (std::uint64_t first = 0; first < 16; ++first) {
                 for (std::uint64_t second = first + 1; second < 16; ++second) {
-                    for (const double FIRST_ASPECT : ASPECTS) {
-                        for (const double SECOND_ASPECT : ASPECTS) {
-                            for (const double OFFSET : {-10000., 0., 10000.}) {
-                                CHECK(separated(endpoint(first, FIRST_ASPECT, OFFSET),
-                                    endpoint(second, SECOND_ASPECT, -OFFSET),
+                    for (const double firstAspect : aspects) {
+                        for (const double secondAspect : aspects) {
+                            for (const double offsetValue : {-10000., 0., 10000.}) {
+                                CHECK(separated(endpoint(first, firstAspect, offsetValue),
+                                    endpoint(second, secondAspect, -offsetValue),
                                     options));
                             }
                         }
@@ -103,208 +103,212 @@ namespace {
     void motion_is_continuous_and_direct() {
         SceneOptions options;
         options.planet_layout = Layout::SolarSystem;
-        const auto JOURNEY = make_journey(numbered(10, 1, 0), numbered(30, 3, 2), options);
-        const auto FIRST = evaluate(JOURNEY, 0, 1.7);
-        const auto LAST = evaluate(JOURNEY, 1, 1.7);
-        const double EPSILON = 1e-5;
-        const auto NEAR_FIRST = evaluate(JOURNEY, EPSILON, 1.7);
-        const auto NEAR_LAST = evaluate(JOURNEY, 1 - EPSILON, 1.7);
-        CHECK(close(FIRST.camera_position, NEAR_FIRST.camera_position, 1e-6));
-        CHECK(close(LAST.camera_position, NEAR_LAST.camera_position, 1e-6));
-        CHECK(close(NEAR_FIRST.source_curvature / EPSILON, 0, .001));
-        CHECK(close(NEAR_LAST.destination_curvature / EPSILON, 0, .001));
-        CHECK(close(NEAR_FIRST.source_rotation[2] / EPSILON, 0, .001));
+        const auto journey = make_journey(numbered(10, 1, 0), numbered(30, 3, 2), options);
+        const auto first = evaluate(journey, 0, 1.7);
+        const auto last = evaluate(journey, 1, 1.7);
+        const double epsilon = 1e-5;
+        const auto nearFirst = evaluate(journey, epsilon, 1.7);
+        const auto nearLast = evaluate(journey, 1 - epsilon, 1.7);
+        CHECK(close(first.camera_position, nearFirst.camera_position, 1e-6));
+        CHECK(close(last.camera_position, nearLast.camera_position, 1e-6));
+        CHECK(close(nearFirst.source_curvature / epsilon, 0, .001));
+        CHECK(close(nearLast.destination_curvature / epsilon, 0, .001));
+        CHECK(close(nearFirst.source_rotation[2] / epsilon, 0, .001));
         double previous = -1;
         for (int step = 0; step <= 100; ++step) {
-            const double PROGRESS = step / 100.;
-            const auto FRAME = evaluate(JOURNEY, PROGRESS, 1.7);
-            CHECK(FRAME.travel_progress >= previous);
-            previous = FRAME.travel_progress;
-            const auto &PATH = JOURNEY.solar_path;
-            const double NORMALIZED_X =
-                FRAME.world_origin.x /
-                std::lerp(PATH.from_aspect, PATH.to_aspect, FRAME.travel_progress);
-            const double NORMALIZED_Y = FRAME.world_origin.y / (1 + options.solar_vertical_spread);
-            CHECK(close(std::hypot(NORMALIZED_X, NORMALIZED_Y),
-                std::lerp(PATH.from_radius, PATH.to_radius, FRAME.travel_progress)));
-            const Vec3 DIRECTION{.x = JOURNEY.destination_center.x - JOURNEY.source_center.x,
-                .y = JOURNEY.destination_center.y - JOURNEY.source_center.y,
+            const double progress = step / 100.;
+            const auto frame = evaluate(journey, progress, 1.7);
+            CHECK(frame.travel_progress >= previous);
+            previous = frame.travel_progress;
+            const auto &PATH = journey.solar_path;
+            const double normalizedX =
+                frame.world_origin.x /
+                std::lerp(PATH.from_aspect, PATH.to_aspect, frame.travel_progress);
+            const double normalizedY = frame.world_origin.y / (1 + options.solar_vertical_spread);
+            CHECK(close(std::hypot(normalizedX, normalizedY),
+                std::lerp(PATH.from_radius, PATH.to_radius, frame.travel_progress)));
+            const Vec3 direction{.x = journey.destination_center.x - journey.source_center.x,
+                .y = journey.destination_center.y - journey.source_center.y,
                 .z = 0};
             CHECK(
-                (FRAME.camera_target.x * DIRECTION.x) + (FRAME.camera_target.y * DIRECTION.y) >= 0);
+                (frame.camera_target.x * direction.x) + (frame.camera_target.y * direction.y) >= 0);
             if (step == 50) {
-                CHECK(length(FRAME.camera_target) > 0);
-                CHECK(std::abs(FRAME.view_projection[2]) + std::abs(FRAME.view_projection[6]) > 0);
+                CHECK(length(frame.camera_target) > 0);
+                CHECK(std::abs(frame.view_projection[2]) + std::abs(frame.view_projection[6]) > 0);
             }
             // Identical progress during reversal reproduces every visible property exactly.
-            const auto REVISITED = evaluate(JOURNEY, PROGRESS, 1.7);
-            CHECK(REVISITED.view_projection == FRAME.view_projection);
-            CHECK(REVISITED.source_rotation == FRAME.source_rotation);
-            CHECK(REVISITED.source_curvature == FRAME.source_curvature);
-            CHECK(REVISITED.destination_curvature == FRAME.destination_curvature);
-            const std::array<double, 4> POINT{.1, -.2, .3, 1};
-            const auto RECOVERED =
-                transform(FRAME.inverse_view_projection, transform(FRAME.view_projection, POINT));
+            const auto revisited = evaluate(journey, progress, 1.7);
+            CHECK(revisited.view_projection == frame.view_projection);
+            CHECK(revisited.source_rotation == frame.source_rotation);
+            CHECK(revisited.source_curvature == frame.source_curvature);
+            CHECK(revisited.destination_curvature == frame.destination_curvature);
+            const std::array<double, 4> point{.1, -.2, .3, 1};
+            const auto recovered =
+                transform(frame.inverse_view_projection, transform(frame.view_projection, point));
             for (int component = 0; component < 4; ++component) {
-                CHECK(close(RECOVERED[component], POINT[component], .003));
+                CHECK(close(recovered[component], point[component], .003));
             }
         }
-        CHECK(close(evaluate(JOURNEY, -5, 1.7).camera_position, FIRST.camera_position));
-        CHECK(close(evaluate(JOURNEY, 5, 1.7).camera_position, LAST.camera_position));
+        CHECK(close(evaluate(journey, -5, 1.7).camera_position, first.camera_position));
+        CHECK(close(evaluate(journey, 5, 1.7).camera_position, last.camera_position));
         CHECK(
-            close(evaluate(JOURNEY, std::numeric_limits<double>::quiet_NaN(), 1.7).camera_position,
-                FIRST.camera_position));
+            close(evaluate(journey, std::numeric_limits<double>::quiet_NaN(), 1.7).camera_position,
+                first.camera_position));
         options.rotation_enabled = false;
-        const auto NO_ROTATION = evaluate(make_journey(JOURNEY.from, JOURNEY.to, options), .5, 1);
-        CHECK(NO_ROTATION.source_rotation == IDENTITY);
-        CHECK(NO_ROTATION.destination_rotation == IDENTITY);
+        const auto noRotation = evaluate(make_journey(journey.from, journey.to, options), .5, 1);
+        CHECK(noRotation.source_rotation == IDENTITY);
+        CHECK(noRotation.destination_rotation == IDENTITY);
     }
 
     void named_and_special_direction_matches_navigation() {
         SceneOptions options;
         options.planet_layout = Layout::Focused;
-        const JourneyEndpoint NAMED_A{
+        const JourneyEndpoint namedA{
             .identity = 100, .numbered = {}, .special = false, .logical_order = 0};
-        const JourneyEndpoint NAMED_B{
+        const JourneyEndpoint namedB{
             .identity = 1, .numbered = {}, .special = false, .logical_order = 0};
-        const JourneyEndpoint SPECIAL{
+        const JourneyEndpoint specialValue{
             .identity = -1, .numbered = {}, .special = true, .logical_order = 0};
-        const auto NUMBERED = numbered(20, 20, 3);
-        CHECK(make_journey(NAMED_A, NAMED_B, options).destination_center.x > 0);
-        CHECK(make_journey(NUMBERED, SPECIAL, options).destination_center.x > 0);
-        CHECK(make_journey(SPECIAL, NUMBERED, options).destination_center.x < 0);
-        CHECK(evaluate(make_journey(NAMED_A, NAMED_B, options), .5, 1).source_rotation[2] < 0);
-        CHECK(evaluate(make_journey(SPECIAL, NUMBERED, options), .5, 1).source_rotation[2] > 0);
+        const auto numberedValue = numbered(20, 20, 3);
+        CHECK(make_journey(namedA, namedB, options).destination_center.x > 0);
+        CHECK(make_journey(numberedValue, specialValue, options).destination_center.x > 0);
+        CHECK(make_journey(specialValue, numberedValue, options).destination_center.x < 0);
+        CHECK(evaluate(make_journey(namedA, namedB, options), .5, 1).source_rotation[2] < 0);
+        CHECK(
+            evaluate(make_journey(specialValue, numberedValue, options), .5, 1).source_rotation[2] >
+            0);
     }
 
     void bending_precedes_reveal_and_approach_grows() {
-        const auto JOURNEY = make_journey(numbered(1, 1, 0), numbered(2, 2, 1));
-        const auto NATIVE = evaluate(JOURNEY, 0, 1.7);
-        const auto BENDING = evaluate(JOURNEY, .10, 1.7);
-        const auto EARLY_REVEAL = evaluate(JOURNEY, .16, 1.7);
-        const auto REVEAL = evaluate(JOURNEY, .32, 1.7);
-        CHECK(close(BENDING.world_origin, NATIVE.world_origin));
-        CHECK(BENDING.camera_position.z > NATIVE.camera_position.z);
-        CHECK(BENDING.source_curvature > 0);
-        CHECK(EARLY_REVEAL.source_curvature == 1);
-        CHECK(EARLY_REVEAL.travel_progress < .01);
-        CHECK(EARLY_REVEAL.camera_position.z - NATIVE.camera_position.z <
-              REVEAL.camera_position.z - NATIVE.camera_position.z);
-        CHECK(REVEAL.source_curvature == 1);
-        CHECK(REVEAL.destination_curvature == 1);
+        const auto journey = make_journey(numbered(1, 1, 0), numbered(2, 2, 1));
+        const auto native = evaluate(journey, 0, 1.7);
+        const auto bending = evaluate(journey, .10, 1.7);
+        const auto earlyReveal = evaluate(journey, .16, 1.7);
+        const auto reveal = evaluate(journey, .32, 1.7);
+        CHECK(close(bending.world_origin, native.world_origin));
+        CHECK(bending.camera_position.z > native.camera_position.z);
+        CHECK(bending.source_curvature > 0);
+        CHECK(earlyReveal.source_curvature == 1);
+        CHECK(earlyReveal.travel_progress < .01);
+        CHECK(earlyReveal.camera_position.z - native.camera_position.z <
+              reveal.camera_position.z - native.camera_position.z);
+        CHECK(reveal.source_curvature == 1);
+        CHECK(reveal.destination_curvature == 1);
         double previous_distance = std::numeric_limits<double>::infinity();
         double previous_altitude = previous_distance;
         double previous_angular_radius = 0;
         for (int step = 32; step <= 100; ++step) {
-            const auto FRAME = evaluate(JOURNEY, step / 100., 1.7);
-            const double DISTANCE =
+            const auto FRAME = evaluate(journey, step / 100., 1.7);
+            const double distance =
                 length({.x = FRAME.destination_center.x - FRAME.camera_position.x,
                     .y = FRAME.destination_center.y - FRAME.camera_position.y,
                     .z = FRAME.destination_center.z - FRAME.camera_position.z});
-            const double ANGULAR_RADIUS = std::asin(FRAME.radius / DISTANCE);
-            CHECK(DISTANCE <= previous_distance);
+            const double angularRadius = std::asin(FRAME.radius / distance);
+            CHECK(distance <= previous_distance);
             CHECK(FRAME.camera_position.z <= previous_altitude);
-            CHECK(ANGULAR_RADIUS >= previous_angular_radius);
-            previous_distance = DISTANCE;
+            CHECK(angularRadius >= previous_angular_radius);
+            previous_distance = distance;
             previous_altitude = FRAME.camera_position.z;
-            previous_angular_radius = ANGULAR_RADIUS;
+            previous_angular_radius = angularRadius;
         }
         double previous_source_angle = std::numeric_limits<double>::infinity();
         double previous_destination_angle = 0;
         for (int step = 32; step <= 68; ++step) {
-            const auto FRAME = evaluate(JOURNEY, step / 100., 1.7);
-            const double SOURCE_DISTANCE =
+            const auto FRAME = evaluate(journey, step / 100., 1.7);
+            const double sourceDistance =
                 length({.x = FRAME.source_center.x - FRAME.camera_position.x,
                     .y = FRAME.source_center.y - FRAME.camera_position.y,
                     .z = FRAME.source_center.z - FRAME.camera_position.z});
-            const double DESTINATION_DISTANCE =
+            const double destinationDistance =
                 length({.x = FRAME.destination_center.x - FRAME.camera_position.x,
                     .y = FRAME.destination_center.y - FRAME.camera_position.y,
                     .z = FRAME.destination_center.z - FRAME.camera_position.z});
-            const double SOURCE_ANGLE = std::asin(FRAME.radius / SOURCE_DISTANCE);
-            const double DESTINATION_ANGLE = std::asin(FRAME.radius / DESTINATION_DISTANCE);
-            CHECK(SOURCE_ANGLE <= previous_source_angle);
-            CHECK(DESTINATION_ANGLE >= previous_destination_angle);
-            CHECK(close(FRAME.camera_position.z, REVEAL.camera_position.z));
-            previous_source_angle = SOURCE_ANGLE;
-            previous_destination_angle = DESTINATION_ANGLE;
+            const double sourceAngle = std::asin(FRAME.radius / sourceDistance);
+            const double destinationAngle = std::asin(FRAME.radius / destinationDistance);
+            CHECK(sourceAngle <= previous_source_angle);
+            CHECK(destinationAngle >= previous_destination_angle);
+            CHECK(close(FRAME.camera_position.z, reveal.camera_position.z));
+            previous_source_angle = sourceAngle;
+            previous_destination_angle = destinationAngle;
         }
-        CHECK(evaluate(JOURNEY, .68, 1.7).travel_progress - REVEAL.travel_progress > .7);
+        CHECK(evaluate(journey, .68, 1.7).travel_progress - reveal.travel_progress > .7);
         // Stage boundaries introduce neither position nor velocity cuts.
-        const double EPSILON = 1e-5;
-        for (double const BOUNDARY : {.10, .12, .22, .32, .68, .78, .90}) {
-            const auto BEFORE = evaluate(JOURNEY, BOUNDARY - EPSILON, 1.7);
-            const auto AT_BOUNDARY = evaluate(JOURNEY, BOUNDARY, 1.7);
-            const auto AFTER = evaluate(JOURNEY, BOUNDARY + EPSILON, 1.7);
-            CHECK(close((AT_BOUNDARY.world_origin.x - BEFORE.world_origin.x) / EPSILON,
-                (AFTER.world_origin.x - AT_BOUNDARY.world_origin.x) / EPSILON,
+        const double epsilon = 1e-5;
+        for (double const boundary : {.10, .12, .22, .32, .68, .78, .90}) {
+            const auto before = evaluate(journey, boundary - epsilon, 1.7);
+            const auto atBoundary = evaluate(journey, boundary, 1.7);
+            const auto after = evaluate(journey, boundary + epsilon, 1.7);
+            CHECK(close((atBoundary.world_origin.x - before.world_origin.x) / epsilon,
+                (after.world_origin.x - atBoundary.world_origin.x) / epsilon,
                 .01));
-            CHECK(close((AT_BOUNDARY.camera_position.z - BEFORE.camera_position.z) / EPSILON,
-                (AFTER.camera_position.z - AT_BOUNDARY.camera_position.z) / EPSILON,
+            CHECK(close((atBoundary.camera_position.z - before.camera_position.z) / epsilon,
+                (after.camera_position.z - atBoundary.camera_position.z) / epsilon,
                 .01));
-            CHECK(close((AT_BOUNDARY.camera_target.x - BEFORE.camera_target.x) / EPSILON,
-                (AFTER.camera_target.x - AT_BOUNDARY.camera_target.x) / EPSILON,
+            CHECK(close((atBoundary.camera_target.x - before.camera_target.x) / epsilon,
+                (after.camera_target.x - atBoundary.camera_target.x) / epsilon,
                 .01));
-            CHECK(close((AT_BOUNDARY.source_curvature - BEFORE.source_curvature) / EPSILON,
-                (AFTER.source_curvature - AT_BOUNDARY.source_curvature) / EPSILON,
+            CHECK(close((atBoundary.source_curvature - before.source_curvature) / epsilon,
+                (after.source_curvature - atBoundary.source_curvature) / epsilon,
                 .01));
-            CHECK(
-                close((AT_BOUNDARY.destination_curvature - BEFORE.destination_curvature) / EPSILON,
-                    (AFTER.destination_curvature - AT_BOUNDARY.destination_curvature) / EPSILON,
-                    .01));
+            CHECK(close((atBoundary.destination_curvature - before.destination_curvature) / epsilon,
+                (after.destination_curvature - atBoundary.destination_curvature) / epsilon,
+                .01));
         }
     }
 
     void flattening_tracks_projected_native_coverage() {
-        for (const auto LAYOUT : {Layout::Focused, Layout::SolarSystem}) {
-            for (const double ASPECT : {.6, 1., 16. / 9, 2.4}) {
+        for (const auto layout : {Layout::Focused, Layout::SolarSystem}) {
+            for (const double aspect : {.6, 1., 16. / 9, 2.4}) {
                 SceneOptions options;
-                options.planet_layout = LAYOUT;
-                const auto JOURNEY =
-                    make_journey(numbered(1, 1, 0), numbered(3, 3, 2), options, ASPECT);
+                options.planet_layout = layout;
+                const auto journey =
+                    make_journey(numbered(1, 1, 0), numbered(3, 3, 2), options, aspect);
                 bool unbent = false;
                 std::array<double, 2> first_bend{1, 1};
                 std::array<double, 2> last_bend{};
                 std::array<unsigned, 2> bend_states{};
                 std::array<bool, 2> overlapping_motion{};
                 for (int sample = 0; sample <= 1000; ++sample) {
-                    const auto FRAME = evaluate(JOURNEY, sample / 1000., ASPECT);
+                    const auto frame = evaluate(journey, sample / 1000., aspect);
                     for (int endpoint = 0; endpoint < 2; ++endpoint) {
-                        const auto CENTER =
-                            endpoint == 0 ? FRAME.source_center : FRAME.destination_center;
-                        const double CURVATURE =
-                            endpoint == 0 ? FRAME.source_curvature : FRAME.destination_curvature;
+                        const auto center =
+                            endpoint == 0 ? frame.source_center : frame.destination_center;
+                        const double curvature =
+                            endpoint == 0 ? frame.source_curvature : frame.destination_curvature;
                         double left = 1e20, right = -1e20, bottom = 1e20, top = -1e20;
                         bool in_front = true;
-                        for (const double X : {-ASPECT, ASPECT}) {
-                            for (const double Y : {-1., 1.}) {
-                                const auto CLIP = transform(FRAME.view_projection,
-                                    {CENTER.x + X, CENTER.y + Y, CENTER.z + FRAME.radius, 1});
-                                in_front = in_front && CLIP[3] > 0;
-                                left = std::min(left, CLIP[0] / CLIP[3]);
-                                right = std::max(right, CLIP[0] / CLIP[3]);
-                                bottom = std::min(bottom, CLIP[1] / CLIP[3]);
-                                top = std::max(top, CLIP[1] / CLIP[3]);
+                        for (const double xValue : {-aspect, aspect}) {
+                            for (const double yValue : {-1., 1.}) {
+                                const auto clip = transform(frame.view_projection,
+                                    {center.x + xValue,
+                                        center.y + yValue,
+                                        center.z + frame.radius,
+                                        1});
+                                in_front = in_front && clip[3] > 0;
+                                left = std::min(left, clip[0] / clip[3]);
+                                right = std::max(right, clip[0] / clip[3]);
+                                bottom = std::min(bottom, clip[1] / clip[3]);
+                                top = std::max(top, clip[1] / clip[3]);
                             }
                         }
-                        const double COVERAGE = std::min(right - left, top - bottom) / 2;
-                        if (CURVATURE < .99999) {
+                        const double coverage = std::min(right - left, top - bottom) / 2;
+                        if (curvature < .99999) {
                             CHECK(in_front);
-                            CHECK(COVERAGE > .78);
+                            CHECK(coverage > .78);
                         }
-                        if (CURVATURE < .1) {
-                            CHECK(COVERAGE > .93);
+                        if (curvature < .1) {
+                            CHECK(coverage > .93);
                         }
-                        if (endpoint == 1 && CURVATURE > .01 && CURVATURE < .99) {
+                        if (endpoint == 1 && curvature > .01 && curvature < .99) {
                             unbent = true;
                         }
-                        if (CURVATURE > .05 && CURVATURE < .95) {
+                        if (curvature > .05 && curvature < .95) {
                             first_bend[endpoint] = std::min(first_bend[endpoint], sample / 1000.);
                             last_bend[endpoint] = std::max(last_bend[endpoint], sample / 1000.);
-                            bend_states[endpoint] |= CURVATURE < .3 ? 1U : CURVATURE < .7 ? 2U : 4U;
+                            bend_states[endpoint] |= curvature < .3 ? 1U : curvature < .7 ? 2U : 4U;
                             overlapping_motion[endpoint] =
                                 overlapping_motion[endpoint] ||
-                                FRAME.camera_position.z > FRAME.radius + 2.414213562373095 + .0001;
+                                frame.camera_position.z > frame.radius + 2.414213562373095 + .0001;
                         }
                     }
                 }
@@ -314,46 +318,45 @@ namespace {
                     CHECK(bend_states[endpoint] == 7);
                     CHECK(overlapping_motion[endpoint]);
                 }
-                CHECK(evaluate(JOURNEY, .001, ASPECT).source_curvature > 0);
-                CHECK(evaluate(JOURNEY, .999, ASPECT).destination_curvature > 0);
-                const double EPSILON = 1e-5;
-                CHECK(evaluate(JOURNEY, EPSILON, ASPECT).source_curvature / EPSILON < .001);
+                CHECK(evaluate(journey, .001, aspect).source_curvature > 0);
+                CHECK(evaluate(journey, .999, aspect).destination_curvature > 0);
+                const double epsilon = 1e-5;
+                CHECK(evaluate(journey, epsilon, aspect).source_curvature / epsilon < .001);
                 CHECK(
-                    evaluate(JOURNEY, 1 - EPSILON, ASPECT).destination_curvature / EPSILON < .001);
-                auto translated_from = JOURNEY.from;
-                auto translated_to = JOURNEY.to;
+                    evaluate(journey, 1 - epsilon, aspect).destination_curvature / epsilon < .001);
+                auto translated_from = journey.from;
+                auto translated_to = journey.to;
                 translated_from.monitor_x += 10000;
                 translated_to.monitor_x += 10000;
-                const auto TRANSLATED =
-                    make_journey(translated_from, translated_to, options, ASPECT);
-                CHECK(close(evaluate(JOURNEY, .5, ASPECT).camera_position.z,
-                    evaluate(TRANSLATED, .5, ASPECT).camera_position.z));
+                const auto translated =
+                    make_journey(translated_from, translated_to, options, aspect);
+                CHECK(close(evaluate(journey, .5, aspect).camera_position.z,
+                    evaluate(translated, .5, aspect).camera_position.z));
             }
         }
     }
 
     void neighbor_tint_and_floating_frame_are_shared_math() {
         // Channel placement is sequential: coincident channels accumulate.
-        const auto FIRST = neighbor_tint(0, 1, false, false, 1);
-        CHECK(close(FIRST[0], -.04) && close(FIRST[1], -.02) && close(FIRST[2], 0));
+        const auto first = neighbor_tint(0, 1, false, false, 1);
+        CHECK(close(first[0], -.04) && close(first[1], -.02) && close(first[2], 0));
         // placement 5: 5 % 3 == ((5 / 3) + 1) % 3 == 2; shared shade makes the scalar .08.
-        const auto OVERLAP = neighbor_tint(5, 1, true, false, 1);
-        CHECK(close(OVERLAP[0], 0) && close(OVERLAP[1], 0) && close(OVERLAP[2], -.12));
+        const auto overlap = neighbor_tint(5, 1, true, false, 1);
+        CHECK(close(overlap[0], 0) && close(overlap[1], 0) && close(overlap[2], -.12));
         // Blend at mix .25: shade .25, scalar (.04 + .01) * .5 = .025 on placement 2.
-        const auto BLEND = neighbor_tint(2, .25, true, false, .5);
-        CHECK(close(BLEND[0], 0) && close(BLEND[1], -.0125) && close(BLEND[2], -.025));
+        const auto blend = neighbor_tint(2, .25, true, false, .5);
+        CHECK(close(blend[0], 0) && close(blend[1], -.0125) && close(blend[2], -.025));
         // At mix 1 the previous shade is ignored; a non-finite mix reads as 1.
-        const auto NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
-        CHECK(
-            neighbor_tint(2, 1, false, true, 1) == neighbor_tint(2, NOT_A_NUMBER, false, true, 1));
+        const auto notANumber = std::numeric_limits<double>::quiet_NaN();
+        CHECK(neighbor_tint(2, 1, false, true, 1) == neighbor_tint(2, notANumber, false, true, 1));
         CHECK(close(neighbor_tint(2, 1, false, true, 1)[2], -.04));
         // The envelope is clamped to [0, 1]; a non-finite envelope contributes nothing.
         CHECK(close(neighbor_tint(2, 1, false, false, 4)[2], -.04));
-        CHECK(close(neighbor_tint(2, 1, false, false, NOT_A_NUMBER)[2], 0));
+        CHECK(close(neighbor_tint(2, 1, false, false, notANumber)[2], 0));
         // Placement wrap: UINT64_MAX % 3 == ((UINT64_MAX / 3) + 1) % 3 == 0.
-        const auto WRAP =
+        const auto wrap =
             neighbor_tint(std::numeric_limits<std::uint64_t>::max(), 1, true, false, 1);
-        CHECK(close(WRAP[0], -.12) && close(WRAP[1], 0) && close(WRAP[2], 0));
+        CHECK(close(wrap[0], -.12) && close(wrap[1], 0) && close(wrap[2], 0));
 
         SurfaceProjection flat{.u = .5,
             .v = .5,
@@ -364,34 +367,34 @@ namespace {
             .rotation = IDENTITY,
             .center = {.x = 10, .y = 20, .z = 30},
             .elevation = .3};
-        const auto FLAT = floating_window_frame(flat);
-        CHECK(FLAT.has_value());
-        CHECK(close(FLAT->anchor.position, Vec3{10, 20, 31}));
-        CHECK(close(FLAT->right, Vec3{1, 0, 0}));
-        CHECK(close(FLAT->up, Vec3{0, 1, 0}));
+        const auto flatValue = floating_window_frame(flat);
+        CHECK(flatValue.has_value());
+        CHECK(close(flatValue->anchor.position, Vec3{10, 20, 31}));
+        CHECK(close(flatValue->right, Vec3{1, 0, 0}));
+        CHECK(close(flatValue->up, Vec3{0, 1, 0}));
         // Elevation lifts only the anchor along its normal, never the tangent probes.
         auto unelevated = flat;
         unelevated.elevation = 0;
-        const auto UNELEVATED = floating_window_frame(unelevated);
-        CHECK(UNELEVATED.has_value() && close(UNELEVATED->right, FLAT->right) &&
-              close(UNELEVATED->up, FLAT->up));
+        const auto unelevatedValue = floating_window_frame(unelevated);
+        CHECK(unelevatedValue.has_value() && close(unelevatedValue->right, flatValue->right) &&
+              close(unelevatedValue->up, flatValue->up));
 
         auto curved = flat;
         curved.aspect = 1;
         curved.curvature = 1;
-        const auto CURVED = floating_window_frame(curved);
-        CHECK(CURVED.has_value() && close(CURVED->anchor.position, Vec3{10, 20, 31.3}));
-        CHECK(close(CURVED->right, Vec3{1, 0, 0}) && close(CURVED->up, Vec3{0, 1, 0}));
+        const auto curvedValue = floating_window_frame(curved);
+        CHECK(curvedValue.has_value() && close(curvedValue->anchor.position, Vec3{10, 20, 31.3}));
+        CHECK(close(curvedValue->right, Vec3{1, 0, 0}) && close(curvedValue->up, Vec3{0, 1, 0}));
         // At the clamped u edges the probes are one-sided, but the frame stays unit
         // and its anchor remains the direct surface projection.
-        for (const double EDGE_U : {0., 1.}) {
+        for (const double edgeU : {0., 1.}) {
             auto edge = curved;
-            edge.u = EDGE_U;
-            const auto EDGE = floating_window_frame(edge);
-            CHECK(EDGE.has_value());
-            CHECK(close(EDGE->anchor.position, project_surface(edge).position));
-            CHECK(close(length(EDGE->right), 1, 1e-9));
-            CHECK(close(length(EDGE->up), 1, 1e-3));
+            edge.u = edgeU;
+            const auto edgeValue = floating_window_frame(edge);
+            CHECK(edgeValue.has_value());
+            CHECK(close(edgeValue->anchor.position, project_surface(edge).position));
+            CHECK(close(length(edgeValue->right), 1, 1e-9));
+            CHECK(close(length(edgeValue->up), 1, 1e-3));
         }
         // A span at or below the degenerate threshold yields no frame.
         auto tiny = curved;

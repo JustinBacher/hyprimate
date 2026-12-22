@@ -54,7 +54,7 @@ namespace {
         png_structp png_ptr =
             png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
         png_infop info_ptr = png_ptr != nullptr ? png_create_info_struct(png_ptr) : nullptr;
-        const hyprimate::ScopeExit release_png{[&]() noexcept {
+        const hyprimate::ScopeExit releasePng{[&]() noexcept {
             if (png_ptr != nullptr) png_destroy_write_struct(&png_ptr, &info_ptr);
             std::fclose(file);
         }};
@@ -156,11 +156,11 @@ extern "C" std::uintmax_t wrap_file_size(
     const std::filesystem::path &path, std::error_code &error) noexcept
     asm("__wrap__ZNSt10filesystem9file_sizeERKNS_7__cxx114pathERSt10error_code");
 std::uintmax_t wrap_file_size(const std::filesystem::path &path, std::error_code &error) noexcept {
-    const auto SIZE = real_file_size(path, error);
+    const auto size = real_file_size(path, error);
     if (!error && path == source_path) {
         swap_once();
     }
-    return SIZE;
+    return size;
 }
 
 int main() {
@@ -208,11 +208,11 @@ int main() {
         }
     }
 
-    const auto path_of = [&directory](const char *name) { return directory + "/" + name; };
+    const auto pathOf = [&directory](const char *name) { return directory + "/" + name; };
 
     // Grayscale samples are the depth values, read directly.
-    const std::string gray_path = path_of("gray.png");
-    CHECK(write_png(gray_path,
+    const std::string grayPath = pathOf("gray.png");
+    CHECK(write_png(grayPath,
         3,
         2,
         PNG_COLOR_TYPE_GRAY,
@@ -220,11 +220,11 @@ int main() {
         std::vector<Pixels>{{3, 57, 76}, {133, 175, 244}},
         {},
         false));
-    CHECK(expect_depth(gray_path, 3, 2, Pixels{3, 57, 76, 133, 175, 244}));
+    CHECK(expect_depth(grayPath, 3, 2, Pixels{3, 57, 76, 133, 175, 244}));
 
     // Color inputs keep their red sample, not a luminance mix.
-    const std::string rgb_path = path_of("rgb.png");
-    CHECK(write_png(rgb_path,
+    const std::string rgbPath = pathOf("rgb.png");
+    CHECK(write_png(rgbPath,
         2,
         2,
         PNG_COLOR_TYPE_RGB,
@@ -232,11 +232,11 @@ int main() {
         std::vector<Pixels>{{10, 200, 30, 99, 0, 128}, {250, 1, 2, 7, 8, 9}},
         {},
         false));
-    CHECK(expect_depth(rgb_path, 2, 2, Pixels{10, 99, 250, 7}));
+    CHECK(expect_depth(rgbPath, 2, 2, Pixels{10, 99, 250, 7}));
 
     // Alpha is dropped without premultiplying the red sample.
-    const std::string rgba_path = path_of("rgba.png");
-    CHECK(write_png(rgba_path,
+    const std::string rgbaPath = pathOf("rgba.png");
+    CHECK(write_png(rgbaPath,
         2,
         1,
         PNG_COLOR_TYPE_RGBA,
@@ -244,10 +244,10 @@ int main() {
         std::vector<Pixels>{{10, 200, 30, 255, 99, 0, 128, 40}},
         {},
         false));
-    CHECK(expect_depth(rgba_path, 2, 1, Pixels{10, 99}));
+    CHECK(expect_depth(rgbaPath, 2, 1, Pixels{10, 99}));
 
-    const std::string gray_alpha_path = path_of("gray-alpha.png");
-    CHECK(write_png(gray_alpha_path,
+    const std::string grayAlphaPath = pathOf("gray-alpha.png");
+    CHECK(write_png(grayAlphaPath,
         2,
         1,
         PNG_COLOR_TYPE_GRAY_ALPHA,
@@ -255,11 +255,11 @@ int main() {
         std::vector<Pixels>{{10, 255, 99, 40}},
         {},
         false));
-    CHECK(expect_depth(gray_alpha_path, 2, 1, Pixels{10, 99}));
+    CHECK(expect_depth(grayAlphaPath, 2, 1, Pixels{10, 99}));
 
     // Palette indices resolve to the palette red sample.
-    const std::string palette_path = path_of("palette.png");
-    CHECK(write_png(palette_path,
+    const std::string palettePath = pathOf("palette.png");
+    CHECK(write_png(palettePath,
         2,
         1,
         PNG_COLOR_TYPE_PALETTE,
@@ -267,17 +267,17 @@ int main() {
         std::vector<Pixels>{{0, 1}},
         std::vector<png_color>{png_color{10, 200, 30}, png_color{99, 0, 128}},
         false));
-    CHECK(expect_depth(palette_path, 2, 1, Pixels{10, 99}));
+    CHECK(expect_depth(palettePath, 2, 1, Pixels{10, 99}));
 
     // Sub-8-bit grayscale expands to full-range samples.
-    const std::string gray1_path = path_of("gray1.png");
-    CHECK(write_png(
-        gray1_path, 8, 1, PNG_COLOR_TYPE_GRAY, 1, std::vector<Pixels>{{0xB2}}, {}, false));
-    CHECK(expect_depth(gray1_path, 8, 1, Pixels{255, 0, 255, 255, 0, 0, 255, 0}));
+    const std::string gray1Path = pathOf("gray1.png");
+    CHECK(
+        write_png(gray1Path, 8, 1, PNG_COLOR_TYPE_GRAY, 1, std::vector<Pixels>{{0xB2}}, {}, false));
+    CHECK(expect_depth(gray1Path, 8, 1, Pixels{255, 0, 255, 255, 0, 0, 255, 0}));
 
     // 16-bit samples reduce to their high byte.
-    const std::string gray16_path = path_of("gray16.png");
-    CHECK(write_png(gray16_path,
+    const std::string gray16Path = pathOf("gray16.png");
+    CHECK(write_png(gray16Path,
         2,
         1,
         PNG_COLOR_TYPE_GRAY,
@@ -285,10 +285,10 @@ int main() {
         std::vector<Pixels>{{0x12, 0xFF, 0xAB, 0x34}},
         {},
         false));
-    CHECK(expect_depth(gray16_path, 2, 1, reference_red_pixels(gray16_path)));
+    CHECK(expect_depth(gray16Path, 2, 1, reference_red_pixels(gray16Path)));
 
-    const std::string rgb16_path = path_of("rgb16.png");
-    CHECK(write_png(rgb16_path,
+    const std::string rgb16Path = pathOf("rgb16.png");
+    CHECK(write_png(rgb16Path,
         2,
         1,
         PNG_COLOR_TYPE_RGB,
@@ -296,11 +296,11 @@ int main() {
         std::vector<Pixels>{{0x12, 0xFF, 0, 0, 0, 0, 0xAB, 0x34, 0, 0, 0, 0}},
         {},
         false));
-    CHECK(expect_depth(rgb16_path, 2, 1, reference_red_pixels(rgb16_path)));
+    CHECK(expect_depth(rgb16Path, 2, 1, reference_red_pixels(rgb16Path)));
 
     // Interlaced 8-bit RGB takes the opaque fast path only if its red
     // bytes match the RGBA reference in every interlace pass.
-    const std::string rgb_interlaced_path = path_of("rgb-interlaced.png");
+    const std::string rgbInterlacedPath = pathOf("rgb-interlaced.png");
     std::vector<Pixels> rgb_interlaced_rows;
     Pixels rgb_interlaced_expected;
     for (unsigned y = 0; y < 4; ++y) {
@@ -314,13 +314,12 @@ int main() {
         }
         rgb_interlaced_rows.push_back(row);
     }
-    CHECK(
-        write_png(rgb_interlaced_path, 5, 4, PNG_COLOR_TYPE_RGB, 8, rgb_interlaced_rows, {}, true));
-    CHECK(expect_depth(rgb_interlaced_path, 5, 4, rgb_interlaced_expected));
-    CHECK(expect_depth(rgb_interlaced_path, 5, 4, reference_red_pixels(rgb_interlaced_path)));
+    CHECK(write_png(rgbInterlacedPath, 5, 4, PNG_COLOR_TYPE_RGB, 8, rgb_interlaced_rows, {}, true));
+    CHECK(expect_depth(rgbInterlacedPath, 5, 4, rgb_interlaced_expected));
+    CHECK(expect_depth(rgbInterlacedPath, 5, 4, reference_red_pixels(rgbInterlacedPath)));
 
-    const std::string rgb16_interlaced_path = path_of("rgb16-interlaced.png");
-    CHECK(write_png(rgb16_interlaced_path,
+    const std::string rgb16InterlacedPath = pathOf("rgb16-interlaced.png");
+    CHECK(write_png(rgb16InterlacedPath,
         2,
         2,
         PNG_COLOR_TYPE_RGB,
@@ -329,11 +328,11 @@ int main() {
             {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
         {},
         true));
-    CHECK(expect_depth(rgb16_interlaced_path, 2, 2, reference_red_pixels(rgb16_interlaced_path)));
+    CHECK(expect_depth(rgb16InterlacedPath, 2, 2, reference_red_pixels(rgb16InterlacedPath)));
 
     // tRNS makes RGB non-opaque: red keeps the RGBA reference value.
-    const std::string rgb_transparent_path = path_of("rgb-trns.png");
-    CHECK(write_png(rgb_transparent_path,
+    const std::string rgbTransparentPath = pathOf("rgb-trns.png");
+    CHECK(write_png(rgbTransparentPath,
         2,
         1,
         PNG_COLOR_TYPE_RGB,
@@ -342,7 +341,7 @@ int main() {
         {},
         false,
         true));
-    CHECK(expect_depth(rgb_transparent_path, 2, 1, reference_red_pixels(rgb_transparent_path)));
+    CHECK(expect_depth(rgbTransparentPath, 2, 1, reference_red_pixels(rgbTransparentPath)));
     // Interlaced color: every pass lands in its final pixel position.
     std::vector<Pixels> interlaced_rows;
     Pixels interlaced_expected;
@@ -358,9 +357,9 @@ int main() {
         }
         interlaced_rows.push_back(row);
     }
-    const std::string interlaced_path = path_of("interlaced-rgba.png");
-    CHECK(write_png(interlaced_path, 5, 4, PNG_COLOR_TYPE_RGBA, 8, interlaced_rows, {}, true));
-    CHECK(expect_depth(interlaced_path, 5, 4, interlaced_expected));
+    const std::string interlacedPath = pathOf("interlaced-rgba.png");
+    CHECK(write_png(interlacedPath, 5, 4, PNG_COLOR_TYPE_RGBA, 8, interlaced_rows, {}, true));
+    CHECK(expect_depth(interlacedPath, 5, 4, interlaced_expected));
 
     // Interlaced grayscale accumulates in the output rows.
     std::vector<Pixels> interlaced_gray_rows;
@@ -374,32 +373,32 @@ int main() {
         }
         interlaced_gray_rows.push_back(row);
     }
-    const std::string interlaced_gray_path = path_of("interlaced-gray.png");
+    const std::string interlacedGrayPath = pathOf("interlaced-gray.png");
     CHECK(write_png(
-        interlaced_gray_path, 5, 3, PNG_COLOR_TYPE_GRAY, 8, interlaced_gray_rows, {}, true));
-    CHECK(expect_depth(interlaced_gray_path, 5, 3, interlaced_gray_expected));
+        interlacedGrayPath, 5, 3, PNG_COLOR_TYPE_GRAY, 8, interlaced_gray_rows, {}, true));
+    CHECK(expect_depth(interlacedGrayPath, 5, 3, interlaced_gray_expected));
 
     // Malformed and truncated inputs are rejected, never partially decoded.
-    const std::string malformed_path = path_of("malformed.png");
+    const std::string malformedPath = pathOf("malformed.png");
     {
-        std::ofstream malformed(malformed_path);
+        std::ofstream malformed(malformedPath);
         malformed << "not a PNG";
         CHECK(malformed.good());
     }
-    CHECK(rejected(malformed_path));
+    CHECK(rejected(malformedPath));
 
-    const std::string truncated_path = path_of("truncated.png");
+    const std::string truncatedPath = pathOf("truncated.png");
     {
-        std::ifstream valid(gray_path, std::ios::binary);
+        std::ifstream valid(grayPath, std::ios::binary);
         std::vector<char> bytes(
             (std::istreambuf_iterator<char>(valid)), std::istreambuf_iterator<char>());
         CHECK(bytes.size() > 16);
         bytes.resize(bytes.size() / 2);
-        std::ofstream truncated(truncated_path, std::ios::binary);
+        std::ofstream truncated(truncatedPath, std::ios::binary);
         truncated.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         CHECK(truncated.good());
     }
-    CHECK(rejected(truncated_path));
+    CHECK(rejected(truncatedPath));
 
     std::filesystem::remove_all(directory);
     return g_failures == 0 ? 0 : 1;

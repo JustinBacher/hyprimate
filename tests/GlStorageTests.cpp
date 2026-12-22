@@ -43,10 +43,10 @@ int main() {
     glGenTextures(static_cast<GLsizei>(texture_names.size()), texture_names.data());
     glGenRenderbuffers(static_cast<GLsizei>(renderbuffer_names.size()), renderbuffer_names.data());
     GLuint collision = 0;
-    for (const GLuint TEXTURE_NAME : texture_names) {
-        for (const GLuint RENDERBUFFER_NAME : renderbuffer_names) {
-            if (TEXTURE_NAME == RENDERBUFFER_NAME) {
-                collision = TEXTURE_NAME;
+    for (const GLuint textureName : texture_names) {
+        for (const GLuint renderbufferName : renderbuffer_names) {
+            if (textureName == renderbufferName) {
+                collision = textureName;
             }
         }
     }
@@ -69,8 +69,8 @@ int main() {
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, collision, 0);
         CHECK(
             hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
-        const GLenum NONE = GL_NONE;
-        glDrawBuffers(1, &NONE);
+        const GLenum none = GL_NONE;
+        glDrawBuffers(1, &none);
         CHECK(
             hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
         CHECK(!hyprimate::gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0));
@@ -85,24 +85,24 @@ int main() {
     CHECK(glGetError() == GL_NO_ERROR);
     // Exercise both the host's TexImage upload and the ground field's TexSubImage
     // under compositor-owned unpack state, including a bound pixel buffer.
-    constexpr std::array<GLenum, 6> FIELDS{GL_UNPACK_ALIGNMENT,
+    constexpr std::array<GLenum, 6> fields{GL_UNPACK_ALIGNMENT,
         GL_UNPACK_ROW_LENGTH,
         GL_UNPACK_IMAGE_HEIGHT,
         GL_UNPACK_SKIP_PIXELS,
         GL_UNPACK_SKIP_ROWS,
         GL_UNPACK_SKIP_IMAGES};
-    constexpr std::array<GLint, 6> HOSTILE{8, 7, 9, 1, 2, 1};
-    constexpr std::array<GLubyte, 16> PIXELS{
+    constexpr std::array<GLint, 6> hostile{8, 7, 9, 1, 2, 1};
+    constexpr std::array<GLubyte, 16> pixels{
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255};
-    constexpr std::array<GLubyte, 16> UPDATED{
+    constexpr std::array<GLubyte, 16> updated{
         12, 34, 56, 255, 78, 90, 123, 255, 21, 43, 65, 255, 87, 109, 135, 255};
     GLuint pbo = 0;
     GLuint uploaded = 0;
     glGenBuffers(1, &pbo);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
     glBufferData(GL_PIXEL_UNPACK_BUFFER, 512, nullptr, GL_STATIC_DRAW);
-    for (std::size_t i = 0; i < FIELDS.size(); ++i) {
-        glPixelStorei(FIELDS[i], HOSTILE[i]);
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        glPixelStorei(fields[i], hostile[i]);
     }
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -116,12 +116,12 @@ int main() {
                 // The host sets row length from stride and unbinds after upload.
                 glPixelStorei(GL_UNPACK_ROW_LENGTH, 2);
                 glTexImage2D(
-                    GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, PIXELS.data());
+                    GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
                 glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
                 glBindTexture(GL_TEXTURE_2D, 0);
             } else {
                 glTexSubImage2D(
-                    GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, UPDATED.data());
+                    GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, updated.data());
             }
         }
         GLint state = 0;
@@ -131,9 +131,9 @@ int main() {
         CHECK(static_cast<GLuint>(state) == texture);
         glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &state);
         CHECK(static_cast<GLuint>(state) == pbo);
-        for (std::size_t i = 0; i < FIELDS.size(); ++i) {
-            glGetIntegerv(FIELDS[i], &state);
-            CHECK(state == HOSTILE[i]);
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            glGetIntegerv(fields[i], &state);
+            CHECK(state == hostile[i]);
         }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbos[0]);
         glFramebufferTexture2D(
@@ -141,7 +141,7 @@ int main() {
         CHECK(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
         std::array<GLubyte, 16> actual{};
         glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
-        CHECK(actual == (pass == 0 ? PIXELS : UPDATED));
+        CHECK(actual == (pass == 0 ? pixels : updated));
         CHECK(glGetError() == GL_NO_ERROR);
     }
     // A queued error is not carried into the next owned GL operation.
@@ -196,17 +196,17 @@ int main() {
     CHECK(restored == 0);
     // A hostile sampler overrides a texture's clamp mode. Native mesh draws must
     // sample using the texture parameters while preserving both source and ICC samplers.
-    constexpr auto VERTEX = R"(#version 300 es
+    constexpr auto vertex = R"(#version 300 es
         void main() {
             vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
             gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
         })";
-    constexpr auto FRAGMENT = R"(#version 300 es
+    constexpr auto fragment = R"(#version 300 es
         precision highp float;
         uniform sampler2D image;
         out vec4 color;
         void main() { color = texture(image, vec2(1.25, 0.5)); })";
-    const GLuint program = gl_harness::build_program(VERTEX, FRAGMENT);
+    const GLuint program = gl_harness::build_program(vertex, fragment);
     CHECK(program != 0);
     GLuint source = 0, target = 0, vao = 0;
     std::array<GLuint, 2> samplers{};
@@ -221,7 +221,7 @@ int main() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     {
         const hyprimate::gl::ClientPixelUnpack unpack;
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, PIXELS.data());
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     }
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, target);

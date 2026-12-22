@@ -68,18 +68,18 @@ namespace {
     }
 
     void essl100_dialect() {
-        constexpr const char *vertex_source = R"(#version 310 es
+        constexpr const char *vertexSource = R"(#version 310 es
 layout(location = 0) in vec2 position;
 uniform float gain;
 void main() { gl_Position = vec4(position * gain, 0.0, 1.0); }
 )";
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() { color = vec4(1.0); }
 )";
 
-        const auto spirv = compile_program(vertex_source, fragment_source);
+        const auto spirv = compile_program(vertexSource, fragmentSource);
         const auto translated =
             hyprimate::shader::translate_gles2(spirv, hyprimate::shader::Gles2Stage::Vertex);
         check(static_cast<bool>(translated), translated ? "" : translated.error().c_str());
@@ -101,7 +101,7 @@ void main() { color = vec4(1.0); }
     }
 
     void fragment_precision_options() {
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() {
@@ -110,7 +110,7 @@ void main() {
 }
 )";
 
-        const auto spirv = compile_fragment(fragment_source);
+        const auto spirv = compile_fragment(fragmentSource);
         hyprimate::shader::Gles2Options options;
         const auto highp = hyprimate::shader::translate_gles2(
             spirv, hyprimate::shader::Gles2Stage::Fragment, options);
@@ -127,20 +127,20 @@ void main() {
     }
 
     void stage_mismatch_rejected() {
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() { color = vec4(1.0); }
 )";
 
-        const auto spirv = compile_fragment(fragment_source);
+        const auto spirv = compile_fragment(fragmentSource);
         const auto translated =
             hyprimate::shader::translate_gles2(spirv, hyprimate::shader::Gles2Stage::Vertex);
         check(!static_cast<bool>(translated), "fragment SPIR-V is rejected for the vertex stage");
     }
 
     void uint32_emulation_contract() {
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 layout(location = 0) out vec4 color;
@@ -150,7 +150,7 @@ void main() {
 }
 )";
 
-        const auto spirv = compile_fragment(fragment_source);
+        const auto spirv = compile_fragment(fragmentSource);
         hyprimate::shader::Gles2Options options;
         const auto emulated = hyprimate::shader::translate_gles2(
             spirv, hyprimate::shader::Gles2Stage::Fragment, options);

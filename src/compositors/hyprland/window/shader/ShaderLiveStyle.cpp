@@ -25,10 +25,10 @@ namespace {
         if (!selected || duration_ms == 0)
             return {.selected = selected, .configured_style = configured_style};
 
-        const bool natural_requested = configured_style && duration_ms == -1.0;
+        const bool naturalRequested = configured_style && duration_ms == -1.0;
         shader::WindowSelection candidate;
         try {
-            if (!std::isfinite(duration_ms) || (duration_ms < 0 && !natural_requested) ||
+            if (!std::isfinite(duration_ms) || (duration_ms < 0 && !naturalRequested) ||
                 duration_ms > 60000) {
                 error = "invalid effect duration";
             } else {
@@ -39,7 +39,7 @@ namespace {
                     spec.mapped,
                     spec.asset_key,
                     spec.asset_hook,
-                    natural_requested);
+                    naturalRequested);
                 const auto *profile =
                     candidate.program && candidate.program->program.package().window_lifecycle
                         ? &*candidate.program->program.package().window_lifecycle
@@ -61,7 +61,7 @@ namespace {
             return {.selected = true, .request_valid = false, .configured_style = configured_style};
         }
         const bool natural = configured_style
-                                 ? natural_requested
+                                 ? naturalRequested
                                  : candidate.program->program.package().window_timing ==
                                        shader::WindowTiming::Natural;
         return {.program = std::move(candidate.program),
@@ -81,12 +81,12 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
     for (std::size_t i = 0; i < requests.size(); ++i) {
         auto &request = requests[i];
         const auto &previous = resources.requested[i];
-        const bool primary_changed = force || !previous || !request.same_primary(*previous);
-        const bool alternate_changed = i == LIVE_MOVE && (force || !previous ||
-                                                             request.translated_resize_move !=
-                                                                 previous->translated_resize_move);
-        if (!primary_changed && !alternate_changed) continue;
-        if (primary_changed) {
+        const bool primaryChanged = force || !previous || !request.same_primary(*previous);
+        const bool alternateChanged = i == LIVE_MOVE && (force || !previous ||
+                                                            request.translated_resize_move !=
+                                                                previous->translated_resize_move);
+        if (!primaryChanged && !alternateChanged) continue;
+        if (primaryChanged) {
             next[i] = prepare_selection(resources,
                 LIVE_EVENTS[i],
                 request,
@@ -95,7 +95,7 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
                 request.configured_style,
                 errors[i]);
         }
-        if (alternate_changed) {
+        if (alternateChanged) {
             if (const auto &spec = request.translated_resize_move) {
                 auto &error = errors[LIVE_RESIZE];
                 resources.configured_move =

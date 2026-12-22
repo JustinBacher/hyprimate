@@ -65,17 +65,17 @@ namespace hyprimate::shader {
 
         [[nodiscard]] const SPIRType *logical_value_type(const ParsedIR &ir, std::uint32_t id) {
             if (id >= ir.ids.size()) return nullptr;
-            const auto variant_type = ir.ids[id].get_type();
-            if (variant_type == spirv_cross::TypeConstant) {
+            const auto variantType = ir.ids[id].get_type();
+            if (variantType == spirv_cross::TypeConstant) {
                 const auto &constant = ir.get<SPIRConstant>(id);
                 return &ir.get<SPIRType>(constant.constant_type);
             }
-            if (variant_type == spirv_cross::TypeExpression) {
+            if (variantType == spirv_cross::TypeExpression) {
                 const auto &expression = ir.get<SPIRExpression>(id);
                 return expression.expression_type ? &ir.get<SPIRType>(expression.expression_type)
                                                   : nullptr;
             }
-            if (variant_type == spirv_cross::TypeVariable) {
+            if (variantType == spirv_cross::TypeVariable) {
                 const auto &variable = ir.get<SPIRVariable>(id);
                 if (!variable.basetype || variable.basetype >= ir.ids.size() ||
                     ir.ids[variable.basetype].get_type() != spirv_cross::TypeType)
@@ -425,10 +425,10 @@ namespace hyprimate::shader {
         // integer constant for the index so SPIRV-Cross can fold access chains.
         void preserve_uint_indices(ParsedIR &ir) {
             std::unordered_map<std::uint32_t, std::uint32_t> indices;
-            for (const auto function_id : ir.ids_for_type[spirv_cross::TypeFunction]) {
-                auto &function = ir.get<spirv_cross::SPIRFunction>(function_id);
-                for (const auto block_id : function.blocks) {
-                    auto &block = ir.get<spirv_cross::SPIRBlock>(block_id);
+            for (const auto functionId : ir.ids_for_type[spirv_cross::TypeFunction]) {
+                auto &function = ir.get<spirv_cross::SPIRFunction>(functionId);
+                for (const auto blockId : function.blocks) {
+                    auto &block = ir.get<spirv_cross::SPIRBlock>(blockId);
                     for (auto &instruction : block.ops) {
                         switch (static_cast<Op>(instruction.op)) {
                             case Op::OpAccessChain:
@@ -574,10 +574,10 @@ namespace hyprimate::shader {
         // bool. Our packed lanes need highp; don't promote authored floats.
         constexpr std::string_view marker = "@hyprimate_u32_";
         constexpr std::array<std::string_view, 4> types{"vec2", "mat2", "mat3", "mat4"};
-        constexpr std::size_t marker_size = marker.size() + 2;
+        constexpr std::size_t markerSize = marker.size() + 2;
         for (std::size_t pos = source.find(marker); pos != std::string::npos;
-            pos = source.find(marker, pos + marker_size)) {
-            if (source.size() - pos < marker_size || source[pos + marker_size - 1] != '@') continue;
+            pos = source.find(marker, pos + markerSize)) {
+            if (source.size() - pos < markerSize || source[pos + markerSize - 1] != '@') continue;
             const auto lane = static_cast<unsigned>(source[pos + marker.size()] - '1');
             if (lane >= types.size()) continue;
             const auto type = types[lane];
@@ -588,7 +588,7 @@ namespace hyprimate::shader {
                 out = std::copy(highp.begin(), highp.end(), out);
             }
             out = std::copy(type.begin(), type.end(), out);
-            std::fill(out, source.begin() + pos + marker_size, ' ');
+            std::fill(out, source.begin() + pos + markerSize, ' ');
         }
     }
 
@@ -640,45 +640,42 @@ namespace hyprimate::shader {
             !uses_logical_uint(compiler.ir, instruction))
             return false;
 
-        const auto result_type = ops[0];
-        const auto result_id = ops[1];
-        const auto result_is_uint =
-            result_type < compiler.ir.ids.size() &&
-            compiler.ir.ids[result_type].get_type() == spirv_cross::TypeType &&
-            is_uint32_type(compiler.get<SPIRType>(result_type));
-        const auto source_is_uint =
-            instruction.length > 2 && is_logical_uint32(compiler.ir, ops[2]);
-        const auto second_is_uint =
-            instruction.length > 3 && is_logical_uint32(compiler.ir, ops[3]);
-        if (!result_is_uint && !source_is_uint && !second_is_uint) return false;
+        const auto resultType = ops[0];
+        const auto resultId = ops[1];
+        const auto resultIsUint = resultType < compiler.ir.ids.size() &&
+                                  compiler.ir.ids[resultType].get_type() == spirv_cross::TypeType &&
+                                  is_uint32_type(compiler.get<SPIRType>(resultType));
+        const auto sourceIsUint = instruction.length > 2 && is_logical_uint32(compiler.ir, ops[2]);
+        const auto secondIsUint = instruction.length > 3 && is_logical_uint32(compiler.ir, ops[3]);
+        if (!resultIsUint && !sourceIsUint && !secondIsUint) return false;
 
         // to_expression()/to_extract_component_expression() are protected; the
         // lambdas below live inside this friend function and inherit its access.
-        const auto uint_component = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
+        const auto uintComponent = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
             const auto *type = logical_value_type(compiler.ir, id);
             const auto lanes = type ? uint_lane_count(compiler.ir, *type) : std::nullopt;
             const auto expression = compiler.to_expression(id);
             if (lanes && *lanes > 1) return "(" + expression + ")[" + std::to_string(lane) + "].xy";
             return expression;
         };
-        const auto ordinary_component = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
+        const auto ordinaryComponent = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
             const auto *type = logical_value_type(compiler.ir, id);
             if (type && type->vecsize > 1)
                 return compiler.to_extract_component_expression(id, lane);
             return compiler.to_expression(id);
         };
-        const auto emit_pair_op = [&](std::uint32_t op_result_type,
-                                      std::uint32_t op_result_id,
-                                      const std::string &helper,
-                                      std::uint32_t lhs,
-                                      std::optional<std::uint32_t> rhs,
-                                      bool unary) {
+        const auto emitPairOp = [&](std::uint32_t op_result_type,
+                                    std::uint32_t op_result_id,
+                                    const std::string &helper,
+                                    std::uint32_t lhs,
+                                    std::optional<std::uint32_t> rhs,
+                                    bool unary) {
             const auto lanes = compiler.get<SPIRType>(op_result_type).vecsize;
             std::vector<std::string> values;
             values.reserve(lanes);
             for (std::uint32_t lane = 0; lane < lanes; ++lane) {
-                auto value = helper + "(" + uint_component(lhs, lane);
-                if (!unary && rhs) value += ", " + uint_component(*rhs, lane);
+                auto value = helper + "(" + uintComponent(lhs, lane);
+                if (!unary && rhs) value += ", " + uintComponent(*rhs, lane);
                 values.push_back(value + ")");
             }
             compiler.emit_op(op_result_type,
@@ -686,43 +683,42 @@ namespace hyprimate::shader {
                 make_uint_result(compiler.ir, op_result_type, values),
                 false);
         };
-        const auto emit_compare_op = [&](std::uint32_t op_result_type,
-                                         std::uint32_t op_result_id,
-                                         const std::string &helper,
-                                         std::uint32_t lhs,
-                                         std::uint32_t rhs) {
+        const auto emitCompareOp = [&](std::uint32_t op_result_type,
+                                       std::uint32_t op_result_id,
+                                       const std::string &helper,
+                                       std::uint32_t lhs,
+                                       std::uint32_t rhs) {
             const auto lanes = logical_value_lanes(compiler.ir, lhs);
             std::vector<std::string> values;
             values.reserve(lanes);
             for (std::uint32_t lane = 0; lane < lanes; ++lane)
-                values.push_back(helper + "(" + uint_component(lhs, lane) + ", " +
-                                 uint_component(rhs, lane) + ")");
+                values.push_back(helper + "(" + uintComponent(lhs, lane) + ", " +
+                                 uintComponent(rhs, lane) + ")");
             compiler.emit_op(op_result_type,
                 op_result_id,
                 make_vector_result(compiler.get<SPIRType>(op_result_type), values),
                 false);
         };
-        const auto emit_conversion =
-            [&](Op op,
-                std::uint32_t op_result_type,
-                std::uint32_t op_result_id,
-                std::uint32_t operand) -> std::expected<void, std::string> {
+        const auto emitConversion = [&](Op op,
+                                        std::uint32_t op_result_type,
+                                        std::uint32_t op_result_id,
+                                        std::uint32_t operand) -> std::expected<void, std::string> {
             const auto &target = compiler.get<SPIRType>(op_result_type);
             const auto *source = logical_value_type(compiler.ir, operand);
             if (!source) return std::unexpected("uint32 conversion has an invalid source type");
-            const auto source_lanes = uint_lane_count(compiler.ir, *source);
-            const auto lanes = source_lanes ? *source_lanes : target.vecsize;
+            const auto sourceLanes = uint_lane_count(compiler.ir, *source);
+            const auto lanes = sourceLanes ? *sourceLanes : target.vecsize;
             std::vector<std::string> values;
             values.reserve(lanes);
 
             if (is_uint32_type(target)) {
                 for (std::uint32_t lane = 0; lane < lanes; ++lane) {
                     if (op == Op::OpConvertFToU)
-                        values.push_back("g_f_to_u(" + ordinary_component(operand, lane) + ")");
-                    else if (source_lanes)
-                        values.push_back(uint_component(operand, lane));
+                        values.push_back("g_f_to_u(" + ordinaryComponent(operand, lane) + ")");
+                    else if (sourceLanes)
+                        values.push_back(uintComponent(operand, lane));
                     else if (source->basetype == SPIRType::Int && source->width == 32)
-                        values.push_back("g_s_to_u(" + ordinary_component(operand, lane) + ")");
+                        values.push_back("g_s_to_u(" + ordinaryComponent(operand, lane) + ")");
                     else
                         return std::unexpected("unsupported source type for uint32 conversion");
                 }
@@ -732,15 +728,15 @@ namespace hyprimate::shader {
                     false);
                 return {};
             }
-            if (!source_lanes)
+            if (!sourceLanes)
                 return std::unexpected(
                     "uint32 conversion hook received no emulated uint32 operand");
             for (std::uint32_t lane = 0; lane < lanes; ++lane) {
                 if (op == Op::OpConvertUToF)
-                    values.push_back("g_u_to_f(" + uint_component(operand, lane) + ")");
+                    values.push_back("g_u_to_f(" + uintComponent(operand, lane) + ")");
                 else if (op == Op::OpSConvert && target.basetype == SPIRType::Int &&
                          target.width == 32)
-                    values.push_back("g_u_to_s(" + uint_component(operand, lane) + ")");
+                    values.push_back("g_u_to_s(" + uintComponent(operand, lane) + ")");
                 else
                     return std::unexpected("unsupported destination type for uint32 conversion");
             }
@@ -748,13 +744,13 @@ namespace hyprimate::shader {
                 op_result_type, op_result_id, make_vector_result(target, values), false);
             return {};
         };
-        const auto lower_vector_operation =
+        const auto lowerVectorOperation =
             [&](Op op,
                 const std::uint32_t *op_ops,
                 std::uint32_t length) -> std::expected<void, std::string> {
-            const auto op_result_type = op_ops[0];
-            const auto op_result_id = op_ops[1];
-            const auto &result = compiler.get<SPIRType>(op_result_type);
+            const auto opResultType = op_ops[0];
+            const auto opResultId = op_ops[1];
+            const auto &result = compiler.get<SPIRType>(opResultType);
             const auto lanes = result.vecsize;
             std::vector<std::string> values;
             values.reserve(lanes);
@@ -763,15 +759,14 @@ namespace hyprimate::shader {
                 if (length != lanes + 2)
                     return std::unexpected("unsupported nested uint32 composite construction");
                 for (std::uint32_t lane = 0; lane < lanes; ++lane)
-                    values.push_back(uint_component(op_ops[lane + 2], 0));
+                    values.push_back(uintComponent(op_ops[lane + 2], 0));
             } else if (op == Op::OpCompositeExtract) {
                 if (length != 4)
                     return std::unexpected("unsupported nested uint32 composite extraction");
                 const auto index = op_ops[3];
                 if (index >= logical_value_lanes(compiler.ir, op_ops[2]))
                     return std::unexpected("uint32 composite extraction index is out of range");
-                compiler.emit_op(
-                    op_result_type, op_result_id, uint_component(op_ops[2], index), true);
+                compiler.emit_op(opResultType, opResultId, uintComponent(op_ops[2], index), true);
                 return {};
             } else if (op == Op::OpCompositeInsert) {
                 if (length != 5 || lanes <= 1)
@@ -780,117 +775,113 @@ namespace hyprimate::shader {
                 if (index >= lanes)
                     return std::unexpected("uint32 composite insertion index is out of range");
                 for (std::uint32_t lane = 0; lane < lanes; ++lane)
-                    values.push_back(lane == index ? uint_component(op_ops[2], 0)
-                                                   : uint_component(op_ops[3], lane));
+                    values.push_back(lane == index ? uintComponent(op_ops[2], 0)
+                                                   : uintComponent(op_ops[3], lane));
             } else if (op == Op::OpVectorShuffle) {
                 if (length < lanes + 4)
                     return std::unexpected("unsupported uint32 vector shuffle shape");
-                const auto first_lanes = logical_value_lanes(compiler.ir, op_ops[2]);
-                const auto second_lanes = logical_value_lanes(compiler.ir, op_ops[3]);
+                const auto firstLanes = logical_value_lanes(compiler.ir, op_ops[2]);
+                const auto secondLanes = logical_value_lanes(compiler.ir, op_ops[3]);
                 for (std::uint32_t lane = 0; lane < lanes; ++lane) {
                     const auto selector = op_ops[lane + 4];
                     if (selector == 0xffffffffU)
                         values.push_back("vec2(0.0)");
-                    else if (selector < first_lanes)
-                        values.push_back(uint_component(op_ops[2], selector));
-                    else if (selector - first_lanes < second_lanes)
-                        values.push_back(uint_component(op_ops[3], selector - first_lanes));
+                    else if (selector < firstLanes)
+                        values.push_back(uintComponent(op_ops[2], selector));
+                    else if (selector - firstLanes < secondLanes)
+                        values.push_back(uintComponent(op_ops[3], selector - firstLanes));
                     else
                         return std::unexpected("uint32 vector shuffle selector is out of range");
                 }
             } else {
                 return std::unexpected("unsupported uint32 vector operation");
             }
-            compiler.emit_op(op_result_type,
-                op_result_id,
-                make_uint_result(compiler.ir, op_result_type, values),
+            compiler.emit_op(opResultType,
+                opResultId,
+                make_uint_result(compiler.ir, opResultType, values),
                 false);
             return {};
         };
 
         switch (opcode) {
             case Op::OpCopyObject:
-                if (!result_is_uint) break;
-                compiler.emit_op(result_type, result_id, compiler.to_expression(ops[2]), true);
+                if (!resultIsUint) break;
+                compiler.emit_op(resultType, resultId, compiler.to_expression(ops[2]), true);
                 return true;
             case Op::OpIAdd:
-                emit_pair_op(result_type, result_id, "g_u_add", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_add", ops[2], ops[3], false);
                 return true;
             case Op::OpISub:
-                emit_pair_op(result_type, result_id, "g_u_sub", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_sub", ops[2], ops[3], false);
                 return true;
             case Op::OpIMul:
-                emit_pair_op(result_type, result_id, "g_u_mul", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_mul", ops[2], ops[3], false);
                 return true;
             case Op::OpBitwiseAnd:
-                emit_pair_op(result_type, result_id, "g_u_and", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_and", ops[2], ops[3], false);
                 return true;
             case Op::OpBitwiseOr:
-                emit_pair_op(result_type, result_id, "g_u_or", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_or", ops[2], ops[3], false);
                 return true;
             case Op::OpBitwiseXor:
-                emit_pair_op(result_type, result_id, "g_u_xor", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_xor", ops[2], ops[3], false);
                 return true;
             case Op::OpNot:
-                emit_pair_op(result_type, result_id, "g_u_not", ops[2], std::nullopt, true);
+                emitPairOp(resultType, resultId, "g_u_not", ops[2], std::nullopt, true);
                 return true;
             case Op::OpShiftLeftLogical:
-                emit_pair_op(result_type, result_id, "g_u_shl", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_shl", ops[2], ops[3], false);
                 return true;
             case Op::OpShiftRightLogical:
-                emit_pair_op(result_type, result_id, "g_u_shr", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_shr", ops[2], ops[3], false);
                 return true;
             case Op::OpShiftRightArithmetic:
-                emit_pair_op(result_type, result_id, "g_u_sar", ops[2], ops[3], false);
+                emitPairOp(resultType, resultId, "g_u_sar", ops[2], ops[3], false);
                 return true;
             case Op::OpIEqual:
-                emit_compare_op(result_type, result_id, "g_u_eq", ops[2], ops[3]);
+                emitCompareOp(resultType, resultId, "g_u_eq", ops[2], ops[3]);
                 return true;
             case Op::OpINotEqual:
-                emit_compare_op(result_type, result_id, "g_u_ne", ops[2], ops[3]);
+                emitCompareOp(resultType, resultId, "g_u_ne", ops[2], ops[3]);
                 return true;
             case Op::OpULessThan:
-                emit_compare_op(result_type, result_id, "g_u_lt", ops[2], ops[3]);
+                emitCompareOp(resultType, resultId, "g_u_lt", ops[2], ops[3]);
                 return true;
             case Op::OpULessThanEqual:
-                emit_compare_op(result_type, result_id, "g_u_le", ops[2], ops[3]);
+                emitCompareOp(resultType, resultId, "g_u_le", ops[2], ops[3]);
                 return true;
             case Op::OpUGreaterThan:
-                emit_compare_op(result_type, result_id, "g_u_gt", ops[2], ops[3]);
+                emitCompareOp(resultType, resultId, "g_u_gt", ops[2], ops[3]);
                 return true;
             case Op::OpUGreaterThanEqual:
-                emit_compare_op(result_type, result_id, "g_u_ge", ops[2], ops[3]);
+                emitCompareOp(resultType, resultId, "g_u_ge", ops[2], ops[3]);
                 return true;
             case Op::OpUConvert:
             case Op::OpSConvert:
             case Op::OpConvertUToF:
             case Op::OpConvertFToU:
-                if (auto lowered = emit_conversion(opcode, result_type, result_id, ops[2]);
-                    !lowered)
+                if (auto lowered = emitConversion(opcode, resultType, resultId, ops[2]); !lowered)
                     return std::unexpected(lowered.error());
                 return true;
             case Op::OpSelect: {
-                if (!result_is_uint || instruction.length != 5)
+                if (!resultIsUint || instruction.length != 5)
                     return std::unexpected("unsupported uint32 select operation");
-                const auto lanes = compiler.get<SPIRType>(result_type).vecsize;
+                const auto lanes = compiler.get<SPIRType>(resultType).vecsize;
                 std::vector<std::string> values;
                 values.reserve(lanes);
                 for (std::uint32_t lane = 0; lane < lanes; ++lane)
-                    values.push_back("(" + ordinary_component(ops[2], lane) + " ? " +
-                                     uint_component(ops[3], lane) + " : " +
-                                     uint_component(ops[4], lane) + ")");
-                compiler.emit_op(result_type,
-                    result_id,
-                    make_uint_result(compiler.ir, result_type, values),
-                    false);
+                    values.push_back("(" + ordinaryComponent(ops[2], lane) + " ? " +
+                                     uintComponent(ops[3], lane) + " : " +
+                                     uintComponent(ops[4], lane) + ")");
+                compiler.emit_op(
+                    resultType, resultId, make_uint_result(compiler.ir, resultType, values), false);
                 return true;
             }
             case Op::OpCompositeConstruct:
             case Op::OpCompositeExtract:
             case Op::OpCompositeInsert:
             case Op::OpVectorShuffle:
-                if (auto lowered = lower_vector_operation(opcode, ops, instruction.length);
-                    !lowered)
+                if (auto lowered = lowerVectorOperation(opcode, ops, instruction.length); !lowered)
                     return std::unexpected(lowered.error());
                 return true;
             default:
@@ -905,12 +896,12 @@ namespace hyprimate::shader {
         std::uint32_t operand) {
         const auto &target = compiler.get<SPIRType>(result_type_id);
         const auto &source = compiler.expression_type(operand);
-        const auto target_uint = is_uint32_type(target);
-        const auto source_lanes = uint_lane_count(compiler.ir, source);
-        const auto source_uint = source_lanes.has_value();
-        if (!target_uint && !source_uint) return false;
-        if ((target_uint && source.basetype == SPIRType::Float && !source_uint) ||
-            (source_uint && target.basetype == SPIRType::Float))
+        const auto targetUint = is_uint32_type(target);
+        const auto sourceLanes = uint_lane_count(compiler.ir, source);
+        const auto sourceUint = sourceLanes.has_value();
+        if (!targetUint && !sourceUint) return false;
+        if ((targetUint && source.basetype == SPIRType::Float && !sourceUint) ||
+            (sourceUint && target.basetype == SPIRType::Float))
             return std::unexpected("GLES2 uint32 emulation cannot reinterpret floating-point bits");
 
         if (target.columns != 1 || target.vecsize > 4 || source.columns != 1 || source.vecsize > 4)
@@ -918,14 +909,14 @@ namespace hyprimate::shader {
 
         // Protected expression accessors are reachable through the lambdas of
         // this friend function only.
-        const auto uint_component = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
+        const auto uintComponent = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
             const auto *type = logical_value_type(compiler.ir, id);
             const auto lanes = type ? uint_lane_count(compiler.ir, *type) : std::nullopt;
             const auto expression = compiler.to_expression(id);
             if (lanes && *lanes > 1) return "(" + expression + ")[" + std::to_string(lane) + "].xy";
             return expression;
         };
-        const auto ordinary_component = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
+        const auto ordinaryComponent = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
             const auto *type = logical_value_type(compiler.ir, id);
             if (type && type->vecsize > 1)
                 return compiler.to_extract_component_expression(id, lane);
@@ -934,12 +925,12 @@ namespace hyprimate::shader {
 
         std::vector<std::string> values;
         values.reserve(std::max(target.vecsize, source.vecsize));
-        if (target_uint) {
+        if (targetUint) {
             for (std::uint32_t lane = 0; lane < target.vecsize; ++lane) {
-                if (source_uint)
-                    values.push_back(uint_component(operand, lane));
+                if (sourceUint)
+                    values.push_back(uintComponent(operand, lane));
                 else if (source.basetype == SPIRType::Int && source.width == 32)
-                    values.push_back("g_s_to_u(" + ordinary_component(operand, lane) + ")");
+                    values.push_back("g_s_to_u(" + ordinaryComponent(operand, lane) + ")");
                 else
                     return std::unexpected("unsupported source type for uint32 bitcast");
             }
@@ -949,9 +940,9 @@ namespace hyprimate::shader {
                 false);
             return true;
         }
-        if (source_uint && target.basetype == SPIRType::Int && target.width == 32) {
-            for (std::uint32_t lane = 0; lane < source_lanes; ++lane)
-                values.push_back("g_u_to_s(" + uint_component(operand, lane) + ")");
+        if (sourceUint && target.basetype == SPIRType::Int && target.width == 32) {
+            for (std::uint32_t lane = 0; lane < sourceLanes; ++lane)
+                values.push_back("g_u_to_s(" + uintComponent(operand, lane) + ")");
         } else {
             return std::unexpected("unsupported destination type for uint32 bitcast");
         }
@@ -961,11 +952,11 @@ namespace hyprimate::shader {
 
     std::expected<void, std::string> emit_gles2_uint_prelude(Gles2CompilerGLSL &compiler) {
         bool needed = false;
-        for (const auto function_id : compiler.ir.ids_for_type[spirv_cross::TypeFunction]) {
-            const auto *function = compiler.maybe_get<spirv_cross::SPIRFunction>(function_id);
+        for (const auto functionId : compiler.ir.ids_for_type[spirv_cross::TypeFunction]) {
+            const auto *function = compiler.maybe_get<spirv_cross::SPIRFunction>(functionId);
             if (!function) continue;
-            for (const auto block_id : function->blocks) {
-                const auto *block = compiler.maybe_get<spirv_cross::SPIRBlock>(block_id);
+            for (const auto blockId : function->blocks) {
+                const auto *block = compiler.maybe_get<spirv_cross::SPIRBlock>(blockId);
                 if (!block) continue;
                 for (const auto &instruction : block->ops) {
                     if (!uses_logical_uint(compiler.ir, instruction)) continue;

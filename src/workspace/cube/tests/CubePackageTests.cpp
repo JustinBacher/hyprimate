@@ -166,9 +166,9 @@ namespace {
                 seam_pixels,
                 outliers,
                 reference.size());
-            const bool within_tolerance = mean <= .50 && outliers * 500 <= reference.size() &&
-                                          seam_pixels * 100 <= reference.size();
-            if (alpha_errors == 0 && (exact ? total == 0 : within_tolerance)) return true;
+            const bool withinTolerance = mean <= .50 && outliers * 500 <= reference.size() &&
+                                         seam_pixels * 100 <= reference.size();
+            if (alpha_errors == 0 && (exact ? total == 0 : withinTolerance)) return true;
             std::fprintf(stderr,
                 "Cube image mismatch: mean=%.4f alpha=%zu seam=%zu outliers=%zu/%zu\n",
                 mean,
@@ -244,7 +244,7 @@ namespace {
     bool extended_range(Material &native, const shader::Package &package, bool &executed) {
         constexpr Size size{96, 64};
         constexpr std::array<float, 4> SOURCE{0.20F, 0.35F, 0.50F, 1.0F};
-        constexpr std::array<float, 4> DEST{2.50F, 1.50F, 0.75F, 1.0F};
+        constexpr std::array<float, 4> dest{2.50F, 1.50F, 0.75F, 1.0F};
         std::array<GLuint, 3> textures{};
         glGenTextures(3, textures.data());
         const auto make = [&](GLuint texture, const std::array<float, 4> &color) {
@@ -268,7 +268,7 @@ namespace {
             glBindTexture(GL_TEXTURE_2D, 0);
         };
         make(textures[0], SOURCE);
-        make(textures[1], DEST);
+        make(textures[1], dest);
         glBindTexture(GL_TEXTURE_2D, textures[2]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -417,8 +417,8 @@ namespace {
                 if (progress == 1.0) {
                     for (std::size_t i = 0; i + 3 < reference.size(); i += 4) {
                         for (int c = 0; c < 3; ++c) {
-                            if (std::abs(reference[i + c] - DEST[c]) > 0.01F ||
-                                std::abs(candidate[i + c] - DEST[c]) > 0.01F) {
+                            if (std::abs(reference[i + c] - dest[c]) > 0.01F ||
+                                std::abs(candidate[i + c] - dest[c]) > 0.01F) {
                                 std::fprintf(
                                     stderr, "Cube extended-range endpoint clamped or altered\n");
                                 ok = false;

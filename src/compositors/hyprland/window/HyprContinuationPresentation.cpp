@@ -92,15 +92,15 @@ bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) c
     const bool body = m_output.body_witness();
     const auto under = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::UnderOwner);
     const auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
-    const auto post_wallpaper = std::uint64_t{1}
-                                << static_cast<unsigned>(ContinuationPlacement::PostWallpaper);
+    const auto postWallpaper = std::uint64_t{1}
+                               << static_cast<unsigned>(ContinuationPlacement::PostWallpaper);
     if (d.version != 1 || d.diagnostic_only) return false;
     if (d.wallpaper == ContinuationWallpaper::Original)
         return !body && m_output.stock_profile() &&
                m_output.scoped_observation_capture_exclusion() &&
                d.ingress == PublicationKind::ApprovedPrepaintObservation &&
                d.observation_scope == ContinuationObservationScope::CurrentOutput &&
-               d.limits.placements == post_wallpaper && d.slices.size() == 1 &&
+               d.limits.placements == postWallpaper && d.slices.size() == 1 &&
                d.slices.front().placement == ContinuationPlacement::PostWallpaper;
     if (d.ingress == PublicationKind::ApprovedPrepaintObservation)
         return !body && m_output.scoped_observation_capture_exclusion() &&
@@ -215,14 +215,14 @@ void CHyprContinuationPresentation::on_plan(
     Dispatch dispatch{*this};
     auto *submission = find_submission(w);
     const bool initial = submission && submission->phase == Phase::Acquired;
-    const bool second_stage = submission && submission->phase == Phase::Planned &&
-                              stage == ContinuationPlanStage::PostWindows &&
-                              submission->post_wallpaper_planned &&
-                              !submission->post_windows_planned;
+    const bool secondStage = submission && submission->phase == Phase::Planned &&
+                             stage == ContinuationPlanStage::PostWindows &&
+                             submission->post_wallpaper_planned &&
+                             !submission->post_windows_planned;
     if (m_stopping || !submission ||
         (stage != ContinuationPlanStage::PostWallpaper &&
             stage != ContinuationPlanStage::PostWindows) ||
-        (!initial && !second_stage) ||
+        (!initial && !secondStage) ||
         (stage == ContinuationPlanStage::PostWallpaper ? submission->post_wallpaper_planned
                                                        : submission->post_windows_planned)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -282,9 +282,9 @@ void CHyprContinuationPresentation::on_plan(
         auto &r = ready[i];
         const auto &declarations = r.program->program.package().continuations;
         if (r.scope.key.declaration >= declarations.size()) continue;
-        const bool wallpaper =
+        const bool wallpaperValue =
             declarations[r.scope.key.declaration].wallpaper == ContinuationWallpaper::Original;
-        if (wallpaper != (stage == ContinuationPlanStage::PostWallpaper)) continue;
+        if (wallpaperValue != (stage == ContinuationPlanStage::PostWallpaper)) continue;
         Scope *scope = nullptr;
         for (auto &s : m_scopes)
             if (s && !s->drop && s->id == r.scope) {
@@ -549,9 +549,9 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
 #endif
             continue;
         }
-        const auto revision = m_output.committed_revision(s->id, receipt);
-        const gl::ScopedCompositorContext context{*s->program->owner};
-        const bool promoted = context && s->consumer.result(receipt, revision);
+        const auto revisionValue = m_output.committed_revision(s->id, receipt);
+        const gl::ScopedCompositorContext contextValue{*s->program->owner};
+        const bool promotedValue = contextValue && s->consumer.result(receipt, revisionValue);
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (m_output.stock_profile() && !promoted)
             std::fprintf(stderr,
@@ -560,7 +560,7 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
                 int(bool(context)),
                 int(revision.has_value()));
 #endif
-        if (!promoted || s->drop) {
+        if (!promotedValue || s->drop) {
             retire(*s);
             failed = true;
             continue;

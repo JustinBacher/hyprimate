@@ -31,14 +31,14 @@ namespace hyprimate::hyprland {
         // Consume the receipt before invoking either callback so a
         // re-entrant cancellation, or an admission reusing this slot,
         // can never consume it twice.
-        const auto token = sample.token;
-        const auto producer = sample.reservation.producer;
-        const auto window = sample.window;
-        const auto model_frame = sample.sample.model_frame;
-        const auto revision = sample.reservation.revision.value;
+        const auto tokenValue = sample.token;
+        const auto producerValue = sample.reservation.producer;
+        const auto windowValue = sample.window;
+        const auto modelFrame = sample.sample.model_frame;
+        const auto revisionValue = sample.reservation.revision.value;
         sample = {};
-        continuation_witness.worker_cancel(token, window, model_frame, revision);
-        broker.cancel_sample(producer, token);
+        continuation_witness.worker_cancel(tokenValue, windowValue, modelFrame, revisionValue);
+        broker.cancel_sample(producerValue, tokenValue);
     }
 
     [[nodiscard]] bool ContinuationObservationRegistry::retained_handle_active(
@@ -81,20 +81,20 @@ namespace hyprimate::hyprland {
             // outlive the broker's staged-publication lifetime indefinitely.
             if (entry.used && entry.sample.first_close_fadeout && !entry.approved &&
                 stamp.now >= entry.expires) {
-                const auto staged = entry.staged;
+                const auto STAGED = entry.staged;
                 entry = {};
-                broker.revoke_staged(staged);
+                broker.revoke_staged(STAGED);
                 continue;
             }
             if (entry.used && !entry.sample.first_close_fadeout &&
                 ((entry.owner_proven && stamp.now >= entry.expires) ||
                     (!entry.owner_proven && entry.sample.model_frame < stamp.frame &&
                         entry.stamp.monitor == stamp.monitor))) {
-                const auto staged = entry.staged;
-                const bool completed = entry.geometry.completed;
+                const auto STAGED = entry.staged;
+                const bool completedValue = entry.geometry.completed;
                 entry = {};
-                broker.discard_staged(staged);
-                if (completed) broker.revoke_producer(staged.producer);
+                broker.discard_staged(STAGED);
+                if (completedValue) broker.revoke_producer(STAGED.producer);
             }
         }
     }
@@ -190,11 +190,11 @@ namespace hyprimate::hyprland {
                 slot->witness.scale != w.scale || slot->witness.transform != w.transform)
                 return false;
             const auto &old = slot->footprint;
-            const auto x = std::min(old.x, footprint.x), y = std::min(old.y, footprint.y);
-            footprint = {x,
-                y,
-                std::max(old.x + old.w, footprint.x + footprint.w) - x,
-                std::max(old.y + old.h, footprint.y + footprint.h) - y};
+            const auto xValue = std::min(old.x, footprint.x), yValue = std::min(old.y, footprint.y);
+            footprint = {xValue,
+                yValue,
+                std::max(old.x + old.w, footprint.x + footprint.w) - xValue,
+                std::max(old.y + old.h, footprint.y + footprint.h) - yValue};
         }
         *slot = {true, scope, item, w, footprint, false, w.model_frame, {}};
         return true;
@@ -207,9 +207,9 @@ namespace hyprimate::hyprland {
             "[hyprimate] sealed observation refused owner=%llu\n",
             static_cast<unsigned long long>(item.window));
 #endif
-        const auto staged = item.staged;
+        const auto stagedValue = item.staged;
         item = {};
-        broker.revoke_staged(staged);
+        broker.revoke_staged(stagedValue);
         return true;
     }
 

@@ -42,12 +42,12 @@ bool SNativeSwarmModule::open(
     if (!resources.last || resources.prepared.open_duration_ms == 0.0) {
         return false;
     }
-    const EdgeSet SIDES =
+    const EdgeSet sides =
         place.near.alone
             ? resources.prepared.open_sides
             : resolve_edge_sides(place.goal_body, place.screen, place.near.tiled_goals);
     const auto &creature = resources.last.value().open.sprite;
-    if (SIDES.empty() || !is_usable(place.rest_capture) || !is_usable(place.screen) ||
+    if (sides.empty() || !is_usable(place.rest_capture) || !is_usable(place.screen) ||
         resources.sprites->sheet(creature) == nullptr) {
         return false;
     }
@@ -57,7 +57,7 @@ bool SNativeSwarmModule::open(
         resources.prepared.open,
         place.seed,
         {.capture = place.rest_capture, .body = place.goal_body, .screen = place.screen},
-        SIDES,
+        sides,
         resources.prepared.open_duration_ms);
     if (!state.swarm.active()) {
         return false;
@@ -107,10 +107,10 @@ CloseStart SNativeSwarmModule::close(State &state, const Place &place, Resources
     if (resources.prepared.close_duration_ms == 0.0) {
         return CloseStart::Declined;
     }
-    const EdgeSet SIDES =
+    const EdgeSet sides =
         place.near.alone ? resources.prepared.close_sides
                          : resolve_edge_sides(place.body, place.screen, place.near.tiled_goals);
-    if (SIDES.empty() || !is_usable(place.capture) || !is_usable(place.screen) ||
+    if (sides.empty() || !is_usable(place.capture) || !is_usable(place.screen) ||
         (!state.swarm.active() && !resources.last)) {
         return CloseStart::Declined;
     }
@@ -126,7 +126,7 @@ CloseStart SNativeSwarmModule::close(State &state, const Place &place, Resources
         resources.prepared.close,
         place.seed,
         {.capture = place.capture, .body = place.body, .screen = place.screen},
-        SIDES,
+        sides,
         resources.prepared.close_duration_ms);
     return state.swarm.active() ? CloseStart::Owned : CloseStart::Declined;
 }
@@ -146,36 +146,37 @@ bool SNativeSwarmModule::draw_canvas(State &state,
     Vec2 image_size,
     Resources &resources) {
     const auto *sheet = resources.sprites->sheet(state.creature);
-    const auto ATLAS =
+    const auto atlas =
         sheet != nullptr ? resources.sprites->texture(state.creature) : SP<Render::ITexture>{};
-    if (sheet == nullptr || !ATLAS || !image || !image->getTexture()) {
+    if (sheet == nullptr || !atlas || !image || !image->getTexture()) {
         return false;
     }
-    const CBox SOURCE{source.x, source.y, source.w, source.h};
-    const CBox OUTPUT{output.x, output.y, output.w, output.h};
-    const CBox CANVAS{canvas_box.x, canvas_box.y, canvas_box.w, canvas_box.h};
+    const CBox sourceValue{source.x, source.y, source.w, source.h};
+    const CBox outputValue{output.x, output.y, output.w, output.h};
+    const CBox canvasValue{canvas_box.x, canvas_box.y, canvas_box.w, canvas_box.h};
     auto &meshes = canvas.pass() == PassKind::Live ? state.meshes : state.scratch_meshes;
-    fill_swarm_meshes(state.swarm, *sheet, SOURCE, OUTPUT, image_origin, image_size, meshes);
+    fill_swarm_meshes(
+        state.swarm, *sheet, sourceValue, outputValue, image_origin, image_size, meshes);
     auto &ctx = canvas.context();
-    const auto LAYER = render_swarm_layer(ctx,
+    const auto layerValue = render_swarm_layer(ctx,
         image->getTexture(),
-        ATLAS,
-        swarm_layer_size(SOURCE),
+        atlas,
+        swarm_layer_size(sourceValue),
         meshes,
         resources.sprites->surface());
-    if (!LAYER) {
+    if (!layerValue) {
         return false;
     }
-    const auto OUT = hyprimate::gl::get_work_buffer(ctx, CANVAS.size());
-    if (!OUT) {
+    const auto out = hyprimate::gl::get_work_buffer(ctx, canvasValue.size());
+    if (!out) {
         return false;
     }
-    const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-    const auto DRAW_STATE = ctx.saveDrawState();
+    const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+    const auto drawState = ctx.saveDrawState();
     auto &render_data = ctx.m_data;
-    g_pHyprRenderer->bindFB(ctx, OUT);
-    render_data.damage = CRegion{0.0, 0.0, CANVAS.w, CANVAS.h};
-    render_data.fbSize = CANVAS.size();
+    g_pHyprRenderer->bindFB(ctx, out);
+    render_data.damage = CRegion{0.0, 0.0, canvasValue.w, canvasValue.h};
+    render_data.fbSize = canvasValue.size();
     g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
     g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
     if (!meshes.pieces.empty()) {
@@ -183,11 +184,11 @@ bool SNativeSwarmModule::draw_canvas(State &state,
         texture_data.damage = &render_data.damage;
         texture_data.allowCustomUV = true;
         texture_data.allowDim = false;
-        const CBox LOCAL{output.x - canvas_box.x, output.y - canvas_box.y, output.w, output.h};
-        const hyprimate::gl::NativeMeshSamplers SAMPLERS;
+        const CBox local{output.x - canvas_box.x, output.y - canvas_box.y, output.w, output.h};
+        const hyprimate::gl::NativeMeshSamplers samplers;
         Render::GL::g_pHyprOpenGL->renderTextureMesh(
-            ctx, LAYER->getTexture(), LOCAL, meshes.pieces, texture_data);
+            ctx, layerValue->getTexture(), local, meshes.pieces, texture_data);
     }
-    canvas.layer() = OUT;
+    canvas.layer() = out;
     return true;
 }

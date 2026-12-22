@@ -69,18 +69,18 @@ SP<Render::ITexture> CSwarmSprites::texture(const std::string &creature) {
     if (sprite_entry.texture)
         return sprite_entry.owner.ensure_current() ? sprite_entry.texture : nullptr;
     if (sprite_entry.pixels.empty() || !g_pHyprRenderer) return nullptr;
-    const int WIDTH = (static_cast<int>(sprite_entry.sheet.frames.size()) + SHAPE_CELLS) * CELL_PX;
-    const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-    if (!CONTEXT || !sprite_entry.owner.ensure_current()) {
+    const int width = (static_cast<int>(sprite_entry.sheet.frames.size()) + SHAPE_CELLS) * CELL_PX;
+    const hyprimate::gl::ScopedCompositorContext context{};
+    if (!context || !sprite_entry.owner.ensure_current()) {
         return nullptr;
     }
-    const hyprimate::gl::TextureUploadBinding BINDING;
-    const hyprimate::gl::ClientPixelUnpack UNPACK;
+    const hyprimate::gl::TextureUploadBinding binding;
+    const hyprimate::gl::ClientPixelUnpack unpack;
     // DRM ABGR8888 stores the atlas bytes in RGBA order.
     auto candidate = g_pHyprRenderer->createTexture(DRM_FORMAT_ABGR8888,
         sprite_entry.pixels.data(),
-        WIDTH * 4,
-        Vector2D{static_cast<double>(WIDTH), static_cast<double>(CELL_PX)},
+        width * 4,
+        Vector2D{static_cast<double>(width), static_cast<double>(CELL_PX)},
         false,
         false);
     if (!candidate || !hyprimate::gl::has_color_storage(candidate->m_texID)) {
@@ -94,15 +94,15 @@ SP<Render::ITexture> CSwarmSprites::texture(const std::string &creature) {
 }
 
 CBox swarm_layer_box(const CBox &source) {
-    const auto BOX = hyprimate::swarm_geometry::layer_box(
+    const auto box = hyprimate::swarm_geometry::layer_box(
         hyprimate::Box{source.x, source.y, source.w, source.h});
-    return CBox{BOX.x, BOX.y, BOX.w, BOX.h};
+    return CBox{box.x, box.y, box.w, box.h};
 }
 
 Vector2D swarm_layer_size(const CBox &source) {
-    const auto SIZE = hyprimate::swarm_geometry::layer_size(
+    const auto size = hyprimate::swarm_geometry::layer_size(
         hyprimate::Box{source.x, source.y, source.w, source.h});
-    return Vector2D{SIZE.x, SIZE.y};
+    return Vector2D{size.x, size.y};
 }
 
 void fill_swarm_meshes(const hyprimate::Swarm &swarm,
@@ -138,7 +138,7 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
 
     // Entry blend state, restored on exit; the wrapper does not expose the blend function, so GL is
     // queried for it.
-    const bool ENTRY_BLEND = Render::GL::g_pHyprOpenGL->blendEnabled();
+    const bool entryBlend = Render::GL::g_pHyprOpenGL->blendEnabled();
     GLint entry_src = 0;
     GLint entry_dst = 0;
     GLint entry_src_alpha = 0;
@@ -147,8 +147,8 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
     glGetIntegerv(GL_BLEND_DST_RGB, &entry_dst);
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &entry_src_alpha);
     glGetIntegerv(GL_BLEND_DST_ALPHA, &entry_dst_alpha);
-    const auto RESTORE_BLEND = [&] {
-        Render::GL::g_pHyprOpenGL->blend(ENTRY_BLEND);
+    const auto restoreBlend = [&] {
+        Render::GL::g_pHyprOpenGL->blend(entryBlend);
         Render::GL::g_pHyprOpenGL->blendFunc(
             static_cast<GLenum>(entry_src), static_cast<GLenum>(entry_dst));
         glBlendFuncSeparate(static_cast<GLenum>(entry_src),
@@ -156,18 +156,18 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
             static_cast<GLenum>(entry_src_alpha),
             static_cast<GLenum>(entry_dst_alpha));
     };
-    const hyprimate::ScopeExit blend_restore{RESTORE_BLEND};
+    const hyprimate::ScopeExit blendRestore{restoreBlend};
 
-    const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-    const auto STATE = ctx.saveDrawState();
+    const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+    const auto state = ctx.saveDrawState();
     auto &data = ctx.m_data;
 
-    const auto LAYER = hyprimate::gl::get_work_buffer(ctx, size);
-    if (!LAYER) {
+    const auto layer = hyprimate::gl::get_work_buffer(ctx, size);
+    if (!layer) {
         return nullptr;
     }
 
-    g_pHyprRenderer->bindFB(ctx, LAYER);
+    g_pHyprRenderer->bindFB(ctx, layer);
     data.damage = CRegion{0.0, 0.0, size.x, size.y};
     data.fbSize = size;
     g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
@@ -176,26 +176,26 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
     Render::GL::CHyprOpenGLImpl::STextureRenderData texture_data{};
     texture_data.damage = &data.damage;
     texture_data.allowCustomUV = true;
-    const CBox BOX{0.0, 0.0, size.x, size.y};
-    const hyprimate::gl::NativeMeshSamplers SAMPLERS;
+    const CBox box{0.0, 0.0, size.x, size.y};
+    const hyprimate::gl::NativeMeshSamplers samplers;
 
     // Silhouettes, unblended: tiles never overlap in the layer, and only the alpha they leave is
     // used.
     texture_data.allowDim = false;
     Render::GL::g_pHyprOpenGL->blend(false);
     if (!meshes.mask.empty()) {
-        Render::GL::g_pHyprOpenGL->renderTextureMesh(ctx, atlas, BOX, meshes.mask, texture_data);
+        Render::GL::g_pHyprOpenGL->renderTextureMesh(ctx, atlas, box, meshes.mask, texture_data);
     }
     if (!meshes.walking_cut.empty()) {
         Render::GL::g_pHyprOpenGL->blend(true);
         Render::GL::g_pHyprOpenGL->blendFunc(GL_ZERO, GL_SRC_ALPHA);
         glBlendFunc(GL_ZERO, GL_SRC_ALPHA);
         Render::GL::g_pHyprOpenGL->renderTextureMesh(
-            ctx, atlas, BOX, meshes.walking_cut, texture_data);
+            ctx, atlas, box, meshes.walking_cut, texture_data);
     }
 
     auto smooth = surface.filter(ctx,
-        LAYER,
+        layer,
         size,
         meshes.standing_at,
         meshes.smoothing_radius,
@@ -210,7 +210,7 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     if (!meshes.creatures.empty()) {
         Render::GL::g_pHyprOpenGL->renderTextureMesh(
-            ctx, atlas, BOX, meshes.creatures, texture_data);
+            ctx, atlas, box, meshes.creatures, texture_data);
     }
 
     // The window, weighted by that alpha: pixels outside every silhouette stay transparent.
@@ -218,7 +218,7 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
     Render::GL::g_pHyprOpenGL->blend(true);
     Render::GL::g_pHyprOpenGL->blendFunc(GL_DST_ALPHA, GL_ZERO);
     glBlendFunc(GL_DST_ALPHA, GL_ZERO);
-    Render::GL::g_pHyprOpenGL->renderTextureMesh(ctx, window, BOX, meshes.content, texture_data);
+    Render::GL::g_pHyprOpenGL->renderTextureMesh(ctx, window, box, meshes.content, texture_data);
 
     return std::exchange(smooth, SP<Render::IFramebuffer>{});
 } catch (const std::bad_alloc &) {

@@ -52,10 +52,10 @@ namespace hyprimate::animation {
         static_assert((WindowStyle<Styles, typename Port::Canvas> && ...));
         static_assert(
             [] {
-                constexpr std::array<config::Style, sizeof...(Styles)> KINDS{Styles::KIND...};
-                for (std::size_t left = 0; left < KINDS.size(); ++left) {
-                    for (std::size_t right = left + 1; right < KINDS.size(); ++right) {
-                        if (KINDS[left] == KINDS[right]) return false;
+                constexpr std::array<config::Style, sizeof...(Styles)> kinds{Styles::KIND...};
+                for (std::size_t left = 0; left < kinds.size(); ++left) {
+                    for (std::size_t right = left + 1; right < kinds.size(); ++right) {
+                        if (kinds[left] == kinds[right]) return false;
                     }
                 }
                 return true;
@@ -73,7 +73,7 @@ namespace hyprimate::animation {
 
         template <class Style>
         void update_settings(const Style::Settings &settings) {
-            const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Setup};
+            const perf::CpuScope profile{profile_key(Style::KIND), perf::Phase::Setup};
             Storage::template backend<Style>().update_settings(settings);
         }
 

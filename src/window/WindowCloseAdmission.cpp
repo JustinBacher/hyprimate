@@ -92,7 +92,7 @@ namespace hyprimate::animation {
         if (facts.handle) {
             auto *entry = core.mapped_record(*facts.handle);
             if (!entry) return result;
-            const bool blank_candidate =
+            const bool blankCandidate =
                 entry->mapped().open_presentation ==
                     WindowAnimationCore::OpenPresentation::Pending &&
                 !entry->mapped().mapped_failed && observation && observation->mapped &&
@@ -100,7 +100,7 @@ namespace hyprimate::animation {
                 is_usable(observation->body) && std::isfinite(observation->scale) &&
                 observation->scale > 0 && facts.policy.enabled && !facts.policy.inert &&
                 !observation->no_screen_share;
-            if (blank_candidate) {
+            if (blankCandidate) {
                 if (!hooks.session_unlocked() || !owns(core, ticket, facts, hooks)) return result;
                 if (!hooks.identity_matches() || !owns(core, ticket, facts, hooks)) return result;
                 const auto handle = *facts.handle;

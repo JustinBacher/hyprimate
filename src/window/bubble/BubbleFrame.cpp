@@ -38,23 +38,23 @@ namespace hyprimate {
             return;
         }
         auto &window = frame.window;
-        const auto MOVING = m_motion.deformation();
+        const auto moving = m_motion.deformation();
         auto &shape = window.motion;
-        shape.drag = MOVING.drag;
-        shape.sheen = std::max(shape.sheen, MOVING.sheen);
-        shape.round = MOVING.round;
-        shape.extent = MOVING.extent;
-        shape.carry.x += MOVING.carry.x;
-        shape.carry.y += MOVING.carry.y;
+        shape.drag = moving.drag;
+        shape.sheen = std::max(shape.sheen, moving.sheen);
+        shape.round = moving.round;
+        shape.extent = moving.extent;
+        shape.carry.x += moving.carry.x;
+        shape.carry.y += moving.carry.y;
         for (std::size_t index = 0; index < shape.wave_cos.size(); ++index) {
-            shape.wave_cos[index] += MOVING.wave_cos[index];
-            shape.wave_sin[index] += MOVING.wave_sin[index];
+            shape.wave_cos[index] += moving.wave_cos[index];
+            shape.wave_sin[index] += moving.wave_sin[index];
         }
-        shape.buds = MOVING.buds;
-        apply_motion_to_formation(frame, window.half_size, MOVING);
+        shape.buds = moving.buds;
+        apply_motion_to_formation(frame, window.half_size, moving);
         window.transparency = m_transparency;
-        const Vec2 CORE = m_motion.core();
-        window.core = {.x = window.core.x + CORE.x, .y = window.core.y + CORE.y};
+        const Vec2 coreValue = m_motion.core();
+        window.core = {.x = window.core.x + coreValue.x, .y = window.core.y + coreValue.y};
         if (window.thickness <= 0) {
             window.thickness = 450;
         }
@@ -94,7 +94,7 @@ namespace hyprimate {
             }
             return;
         }
-        const double PROGRESS = std::clamp(m_elapsed / m_duration, 0.0, 1.0);
+        const double progress = std::clamp(m_elapsed / m_duration, 0.0, 1.0);
         if (m_close_from_opening) {
             frame.size = m_size;
             m_formation.writeFrame(frame);
@@ -116,36 +116,36 @@ namespace hyprimate {
         }
         frame.size = size;
         frame.window = m_close_window;
-        const double SCALE_X = size.x / m_size.x;
-        const double SCALE_Y = size.y / m_size.y;
-        const double SCALE = std::min(SCALE_X, SCALE_Y);
-        const auto CLOSE = [&](BubbleSurface &surface, bool spherical) {
-            const double X_SCALE = spherical ? SCALE : SCALE_X;
-            const double Y_SCALE = spherical ? SCALE : SCALE_Y;
+        const double scaleX = size.x / m_size.x;
+        const double scaleY = size.y / m_size.y;
+        const double scale = std::min(scaleX, scaleY);
+        const auto close = [&](BubbleSurface &surface, bool spherical) {
+            const double xScale = spherical ? scale : scaleX;
+            const double yScale = spherical ? scale : scaleY;
             surface.half_size = {
-                .x = surface.half_size.x * X_SCALE,
-                .y = surface.half_size.y * Y_SCALE,
+                .x = surface.half_size.x * xScale,
+                .y = surface.half_size.y * yScale,
             };
-            surface.corner *= SCALE;
-            surface.depth *= SCALE;
-            const double DAMPING = SCALE * (1 - smoothstep(0, .5, PROGRESS));
-            surface.core = {.x = surface.core.x * DAMPING, .y = surface.core.y * DAMPING};
-            surface.ripple *= SCALE * (1 - smoothstep(0, .35, PROGRESS));
+            surface.corner *= scale;
+            surface.depth *= scale;
+            const double damping = scale * (1 - smoothstep(0, .5, progress));
+            surface.core = {.x = surface.core.x * damping, .y = surface.core.y * damping};
+            surface.ripple *= scale * (1 - smoothstep(0, .35, progress));
             // The film relaxes from the movement's deformation as it starts to tear.
             auto &motion = surface.motion;
-            motion.drag = {.x = motion.drag.x * DAMPING, .y = motion.drag.y * DAMPING};
-            std::get<0>(motion.wave_cos) *= DAMPING;
-            std::get<0>(motion.wave_sin) *= DAMPING;
-            std::get<1>(motion.wave_cos) *= DAMPING;
-            std::get<1>(motion.wave_sin) *= DAMPING;
-            std::get<2>(motion.wave_cos) *= DAMPING;
-            std::get<2>(motion.wave_sin) *= DAMPING;
-            std::get<3>(motion.wave_cos) *= DAMPING;
-            std::get<3>(motion.wave_sin) *= DAMPING;
-            motion.sheen *= 1 - smoothstep(0, .5, PROGRESS);
+            motion.drag = {.x = motion.drag.x * damping, .y = motion.drag.y * damping};
+            std::get<0>(motion.wave_cos) *= damping;
+            std::get<0>(motion.wave_sin) *= damping;
+            std::get<1>(motion.wave_cos) *= damping;
+            std::get<1>(motion.wave_sin) *= damping;
+            std::get<2>(motion.wave_cos) *= damping;
+            std::get<2>(motion.wave_sin) *= damping;
+            std::get<3>(motion.wave_cos) *= damping;
+            std::get<3>(motion.wave_sin) *= damping;
+            motion.sheen *= 1 - smoothstep(0, .5, progress);
             // A bubble that closes while contracted bursts that way: its shape is the film being
             // torn.
-            motion.extent = {.x = motion.extent.x * X_SCALE, .y = motion.extent.y * Y_SCALE};
+            motion.extent = {.x = motion.extent.x * xScale, .y = motion.extent.y * yScale};
             if (!surface.closing) {
                 if (surface.visibility <= 0) {
                     return;
@@ -158,49 +158,47 @@ namespace hyprimate {
             } else {
                 for (auto &hole : std::span(surface.holes).first(surface.hole_count)) {
                     if (!spherical) {
-                        hole.centre.x *= X_SCALE;
-                        hole.centre.y *= Y_SCALE;
+                        hole.centre.x *= xScale;
+                        hole.centre.y *= yScale;
                     }
                 }
                 // Flat radii use the larger scale to preserve coverage after an anisotropic resize.
                 if (!spherical) {
-                    surface.speed *= std::max(SCALE_X, SCALE_Y);
+                    surface.speed *= std::max(scaleX, scaleY);
                 }
             }
             surface.clock += m_elapsed * surface.rate;
             surface.flow += m_elapsed;
             bubble_frame_detail::update_rupture(surface);
         };
-        CLOSE(frame.window, false);
-        CLOSE(frame.shell, true);
+        close(frame.window, false);
+        close(frame.shell, true);
         for (auto &satellite : std::span(frame.formation).first(frame.formation_count)) {
-            satellite.centre = {
-                .x = satellite.centre.x * SCALE_X, .y = satellite.centre.y * SCALE_Y};
-            satellite.anchor = {
-                .x = satellite.anchor.x * SCALE_X, .y = satellite.anchor.y * SCALE_Y};
-            satellite.radius *= SCALE;
+            satellite.centre = {.x = satellite.centre.x * scaleX, .y = satellite.centre.y * scaleY};
+            satellite.anchor = {.x = satellite.anchor.x * scaleX, .y = satellite.anchor.y * scaleY};
+            satellite.radius *= scale;
             // A close cancels the air supply: companions rupture without depositing screen debris.
-            satellite.collapse = std::max(satellite.collapse, smoothstep(0, .25, PROGRESS));
-            satellite.visibility *= 1 - smoothstep(.15, .30, PROGRESS);
+            satellite.collapse = std::max(satellite.collapse, smoothstep(0, .25, progress));
+            satellite.visibility *= 1 - smoothstep(.15, .30, progress);
         }
         // Microbubbles on the window's film burst with it.
         for (auto &microbubble : std::span(frame.micro).first(frame.micro_count)) {
             microbubble.centre = {
-                .x = microbubble.centre.x * SCALE_X,
-                .y = microbubble.centre.y * SCALE_Y,
+                .x = microbubble.centre.x * scaleX,
+                .y = microbubble.centre.y * scaleY,
             };
             microbubble.anchor = {
-                .x = microbubble.anchor.x * SCALE_X,
-                .y = microbubble.anchor.y * SCALE_Y,
+                .x = microbubble.anchor.x * scaleX,
+                .y = microbubble.anchor.y * scaleY,
             };
-            microbubble.collapse = std::max(microbubble.collapse, smoothstep(0, .25, PROGRESS));
+            microbubble.collapse = std::max(microbubble.collapse, smoothstep(0, .25, progress));
         }
     }
 
     Box bubble_frame_detail::bubble_frame_bounds(const BubbleFrame &FRAME) {
         const Vec2 size = FRAME.size;
         // Each membrane's box around where it is drawn; a carried film is offset from the window.
-        const auto EXTENT = [](const BubbleSurface &surface) {
+        const auto extent = [](const BubbleSurface &surface) {
             double reach = std::hypot(surface.motion.drag.x, surface.motion.drag.y);
             reach += std::hypot(
                 std::get<0>(surface.motion.wave_cos), std::get<0>(surface.motion.wave_sin));
@@ -217,49 +215,49 @@ namespace hyprimate {
             reach += swell;
             // A contracted membrane may reach past its rectangle where its shape bulges; one
             // overshooting back swells slightly past it everywhere.
-            const Vec2 ROUND = bubble_round_half(surface.half_size, surface.motion);
+            const Vec2 roundValue = bubble_round_half(surface.half_size, surface.motion);
             reach += std::max(0.0, -surface.motion.round) *
                      std::max(surface.half_size.x, surface.half_size.y);
-            const Vec2 BASE{
-                .x = std::max(surface.half_size.x, ROUND.x),
-                .y = std::max(surface.half_size.y, ROUND.y),
+            const Vec2 base{
+                .x = std::max(surface.half_size.x, roundValue.x),
+                .y = std::max(surface.half_size.y, roundValue.y),
             };
-            const double MARGIN = 8 + std::abs(surface.ripple) + reach +
-                                  (surface.closing ? 1.2 * std::min(BASE.x, BASE.y) : 0);
-            const Vec2 HALF{.x = BASE.x + MARGIN, .y = BASE.y + MARGIN};
-            const Vec2 CARRY = surface.motion.carry;
+            const double margin = 8 + std::abs(surface.ripple) + reach +
+                                  (surface.closing ? 1.2 * std::min(base.x, base.y) : 0);
+            const Vec2 half{.x = base.x + margin, .y = base.y + margin};
+            const Vec2 carryValue = surface.motion.carry;
             return std::array<double, 4>{
-                CARRY.x - HALF.x,
-                CARRY.y - HALF.y,
-                CARRY.x + HALF.x,
-                CARRY.y + HALF.y,
+                carryValue.x - half.x,
+                carryValue.y - half.y,
+                carryValue.x + half.x,
+                carryValue.y + half.y,
             };
         };
-        auto box = EXTENT(FRAME.window);
-        const auto SHELL = EXTENT(FRAME.shell);
-        std::get<0>(box) = std::min(std::get<0>(box), std::get<0>(SHELL));
-        std::get<2>(box) = std::max(std::get<2>(box), std::get<2>(SHELL));
-        std::get<1>(box) = std::min(std::get<1>(box), std::get<1>(SHELL));
-        std::get<3>(box) = std::max(std::get<3>(box), std::get<3>(SHELL));
-        const auto SMALL = [&](const BubbleMicro &microbubble) {
+        auto box = extent(FRAME.window);
+        const auto shellValue = extent(FRAME.shell);
+        std::get<0>(box) = std::min(std::get<0>(box), std::get<0>(shellValue));
+        std::get<2>(box) = std::max(std::get<2>(box), std::get<2>(shellValue));
+        std::get<1>(box) = std::min(std::get<1>(box), std::get<1>(shellValue));
+        std::get<3>(box) = std::max(std::get<3>(box), std::get<3>(shellValue));
+        const auto small = [&](const BubbleMicro &microbubble) {
             if (microbubble.visibility <= 0) {
                 return;
             }
-            const double RADIUS = (microbubble.radius * (1.4 + std::abs(microbubble.squash.x) +
-                                                            std::abs(microbubble.squash.y))) +
-                                  3;
+            const double radiusValue = (microbubble.radius * (1.4 + std::abs(microbubble.squash.x) +
+                                                                 std::abs(microbubble.squash.y))) +
+                                       3;
             box = {
-                std::min(std::get<0>(box), microbubble.centre.x - RADIUS),
-                std::min(std::get<1>(box), microbubble.centre.y - RADIUS),
-                std::max(std::get<2>(box), microbubble.centre.x + RADIUS),
-                std::max(std::get<3>(box), microbubble.centre.y + RADIUS),
+                std::min(std::get<0>(box), microbubble.centre.x - radiusValue),
+                std::min(std::get<1>(box), microbubble.centre.y - radiusValue),
+                std::max(std::get<2>(box), microbubble.centre.x + radiusValue),
+                std::max(std::get<3>(box), microbubble.centre.y + radiusValue),
             };
         };
         for (const auto &satellite : std::span(FRAME.formation).first(FRAME.formation_count)) {
-            SMALL(satellite);
+            small(satellite);
         }
         for (const auto &microbubble : std::span(FRAME.micro).first(FRAME.micro_count)) {
-            SMALL(microbubble);
+            small(microbubble);
         }
         return {
             .x = (size.x * .5) + std::get<0>(box),

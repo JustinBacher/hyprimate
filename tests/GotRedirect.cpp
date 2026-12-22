@@ -252,17 +252,17 @@ namespace hyprimate::gl {
             m_hook = hook;
             m_protection = prot;
         }
-        const bool protected_again = mprotect(page, length, prot) == 0;
+        const bool protectedAgain = mprotect(page, length, prot) == 0;
         if (!patched) {
             if (m_hold) {
                 dlclose(m_hold);
                 m_hold = nullptr;
             }
-            error = protected_again ? "relocation is unresolved or owned by another patcher"
-                                    : "cannot restore relocation page protection";
+            error = protectedAgain ? "relocation is unresolved or owned by another patcher"
+                                   : "cannot restore relocation page protection";
             return false;
         }
-        if (!protected_again) {
+        if (!protectedAgain) {
             error = "cannot restore relocation page protection";
             reset();
             return false;

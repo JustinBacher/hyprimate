@@ -113,9 +113,9 @@ namespace workspace_animation_detail {
         if (manager != nullptr && manager->m_capture_activity.active_entry() &&
             manager->m_capture_activity.entry()->wallpaper_captured && source &&
             source->m_size == manager->m_capture_activity.entry()->source->m_size) {
-            const auto BACKDROP = manager->m_capture_activity.entry()->opaque_backdrop;
+            const auto backdrop = manager->m_capture_activity.entry()->opaque_backdrop;
             if (!copy_capture(source,
-                    BACKDROP,
+                    backdrop,
                     Coverage::OpaqueTarget,
                     false,
                     std::nullopt,
@@ -123,11 +123,11 @@ namespace workspace_animation_detail {
                 manager->m_capture_activity.fail_active(true);
                 return nullptr;
             }
-            const auto RESULT = function(renderer, ctx, BACKDROP, strength, damage, context);
-            if (!RESULT) {
+            const auto result = function(renderer, ctx, backdrop, strength, damage, context);
+            if (!result) {
                 manager->m_capture_activity.fail_active();
             }
-            return RESULT;
+            return result;
         }
         return function(renderer, ctx, source, strength, damage, context);
     }
@@ -142,10 +142,10 @@ namespace workspace_animation_detail {
         bool workspace_scene) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        const auto ORIGINAL = manager != nullptr ? manager->m_hook_bridge.original<LayerFn>(
-                                                       WorkspaceHookBridge::Hook::Layer)
-                                                 : nullptr;
-        if (ORIGINAL == nullptr) {
+        const auto originalValue = manager != nullptr ? manager->m_hook_bridge.original<LayerFn>(
+                                                            WorkspaceHookBridge::Hook::Layer)
+                                                      : nullptr;
+        if (originalValue == nullptr) {
             return;
         }
         // Capture only the world. Native layer drawing bakes blur RGB into the
@@ -158,7 +158,7 @@ namespace workspace_animation_detail {
             return;
         }
         // Copy ABI owners: optimized native callers may lend their argument slots.
-        ORIGINAL(renderer, ctx, layer, monitor, now, popups, lockscreen, workspace_scene);
+        originalValue(renderer, ctx, layer, monitor, now, popups, lockscreen, workspace_scene);
     }
 
     void hook_change(Monitor::CMonitor *self,
@@ -174,28 +174,28 @@ namespace workspace_animation_detail {
         if (function == nullptr) {
             return;
         }
-        const auto MONITOR = self->m_self.lock();
-        const auto PREVIOUS = workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL
+        const auto monitor = self->m_self.lock();
+        const auto previous = workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL
                                   ? workspace->m_monitor.lock()
                                   : PHLMONITOR{};
-        const bool SPECIAL_TARGET =
+        const bool specialTarget =
             workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            (!manager->burn_window_planes_allowed(MONITOR, SPECIAL_TARGET) ||
-                (PREVIOUS && !manager->burn_window_planes_allowed(PREVIOUS, SPECIAL_TARGET)))) {
-            if (SPECIAL_TARGET || manager->special_workspace_in_native_scene()) {
+            (!manager->burn_window_planes_allowed(monitor, specialTarget) ||
+                (previous && !manager->burn_window_planes_allowed(previous, specialTarget)))) {
+            if (specialTarget || manager->special_workspace_in_native_scene()) {
                 manager->decline_all_burn_transitions();
             } else {
-                manager->decline_burn_transition({MONITOR, PREVIOUS});
+                manager->decline_burn_transition({monitor, previous});
             }
             function(self, workspace, internal, no_mouse_move, no_focus);
             return;
         }
         if (manager != nullptr && workspace) {
-            const auto &NORMAL = SPECIAL_TARGET ? self->m_activeWorkspace : workspace;
-            const auto &SPECIAL = SPECIAL_TARGET ? workspace : self->m_activeSpecialWorkspace;
-            if (!manager->transition_destination_allowed(MONITOR, NORMAL, SPECIAL)) {
-                manager->cancel_transition(MONITOR);
+            const auto &NORMAL = specialTarget ? self->m_activeWorkspace : workspace;
+            const auto &SPECIAL = specialTarget ? workspace : self->m_activeSpecialWorkspace;
+            if (!manager->transition_destination_allowed(monitor, NORMAL, SPECIAL)) {
+                manager->cancel_transition(monitor);
                 function(self, workspace, internal, no_mouse_move, no_focus);
                 return;
             }
@@ -205,7 +205,7 @@ namespace workspace_animation_detail {
             function(self, workspace, internal, no_mouse_move, no_focus);
             return;
         }
-        manager->mutate({MONITOR, PREVIOUS},
+        manager->mutate({monitor, previous},
             [&] { function(self, workspace, internal, no_mouse_move, no_focus); });
     }
 
@@ -218,23 +218,23 @@ namespace workspace_animation_detail {
         if (function == nullptr) {
             return;
         }
-        const auto MONITOR = self->m_self.lock();
-        const auto PREVIOUS = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
+        const auto monitor = self->m_self.lock();
+        const auto previous = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            (!manager->burn_window_planes_allowed(MONITOR, workspace != nullptr) ||
-                (PREVIOUS &&
-                    !manager->burn_window_planes_allowed(PREVIOUS, workspace != nullptr)))) {
+            (!manager->burn_window_planes_allowed(monitor, workspace != nullptr) ||
+                (previous &&
+                    !manager->burn_window_planes_allowed(previous, workspace != nullptr)))) {
             if (workspace || manager->special_workspace_in_native_scene()) {
                 manager->decline_all_burn_transitions();
             } else {
-                manager->decline_burn_transition({MONITOR, PREVIOUS});
+                manager->decline_burn_transition({monitor, previous});
             }
             function(self, workspace, no_focus);
             return;
         }
         if (manager != nullptr &&
-            !manager->transition_destination_allowed(MONITOR, self->m_activeWorkspace, workspace)) {
-            manager->cancel_transition(MONITOR);
+            !manager->transition_destination_allowed(monitor, self->m_activeWorkspace, workspace)) {
+            manager->cancel_transition(monitor);
             function(self, workspace, no_focus);
             return;
         }
@@ -243,7 +243,7 @@ namespace workspace_animation_detail {
             function(self, workspace, no_focus);
             return;
         }
-        manager->mutate({MONITOR, PREVIOUS}, [&] { function(self, workspace, no_focus); });
+        manager->mutate({monitor, previous}, [&] { function(self, workspace, no_focus); });
     }
 
     void hook_move(const State::Workspace::CPlacementController *self,
@@ -260,25 +260,25 @@ namespace workspace_animation_detail {
         if (function == nullptr) {
             return;
         }
-        const auto OLD_MONITOR = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
-        const bool SPECIAL_TARGET =
+        const auto oldMonitor = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
+        const bool specialTarget =
             workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            (!manager->burn_window_planes_allowed(OLD_MONITOR, SPECIAL_TARGET) ||
-                !manager->burn_window_planes_allowed(monitor, SPECIAL_TARGET))) {
-            if (SPECIAL_TARGET || manager->special_workspace_in_native_scene()) {
+            (!manager->burn_window_planes_allowed(oldMonitor, specialTarget) ||
+                !manager->burn_window_planes_allowed(monitor, specialTarget))) {
+            if (specialTarget || manager->special_workspace_in_native_scene()) {
                 manager->decline_all_burn_transitions();
             } else {
-                manager->decline_burn_transition({OLD_MONITOR, monitor});
+                manager->decline_burn_transition({oldMonitor, monitor});
             }
             function(self, workspace, monitor, no_warp, carry_focus, replace);
             return;
         }
         if (manager != nullptr && !manager->m_effect_config.admit_turns) {
-            const auto *OLD_TURN = manager->turn(OLD_MONITOR);
+            const auto *OLD_TURN = manager->turn(oldMonitor);
             const auto *NEW_TURN = manager->turn(monitor);
             if ((OLD_TURN && OLD_TURN->active()) || (NEW_TURN && NEW_TURN->active())) {
-                manager->decline_burn_transition({OLD_MONITOR, monitor});
+                manager->decline_burn_transition({oldMonitor, monitor});
                 function(self, workspace, monitor, no_warp, carry_focus, replace);
                 return;
             }
@@ -287,7 +287,7 @@ namespace workspace_animation_detail {
             function(self, workspace, monitor, no_warp, carry_focus, replace);
             return;
         }
-        manager->mutate({OLD_MONITOR, monitor},
+        manager->mutate({oldMonitor, monitor},
             [&] { function(self, workspace, monitor, no_warp, carry_focus, replace); });
     }
 
@@ -344,59 +344,59 @@ namespace workspace_animation_detail {
         // Still let Hyprland establish its incoming/outgoing workspace state and callbacks.
         // Suppressing the call entirely leaves previously hidden workspaces transparent or
         // offset; instant completion avoids a competing native animation.
-        const auto MONITOR = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
+        const auto monitor = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
         auto *staged =
-            manager != nullptr && workspace ? manager->staged_mutation(MONITOR) : nullptr;
+            manager != nullptr && workspace ? manager->staged_mutation(monitor) : nullptr;
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
             !manager->burn_window_planes_allowed(
-                MONITOR, workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL)) {
+                monitor, workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL)) {
             if ((workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL) ||
                 manager->special_workspace_in_native_scene()) {
                 manager->decline_all_burn_transitions();
             } else {
-                manager->decline_burn_transition({MONITOR});
+                manager->decline_burn_transition({monitor});
             }
             staged = nullptr;
         }
-        const bool INCOMING = type == Animation::Workspace::ANIMATION_TYPE_IN;
+        const bool incoming = type == Animation::Workspace::ANIMATION_TYPE_IN;
         if (staged != nullptr && !instant &&
             manager->m_style_capabilities.planes.native_direction &&
-            (INCOMING || !staged->native_direction)) {
+            (incoming || !staged->native_direction)) {
             std::string_view effective_style;
             if (style) {
                 effective_style = *style;
             } else if (const auto &TREE = Config::animationTree()) {
                 const bool SPECIAL = workspace->type() == Workspace::eWorkspaceType::SPECIAL;
-                const char *leaf = INCOMING ? "workspacesIn" : "workspacesOut";
+                const char *leaf = incoming ? "workspacesIn" : "workspacesOut";
                 if (SPECIAL) {
-                    leaf = INCOMING ? "specialWorkspaceIn" : "specialWorkspaceOut";
+                    leaf = incoming ? "specialWorkspaceIn" : "specialWorkspaceOut";
                 }
-                const auto NODE = TREE->getAnimationPropertyConfig(leaf);
-                const auto VALUES = NODE ? NODE->pValues.lock() : nullptr;
-                if (VALUES) {
-                    effective_style = VALUES->internalStyle;
+                const auto node = TREE->getAnimationPropertyConfig(leaf);
+                const auto values = node ? node->pValues.lock() : nullptr;
+                if (values) {
+                    effective_style = values->internalStyle;
                 }
             }
             staged->native_direction =
                 hyprimate::workspace::animation_direction(left, effective_style);
         }
         if (staged != nullptr) {
-            staged = manager->staged_mutation(MONITOR);
+            staged = manager->staged_mutation(monitor);
         }
-        if (manager != nullptr && MONITOR &&
-            !manager->transition_destination_allowed(MONITOR, manager->composition_id(MONITOR))) {
-            manager->cancel_transition(MONITOR);
+        if (manager != nullptr && monitor &&
+            !manager->transition_destination_allowed(monitor, manager->composition_id(monitor))) {
+            manager->cancel_transition(monitor);
             staged = nullptr;
         }
-        const bool SUPPRESSED = staged != nullptr;
-        if (manager != nullptr && manager->m_turns.enabled() && !SUPPRESSED && !instant &&
+        const bool suppressed = staged != nullptr;
+        if (manager != nullptr && manager->m_turns.enabled() && !suppressed && !instant &&
             manager->mutation_depth() == 0 && !manager->m_capture_activity.busy() && workspace) {
             LOG(Log::DEBUG,
                 "[hyprimate] workspace native-animation-unintercepted workspace={} type={}",
                 workspace->addressableName(),
                 static_cast<int>(type));
         }
-        function(workspace, type, left, instant || SUPPRESSED, std::move(style));
+        function(workspace, type, left, instant || suppressed, std::move(style));
     }
 
     void hook_render(Render::IHyprRenderer *renderer,
@@ -445,19 +445,19 @@ namespace workspace_animation_detail {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
         using Fn = void (*)(Render::IHyprRenderer *, PHLMONITOR, bool);
-        const auto original_render =
+        const auto originalRender =
             manager ? manager->m_hook_bridge.original<Fn>(WorkspaceHookBridge::Hook::RenderOutput)
                     : nullptr;
-        if (!original_render) return;
+        if (!originalRender) return;
         const auto *slot = manager->m_effect_config.policy.capture_profile ==
                                    hyprimate::shader::WorkspaceCaptureProfile::SceneStack
                                ? manager->state_slot(monitor)
                                : nullptr;
         const auto entry = slot ? *slot : nullptr;
-        if (!entry) return original_render(renderer, monitor, commit);
+        if (!entry) return originalRender(renderer, monitor, commit);
         const hyprimate::workspace::ScopedRestore render_start{entry->render_start};
         entry->render_start = Clock::now();
-        original_render(renderer, monitor, commit);
+        originalRender(renderer, monitor, commit);
         if (active() == manager && manager->state(monitor) == entry.get() &&
             entry->last >= *entry->render_start && entry->completed_render_time > 0.0) {
             // RENDER_POST is before output submission, which can synchronously copy
@@ -492,12 +492,12 @@ namespace workspace_animation_detail {
         if (manager != nullptr && manager->request_enabled()) {
             manager->capture_gesture(monitor);
         }
-        const auto gesture_revision = manager ? manager->m_gesture_revision : 0;
-        const bool BEGUN = function(gesture, monitor);
-        if (!BEGUN && manager != nullptr && manager->m_gesture_revision == gesture_revision) {
+        const auto gestureRevision = manager ? manager->m_gesture_revision : 0;
+        const bool begun = function(gesture, monitor);
+        if (!begun && manager != nullptr && manager->m_gesture_revision == gestureRevision) {
             manager->clear_gesture();
         }
-        return BEGUN;
+        return begun;
     }
     // NOLINTEND(performance-unnecessary-value-param)
 
@@ -568,11 +568,11 @@ namespace workspace_animation_detail {
                 if (m_policy && m_boundary) m_policy->copied(*m_boundary, *m_captured);
                 if (m_wallpaper_comparable) {
                     auto *owner = active();
-                    const auto owner_pin = owner ? owner->weak_from_this().lock() : nullptr;
+                    const auto ownerPin = owner ? owner->weak_from_this().lock() : nullptr;
                     const auto monitor = ctx.m_data.pMonitor.lock();
                     *m_wallpaper_comparable =
-                        *m_captured && m_capture && !m_capture->wallpaper_replayed() && owner_pin &&
-                        monitor && !owner_pin->m_safety.background_fadeout(monitor);
+                        *m_captured && m_capture && !m_capture->wallpaper_replayed() && ownerPin &&
+                        monitor && !ownerPin->m_safety.background_fadeout(monitor);
                 }
                 if (!*m_captured && m_failed != nullptr) {
                     *m_failed = true;
@@ -618,12 +618,12 @@ namespace workspace_animation_detail {
             const PHLMONITOR &monitor,
             bool decorate) {
             if (facts.popup_pass) {
-                if (const auto HEAD = window->popupHead(); HEAD != nullptr) {
-                    HEAD->breadthfirst(
+                if (const auto head = window->popupHead(); head != nullptr) {
+                    head->breadthfirst(
                         [&](const WP<Desktop::View::CPopup> &weak, void * /*unused*/) {
-                            const auto POPUP = weak.lock();
+                            const auto popup = weak.lock();
                             facts.visible_popup =
-                                facts.visible_popup || (POPUP != nullptr && POPUP->mapped());
+                                facts.visible_popup || (popup != nullptr && popup->mapped());
                         },
                         nullptr);
                 }
@@ -634,12 +634,12 @@ namespace workspace_animation_detail {
                     }
                 }
             }
-            const auto BOX =
+            const auto box =
                 window->effects().transformedExtents(window->getFullWindowBoundingBox());
-            facts.bounds = {.left = (BOX.x - monitor->m_position.x) * monitor->m_scale,
-                .top = (BOX.y - monitor->m_position.y) * monitor->m_scale,
-                .right = (BOX.x + BOX.width - monitor->m_position.x) * monitor->m_scale,
-                .bottom = (BOX.y + BOX.height - monitor->m_position.y) * monitor->m_scale};
+            facts.bounds = {.left = (box.x - monitor->m_position.x) * monitor->m_scale,
+                .top = (box.y - monitor->m_position.y) * monitor->m_scale,
+                .right = (box.x + box.width - monitor->m_position.x) * monitor->m_scale,
+                .bottom = (box.y + box.height - monitor->m_position.y) * monitor->m_scale};
             facts.output_width = monitor->m_transformedSize.x;
             facts.output_height = monitor->m_transformedSize.y;
         }
@@ -649,13 +649,13 @@ namespace workspace_animation_detail {
             const PHLMONITOR &monitor,
             SP<Render::IFramebuffer> &target,
             const Vector2D &extent) {
-            const auto PLAN =
+            const auto plan =
                 hyprimate::workspace::capture_target_plan({.present = target != nullptr,
                     .matching_extent = target != nullptr && target->m_size == extent});
-            if (PLAN.release) {
+            if (plan.release) {
                 target.reset();
             }
-            if (PLAN.allocate) {
+            if (plan.allocate) {
                 target = manager.allocate_capture(entry, monitor, extent);
             }
         }
@@ -695,10 +695,10 @@ namespace workspace_animation_detail {
         bool standalone) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        const auto ORIGINAL = manager != nullptr ? manager->m_hook_bridge.original<WindowFn>(
-                                                       WorkspaceHookBridge::Hook::Window)
-                                                 : nullptr;
-        if (ORIGINAL == nullptr) {
+        const auto originalValue = manager != nullptr ? manager->m_hook_bridge.original<WindowFn>(
+                                                            WorkspaceHookBridge::Hook::Window)
+                                                      : nullptr;
+        if (originalValue == nullptr) {
             return;
         }
         auto *entry = manager != nullptr && manager->m_capture_activity.active_entry()
@@ -713,7 +713,7 @@ namespace workspace_animation_detail {
         facts.popup_pass = pass == Render::RENDER_PASS_POPUP;
         if (frame == nullptr || entry->capture_failed ||
             !entry->capture_policy.needs_window_details(facts)) {
-            ORIGINAL(renderer,
+            originalValue(renderer,
                 ctx,
                 window,
                 monitor,
@@ -728,7 +728,7 @@ namespace workspace_animation_detail {
         read_window_capture_details(facts, window, monitor, decorate);
         SP<Render::IFramebuffer> accumulated;
         std::optional<CBox> crop;
-        const auto BOUNDARY = [&](const SP<Render::IFramebuffer> &target,
+        const auto boundary = [&](const SP<Render::IFramebuffer> &target,
                                   std::optional<CBox> region = std::nullopt) {
             const auto *capture = manager->m_effect_config.policy.item_scene
                                       ? WorkspaceCaptureScope::current_session(ctx)
@@ -745,25 +745,25 @@ namespace workspace_animation_detail {
                     region,
                     capture));
         };
-        const auto PLAN = entry->capture_policy.window(facts);
-        if (PLAN.crop.has_value()) {
-            crop = CBox{PLAN.crop->x, PLAN.crop->y, PLAN.crop->width, PLAN.crop->height};
-            const auto SIZE = monitor->m_transformedSize;
+        const auto plan = entry->capture_policy.window(facts);
+        if (plan.crop.has_value()) {
+            crop = CBox{plan.crop->x, plan.crop->y, plan.crop->width, plan.crop->height};
+            const auto sizeValue = monitor->m_transformedSize;
             if (frame->floating == nullptr) {
                 frame->floating =
                     std::make_shared<std::vector<hyprimate::workspace::WorkspaceFloating>>();
             }
-            const auto SLOT = manager->m_capture_activity.take_floating_slot();
-            if (SLOT) {
-                if (frame->floating->size() <= *SLOT) {
+            const auto slot = manager->m_capture_activity.take_floating_slot();
+            if (slot) {
+                if (frame->floating->size() <= *slot) {
                     frame->floating->emplace_back();
                 }
-                auto &item = (*frame->floating)[*SLOT];
-                const Vector2D EXTENT{crop->width, crop->height};
+                auto &item = (*frame->floating)[*slot];
+                const Vector2D extent{crop->width, crop->height};
                 prepare_window_capture_target(
-                    *manager, *entry, monitor, item.layer.backdrop, EXTENT);
+                    *manager, *entry, monitor, item.layer.backdrop, extent);
                 prepare_window_capture_target(
-                    *manager, *entry, monitor, item.layer.accumulated, EXTENT);
+                    *manager, *entry, monitor, item.layer.accumulated, extent);
                 if (item.layer.accumulated == nullptr || item.layer.backdrop == nullptr) {
                     manager->m_capture_activity.fail_active();
                 } else {
@@ -771,16 +771,16 @@ namespace workspace_animation_detail {
                     // Retain the framebuffer, not a vector element across native callbacks.
                     item.identity = (manager->m_window_identities.get(window, PHLWINDOW{}) * 4) +
                                     static_cast<std::int64_t>(pass);
-                    item.rect = {crop->x / SIZE.x,
-                        crop->y / SIZE.y,
-                        crop->width / SIZE.x,
-                        crop->height / SIZE.y};
-                    item.order = static_cast<double>(*SLOT);
-                    BOUNDARY(item.layer.backdrop, crop);
+                    item.rect = {crop->x / sizeValue.x,
+                        crop->y / sizeValue.y,
+                        crop->width / sizeValue.x,
+                        crop->height / sizeValue.y};
+                    item.order = static_cast<double>(*slot);
+                    boundary(item.layer.backdrop, crop);
                 }
             }
         }
-        ORIGINAL(renderer,
+        originalValue(renderer,
             ctx,
             window,
             monitor,
@@ -791,7 +791,7 @@ namespace workspace_animation_detail {
             ignore_position,
             standalone);
         if (accumulated != nullptr) {
-            BOUNDARY(accumulated, crop);
+            boundary(accumulated, crop);
         }
     }
     // NOLINTEND(performance-unnecessary-value-param)

@@ -29,10 +29,10 @@ namespace hyprimate::gl {
     }
 
     inline GLuint compile_shader(GLenum stage, std::string_view source, std::string &error) {
-        constexpr GLenum compute_shader = 0x91B9;
+        constexpr GLenum computeShader = 0x91B9;
         const std::string_view label = stage == GL_VERTEX_SHADER     ? "vertex"
                                        : stage == GL_FRAGMENT_SHADER ? "fragment"
-                                       : stage == compute_shader     ? "compute"
+                                       : stage == computeShader      ? "compute"
                                                                      : "shader";
         if (source.size() > static_cast<std::size_t>(std::numeric_limits<GLint>::max())) {
             error = std::string(label) + ": source too large";

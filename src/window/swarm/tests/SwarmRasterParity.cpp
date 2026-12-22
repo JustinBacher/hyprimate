@@ -251,10 +251,10 @@ void main() {
     }
 
     void clear_target() {
-        constexpr std::array<GLfloat, 4> CLEAR{};
+        constexpr std::array<GLfloat, 4> clear{};
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glClearBufferfv(GL_COLOR, 0, CLEAR.data());
+        glClearBufferfv(GL_COLOR, 0, clear.data());
     }
 }  // namespace
 
@@ -314,10 +314,10 @@ namespace swarm_replay_test {
                 mesh_vao && mesh_vertices && field_vao && field_quad && field_bodies && surface_vao,
                 "cannot allocate native Swarm raster reference geometry");
 
-            constexpr std::array<float, 8> QUAD{-1, -1, 1, -1, -1, 1, 1, 1};
+            constexpr std::array<float, 8> quad{-1, -1, 1, -1, -1, 1, 1, 1};
             glBindVertexArray(field_vao);
             glBindBuffer(GL_ARRAY_BUFFER, field_quad);
-            glBufferData(GL_ARRAY_BUFFER, sizeof(QUAD), QUAD.data(), GL_STATIC_DRAW);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad.data(), GL_STATIC_DRAW);
             glEnableVertexAttribArray(0);
             glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
             glBindBuffer(GL_ARRAY_BUFFER, field_bodies);
@@ -393,18 +393,14 @@ namespace swarm_replay_test {
             GLuint &filtered_texture) {
             filtered_texture = layer_texture;
             if (!(meshes.smoothing_radius > 0.0)) return;
-            const auto standing_at = static_cast<int>(std::ceil(meshes.standing_at));
-            const unsigned field_width = layer_width - static_cast<unsigned>(standing_at);
-            if (field_width == 0) return;
-            ensure_texture(field_texture,
-                field_framebuffer,
-                GL_RGBA16F,
-                field_width,
-                layer_height,
-                GL_NEAREST);
+            const auto standingAt = static_cast<int>(std::ceil(meshes.standing_at));
+            const unsigned fieldWidth = layer_width - static_cast<unsigned>(standingAt);
+            if (fieldWidth == 0) return;
+            ensure_texture(
+                field_texture, field_framebuffer, GL_RGBA16F, fieldWidth, layer_height, GL_NEAREST);
 
             glBindFramebuffer(GL_FRAMEBUFFER, field_framebuffer);
-            glViewport(0, 0, static_cast<GLsizei>(field_width), static_cast<GLsizei>(layer_height));
+            glViewport(0, 0, static_cast<GLsizei>(fieldWidth), static_cast<GLsizei>(layer_height));
             clear_target();
             glEnable(GL_BLEND);
             glBlendEquation(GL_FUNC_ADD);
@@ -412,15 +408,15 @@ namespace swarm_replay_test {
             glUseProgram(field_program);
             glBindVertexArray(field_vao);
             glBindBuffer(GL_ARRAY_BUFFER, field_bodies);
-            const auto body_bytes =
+            const auto bodyBytes =
                 static_cast<GLsizeiptr>(meshes.bodies.size() * sizeof(hyprimate::SwarmSurfaceBody));
-            if (body_bytes != 0) {
-                glBufferData(GL_ARRAY_BUFFER, body_bytes, meshes.bodies.data(), GL_STREAM_DRAW);
+            if (bodyBytes != 0) {
+                glBufferData(GL_ARRAY_BUFFER, bodyBytes, meshes.bodies.data(), GL_STREAM_DRAW);
             }
-            const float smooth_radius = static_cast<float>(std::max(meshes.smoothing_radius, 0.5));
+            const float smoothRadius = static_cast<float>(std::max(meshes.smoothing_radius, 0.5));
             glUniform2f(
-                field_size, static_cast<float>(field_width), static_cast<float>(layer_height));
-            glUniform1f(field_k, smooth_radius);
+                field_size, static_cast<float>(fieldWidth), static_cast<float>(layer_height));
+            glUniform1f(field_k, smoothRadius);
             glDrawArraysInstanced(
                 GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(meshes.bodies.size()));
 
@@ -440,9 +436,9 @@ namespace swarm_replay_test {
             glBindSampler(1, 0);
             glUniform1i(surface_field, 1);
             glUniform2i(
-                surface_size, static_cast<GLint>(field_width), static_cast<GLint>(layer_height));
-            glUniform1i(surface_standing, standing_at);
-            glUniform1f(surface_k, smooth_radius);
+                surface_size, static_cast<GLint>(fieldWidth), static_cast<GLint>(layer_height));
+            glUniform1i(surface_standing, standingAt);
+            glUniform1f(surface_k, smoothRadius);
             glUniform1f(surface_radius, static_cast<float>(meshes.corner_radius));
             glDrawArrays(GL_TRIANGLES, 0, 3);
             filtered_texture = smooth_texture;
@@ -460,21 +456,21 @@ namespace swarm_replay_test {
             glDisable(GL_CULL_FACE);
             glDisable(GL_SCISSOR_TEST);
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            const unsigned layer_width = 2 * capture_width + 2;
-            const unsigned layer_height = capture_height;
+            const unsigned layerWidth = 2 * capture_width + 2;
+            const unsigned layerHeight = capture_height;
             ensure_texture(
-                layer_texture, layer_framebuffer, GL_RGBA8, layer_width, layer_height, GL_LINEAR);
+                layer_texture, layer_framebuffer, GL_RGBA8, layerWidth, layerHeight, GL_LINEAR);
             glBindFramebuffer(GL_FRAMEBUFFER, layer_framebuffer);
-            glViewport(0, 0, static_cast<GLsizei>(layer_width), static_cast<GLsizei>(layer_height));
+            glViewport(0, 0, static_cast<GLsizei>(layerWidth), static_cast<GLsizei>(layerHeight));
             clear_target();
             draw_mesh(meshes.mask, atlas_texture, false);
             draw_mesh(meshes.walking_cut, atlas_texture, true, GL_ZERO, GL_SRC_ALPHA);
 
             GLuint composed = layer_texture;
-            filter_surface(meshes, layer_width, layer_height, composed);
+            filter_surface(meshes, layerWidth, layerHeight, composed);
             glBindFramebuffer(GL_FRAMEBUFFER,
                 composed == smooth_texture ? smooth_framebuffer : layer_framebuffer);
-            glViewport(0, 0, static_cast<GLsizei>(layer_width), static_cast<GLsizei>(layer_height));
+            glViewport(0, 0, static_cast<GLsizei>(layerWidth), static_cast<GLsizei>(layerHeight));
             draw_mesh(meshes.creatures, atlas_texture, true, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             draw_mesh(meshes.content, source, true, GL_DST_ALPHA, GL_ZERO);
 

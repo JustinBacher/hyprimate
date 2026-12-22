@@ -140,28 +140,28 @@ namespace hyprimate {
         refresh_liquid_pose_grid(
             pose, Vec2{.x = source_device.w / scale, .y = source_device.h / scale}, grid);
 
-        const double CENTRE_X = source_device.x + (0.5 * source_device.w);
-        const double CENTRE_Y = source_device.y + (0.5 * source_device.h);
+        const double centreX = source_device.x + (0.5 * source_device.w);
+        const double centreY = source_device.y + (0.5 * source_device.h);
 
         // Each grid sample is placed once, then reused by its neighbouring triangles.
         using PoseExtents = std::extents<std::size_t, LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES>;
         const std::mdspan<const Vec2, PoseExtents, std::layout_left> OFFSETS{grid.offsets.data()};
-        const std::mdspan<Vertex, PoseExtents, std::layout_left> SAMPLE_GRID{out.data()};
+        const std::mdspan<Vertex, PoseExtents, std::layout_left> sampleGrid{out.data()};
         for (int j = 0; j < LIQUID_POSE_SAMPLES; ++j) {
             for (int i = 0; i < LIQUID_POSE_SAMPLES; ++i) {
-                const double TEX_U = static_cast<double>(i) / LIQUID_RENDER_CELLS;
-                const double TEX_V = static_cast<double>(j) / LIQUID_RENDER_CELLS;
-                const Vec2 OFFSET = OFFSETS[i, j];
-                Vertex &vertex = SAMPLE_GRID[i, j];
+                const double texU = static_cast<double>(i) / LIQUID_RENDER_CELLS;
+                const double texV = static_cast<double>(j) / LIQUID_RENDER_CELLS;
+                const Vec2 offset = OFFSETS[i, j];
+                Vertex &vertex = sampleGrid[i, j];
                 vertex.x = static_cast<float>(
-                    (CENTRE_X + (OFFSET.x * scale) - output_device.x) / output_device.w);
+                    (centreX + (offset.x * scale) - output_device.x) / output_device.w);
                 vertex.y = static_cast<float>(
-                    (CENTRE_Y + (OFFSET.y * scale) - output_device.y) / output_device.h);
+                    (centreY + (offset.y * scale) - output_device.y) / output_device.h);
                 vertex.u = static_cast<float>(
-                    (source_device.x + (source_device.w * TEX_U) - texture_origin.x) /
+                    (source_device.x + (source_device.w * texU) - texture_origin.x) /
                     texture_size.x);
                 vertex.v = static_cast<float>(
-                    (source_device.y + (source_device.h * TEX_V) - texture_origin.y) /
+                    (source_device.y + (source_device.h * texV) - texture_origin.y) /
                     texture_size.y);
             }
         }
@@ -181,13 +181,13 @@ namespace hyprimate {
         LiquidPoseGrid &grid,
         std::vector<Vertex> &out,
         std::vector<std::uint16_t> *indices = nullptr) {
-        const std::size_t COUNT =
+        const std::size_t count =
             indices != nullptr ? LIQUID_LATTICE_VERTEX_COUNT : LIQUID_RENDER_VERTEX_COUNT;
-        if (out.size() != COUNT) {
-            out.resize(COUNT);
+        if (out.size() != count) {
+            out.resize(count);
         }
 
-        constexpr std::array<std::array<int, 2>, 6> ORDER{
+        constexpr std::array<std::array<int, 2>, 6> order{
             {{0, 0}, {0, 1}, {1, 0}, {1, 0}, {0, 1}, {1, 1}},
         };
         if (indices != nullptr) {
@@ -205,7 +205,7 @@ namespace hyprimate {
                 auto index = indices->begin();
                 for (int cj = 0; cj < LIQUID_RENDER_CELLS; ++cj) {
                     for (int ci = 0; ci < LIQUID_RENDER_CELLS; ++ci) {
-                        for (const auto &[CORNER_X, CORNER_Y] : ORDER) {
+                        for (const auto &[CORNER_X, CORNER_Y] : order) {
                             *index++ = static_cast<std::uint16_t>(
                                 (ci + CORNER_X) + ((cj + CORNER_Y) * LIQUID_POSE_SAMPLES));
                         }
@@ -224,14 +224,14 @@ namespace hyprimate {
             grid,
             std::span<LiquidVertex, LIQUID_LATTICE_VERTEX_COUNT>{samples});
         using PoseExtents = std::extents<std::size_t, LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES>;
-        const std::mdspan<const LiquidVertex, PoseExtents, std::layout_left> CONST_SAMPLES{
+        const std::mdspan<const LiquidVertex, PoseExtents, std::layout_left> constSamples{
             samples.data()};
         auto output = out.begin();
         for (int cj = 0; cj < LIQUID_RENDER_CELLS; ++cj) {
             for (int ci = 0; ci < LIQUID_RENDER_CELLS; ++ci) {
-                for (const auto &[CORNER_X, CORNER_Y] : ORDER) {
+                for (const auto &[CORNER_X, CORNER_Y] : order) {
                     Vertex &vertex = *output++;
-                    const LiquidVertex &sample = CONST_SAMPLES[ci + CORNER_X, cj + CORNER_Y];
+                    const LiquidVertex &sample = constSamples[ci + CORNER_X, cj + CORNER_Y];
                     vertex.x = sample.x;
                     vertex.y = sample.y;
                     vertex.u = sample.u;
@@ -248,38 +248,38 @@ namespace hyprimate {
         double scale,
         const Box &output_device,
         std::span<Vertex, LIQUID_MENISCUS_VERTEX_COUNT> out) {
-        const double CENTRE_X = source_device.x + (0.5 * source_device.w);
-        const double CENTRE_Y = source_device.y + (0.5 * source_device.h);
-        const double LOW = pose.transition.get().meniscus_low();
-        const double SPAN = pose.transition.get().meniscus_high() - LOW;
+        const double centreX = source_device.x + (0.5 * source_device.w);
+        const double centreY = source_device.y + (0.5 * source_device.h);
+        const double low = pose.transition.get().meniscus_low();
+        const double SPAN = pose.transition.get().meniscus_high() - low;
 
-        const auto PLACE = [&](Vertex &vertex, double tangent, double n) {
-            const Vec2 POSITION = liquid_edge_point(pose, tangent, n);
+        const auto place = [&](Vertex &vertex, double tangent, double n) {
+            const Vec2 position = liquid_edge_point(pose, tangent, n);
             vertex.x = static_cast<float>(
-                (CENTRE_X + (POSITION.x * scale) - output_device.x) / output_device.w);
+                (centreX + (position.x * scale) - output_device.x) / output_device.w);
             vertex.y = static_cast<float>(
-                (CENTRE_Y + (POSITION.y * scale) - output_device.y) / output_device.h);
+                (centreY + (position.y * scale) - output_device.y) / output_device.h);
             vertex.u = 0.5F;
             vertex.v = 0.5F;
         };
 
         auto output = out.begin();
         for (int i = 0; i < LIQUID_MENISCUS_COLUMNS; ++i) {
-            const double TANGENT_START =
-                LOW + (SPAN * static_cast<double>(i) / LIQUID_MENISCUS_COLUMNS);
-            const double TANGENT_END =
-                LOW + (SPAN * static_cast<double>(i + 1) / LIQUID_MENISCUS_COLUMNS);
-            const double HEIGHT_START = pose.transition.get().meniscus(TANGENT_START);
-            const double HEIGHT_END = pose.transition.get().meniscus(TANGENT_END);
+            const double tangentStart =
+                low + (SPAN * static_cast<double>(i) / LIQUID_MENISCUS_COLUMNS);
+            const double tangentEnd =
+                low + (SPAN * static_cast<double>(i + 1) / LIQUID_MENISCUS_COLUMNS);
+            const double heightStart = pose.transition.get().meniscus(tangentStart);
+            const double heightEnd = pose.transition.get().meniscus(tangentEnd);
 
             // Corners: a = behind edge at t0, b = behind edge at t1, c = crest at t0, d = crest at
             // t1. Triangles abc, bdc.
-            PLACE(*output++, TANGENT_START, -LIQUID_BEHIND_EDGE);
-            PLACE(*output++, TANGENT_END, -LIQUID_BEHIND_EDGE);
-            PLACE(*output++, TANGENT_START, HEIGHT_START);
-            PLACE(*output++, TANGENT_END, -LIQUID_BEHIND_EDGE);
-            PLACE(*output++, TANGENT_END, HEIGHT_END);
-            PLACE(*output++, TANGENT_START, HEIGHT_START);
+            place(*output++, tangentStart, -LIQUID_BEHIND_EDGE);
+            place(*output++, tangentEnd, -LIQUID_BEHIND_EDGE);
+            place(*output++, tangentStart, heightStart);
+            place(*output++, tangentEnd, -LIQUID_BEHIND_EDGE);
+            place(*output++, tangentEnd, heightEnd);
+            place(*output++, tangentStart, heightStart);
         }
     }
 

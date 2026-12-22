@@ -29,9 +29,9 @@ namespace {
         const std::function<void(const Bubble &)> &each = {}) {
         // NOLINTNEXTLINE(bugprone-float-loop-counter,clang-analyzer-security.FloatLoopCounter):
         // Preserve the exact absolute-time FP recurrence and stopping condition.
-        for (const double END = time + seconds; time < END - 1e-9; time += TIME_STEP) {
-            const Vec2 VELOCITY = velocity(time);
-            bubble.drive({.x = VELOCITY.x * TIME_STEP, .y = VELOCITY.y * TIME_STEP});
+        for (const double end = time + seconds; time < end - 1e-9; time += TIME_STEP) {
+            const Vec2 velocityValue = velocity(time);
+            bubble.drive({.x = velocityValue.x * TIME_STEP, .y = velocityValue.y * TIME_STEP});
             bubble.advance(TIME_STEP, SIZE, BODY, params);
             if (each) {
                 each(bubble);
@@ -51,9 +51,10 @@ namespace {
         double time = 0;
         travel(bubble, time, 1, still);
         CHECK(!bubble.stirred());
-        const auto FRAME = bubble.frame(SIZE);
-        CHECK(FRAME.window.motion.still() && FRAME.micro_count == 0);
-        CHECK(FRAME.window.core.x == 0 && FRAME.window.core.y == 0 && FRAME.window.film == 0);
+        const auto frameValue = bubble.frame(SIZE);
+        CHECK(frameValue.window.motion.still() && frameValue.micro_count == 0);
+        CHECK(frameValue.window.core.x == 0 && frameValue.window.core.y == 0 &&
+              frameValue.window.film == 0);
         CHECK(bubble.bounds(SIZE).w == SIZE.x + 16);
     }
 
@@ -74,7 +75,7 @@ namespace {
         CHECK(drag(bubble) < 0);
         // Sustained travel settles into a steady stretch, smaller than the acceleration's.
         travel(bubble, time, .6, [](double) { return Vec2{.x = 1200, .y = 0}; });
-        const double STEADY = drag(bubble);
+        const double steady = drag(bubble);
         double spread = 0;
         travel(
             bubble,
@@ -83,9 +84,9 @@ namespace {
             [](double) { return Vec2{.x = 1200, .y = 0}; },
             PARAMS,
             [&](const Bubble &current) {
-                spread = std::max(spread, std::abs(drag(current) - STEADY));
+                spread = std::max(spread, std::abs(drag(current) - steady));
             });
-        CHECK(STEADY < -2 && STEADY > peak);
+        CHECK(steady < -2 && steady > peak);
         CHECK(spread < 1.5);
         CHECK(bubble.stirred() && bubble.frame(SIZE).window.motion.sheen > .05);
         // Stopping: the fluid carries on past the window once, then settles without snapping.
@@ -93,18 +94,19 @@ namespace {
         double jump = 0;
         double previous = drag(bubble);
         travel(bubble, time, 3, still, PARAMS, [&](const Bubble &current) {
-            const double DRAG = drag(current);
-            overshoot = std::max(overshoot, DRAG);
-            jump = std::max(jump, std::abs(DRAG - previous));
-            previous = DRAG;
+            const double dragValue = drag(current);
+            overshoot = std::max(overshoot, dragValue);
+            jump = std::max(jump, std::abs(dragValue - previous));
+            previous = dragValue;
         });
         CHECK(overshoot > 2);
         CHECK(overshoot < 2 * std::abs(peak));
         CHECK(jump < 6);
         // At rest the window is exactly its undeformed self again.
         CHECK(!bubble.stirred());
-        const auto FRAME = bubble.frame(SIZE);
-        CHECK(FRAME.window.motion.still() && FRAME.window.core.x == 0 && FRAME.micro_count == 0);
+        const auto frameValue = bubble.frame(SIZE);
+        CHECK(frameValue.window.motion.still() && frameValue.window.core.x == 0 &&
+              frameValue.micro_count == 0);
     }
 
     void reversal_keeps_momentum() {
@@ -112,14 +114,14 @@ namespace {
         bubble.seed_motion(5);
         double time = 0;
         travel(bubble, time, .8, [](double) { return Vec2{.x = 1000, .y = 0}; });
-        const double BEFORE = drag(bubble);
-        CHECK(BEFORE < 0);
+        const double before = drag(bubble);
+        CHECK(before < 0);
         // The window turns back; the fluid keeps going right for a moment.
         double first = 0;
         bool sampled = false;
         bool flipped = false;
         double jump = 0;
-        double previous = BEFORE;
+        double previous = before;
         travel(
             bubble,
             time,
@@ -127,22 +129,22 @@ namespace {
             [](double) { return Vec2{.x = -1000, .y = 0}; },
             PARAMS,
             [&](const Bubble &current) {
-                const double DRAG = drag(current);
+                const double dragValue = drag(current);
                 if (!sampled) {
-                    first = DRAG, sampled = true;
+                    first = dragValue, sampled = true;
                 }
-                flipped |= DRAG > 4;
-                jump = std::max(jump, std::abs(DRAG - previous));
-                previous = DRAG;
+                flipped |= dragValue > 4;
+                jump = std::max(jump, std::abs(dragValue - previous));
+                previous = dragValue;
             });
-        CHECK(std::abs(first - BEFORE) < 6);  // no reset at the turn
+        CHECK(std::abs(first - before) < 6);  // no reset at the turn
         CHECK(flipped);  // trailing film is now on the right
         CHECK(jump < 6);
         double waves = 0;
         const auto &deformation = bubble.frame(SIZE).window.motion;
         auto sine = std::span(deformation.wave_sin).begin();
-        for (const double COSINE : deformation.wave_cos) {
-            waves += std::hypot(COSINE, *sine++);
+        for (const double cosine : deformation.wave_cos) {
+            waves += std::hypot(cosine, *sine++);
         }
         CHECK(waves > 0);
     }
@@ -157,9 +159,9 @@ namespace {
             [](double) { return Vec2{.x = 1500, .y = 0}; },
             {.strength = 0, .microbubbles = 1, .trail = 1},
             [&](const Bubble &current) {
-                const auto FRAME = current.frame(SIZE);
-                CHECK(FRAME.window.motion.drag.x == 0 && FRAME.window.motion.sheen == 0 &&
-                      FRAME.micro_count == 0);
+                const auto frameValue = current.frame(SIZE);
+                CHECK(frameValue.window.motion.drag.x == 0 && frameValue.window.motion.sheen == 0 &&
+                      frameValue.micro_count == 0);
                 CHECK(current.motion().trail().empty() && current.motion().releases().empty());
             });
     }
@@ -167,27 +169,27 @@ namespace {
     void offset_keeps_the_leading_edge() {
         BubbleDeformation deformation;
         deformation.drag = {.x = -20, .y = 0};
-        const Vec2 HALF{.x = SIZE.x / 2, .y = SIZE.y / 2};
-        const auto LEADING = bubble_motion_offset(HALF, deformation, {.x = HALF.x, .y = 0});
-        const auto TRAILING = bubble_motion_offset(HALF, deformation, {.x = -HALF.x, .y = 0});
+        const Vec2 half{.x = SIZE.x / 2, .y = SIZE.y / 2};
+        const auto leading = bubble_motion_offset(half, deformation, {.x = half.x, .y = 0});
+        const auto trailing = bubble_motion_offset(half, deformation, {.x = -half.x, .y = 0});
         // The leading face is pressed back a little by the air; its corners stay put.
-        CHECK(LEADING.x < 0 && LEADING.x > -.5 * 20 && std::abs(LEADING.y) < 1e-9);
-        const auto LEADING_CORNER =
-            bubble_motion_offset(HALF, deformation, {.x = HALF.x, .y = HALF.y});
-        CHECK(std::abs(LEADING_CORNER.x) < 1e-9 && std::abs(LEADING_CORNER.y) < 1e-9);
-        CHECK(std::abs(TRAILING.x + 20) < 1e-9);
+        CHECK(leading.x < 0 && leading.x > -.5 * 20 && std::abs(leading.y) < 1e-9);
+        const auto leadingCorner =
+            bubble_motion_offset(half, deformation, {.x = half.x, .y = half.y});
+        CHECK(std::abs(leadingCorner.x) < 1e-9 && std::abs(leadingCorner.y) < 1e-9);
+        CHECK(std::abs(trailing.x + 20) < 1e-9);
         // The trailing film narrows across the motion.
-        const auto CORNER = bubble_motion_offset(HALF, deformation, {.x = -HALF.x, .y = HALF.y});
-        CHECK(CORNER.y < 0);
-        const auto NONE = bubble_motion_offset(HALF, {}, {.x = 123, .y = -45});
-        CHECK(NONE.x == 0 && NONE.y == 0);
+        const auto corner = bubble_motion_offset(half, deformation, {.x = -half.x, .y = half.y});
+        CHECK(corner.y < 0);
+        const auto none = bubble_motion_offset(half, {}, {.x = 123, .y = -45});
+        CHECK(none.x == 0 && none.y == 0);
         // Capillary modes move the outline, not the centre.
         BubbleDeformation wave;
         wave.wave_cos.front() = 3;
-        const auto CENTRE = bubble_motion_offset(HALF, wave, {.x = 0, .y = 0});
-        const auto EDGE = bubble_motion_offset(HALF, wave, {.x = HALF.x, .y = 0});
-        CHECK(CENTRE.x == 0 && CENTRE.y == 0);
-        CHECK(std::abs(EDGE.x - 3) < 1e-9);
+        const auto centre = bubble_motion_offset(half, wave, {.x = 0, .y = 0});
+        const auto edge = bubble_motion_offset(half, wave, {.x = half.x, .y = 0});
+        CHECK(centre.x == 0 && centre.y == 0);
+        CHECK(std::abs(edge.x - 3) < 1e-9);
     }
 
     void microbubbles_form_migrate_and_detach() {
@@ -215,9 +217,10 @@ namespace {
             },
             {.strength = .65, .microbubbles = 1, .trail = 1},
             [&](const Bubble &current) {
-                const auto FRAME = current.frame(SIZE);
-                most = std::max(most, FRAME.micro_count);
-                for (const auto &microbubble : std::span(FRAME.micro).first(FRAME.micro_count)) {
+                const auto frameValue = current.frame(SIZE);
+                most = std::max(most, frameValue.micro_count);
+                for (const auto &microbubble :
+                    std::span(frameValue.micro).first(frameValue.micro_count)) {
                     grew |= microbubble.growth > 0 && microbubble.growth < 1;
                     // A formed bubble sits outside the film it grew from, joined to it by its neck.
                     if (microbubble.growth >= 1 && microbubble.collapse == 0) {
@@ -228,7 +231,7 @@ namespace {
                           microbubble.attach > 0);
                 }
                 // The film swells where a bubble grows out of it.
-                for (const auto &bud : FRAME.window.motion.buds) {
+                for (const auto &bud : frameValue.window.motion.buds) {
                     swelled |= bud.height > 0;
                     CHECK(bud.height <= (.5 * bud.width) + 1e-9);
                 }
@@ -299,18 +302,18 @@ namespace {
         Bubble bubble;
         double time = 0;
         travel(bubble, time, .3, [](double) { return Vec2{.x = 1400, .y = 0}; });
-        const auto BEFORE = bubble.frame(SIZE);
-        CHECK(BEFORE.window.motion.drag.x < 0);
+        const auto before = bubble.frame(SIZE);
+        CHECK(before.window.motion.drag.x < 0);
         bubble.begin(Transition::Close, BubbleDuration{.42}, 9, SIZE);
-        const auto AFTER = bubble.frame(SIZE);
-        CHECK(AFTER.window.motion.drag.x == BEFORE.window.motion.drag.x);
-        CHECK(AFTER.window.core.x == BEFORE.window.core.x);
-        CHECK(AFTER.micro_count == BEFORE.micro_count);
+        const auto after = bubble.frame(SIZE);
+        CHECK(after.window.motion.drag.x == before.window.motion.drag.x);
+        CHECK(after.window.core.x == before.window.core.x);
+        CHECK(after.micro_count == before.micro_count);
         bubble.advance(.42 * .55);
-        const auto RELAXED = bubble.frame(SIZE);
-        CHECK(RELAXED.window.motion.drag.x == 0 && RELAXED.window.motion.sheen == 0);
-        const auto BOUNDS = bubble.bounds(SIZE);
-        CHECK(BOUNDS.w > 0);
+        const auto relaxed = bubble.frame(SIZE);
+        CHECK(relaxed.window.motion.drag.x == 0 && relaxed.window.motion.sheen == 0);
+        const auto boundsValue = bubble.bounds(SIZE);
+        CHECK(boundsValue.w > 0);
     }
 
     void opening_hands_over_to_movement() {
@@ -323,16 +326,17 @@ namespace {
             time += TIME_STEP;
         }
         CHECK(bubble.active() && bubble.opening());
-        const auto LANDED = bubble.frame(SIZE);
+        const auto landedValue = bubble.frame(SIZE);
         // Movement adds to the settling core instead of replacing it.
         travel(bubble, time, .1, [](double) { return Vec2{.x = 1200, .y = 0}; });
-        const auto MOVING = bubble.frame(SIZE);
-        CHECK(MOVING.window.motion.drag.x < 0);
-        CHECK(MOVING.window.half_size.x > 0 && LANDED.window.thickness == MOVING.window.thickness);
+        const auto moving = bubble.frame(SIZE);
+        CHECK(moving.window.motion.drag.x < 0);
+        CHECK(moving.window.half_size.x > 0 &&
+              landedValue.window.thickness == moving.window.thickness);
         travel(bubble, time, 3, still);
         CHECK(!bubble.active() && !bubble.stirred());
-        const auto REST = bubble.frame(SIZE);
-        CHECK(REST.window.motion.still() && REST.window.core.x == 0 && REST.window.film == 0);
+        const auto rest = bubble.frame(SIZE);
+        CHECK(rest.window.motion.still() && rest.window.core.x == 0 && rest.window.film == 0);
     }
 
     void wake_dries_and_ends() {
@@ -354,26 +358,26 @@ namespace {
         bubble_release.velocity = {.x = 600, .y = 0};
         bubble_release.life = .6;
         CHECK(wake.release(bubble_release, {.x = 500, .y = 300}));
-        const auto FIRST = wake.bounds();
-        CHECK(FIRST.w > 380 && FIRST.h >= 30);
+        const auto first = wake.bounds();
+        CHECK(first.w > 380 && first.h >= 30);
         BubbleWakeView view;
         wake.view(view);
         CHECK(view.node_count == 20 && view.segment_count == 1 && view.bubble_count >= 1);
-        CHECK(std::abs(view.size.x - FIRST.w) < 1e-9);
+        CHECK(std::abs(view.size.x - first.w) < 1e-9);
         CHECK(std::get<19>(view.nodes).arc > std::get<0>(view.nodes).arc);
         // A free bubble drifts on a little, then slows.
         double moved = 0;
         // Screen position of the first bubble: views are relative to the wake's bounds.
-        const auto SCREEN_X = [&] {
+        const auto screenX = [&] {
             BubbleWakeView bubble_view;
             wake.view(bubble_view);
-            const Box BOX = wake.bounds();
-            return bubble_view.bubbles.front().centre.x + BOX.x + (BOX.w * .5);
+            const Box box = wake.bounds();
+            return bubble_view.bubbles.front().centre.x + box.x + (box.w * .5);
         };
         for (int i = 0; i < 12; ++i) {
-            const double START_X = SCREEN_X();
+            const double startX = screenX();
             wake.advance(TIME_STEP);
-            moved = SCREEN_X() - START_X;
+            moved = screenX() - startX;
         }
         CHECK(moved > 0 && moved < 600 * TIME_STEP);
         // The film dries patch by patch at its own pace: some of it is gone while some remains,
@@ -431,8 +435,8 @@ namespace {
     }
     // Distance from the centre of a rounded point of the membrane's outline.
     double reach(const BubbleDeformation &motion, Vec2 point) {
-        const auto POINT = shaped(motion, point);
-        return std::hypot(POINT.x, POINT.y);
+        const auto pointValue = shaped(motion, point);
+        return std::hypot(pointValue.x, pointValue.y);
     }
 
     void rounds_up_while_moving_and_spreads_back() {
@@ -441,28 +445,28 @@ namespace {
         double time = 0;
         double jump = 0;
         double previous = 0;
-        const auto SMOOTH = [&](const Bubble &current) {
+        const auto smooth = [&](const Bubble &current) {
             jump = std::max(jump, std::abs(roundness(current) - previous));
             previous = roundness(current);
         };
         // A quick flick already rounds the window visibly.
-        travel(bubble, time, .15, [](double) { return Vec2{.x = 1500, .y = 0}; }, ROUND, SMOOTH);
+        travel(bubble, time, .15, [](double) { return Vec2{.x = 1500, .y = 0}; }, ROUND, smooth);
         CHECK(roundness(bubble) > .25);
-        travel(bubble, time, 1, [](double) { return Vec2{.x = 1500, .y = 0}; }, ROUND, SMOOTH);
-        const auto MOTION = bubble.frame(SIZE).window.motion;
-        CHECK(MOTION.round > .85 && MOTION.round < 1);
+        travel(bubble, time, 1, [](double) { return Vec2{.x = 1500, .y = 0}; }, ROUND, smooth);
+        const auto motionValue = bubble.frame(SIZE).window.motion;
+        CHECK(motionValue.round > .85 && motionValue.round < 1);
         // Nearly circular: the corners have pulled in to the edges' distance, wide as it is.
-        const double SIDE = reach(MOTION, {.x = SIZE.x / 2, .y = 0});
-        const double TOP = reach(MOTION, {.x = 0, .y = SIZE.y / 2});
-        const double CORNER = reach(MOTION, {.x = SIZE.x / 2, .y = SIZE.y / 2});
-        CHECK(std::abs(SIDE - TOP) < .08 * SIDE && std::abs(CORNER - SIDE) < .12 * SIDE);
-        CHECK(SIDE < SIZE.x / 2);
-        const auto BOUNDS = bubble.bounds(SIZE);
-        CHECK(BOUNDS.h >= 2 * TOP && BOUNDS.w >= 2 * SIDE);
+        const double side = reach(motionValue, {.x = SIZE.x / 2, .y = 0});
+        const double top = reach(motionValue, {.x = 0, .y = SIZE.y / 2});
+        const double corner = reach(motionValue, {.x = SIZE.x / 2, .y = SIZE.y / 2});
+        CHECK(std::abs(side - top) < .08 * side && std::abs(corner - side) < .12 * side);
+        CHECK(side < SIZE.x / 2);
+        const auto boundsValue = bubble.bounds(SIZE);
+        CHECK(boundsValue.h >= 2 * top && boundsValue.w >= 2 * side);
         // Stopping spreads it back out, past the rectangle a little, then exactly to it.
         double least = 1;
         travel(bubble, time, 3, still, ROUND, [&](const Bubble &current) {
-            SMOOTH(current);
+            smooth(current);
             least = std::min(least, roundness(current));
         });
         CHECK(least < 0 && least > -.12);
@@ -471,44 +475,48 @@ namespace {
     }
 
     void pillow_and_ellipse_keep_the_windows_proportions() {
-        for (const auto SHAPE : {BubbleShape::Pillow, BubbleShape::Ellipse}) {
+        for (const auto shapeValue : {BubbleShape::Pillow, BubbleShape::Ellipse}) {
             Bubble bubble;
             double time = 0;
             travel(bubble,
                 time,
                 1.2,
                 [](double) { return Vec2{.x = 1500, .y = 0}; },
-                {.strength = .65, .microbubbles = .5, .trail = .5, .roundness = 1, .shape = SHAPE});
-            const auto MOTION = bubble.frame(SIZE).window.motion;
-            const auto SIDE = shaped(MOTION, {.x = SIZE.x / 2, .y = 0});
-            const auto TOP = shaped(MOTION, {.x = 0, .y = SIZE.y / 2});
-            const auto CORNER = shaped(MOTION, {.x = SIZE.x / 2, .y = SIZE.y / 2});
+                {.strength = .65,
+                    .microbubbles = .5,
+                    .trail = .5,
+                    .roundness = 1,
+                    .shape = shapeValue});
+            const auto motionValue = bubble.frame(SIZE).window.motion;
+            const auto side = shaped(motionValue, {.x = SIZE.x / 2, .y = 0});
+            const auto top = shaped(motionValue, {.x = 0, .y = SIZE.y / 2});
+            const auto corner = shaped(motionValue, {.x = SIZE.x / 2, .y = SIZE.y / 2});
             // As wide for its height as the window. The pillow draws in slightly; the ellipse's
             // sides bow gently outward.
-            CHECK(std::abs((SIDE.x / TOP.y) - (SIZE.x / SIZE.y)) < .02);
-            if (SHAPE == BubbleShape::Pillow) {
-                CHECK(SIDE.x < SIZE.x / 2 && SIDE.x > .9 * SIZE.x / 2);
+            CHECK(std::abs((side.x / top.y) - (SIZE.x / SIZE.y)) < .02);
+            if (shapeValue == BubbleShape::Pillow) {
+                CHECK(side.x < SIZE.x / 2 && side.x > .9 * SIZE.x / 2);
             } else {
-                CHECK(SIDE.x > SIZE.x / 2 && SIDE.x < SIZE.x / 2 * 1.12);
+                CHECK(side.x > SIZE.x / 2 && side.x < SIZE.x / 2 * 1.12);
             }
             // The corners pull in: much more for the ellipse than for the pillow.
-            const double PULLED = 1 - (CORNER.x / (SIZE.x / 2));
-            if (SHAPE == BubbleShape::Pillow) {
-                CHECK(PULLED > .08 && PULLED < .25);
+            const double pulled = 1 - (corner.x / (SIZE.x / 2));
+            if (shapeValue == BubbleShape::Pillow) {
+                CHECK(pulled > .08 && pulled < .25);
             } else {
-                CHECK(PULLED > .18);
+                CHECK(pulled > .18);
             }
             // A pillow's sides stay nearly straight well toward its corners.
-            if (SHAPE == BubbleShape::Pillow) {
-                CHECK(shaped(MOTION, {SIZE.x / 2, SIZE.y / 4}).x > .9 * SIZE.x / 2);
+            if (shapeValue == BubbleShape::Pillow) {
+                CHECK(shaped(motionValue, {SIZE.x / 2, SIZE.y / 4}).x > .9 * SIZE.x / 2);
             }
-            const auto BOUNDS = bubble.bounds(SIZE);
-            CHECK(BOUNDS.w >= 2 * SIDE.x && BOUNDS.h >= 2 * TOP.y);
+            const auto boundsValue = bubble.bounds(SIZE);
+            CHECK(boundsValue.w >= 2 * side.x && boundsValue.h >= 2 * top.y);
         }
     }
 
     void contraction_follows_speed() {
-        const auto SETTLE = [](double speed) {
+        const auto settle = [](double speed) {
             Bubble settling_bubble;
             double elapsed = 0;
             travel(
@@ -519,24 +527,24 @@ namespace {
                 ROUND);
             return roundness(settling_bubble);
         };
-        const double SLOW = SETTLE(300);
-        const double BRISK = SETTLE(700);
-        const double FAST = SETTLE(1500);
-        CHECK(SLOW > 0 && SLOW < BRISK && BRISK < FAST);
-        CHECK(SLOW < .3 * FAST);
+        const double slow = settle(300);
+        const double brisk = settle(700);
+        const double fast = settle(1500);
+        CHECK(slow > 0 && slow < brisk && brisk < fast);
+        CHECK(slow < .3 * fast);
         // Slowing down without stopping relaxes it as it goes.
         Bubble bubble;
         double time = 0;
         travel(bubble, time, 1, [](double) { return Vec2{.x = 1500, .y = 0}; }, ROUND);
         travel(bubble, time, 1.2, [](double) { return Vec2{.x = 300, .y = 0}; }, ROUND);
-        CHECK(roundness(bubble) < .5 * FAST && roundness(bubble) > .5 * SLOW);
+        CHECK(roundness(bubble) < .5 * fast && roundness(bubble) > .5 * slow);
         // The speed of full contraction is the setting's.
         Bubble comparison;
         time = 0;
         auto lazy = ROUND;
         lazy.shape_speed = 4000;
         travel(comparison, time, 1.2, [](double) { return Vec2{.x = 1500, .y = 0}; }, lazy);
-        CHECK(roundness(comparison) < .6 * FAST);
+        CHECK(roundness(comparison) < .6 * fast);
     }
 
     void pauses_and_resumptions_do_not_snap() {
@@ -545,25 +553,25 @@ namespace {
         double jump = 0;
         double previous = 0;
         double lowest = 1;
-        const auto WATCH = [&](const Bubble &current) {
+        const auto watch = [&](const Bubble &current) {
             jump = std::max(jump, std::abs(roundness(current) - previous));
             previous = roundness(current);
         };
         travel(
-            moving_bubble, time, .8, [](double) { return Vec2{.x = 0, .y = 1500}; }, ROUND, WATCH);
+            moving_bubble, time, .8, [](double) { return Vec2{.x = 0, .y = 1500}; }, ROUND, watch);
         // A brief pause keeps the bubble round.
         travel(moving_bubble, time, .12, still, ROUND, [&](const Bubble &current) {
-            WATCH(current);
+            watch(current);
             lowest = std::min(lowest, roundness(current));
         });
         CHECK(lowest > .8);
         // A longer one lets it spread; moving again pulls it back from wherever it got to.
-        travel(moving_bubble, time, .45, still, ROUND, WATCH);
-        const double SPREAD = roundness(moving_bubble);
-        CHECK(SPREAD < .6);
+        travel(moving_bubble, time, .45, still, ROUND, watch);
+        const double spread = roundness(moving_bubble);
+        CHECK(spread < .6);
         travel(
-            moving_bubble, time, .5, [](double) { return Vec2{.x = -1500, .y = 0}; }, ROUND, WATCH);
-        CHECK(roundness(moving_bubble) > SPREAD + .2);
+            moving_bubble, time, .5, [](double) { return Vec2{.x = -1500, .y = 0}; }, ROUND, watch);
+        CHECK(roundness(moving_bubble) > spread + .2);
         CHECK(jump < .08);
     }
 
@@ -591,7 +599,7 @@ namespace {
         Bubble bubble;
         bubble.seed_motion(13);
         double time = 0;
-        const BubbleMotionParams PARAMS{
+        const BubbleMotionParams params{
             .strength = .65,
             .microbubbles = 1,
             .trail = 1,
@@ -599,29 +607,30 @@ namespace {
             .shape = BubbleShape::Circle,
             .shape_speed = 1200,
         };
-        travel(bubble, time, .8, [](double) { return Vec2{.x = 1400, .y = 0}; }, PARAMS);
+        travel(bubble, time, .8, [](double) { return Vec2{.x = 1400, .y = 0}; }, params);
         bool seen = false;
         travel(
             bubble,
             time,
             1.5,
             [](double elapsed) { return Vec2{.x = 1400 * std::cos(elapsed), .y = 600}; },
-            PARAMS,
+            params,
             [&](const Bubble &current) {
-                const auto FRAME = current.frame(SIZE);
-                if (FRAME.window.motion.round < .8) {
+                const auto frameValue = current.frame(SIZE);
+                if (frameValue.window.motion.round < .8) {
                     return;
                 }
-                const double FILM_RADIUS = FRAME.window.motion.extent.x;
-                for (const auto &microbubble : std::span(FRAME.micro).first(FRAME.micro_count)) {
-                    const double ANCHOR_RADIUS =
+                const double filmRadius = frameValue.window.motion.extent.x;
+                for (const auto &microbubble :
+                    std::span(frameValue.micro).first(frameValue.micro_count)) {
+                    const double anchorRadius =
                         std::hypot(microbubble.anchor.x, microbubble.anchor.y);
-                    CHECK(ANCHOR_RADIUS > .8 * FILM_RADIUS && ANCHOR_RADIUS < 1.2 * FILM_RADIUS);
+                    CHECK(anchorRadius > .8 * filmRadius && anchorRadius < 1.2 * filmRadius);
                     seen = true;
                 }
                 // Film is shed from the rounded outline, not from the rectangle's.
                 for (const auto &point : current.motion().trail()) {
-                    CHECK(std::hypot(point.position.x, point.position.y) < 1.2 * FILM_RADIUS);
+                    CHECK(std::hypot(point.position.x, point.position.y) < 1.2 * filmRadius);
                 }
             });
         CHECK(seen);
@@ -630,7 +639,7 @@ namespace {
     void layout_moves_carry_the_film() {
         Bubble bubble;
         bubble.seed_motion(21);
-        const BubbleMotionParams PARAMS{
+        const BubbleMotionParams params{
             .strength = .65,
             .microbubbles = .5,
             .trail = .5,
@@ -648,10 +657,10 @@ namespace {
             if (frame < 6) {
                 bubble.drive({.x = 640.0 / 6, .y = 0}, true);
             }
-            bubble.advance(TIME_STEP, SIZE, BODY, PARAMS);
-            const auto MOTION = bubble.frame(SIZE).window.motion;
+            bubble.advance(TIME_STEP, SIZE, BODY, params);
+            const auto motionValue = bubble.frame(SIZE).window.motion;
             // Where the window's centre is drawn, relative to its real place.
-            drawn = MOTION.carry.x;
+            drawn = motionValue.carry.x;
             if (frame == 0) {
                 CHECK(drawn < -640.0 / 6 * .9);
             }
@@ -660,10 +669,10 @@ namespace {
                 monotonic = monotonic && drawn >= previous - 1e-9 && drawn <= 1e-9;
             }
             previous = drawn;
-            contracted = contracted || MOTION.round > .1;
-            const auto BOUNDS = bubble.bounds(SIZE);
-            covered = covered && BOUNDS.x <= (SIZE.x / 2) + drawn - (BODY.w / 2) &&
-                      BOUNDS.x + BOUNDS.w >= (SIZE.x / 2) + drawn + (BODY.w / 2);
+            contracted = contracted || motionValue.round > .1;
+            const auto boundsValue = bubble.bounds(SIZE);
+            covered = covered && boundsValue.x <= (SIZE.x / 2) + drawn - (BODY.w / 2) &&
+                      boundsValue.x + boundsValue.w >= (SIZE.x / 2) + drawn + (BODY.w / 2);
             longest = std::max(longest, -drawn);
             if (arrived < 0 && drawn > -.05 * 640) {
                 arrived = frame * TIME_STEP;
@@ -717,20 +726,20 @@ namespace {
         bubble.seed_motion(42);
         double first_time = 0;
         double second_time = 0;
-        const auto VELOCITY = [](double elapsed) {
+        const auto velocity = [](double elapsed) {
             return Vec2{.x = 1300 * std::cos(elapsed * 2), .y = 400};
         };
         travel(first_bubble,
             first_time,
             1.5,
-            VELOCITY,
+            velocity,
             {.strength = .65, .microbubbles = 1, .trail = 1});
         travel(
-            bubble, second_time, 1.5, VELOCITY, {.strength = .65, .microbubbles = 1, .trail = 1});
-        const auto FIRST_FRAME = first_bubble.frame(SIZE);
-        const auto SECOND_FRAME = bubble.frame(SIZE);
-        CHECK(FIRST_FRAME.window.motion.drag.x == SECOND_FRAME.window.motion.drag.x &&
-              FIRST_FRAME.micro_count == SECOND_FRAME.micro_count);
+            bubble, second_time, 1.5, velocity, {.strength = .65, .microbubbles = 1, .trail = 1});
+        const auto firstFrame = first_bubble.frame(SIZE);
+        const auto secondFrame = bubble.frame(SIZE);
+        CHECK(firstFrame.window.motion.drag.x == secondFrame.window.motion.drag.x &&
+              firstFrame.micro_count == secondFrame.micro_count);
         first_bubble.drive({.x = std::nan(""), .y = 0});
         first_bubble.advance(TIME_STEP, SIZE, BODY, PARAMS);
         CHECK(std::isfinite(first_bubble.frame(SIZE).window.motion.drag.x));
@@ -762,11 +771,11 @@ namespace {
     }
 
     void wake_releases_keep_geometry_finite() {
-        const double INF = std::numeric_limits<double>::infinity();
-        const double NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
-        const double TINY = std::numeric_limits<double>::denorm_min();
-        const double HUGE = std::numeric_limits<double>::max();
-        for (const double VALUE : {INF, -INF, NAN_VALUE, TINY, HUGE}) {
+        const double inf = std::numeric_limits<double>::infinity();
+        const double nanValue = std::numeric_limits<double>::quiet_NaN();
+        const double tiny = std::numeric_limits<double>::denorm_min();
+        const double huge = std::numeric_limits<double>::max();
+        for (const double VALUE : {inf, -inf, nanValue, tiny, huge}) {
             BubbleWake wake(91);
             BubbleRelease release;
             release.micro.radius = 9;
@@ -791,7 +800,7 @@ namespace {
                 CHECK(std::isfinite(bubble.radius) && std::isfinite(bubble.thickness));
             }
         }
-        for (const double VALUE : {INF, -INF, NAN_VALUE, TINY, HUGE}) {
+        for (const double VALUE : {inf, -inf, nanValue, tiny, huge}) {
             BubbleWake wake(92);
             BubbleRelease release;
             release.micro.radius = 9;
@@ -811,7 +820,7 @@ namespace {
             CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y));
             CHECK(std::isfinite(BOUNDS.w) && std::isfinite(BOUNDS.h));
         }
-        for (const double VALUE : {INF, -INF, NAN_VALUE, TINY, HUGE}) {
+        for (const double VALUE : {inf, -inf, nanValue, tiny, huge}) {
             BubbleWake wake(94);
             BubbleRelease release;
             release.micro.radius = 9;
@@ -828,16 +837,16 @@ namespace {
                 CHECK(std::isfinite(bubble.anchor.x) && std::isfinite(bubble.anchor.y));
             }
         }
-        for (const double RADIUS : {TINY, HUGE}) {
+        for (const double radiusValue : {tiny, huge}) {
             BubbleWake wake(95);
             BubbleRelease release;
-            release.micro.radius = RADIUS;
+            release.micro.radius = radiusValue;
             release.micro.thickness = 500;
             release.life = .5;
             CHECK(wake.release(release, {}));
-            const Box RADIUS_BOUNDS = wake.bounds();
-            CHECK(std::isfinite(RADIUS_BOUNDS.x) && std::isfinite(RADIUS_BOUNDS.y));
-            CHECK(std::isfinite(RADIUS_BOUNDS.w) && std::isfinite(RADIUS_BOUNDS.h));
+            const Box radiusBounds = wake.bounds();
+            CHECK(std::isfinite(radiusBounds.x) && std::isfinite(radiusBounds.y));
+            CHECK(std::isfinite(radiusBounds.w) && std::isfinite(radiusBounds.h));
             BubbleWakeView view;
             wake.view(view);
             for (const auto &bubble : std::span(view.bubbles).first(view.bubble_count)) {
@@ -850,8 +859,8 @@ namespace {
         release.micro.radius = 9;
         release.micro.thickness = 500;
         release.micro.attach = 1;
-        release.micro.anchor = {.x = HUGE, .y = HUGE};
-        CHECK(wake.release(release, {.x = HUGE, .y = HUGE}));
+        release.micro.anchor = {.x = huge, .y = huge};
+        CHECK(wake.release(release, {.x = huge, .y = huge}));
         const Box BOUNDS = wake.bounds();
         CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y));
         CHECK(std::isfinite(BOUNDS.w) && std::isfinite(BOUNDS.h));

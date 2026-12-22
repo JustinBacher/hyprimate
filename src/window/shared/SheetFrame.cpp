@@ -46,16 +46,16 @@ namespace hyprimate {
 
         // Grid corners of triangle t: two per cell, same winding as the idle sheet.
         Triangle triangle_corners(std::size_t triangle) noexcept {
-            const std::size_t CELL = triangle / 2;
-            const int COL = static_cast<int>(CELL % SHEET_CELLS);
-            const int ROW = static_cast<int>(CELL / SHEET_CELLS);
-            const bool SECOND = (triangle & 1U) != 0;
-            return SECOND ? Triangle{grid_index(COL + 1, ROW),
-                                grid_index(COL, ROW + 1),
-                                grid_index(COL + 1, ROW + 1),}
-                          : Triangle{grid_index(COL, ROW),
-                                grid_index(COL, ROW + 1),
-                                grid_index(COL + 1, ROW),};
+            const std::size_t cell = triangle / 2;
+            const int col = static_cast<int>(cell % SHEET_CELLS);
+            const int row = static_cast<int>(cell / SHEET_CELLS);
+            const bool second = (triangle & 1U) != 0;
+            return second ? Triangle{grid_index(col + 1, row),
+                                grid_index(col, row + 1),
+                                grid_index(col + 1, row + 1),}
+                          : Triangle{grid_index(col, row),
+                                grid_index(col, row + 1),
+                                grid_index(col + 1, row),};
         }
 
         const Topology &topology() noexcept {
@@ -63,11 +63,11 @@ namespace hyprimate {
                 Topology result{};
                 std::size_t vertex = 0;
                 for (auto &tex_coord : result.uv) {
-                    const int COL = static_cast<int>(vertex % GRID);
-                    const int ROW = static_cast<int>(vertex / GRID);
+                    const int col = static_cast<int>(vertex % GRID);
+                    const int row = static_cast<int>(vertex / GRID);
                     tex_coord = {
-                        .x = static_cast<double>(COL) / SHEET_CELLS,
-                        .y = static_cast<double>(ROW) / SHEET_CELLS,
+                        .x = static_cast<double>(col) / SHEET_CELLS,
+                        .y = static_cast<double>(row) / SHEET_CELLS,
                     };
                     ++vertex;
                 }
@@ -92,12 +92,12 @@ namespace hyprimate {
                                    3.0;
             }
             std::ranges::sort(order, [&](std::uint16_t first, std::uint16_t second) {
-                const double DEPTH_A = depths[first];
-                const double DEPTH_B = depths[second];
-                const bool FINITE_A = std::isfinite(DEPTH_A);
-                const bool FINITE_B = std::isfinite(DEPTH_B);
-                if (FINITE_A != FINITE_B) return FINITE_A;
-                if (FINITE_A && DEPTH_A != DEPTH_B) return DEPTH_A < DEPTH_B;
+                const double depthA = depths[first];
+                const double depthB = depths[second];
+                const bool finiteA = std::isfinite(depthA);
+                const bool finiteB = std::isfinite(depthB);
+                if (finiteA != finiteB) return finiteA;
+                if (finiteA && depthA != depthB) return depthA < depthB;
                 return first < second;
             });
         }
@@ -121,7 +121,7 @@ namespace hyprimate {
         // crease term stays valid if a resize packet is drawn at a new aspect ratio.
         FoldShadow fold_shadow(
             const SheetGrid &world, std::size_t i, Vec3 normal, Vec3 inverseScale) noexcept {
-            const auto HORIZON = [&](std::size_t j) {
+            const auto horizon = [&](std::size_t j) {
                 auto delta = world[j] - world[i];
                 delta.x *= inverseScale.x;
                 delta.y *= inverseScale.y;
@@ -130,22 +130,22 @@ namespace hyprimate {
                        std::sqrt(static_cast<float>(dot(delta, delta)) + 1e-10F);
             };
             FoldShadow shadow;
-            const int X = static_cast<int>(i % GRID), Y = static_cast<int>(i / GRID);
-            const auto SAMPLE = [&](int stride, int available) {
+            const int xValue = static_cast<int>(i % GRID), yValue = static_cast<int>(i / GRID);
+            const auto sample = [&](int stride, int available) {
                 if (available == 0) return;
-                const auto AT = [&](int offset) {
-                    return HORIZON(static_cast<std::size_t>(
+                const auto at = [&](int offset) {
+                    return horizon(static_cast<std::size_t>(
                         static_cast<int>(i) + std::min(offset, available) * stride));
                 };
-                const float NEAR = AT(2);
-                const float SLOPE = available > 2 ? .6F * NEAR + .4F * AT(6) : NEAR;
-                shadow.front += std::max(0.F, SLOPE);
-                shadow.back += std::max(0.F, -SLOPE);
+                const float near = at(2);
+                const float slope = available > 2 ? .6F * near + .4F * at(6) : near;
+                shadow.front += std::max(0.F, slope);
+                shadow.back += std::max(0.F, -slope);
             };
-            SAMPLE(1, SHEET_CELLS - X);
-            SAMPLE(-1, X);
-            SAMPLE(GRID, SHEET_CELLS - Y);
-            SAMPLE(-GRID, Y);
+            sample(1, SHEET_CELLS - xValue);
+            sample(-1, xValue);
+            sample(GRID, SHEET_CELLS - yValue);
+            sample(-GRID, yValue);
             return {std::min(.32F, .26F * shadow.front), std::min(.32F, .26F * shadow.back)};
         }
 
@@ -190,23 +190,23 @@ namespace hyprimate {
     void project_sheet(
         const SheetGrid &world, Vec2 size, double shading, SheetFrame &out, double shine) noexcept {
         const Topology &mesh = topology();
-        const double WIDTH = std::isfinite(size.x) && size.x > 0.0 ? size.x : 1.0;
-        const double HEIGHT = std::isfinite(size.y) && size.y > 0.0 ? size.y : 1.0;
-        const double FOCAL_LENGTH = 3.0 * std::sqrt(WIDTH * HEIGHT);
-        constexpr double INF = std::numeric_limits<double>::infinity();
-        Vec2 minimum{INF, INF}, maximum{-INF, -INF};
+        const double width = std::isfinite(size.x) && size.x > 0.0 ? size.x : 1.0;
+        const double height = std::isfinite(size.y) && size.y > 0.0 ? size.y : 1.0;
+        const double focalLength = 3.0 * std::sqrt(width * height);
+        constexpr double inf = std::numeric_limits<double>::infinity();
+        Vec2 minimum{inf, inf}, maximum{-inf, -inf};
 
         std::ranges::transform(world, out.position.begin(), [&](const Vec3 &world_point) {
-            const double DENOM = std::max(0.25 * FOCAL_LENGTH, FOCAL_LENGTH - world_point.z);
-            const Vec2 POINT{
-                .x = world_point.x * FOCAL_LENGTH / DENOM / WIDTH,
-                .y = world_point.y * FOCAL_LENGTH / DENOM / HEIGHT,
+            const double denom = std::max(0.25 * focalLength, focalLength - world_point.z);
+            const Vec2 point{
+                .x = world_point.x * focalLength / denom / width,
+                .y = world_point.y * focalLength / denom / height,
             };
-            minimum.x = std::min(minimum.x, POINT.x);
-            minimum.y = std::min(minimum.y, POINT.y);
-            maximum.x = std::max(maximum.x, POINT.x);
-            maximum.y = std::max(maximum.y, POINT.y);
-            return POINT;
+            minimum.x = std::min(minimum.x, point.x);
+            minimum.y = std::min(minimum.y, point.y);
+            maximum.x = std::max(maximum.x, point.x);
+            maximum.y = std::max(maximum.y, point.y);
+            return point;
         });
         out.min_position = minimum;
         out.max_position = maximum;
@@ -222,50 +222,50 @@ namespace hyprimate {
         }
 
         // Two-sided, area-weighted vertex normals for fabric lighting.
-        const double LIGHT_DIR_X = LIGHT_X;
-        const double LIGHT_DIR_Y = LIGHT_Y;
-        const double LIGHT_DIR_Z = LIGHT_Z;
-        const double L_LEN = std::sqrt((LIGHT_DIR_X * LIGHT_DIR_X) + (LIGHT_DIR_Y * LIGHT_DIR_Y) +
-                                       (LIGHT_DIR_Z * LIGHT_DIR_Z));
-        const Vec3 LIGHT_DIR{
-            .x = LIGHT_DIR_X / L_LEN,
-            .y = LIGHT_DIR_Y / L_LEN,
-            .z = LIGHT_DIR_Z / L_LEN,
+        const double lightDirX = LIGHT_X;
+        const double lightDirY = LIGHT_Y;
+        const double lightDirZ = LIGHT_Z;
+        const double lLen =
+            std::sqrt((lightDirX * lightDirX) + (lightDirY * lightDirY) + (lightDirZ * lightDirZ));
+        const Vec3 lightDir{
+            .x = lightDirX / lLen,
+            .y = lightDirY / lLen,
+            .z = lightDirZ / lLen,
         };
 
         SheetGrid &vertex_normal = out.scratch.normals;
         vertex_normal = {};
         accumulate_normals(world, vertex_normal);
         // Match cloth.vert. The sheet ramp applies up to 60% shadow or 45% white.
-        const auto SHADE_OF = [&](float tilt, float rim, float occlusion) {
-            const float DIFFUSE = (tilt > 0 ? .36F : .43F) * tilt;
-            const float LIGHT =
-                (DIFFUSE + .065F * rim * rim - occlusion) * static_cast<float>(shading) / .7F;
-            if (LIGHT <= 0) return std::max(-1.F, LIGHT / .60F);
-            return std::min(1.F, LIGHT / .105F) * static_cast<float>(std::clamp(shine, 0., 1.));
+        const auto shadeOf = [&](float tilt, float rim, float occlusion) {
+            const float diffuse = (tilt > 0 ? .36F : .43F) * tilt;
+            const float light =
+                (diffuse + .065F * rim * rim - occlusion) * static_cast<float>(shading) / .7F;
+            if (light <= 0) return std::max(-1.F, light / .60F);
+            return std::min(1.F, light / .105F) * static_cast<float>(std::clamp(shine, 0., 1.));
         };
         auto &vertex_shade_front = out.scratch.shade_front;
         auto &vertex_shade_back = out.scratch.shade_back;
-        const double DEPTH = FOCAL_LENGTH / 3;
-        const Vec3 INVERSE_SCALE{1 / WIDTH, 1 / HEIGHT, 1 / DEPTH};
+        const double depth = focalLength / 3;
+        const Vec3 inverseScale{1 / width, 1 / height, 1 / depth};
         for (std::size_t i = 0; i < world.size(); ++i) {
-            const auto N = vertex_normal[i];
-            const double LENGTH = std::sqrt(dot(N, N));
-            if (LENGTH < 1e-12) {
+            const auto n = vertex_normal[i];
+            const double length = std::sqrt(dot(n, n));
+            if (length < 1e-12) {
                 vertex_shade_front[i] = vertex_shade_back[i] = 0;
                 continue;
             }
-            const Vec3 SHEET_NORMAL{N.x * WIDTH, N.y * HEIGHT, N.z * DEPTH};
-            const auto SHADOW = fold_shadow(world,
+            const Vec3 sheetNormal{n.x * width, n.y * height, n.z * depth};
+            const auto shadow = fold_shadow(world,
                 i,
-                SHEET_NORMAL * (1 / std::sqrt(dot(SHEET_NORMAL, SHEET_NORMAL))),
-                INVERSE_SCALE);
-            const float INCIDENCE = static_cast<float>(dot(N, LIGHT_DIR) / LENGTH);
-            const float RIM = 1.F - std::min(1.F, static_cast<float>(std::abs(N.z) / LENGTH));
+                sheetNormal * (1 / std::sqrt(dot(sheetNormal, sheetNormal))),
+                inverseScale);
+            const float incidence = static_cast<float>(dot(n, lightDir) / length);
+            const float rimValue = 1.F - std::min(1.F, static_cast<float>(std::abs(n.z) / length));
             vertex_shade_front[i] =
-                SHADE_OF(INCIDENCE - static_cast<float>(LIGHT_DIR.z), RIM, SHADOW.front);
+                shadeOf(incidence - static_cast<float>(lightDir.z), rimValue, shadow.front);
             vertex_shade_back[i] =
-                SHADE_OF(-INCIDENCE - static_cast<float>(LIGHT_DIR.z), RIM, SHADOW.back);
+                shadeOf(-incidence - static_cast<float>(lightDir.z), rimValue, shadow.back);
         }
 
         // Perspective can reverse which side faces the eye even when the world normal's z sign does
@@ -282,9 +282,9 @@ namespace hyprimate {
     }
 
     void project_normalized_sheet(const SheetGrid &world, NormalizedSheet &out) noexcept {
-        constexpr double INF = std::numeric_limits<double>::infinity();
-        out.min_position = {INF, INF};
-        out.max_position = {-INF, -INF};
+        constexpr double inf = std::numeric_limits<double>::infinity();
+        out.min_position = {inf, inf};
+        out.max_position = {-inf, -inf};
         SheetGrid &normals = out.scratch.normals;
         normals = {};
         accumulate_normals(world, normals);
@@ -295,20 +295,20 @@ namespace hyprimate {
             auto &q = projected[i];
             q = {p.x * 3.0 / denom, p.y * 3.0 / denom};
             const auto x = static_cast<float>(q.x), y = static_cast<float>(q.y);
-            const double LENGTH = std::sqrt(dot(normals[i], normals[i]));
-            const auto NORMAL = LENGTH > 0 ? normals[i] * (1 / LENGTH) : Vec3{};
-            const auto SHADOW = fold_shadow(world, i, NORMAL, {1, 1, 1});
+            const double length = std::sqrt(dot(normals[i], normals[i]));
+            const auto normal = length > 0 ? normals[i] * (1 / length) : Vec3{};
+            const auto shadow = fold_shadow(world, i, normal, {1, 1, 1});
             // The shader needs only normal direction. Store each facing's crease
             // term in its length instead of increasing the worker packet size.
-            const auto STORE = [&](std::size_t id, float scale) {
+            const auto store = [&](std::size_t id, float scale) {
                 out.vertices[id] = {x,
                     y,
-                    static_cast<float>(NORMAL.x * scale),
-                    static_cast<float>(NORMAL.y * scale),
-                    static_cast<float>(NORMAL.z * scale)};
+                    static_cast<float>(normal.x * scale),
+                    static_cast<float>(normal.y * scale),
+                    static_cast<float>(normal.z * scale)};
             };
-            STORE(i, 1.F + SHADOW.front);
-            STORE(i + SHEET_GRID_VERTICES, -(1.F + SHADOW.back));
+            store(i, 1.F + shadow.front);
+            store(i + SHEET_GRID_VERTICES, -(1.F + shadow.back));
             out.min_position.x = std::min(out.min_position.x, double(x));
             out.min_position.y = std::min(out.min_position.y, double(y));
             out.max_position.x = std::max(out.max_position.x, double(x));

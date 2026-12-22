@@ -97,13 +97,13 @@ namespace hyprimate::compute {
         // element.
         template <class Transfer>
         void strips(Layout layout, unsigned rows_per_strip, Transfer transfer) {
-            const auto whole_rows = layout.elements / layout.width;
-            for (unsigned row = 0; row < whole_rows;) {
-                const auto rows = std::min(whole_rows - row, rows_per_strip);
+            const auto wholeRows = layout.elements / layout.width;
+            for (unsigned row = 0; row < wholeRows;) {
+                const auto rows = std::min(wholeRows - row, rows_per_strip);
                 transfer(row, layout.width, rows);
                 row += rows;
             }
-            if (const auto tail = layout.elements % layout.width) transfer(whole_rows, tail, 1);
+            if (const auto tail = layout.elements % layout.width) transfer(wholeRows, tail, 1);
         }
     }  // namespace
 
@@ -153,12 +153,11 @@ namespace hyprimate::compute {
                 return std::unexpected(
                     "driver advertises indexed color masks but the resolver cannot preserve them");
         }
-        const bool viewport_oes =
-            std::ranges::find(extensions, std::string_view("GL_OES_viewport_array")) !=
-            extensions.end();
-        const bool viewport_nv = std::ranges::find(extensions,
-                                     std::string_view("GL_NV_viewport_array")) != extensions.end();
-        if (viewport_oes || viewport_nv) {
+        const bool viewportOes = std::ranges::find(extensions,
+                                     std::string_view("GL_OES_viewport_array")) != extensions.end();
+        const bool viewportNv = std::ranges::find(extensions,
+                                    std::string_view("GL_NV_viewport_array")) != extensions.end();
+        if (viewportOes || viewportNv) {
             const auto load = [&](const char *test, const char *enable, const char *disable) {
                 if (!resolver.resolve) return false;
                 scissor_enabled =
@@ -170,8 +169,8 @@ namespace hyprimate::compute {
                 return scissor_enabled && enable_scissor && disable_scissor;
             };
             const bool loaded =
-                (viewport_oes && load("glIsEnablediOES", "glEnableiOES", "glDisableiOES")) ||
-                (viewport_nv && load("glIsEnablediNV", "glEnableiNV", "glDisableiNV"));
+                (viewportOes && load("glIsEnablediOES", "glEnableiOES", "glDisableiOES")) ||
+                (viewportNv && load("glIsEnablediNV", "glEnableiNV", "glDisableiNV"));
             if (!loaded)
                 return std::unexpected(
                     "driver advertises indexed viewports but the resolver cannot preserve scissor "
@@ -214,9 +213,9 @@ namespace hyprimate::compute {
     Result<void> State::preflight_outputs(std::span<const Slot> outputs) {
         if (outputs.size() == 1)
             return {};  // Every individual format was checked at initialization.
-        const auto slot_format = [](const Slot &slot) { return detail::format(slot.type); };
+        const auto slotFormat = [](const Slot &slot) { return detail::format(slot.type); };
         for (const auto &known : raster_formats)
-            if (std::ranges::equal(known, outputs, {}, std::identity{}, slot_format)) return {};
+            if (std::ranges::equal(known, outputs, {}, std::identity{}, slotFormat)) return {};
 
         GLuint previous = static_cast<GLuint>(integer(GL_DRAW_FRAMEBUFFER_BINDING));
         std::vector<GLuint> names(outputs.size());
@@ -234,7 +233,7 @@ namespace hyprimate::compute {
         std::vector<GLenum> attachments(outputs.size());
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_fb);
         for (std::size_t i = 0; i < outputs.size(); ++i) {
-            auto texture = texture_2d(slot_format(outputs[i]), 1, 1);
+            auto texture = texture_2d(slotFormat(outputs[i]), 1, 1);
             if (!texture) return std::unexpected("SLIBS MRT probe: " + texture.error());
             names[i] = *texture;
             attachments[i] = COLOR_ATTACHMENT + static_cast<GLenum>(i);
@@ -244,15 +243,15 @@ namespace hyprimate::compute {
         if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
             return std::unexpected(
                 "SLIBS MRT probe: output format tuple is not framebuffer complete");
-        std::ranges::transform(outputs, attachments.begin(), slot_format);
+        std::ranges::transform(outputs, attachments.begin(), slotFormat);
         raster_formats.push_back(std::move(attachments));
         return {};
     }
 
     Result<std::unique_ptr<Storage>> State::acquire(Type type, Layout layout) {
-        const auto native_format = detail::format(type);
-        const auto index = std::ranges::find(FORMATS, native_format) - FORMATS.begin();
-        const GLenum sized_format = gles2 ? GL_RGBA : native_format;
+        const auto nativeFormat = detail::format(type);
+        const auto index = std::ranges::find(FORMATS, nativeFormat) - FORMATS.begin();
+        const GLenum sizedFormat = gles2 ? GL_RGBA : nativeFormat;
         const unsigned width = gles2 ? layout.width * type.lanes : layout.width;
         if (!caps.formats[index])
             return std::unexpected(
@@ -263,7 +262,7 @@ namespace hyprimate::compute {
         drain_retirements();
         std::unique_ptr<Storage> storage;
         const auto match = std::ranges::find_if(idle, [&](const auto &candidate) {
-            return candidate->format == sized_format && candidate->width == width &&
+            return candidate->format == sizedFormat && candidate->width == width &&
                    candidate->height == layout.height;
         });
         if (match != idle.end()) {
@@ -274,10 +273,10 @@ namespace hyprimate::compute {
         } else {
             storage = std::make_unique<Storage>();
             const auto tex = texture_2d(
-                sized_format, width, layout.height, gles2 ? &gles2_pixel_transfer : nullptr);
+                sizedFormat, width, layout.height, gles2 ? &gles2_pixel_transfer : nullptr);
             if (!tex) return std::unexpected(tex.error());
             storage->name = *tex;
-            storage->format = sized_format;
+            storage->format = sizedFormat;
             storage->width = width;
             storage->height = layout.height;
             storage->bytes = layout.storage_bytes;
@@ -401,7 +400,7 @@ namespace hyprimate::compute {
         glBindTexture(GL_TEXTURE_2D, storage.name);
         synchronize(write_hazard(storage, UPDATE_BARRIER));
         const auto channels = desc.type.lanes;
-        const auto pixel_format = channels == 1 ? GL_RED_INTEGER : GL_RGBA_INTEGER;
+        const auto pixelFormat = channels == 1 ? GL_RED_INTEGER : GL_RGBA_INTEGER;
         strips(layout,
             pad ? STAGING_WORDS / (4 * layout.width) : layout.height,
             [&](unsigned y, unsigned w, unsigned h) {
@@ -421,7 +420,7 @@ namespace hyprimate::compute {
                     static_cast<GLint>(y),
                     static_cast<GLsizei>(w),
                     static_cast<GLsizei>(h),
-                    pixel_format,
+                    pixelFormat,
                     transfer_type(storage.format),
                     source);
             });

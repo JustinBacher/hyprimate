@@ -424,25 +424,24 @@ namespace {
         checked(program.initialize_window(std::move(package), *values, error, eglGetProcAddress),
             "initialize",
             error);
-        const unsigned source_width = static_cast<unsigned>(W * scale),
-                       source_height = static_cast<unsigned>(H * scale);
-        const double left = (CW - source_width) * .5, top = (CH - source_height) * .5;
+        const unsigned sourceWidth = static_cast<unsigned>(W * scale),
+                       sourceHeight = static_cast<unsigned>(H * scale);
+        const double left = (CW - sourceWidth) * .5, top = (CH - sourceHeight) * .5;
         s::Instance instance;
-        checked(
-            instance.initialize(program, source_width, source_height, error), "instance", error);
+        checked(instance.initialize(program, sourceWidth, sourceHeight, error), "instance", error);
         instance.profile_wasm(true);
         Target actual, reference;
-        const s::Source source{image, source_width, source_height};
+        const s::Source source{image, sourceWidth, sourceHeight};
         s::Target target{actual.fbo, actual.tex, CW, CH};
-        target.domain = {float(-left / source_width),
-            float(-top / source_height),
-            float(CW) / source_width,
-            float(CH) / source_height};
+        target.domain = {float(-left / sourceWidth),
+            float(-top / sourceHeight),
+            float(CW) / sourceWidth,
+            float(CH) / sourceHeight};
         target.clear_before_render = true;
         target.private_output = s::PrivateOutput{CW, CH, CW * CH * 4};
         std::optional<Target> matte;
         if (shape_texture) matte.emplace();
-        const s::Source shape_source{shape_texture, source_width, source_height};
+        const s::Source shapeSource{shape_texture, sourceWidth, sourceHeight};
         unsigned peak_matte = 0, last_matte = 0, close_matte_frames = 0;
         Bubble bubble;
         bubble.seed_motion(ACQUIRE);
@@ -488,8 +487,8 @@ namespace {
         unsigned event = (scenario == 1 || scenario == 6) ? HYPRIMATE_CLOSE
                          : scenario == 3                  ? HYPRIMATE_MOVE
                                                           : HYPRIMATE_OPEN;
-        const auto close_seed = scenario == 6 ? std::uint64_t{19} : CLOSE_SEED;
-        const double close_duration = scenario == 6 ? 2.0 : .42;
+        const auto closeSeed = scenario == 6 ? std::uint64_t{19} : CLOSE_SEED;
+        const double closeDuration = scenario == 6 ? 2.0 : .42;
         double x = 200, y = 160;
         unsigned previous = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
         unsigned frames = 0, move_start = 0;
@@ -513,7 +512,7 @@ namespace {
             HyprimateWindowObservationV1 o{};
             o.tick = tick;
             o.acquisition_seed = ACQUIRE;
-            o.event_seed = event == HYPRIMATE_CLOSE ? close_seed : OPEN_SEED;
+            o.event_seed = event == HYPRIMATE_CLOSE ? closeSeed : OPEN_SEED;
             o.event = event;
             o.previous_event = previous;
             o.phase = HYPRIMATE_WINDOW_OBSERVE;
@@ -529,7 +528,7 @@ namespace {
                         : scenario == 5 && (tick == 2 || tick == 20) ? .25
                                                                      : 1. / 60;
             o.event_elapsed_s = tick / 60.;
-            o.requested_duration_s = event == HYPRIMATE_CLOSE ? close_duration : 1.;
+            o.requested_duration_s = event == HYPRIMATE_CLOSE ? closeDuration : 1.;
             o.scale = scale;
             Box old{x, y, W, H};
             if (event == HYPRIMATE_MOVE) {
@@ -554,7 +553,7 @@ namespace {
             if (first && event == HYPRIMATE_OPEN)
                 bubble.begin(Transition::Open, {1}, OPEN_SEED, {W, H}, formation);
             if (first && event == HYPRIMATE_CLOSE)
-                bubble.begin(Transition::Close, {close_duration}, close_seed, {W, H});
+                bubble.begin(Transition::Close, {closeDuration}, closeSeed, {W, H});
             if (event == HYPRIMATE_CLOSE)
                 bubble.advance(o.delta_s);
             else {
@@ -616,7 +615,7 @@ namespace {
                         " guest=" + std::to_string(pose->pose.bounds[j]) +
                         " native=" + std::to_string(bounds[j]));
             if (matte && event == HYPRIMATE_CLOSE) {
-                const s::WindowMatteTarget pair{matte->fbo, matte->tex, &shape_source};
+                const s::WindowMatteTarget pair{matte->fbo, matte->tex, &shapeSource};
                 checked(instance.render_window_pair(
                             source, target, s::WindowDrawMode::Owner, tick, &pair, error),
                     "render pair " + label,
@@ -635,14 +634,14 @@ namespace {
                 progress,
                 o.event_seed,
                 event == HYPRIMATE_CLOSE);
-            native.draw(reference, image, bubble.frame({W, H}), source_width, source_height);
-            const auto output = actual.pixels(), native_pixels = reference.pixels();
-            for (std::size_t i = 3; i < native_pixels.size(); i += 4)
-                visible |= native_pixels[i] != 0;
-            compare(output, native_pixels, label);
+            native.draw(reference, image, bubble.frame({W, H}), sourceWidth, sourceHeight);
+            const auto output = actual.pixels(), nativePixels = reference.pixels();
+            for (std::size_t i = 3; i < nativePixels.size(); i += 4)
+                visible |= nativePixels[i] != 0;
+            compare(output, nativePixels, label);
             for (unsigned y = 0; y < CH; ++y)
                 for (unsigned x = 0; x < CW; ++x) {
-                    if (!native_pixels[(y * CW + x) * 4 + 3]) continue;
+                    if (!nativePixels[(y * CW + x) * 4 + 3]) continue;
                     const double px = (double(x) + .5 - left) / scale,
                                  py = (double(y) + .5 - top) / scale;
                     if (!(px >= bounds[0] - 1 && py >= bounds[1] - 1 &&
@@ -650,16 +649,15 @@ namespace {
                         auto frame_without_micro = bubble.frame({W, H});
                         frame_without_micro.micro_count = 0;
                         native.draw(
-                            reference, image, frame_without_micro, source_width, source_height);
-                        const auto without_micro = reference.pixels();
+                            reference, image, frame_without_micro, sourceWidth, sourceHeight);
+                        const auto withoutMicro = reference.pixels();
                         const auto &motion = frame_without_micro.window.motion;
                         throw std::runtime_error(
                             "native raster escaped bounds " + label +
                             " pixel=" + std::to_string(px) + "," + std::to_string(py) +
                             " box=" + std::to_string(bounds[0]) + "," + std::to_string(bounds[1]) +
                             "," + std::to_string(bounds[2]) + "," + std::to_string(bounds[3]) +
-                            " without_micro=" +
-                            std::to_string(without_micro[(y * CW + x) * 4 + 3]) +
+                            " without_micro=" + std::to_string(withoutMicro[(y * CW + x) * 4 + 3]) +
                             " round=" + std::to_string(motion.round) + " carry=" +
                             std::to_string(motion.carry.x) + "," + std::to_string(motion.carry.y));
                     }
@@ -769,7 +767,7 @@ int main(int argc, char **argv) try {
         GLuint image = texture(width, height, data.data());
         if (scale == 1) {
             base_image = image;
-            const GLuint shape_texture = texture(width, height, data.data());
+            const GLuint shapeTexture = texture(width, height, data.data());
             for (int count : {0, 140, 160})
                 for (int scenario = 0; scenario < 5; ++scenario)
                     replay(*package,
@@ -778,8 +776,8 @@ int main(int argc, char **argv) try {
                         count,
                         scenario,
                         scale,
-                        count == 0 && scenario > 0 ? shape_texture : 0);
-            glDeleteTextures(1, &shape_texture);
+                        count == 0 && scenario > 0 ? shapeTexture : 0);
+            glDeleteTextures(1, &shapeTexture);
             replay(*package, native, image, 140, 6, scale);
         } else
             replay(*package, native, image, 140, 3, scale);

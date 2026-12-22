@@ -87,7 +87,7 @@ namespace hyprimate::animation {
         // Revocation and workspace hooks run only after the bridge's running/owner-pending
         // identity holds, in that order; every hook is followed by re-resolution so a hook
         // that retires the record or invalidates the ticket fails closed.
-        const auto still_bridge_entry = [&]() -> Record * {
+        const auto stillBridgeEntry = [&]() -> Record * {
             auto *current_entry = ticket.valid() ? record(handle) : nullptr;
             return current_entry && current_entry->window_lifecycle && current_entry->is_owned() &&
                            current_entry->fadeout() == fadeout && current_entry->current.running &&
@@ -100,10 +100,10 @@ namespace hyprimate::animation {
             entry->fadeout() != fadeout || !entry->current.running || !entry->current.owner_pending)
             return false;
         if (hooks.revoked(*entry)) return false;
-        entry = still_bridge_entry();
+        entry = stillBridgeEntry();
         if (!entry) return false;
         if (!hooks.allowed_workspace(entry->monitor)) return false;
-        entry = still_bridge_entry();
+        entry = stillBridgeEntry();
         if (!entry) return false;
         const auto view = dying_view(*entry);
         if (!view.bridge || !bridge.serial || !bridge.frame ||
@@ -112,13 +112,13 @@ namespace hyprimate::animation {
             !detail::same_box(view.bridge->bounds_device, bridge.bounds_device))
             return false;
         if (!hooks.geometry_supported(*entry, view)) return false;
-        entry = still_bridge_entry();
+        entry = stillBridgeEntry();
         if (!entry) return false;
         if (entry->dying().close_interior_only &&
             !close_sampling_interior(entry->source_device, bridge.presentation))
             return false;
         const auto facts = hooks.read_fadeout(fadeout);
-        entry = still_bridge_entry();
+        entry = stillBridgeEntry();
         if (!entry || !facts || !facts->alive || facts->no_screen_share || facts->blurred ||
             facts->pre_blur || !same_retained_source(*entry, *facts) ||
             !detail::same_box(facts->native_box, entry->dying().fadeout_info.native_box) ||
@@ -137,7 +137,7 @@ namespace hyprimate::animation {
         // geometry gate, and absent/native-dead fadeout facts do not by themselves revoke
         // it. Revocation still precedes the receipt comparison, and the record is
         // re-resolved after both borrowed hooks before any live fact is trusted.
-        const auto still_owner_entry = [&]() -> Record * {
+        const auto stillOwnerEntry = [&]() -> Record * {
             auto *current_entry = ticket.valid() ? record(handle) : nullptr;
             return current_entry && current_entry->window_lifecycle && current_entry->is_owned() &&
                            current_entry->fadeout() == fadeout
@@ -148,7 +148,7 @@ namespace hyprimate::animation {
         if (!entry || !entry->window_lifecycle || !entry->is_owned() || entry->fadeout() != fadeout)
             return false;
         if (hooks.revoked(*entry)) return false;
-        entry = still_owner_entry();
+        entry = stillOwnerEntry();
         if (!entry) return false;
         const auto view = dying_view(*entry);
         const auto &expected = owner ? view.staged : view.committed;
@@ -160,7 +160,7 @@ namespace hyprimate::animation {
                 !close_sampling_interior(entry->source_device, pose.presentation)))
             return false;
         const auto facts = hooks.read_fadeout(fadeout);
-        entry = still_owner_entry();
+        entry = stillOwnerEntry();
         if (!entry) return false;
         if (facts && facts->alive) {
             if (!same_retained_source(*entry, *facts) || !is_usable(facts->native_box) ||

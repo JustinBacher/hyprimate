@@ -31,7 +31,7 @@ vec3 burnPrintedChar(vec3 content, float depth, float ash) {
 )GLSL";
 
     inline std::string fragment() {
-        constexpr std::string_view HEADER = R"GLSL(#version 300 es
+        constexpr std::string_view header = R"GLSL(#version 300 es
 precision highp float;
 uniform sampler2D wallpaper;
 uniform sampler2D field;
@@ -45,7 +45,7 @@ uniform vec4 openingState[32];
 in vec2 uv;
 out vec4 color;
 )GLSL";
-        constexpr std::string_view BODY = R"GLSL(
+        constexpr std::string_view body = R"GLSL(
 // Movement uses the same coherent lattice as burnGrain, plus its analytic slope. This
 // keeps relief local to the material without extra field taps or screen-space derivatives.
 vec3 movementGrain(vec2 point) {
@@ -192,8 +192,8 @@ void main() {
 )GLSL";
         std::string source;
         source.reserve(
-            HEADER.size() + burn_shader::COMMON.size() + PRINTED_CHAR.size() + BODY.size());
-        source.append(HEADER).append(burn_shader::COMMON).append(PRINTED_CHAR).append(BODY);
+            header.size() + burn_shader::COMMON.size() + PRINTED_CHAR.size() + body.size());
+        source.append(header).append(burn_shader::COMMON).append(PRINTED_CHAR).append(body);
         return source;
     }
 }  // namespace burn_ground_shader

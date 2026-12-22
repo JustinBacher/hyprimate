@@ -242,9 +242,9 @@ namespace hyprimate::shader {
                 }
             }
 
-            const auto output_box_native = monitor->logicalBox();
-            const BodyBox output_box{
-                output_box_native.x, output_box_native.y, output_box_native.w, output_box_native.h};
+            const auto outputBoxNative = monitor->logicalBox();
+            const BodyBox outputBox{
+                outputBoxNative.x, outputBoxNative.y, outputBoxNative.w, outputBoxNative.h};
             const auto now = Clock::now();
             const auto &windows = Desktop::windowState()->windows();
 
@@ -253,8 +253,8 @@ namespace hyprimate::shader {
                     continue;
                 }
                 auto *track = find(window);
-                const bool no_screen_share = is_no_screen_share(window);
-                if (no_screen_share) {
+                const bool noScreenShare = is_no_screen_share(window);
+                if (noScreenShare) {
                     if (track) {
                         bump_privacy_epoch();
                         *track = {};
@@ -312,17 +312,16 @@ namespace hyprimate::shader {
                 }
 
                 const auto workspace = snapshot->workspace.lock();
-                const auto prior_workspace = track->workspace.lock();
-                const auto owner_monitor = snapshot->owner.lock();
-                const auto prior_owner = track->owner.lock();
-                const bool workspace_changed =
-                    track->workspace_known && prior_workspace != workspace;
-                const bool held_seam_transfer =
-                    workspace_changed && held && prior_workspace && workspace &&
-                    prior_workspace->visible() && workspace->visible() && prior_owner &&
-                    owner_monitor && prior_owner->m_enabled && owner_monitor->m_enabled &&
-                    prior_owner != owner_monitor;
-                if (workspace_changed && !held_seam_transfer) {
+                const auto priorWorkspace = track->workspace.lock();
+                const auto ownerMonitor = snapshot->owner.lock();
+                const auto priorOwner = track->owner.lock();
+                const bool workspaceChanged = track->workspace_known && priorWorkspace != workspace;
+                const bool heldSeamTransfer = workspaceChanged && held && priorWorkspace &&
+                                              workspace && priorWorkspace->visible() &&
+                                              workspace->visible() && priorOwner && ownerMonitor &&
+                                              priorOwner->m_enabled && ownerMonitor->m_enabled &&
+                                              priorOwner != ownerMonitor;
+                if (workspaceChanged && !heldSeamTransfer) {
                     invalidate(*track);
                     track->open_pending = false;
                     track->held = held;
@@ -345,9 +344,9 @@ namespace hyprimate::shader {
                 const bool resized =
                     previous.w != snapshot->body.w || previous.h != snapshot->body.h;
                 const bool opening = track->open_pending && !history->open_delivered;
-                const bool active_motion = held || native_move || native_resize || moved;
+                const bool activeMotion = held || native_move || native_resize || moved;
                 track->held = held;
-                if (active_motion) {
+                if (activeMotion) {
                     track->priority = true;
                     track->last_active_sample = m_sample_serial;
                 }
@@ -356,7 +355,7 @@ namespace hyprimate::shader {
                 if (opening) {
                     event = Event::Open;
                     emit = true;
-                } else if (active_motion) {
+                } else if (activeMotion) {
                     event = (resize_held || native_resize || resized) ? Event::Resize : Event::Move;
                     emit = true;
                 }
@@ -365,9 +364,9 @@ namespace hyprimate::shader {
                     const BodyBox travel = history->previous_valid
                                                ? sweep_box(previous, snapshot->body)
                                                : snapshot->body;
-                    if (travel.overlaps(output_box)) {
-                        const auto current = normalized(snapshot->body, output_box);
-                        const auto old = normalized(previous, output_box);
+                    if (travel.overlaps(outputBox)) {
+                        const auto current = normalized(snapshot->body, outputBox);
+                        const auto old = normalized(previous, outputBox);
                         auto &record = batch.records[batch.count];
                         record[0] = current;
                         record[1] = old;
@@ -393,7 +392,7 @@ namespace hyprimate::shader {
                 history->previous_valid = true;
             }
 
-            emit_closes(monitor, output_box, now, batch);
+            emit_closes(monitor, outputBox, now, batch);
             if (output_epoch && output_epoch->epoch != m_epoch) {
                 batch.reset = true;
                 output_epoch->epoch = m_epoch;
@@ -446,10 +445,10 @@ namespace hyprimate::shader {
             for (std::size_t attempt = 0; attempt <= MAX_INTERACTIONS; ++attempt) {
                 const auto candidate = m_next_opaque_id;
                 m_next_opaque_id = candidate >= MAX_EXACT_FLOAT_ID ? 1U : candidate + 1U;
-                const bool in_use = std::ranges::any_of(m_tracks, [candidate](const auto &track) {
+                const bool inUse = std::ranges::any_of(m_tracks, [candidate](const auto &track) {
                     return track.used && track.opaque_id == static_cast<float>(candidate);
                 });
-                if (!in_use) {
+                if (!inUse) {
                     return static_cast<float>(candidate);
                 }
             }

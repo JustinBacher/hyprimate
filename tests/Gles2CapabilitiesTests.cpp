@@ -184,18 +184,18 @@ namespace {
     void no_fragment_highp_rejects_es2_admission() {
         reset();
         highp_range_min = 0;
-        const auto no_range = snapshot();
-        CHECK(no_range.is_es2_context());
-        CHECK(!no_range.fragment_highp_float);
-        CHECK(!no_range.gles2_admitted);
-        CHECK(!no_range.fragment_uint32_prelude_supported);
+        const auto noRange = snapshot();
+        CHECK(noRange.is_es2_context());
+        CHECK(!noRange.fragment_highp_float);
+        CHECK(!noRange.gles2_admitted);
+        CHECK(!noRange.fragment_uint32_prelude_supported);
 
         reset();
         highp_precision = 0;
-        const auto no_precision = snapshot();
-        CHECK(!no_precision.fragment_highp_float);
-        CHECK(!no_precision.gles2_admitted);
-        CHECK(!no_precision.fragment_uint32_prelude_supported);
+        const auto noPrecision = snapshot();
+        CHECK(!noPrecision.fragment_highp_float);
+        CHECK(!noPrecision.gles2_admitted);
+        CHECK(!noPrecision.fragment_uint32_prelude_supported);
     }
 
     void uint32_prelude_qualification() {
@@ -207,10 +207,10 @@ namespace {
         // plain-shader admission floor stays untouched.
         reset();
         highp_precision = 22;
-        const auto low_precision = snapshot();
-        CHECK(low_precision.fragment_highp_float);
-        CHECK(low_precision.gles2_admitted);
-        CHECK(!low_precision.fragment_uint32_prelude_supported);
+        const auto lowPrecision = snapshot();
+        CHECK(lowPrecision.fragment_highp_float);
+        CHECK(lowPrecision.gles2_admitted);
+        CHECK(!lowPrecision.fragment_uint32_prelude_supported);
 
         reset();
         highp_range_min = 15;
@@ -235,26 +235,26 @@ namespace {
         highp_range_max = 32;
         highp_int_range_min = 31;
         highp_int_range_max = 30;
-        const auto at_floor = snapshot();
-        CHECK(at_floor.fragment_highp_float);
-        CHECK(at_floor.gles2_admitted);
-        CHECK(at_floor.fragment_uint32_prelude_supported);
+        const auto atFloor = snapshot();
+        CHECK(atFloor.fragment_highp_float);
+        CHECK(atFloor.gles2_admitted);
+        CHECK(atFloor.fragment_uint32_prelude_supported);
 
         reset();
         vertex_highp_precision = 22;
-        const auto low_vertex = snapshot();
-        CHECK(low_vertex.gles2_admitted);
-        CHECK(low_vertex.fragment_uint32_prelude_supported);
-        CHECK(!low_vertex.vertex_uint32_prelude_supported);
+        const auto lowVertex = snapshot();
+        CHECK(lowVertex.gles2_admitted);
+        CHECK(lowVertex.fragment_uint32_prelude_supported);
+        CHECK(!lowVertex.vertex_uint32_prelude_supported);
 
         // A missing precision API fails closed on every precision fact.
         reset();
-        const auto without_api = snapshot_without_precision();
+        const auto withoutApi = snapshot_without_precision();
         CHECK(precision_queries == 0);
-        CHECK(!without_api.fragment_highp_float);
-        CHECK(!without_api.gles2_admitted);
-        CHECK(!without_api.fragment_uint32_prelude_supported);
-        CHECK(!without_api.vertex_uint32_prelude_supported);
+        CHECK(!withoutApi.fragment_highp_float);
+        CHECK(!withoutApi.gles2_admitted);
+        CHECK(!withoutApi.fragment_uint32_prelude_supported);
+        CHECK(!withoutApi.vertex_uint32_prelude_supported);
     }
 
     void es3_context_skips_es2_queries() {

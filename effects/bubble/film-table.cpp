@@ -24,6 +24,6 @@ int main(int argc, char **argv) {
     // Film shaders normalize thickness against the physical extent of these pixels.
     auto *scale = std::fopen(argv[2], "w");
     if (!scale) return 1;
-    const bool wrote_scale = std::fprintf(scale, "const float filmMaxThickness=%.17e;\n", table.max_thickness) > 0;
-    return std::fclose(scale) == 0 && wrote_scale ? 0 : 1;
+    const bool wroteScale = std::fprintf(scale, "const float filmMaxThickness=%.17e;\n", table.max_thickness) > 0;
+    return std::fclose(scale) == 0 && wroteScale ? 0 : 1;
 }

@@ -87,8 +87,8 @@ namespace hyprimate {
             ClearLayer() {
                 // Preserve exact identity pixels on integer-aligned SDR output.
                 if (dither) glDisable(GL_DITHER);
-                constexpr std::array<float, 4> CLEAR{};
-                glClearBufferfv(GL_COLOR, 0, CLEAR.data());
+                constexpr std::array<float, 4> clear{};
+                glClearBufferfv(GL_COLOR, 0, clear.data());
             }
             ~ClearLayer() {
                 if (dither) glEnable(GL_DITHER);
@@ -109,76 +109,77 @@ namespace hyprimate {
             std::abs(t.source.h - t.capture.h * t.scale) > 1)
             return std::nullopt;
 
-        const double X = t.source.x - t.image_origin.x, Y = t.source.y - t.image_origin.y;
-        const double LEFT = std::max(0.0, X), TOP = std::max(0.0, Y);
-        const double RIGHT = std::min({t.image_size.x, X + t.source.w, X + t.capture.w * t.scale});
-        const double BOTTOM = std::min({t.image_size.y, Y + t.source.h, Y + t.capture.h * t.scale});
+        const double xValue = t.source.x - t.image_origin.x, yValue = t.source.y - t.image_origin.y;
+        const double left = std::max(0.0, xValue), top = std::max(0.0, yValue);
+        const double right =
+            std::min({t.image_size.x, xValue + t.source.w, xValue + t.capture.w * t.scale});
+        const double bottom =
+            std::min({t.image_size.y, yValue + t.source.h, yValue + t.capture.h * t.scale});
 
         // Select actual texel centers in the half-open authorized intersection, not a half-pixel
         // gutter on every panel (or on a fractional source edge). This rules out foreign padding
         // in the borrowed framebuffer while adjacent panels share a continuous filter domain.
-        const double FIRST_X = std::ceil(LEFT - 0.5) + 0.5;
-        const double FIRST_Y = std::ceil(TOP - 0.5) + 0.5;
-        const double LAST_X = std::ceil(RIGHT - 0.5) - 0.5;
-        const double LAST_Y = std::ceil(BOTTOM - 0.5) - 0.5;
-        const bool HAS_CROP =
-            RIGHT > LEFT && BOTTOM > TOP && LAST_X >= FIRST_X && LAST_Y >= FIRST_Y;
-        if (!HAS_CROP && !t.allow_empty_crop) return std::nullopt;
-        const Box LOCAL{(LEFT - X) / t.scale,
-            (TOP - Y) / t.scale,
-            (RIGHT - LEFT) / t.scale,
-            (BOTTOM - TOP) / t.scale};
+        const double firstX = std::ceil(left - 0.5) + 0.5;
+        const double firstY = std::ceil(top - 0.5) + 0.5;
+        const double lastX = std::ceil(right - 0.5) - 0.5;
+        const double lastY = std::ceil(bottom - 0.5) - 0.5;
+        const bool hasCrop = right > left && bottom > top && lastX >= firstX && lastY >= firstY;
+        if (!hasCrop && !t.allow_empty_crop) return std::nullopt;
+        const Box local{(left - xValue) / t.scale,
+            (top - yValue) / t.scale,
+            (right - left) / t.scale,
+            (bottom - top) / t.scale};
 
-        const double PIVOT_X = (t.body.x - t.capture.x) + t.body.w * 0.5;
-        const double PIVOT_Y = (t.body.y - t.capture.y) + t.body.h * 0.5;
-        const double FOCAL = 4 * std::max({t.body.w, t.body.h, 64.0});
-        const double CANVAS_X = (t.source.x - t.canvas.x) + PIVOT_X * t.scale;
-        const double CANVAS_Y = (t.source.y - t.canvas.y) + PIVOT_Y * t.scale;
+        const double pivotX = (t.body.x - t.capture.x) + t.body.w * 0.5;
+        const double pivotY = (t.body.y - t.capture.y) + t.body.h * 0.5;
+        const double focal = 4 * std::max({t.body.w, t.body.h, 64.0});
+        const double canvasX = (t.source.x - t.canvas.x) + pivotX * t.scale;
+        const double canvasY = (t.source.y - t.canvas.y) + pivotY * t.scale;
         // The native export pass places logical top on the texture's first GL row.
-        const double Y_SIGN = t.output_top_first ? 1 : -1;
-        const double GRID_X = t.canvas.x - t.image_origin.x, GRID_Y = t.canvas.y - t.image_origin.y;
+        const double ySign = t.output_top_first ? 1 : -1;
+        const double gridX = t.canvas.x - t.image_origin.x, gridY = t.canvas.y - t.image_origin.y;
         // Canvas and image origins may each be nonzero, but sample centers coincide if their
         // difference is integral. Leave headroom for viewport-local coordinates added in GLSL.
-        constexpr double GRID_LIMIT = std::numeric_limits<GLint>::max() - MAX_TARGET_EDGE;
+        constexpr double gridLimit = std::numeric_limits<GLint>::max() - MAX_TARGET_EDGE;
         std::array<GLint, 3> texel_grid{};
-        if (std::abs(GRID_X) <= GRID_LIMIT && std::abs(GRID_Y) <= GRID_LIMIT &&
-            GRID_X == std::floor(GRID_X) && GRID_Y == std::floor(GRID_Y)) {
-            texel_grid = {static_cast<GLint>(GRID_X),
-                static_cast<GLint>(GRID_Y + (t.output_top_first ? 0 : t.canvas.h - 1)),
+        if (std::abs(gridX) <= gridLimit && std::abs(gridY) <= gridLimit &&
+            gridX == std::floor(gridX) && gridY == std::floor(gridY)) {
+            texel_grid = {static_cast<GLint>(gridX),
+                static_cast<GLint>(gridY + (t.output_top_first ? 0 : t.canvas.h - 1)),
                 t.output_top_first ? 1 : -1};
         }
         View view{.width = static_cast<GLsizei>(t.canvas.w),
             .height = static_cast<GLsizei>(t.canvas.h),
-            .pivot = {static_cast<float>(PIVOT_X),
-                static_cast<float>(PIVOT_Y),
-                static_cast<float>(1 / FOCAL)},
-            .canvas = {static_cast<float>(2 * CANVAS_X / t.canvas.w - 1),
-                static_cast<float>(Y_SIGN * (2 * CANVAS_Y / t.canvas.h - 1)),
+            .pivot = {static_cast<float>(pivotX),
+                static_cast<float>(pivotY),
+                static_cast<float>(1 / focal)},
+            .canvas = {static_cast<float>(2 * canvasX / t.canvas.w - 1),
+                static_cast<float>(ySign * (2 * canvasY / t.canvas.h - 1)),
                 static_cast<float>(2 * t.scale / t.canvas.w),
-                static_cast<float>(Y_SIGN * 2 * t.scale / t.canvas.h)},
-            .crop = HAS_CROP ? std::array{static_cast<float>(LOCAL.x),
-                                   static_cast<float>(LOCAL.y),
-                                   static_cast<float>((RIGHT - X) / t.scale),
-                                   static_cast<float>((BOTTOM - Y) / t.scale)}
-                             : std::array<float, 4>{},
-            .client_map = {static_cast<float>(X),
-                static_cast<float>(Y),
+                static_cast<float>(ySign * 2 * t.scale / t.canvas.h)},
+            .crop = hasCrop ? std::array{static_cast<float>(local.x),
+                                  static_cast<float>(local.y),
+                                  static_cast<float>((right - xValue) / t.scale),
+                                  static_cast<float>((bottom - yValue) / t.scale)}
+                            : std::array<float, 4>{},
+            .client_map = {static_cast<float>(xValue),
+                static_cast<float>(yValue),
                 static_cast<float>(t.scale),
                 static_cast<float>(t.scale)},
-            .sample_bounds = HAS_CROP ? std::array{static_cast<float>(FIRST_X),
-                                            static_cast<float>(FIRST_Y),
-                                            static_cast<float>(LAST_X),
-                                            static_cast<float>(LAST_Y)}
-                                      : std::array<float, 4>{},
+            .sample_bounds = hasCrop ? std::array{static_cast<float>(firstX),
+                                           static_cast<float>(firstY),
+                                           static_cast<float>(lastX),
+                                           static_cast<float>(lastY)}
+                                     : std::array<float, 4>{},
             .inverse_image = {static_cast<float>(1 / t.image_size.x),
                 static_cast<float>(1 / t.image_size.y)},
             .texel_grid = texel_grid,
-            .authorized_local_crop = HAS_CROP ? std::optional{LOCAL} : std::nullopt,
+            .authorized_local_crop = hasCrop ? std::optional{local} : std::nullopt,
             .rgbx = t.image_rgbx,
             .mask_mode = t.mask_mode};
         if (!finite(view.pivot) || !finite(view.canvas) || !finite(view.crop) ||
             !finite(view.client_map) || !finite(view.sample_bounds) ||
-            (HAS_CROP && (view.crop[0] >= view.crop[2] || view.crop[1] >= view.crop[3])) ||
+            (hasCrop && (view.crop[0] >= view.crop[2] || view.crop[1] >= view.crop[3])) ||
             view.canvas[2] <= 0 || view.canvas[3] == 0 || view.pivot[2] <= 0 ||
             view.client_map[2] <= 0 || view.inverse_image[0] <= 0 || view.inverse_image[1] <= 0)
             return std::nullopt;
@@ -187,18 +188,18 @@ namespace hyprimate {
                 !(1 <= t.mask_rounding_power &&
                     t.mask_rounding_power <= std::numeric_limits<float>::max()))
                 return std::nullopt;
-            const double BODY_X = X + (t.body.x - t.capture.x) * t.scale;
-            const double BODY_Y = Y + (t.body.y - t.capture.y) * t.scale;
-            const double BODY_W = t.body.w * t.scale, BODY_H = t.body.h * t.scale;
-            view.mask_body = {static_cast<float>(BODY_X),
-                static_cast<float>(BODY_Y),
-                static_cast<float>(BODY_X + BODY_W),
-                static_cast<float>(BODY_Y + BODY_H)};
+            const double bodyX = xValue + (t.body.x - t.capture.x) * t.scale;
+            const double bodyY = yValue + (t.body.y - t.capture.y) * t.scale;
+            const double bodyW = t.body.w * t.scale, bodyH = t.body.h * t.scale;
+            view.mask_body = {static_cast<float>(bodyX),
+                static_cast<float>(bodyY),
+                static_cast<float>(bodyX + bodyW),
+                static_cast<float>(bodyY + bodyH)};
             if (!finite(view.mask_body) || view.mask_body[0] >= view.mask_body[2] ||
                 view.mask_body[1] >= view.mask_body[3])
                 return std::nullopt;
             view.mask_rounding =
-                static_cast<float>(std::min({t.mask_rounding, BODY_W * 0.5, BODY_H * 0.5}));
+                static_cast<float>(std::min({t.mask_rounding, bodyW * 0.5, bodyH * 0.5}));
             view.mask_rounding_power = static_cast<float>(t.mask_rounding_power);
         }
         return view;
@@ -227,12 +228,12 @@ namespace hyprimate {
             image.width != WIDTH || image.height != HEIGHT)
             return false;
         image.format = PNG_FORMAT_RGBA;
-        constexpr std::size_t BYTES = static_cast<std::size_t>(WIDTH) * HEIGHT * 4;
-        const std::unique_ptr<unsigned char[]> pixels{new (std::nothrow) unsigned char[BYTES]};
+        constexpr std::size_t bytes = static_cast<std::size_t>(WIDTH) * HEIGHT * 4;
+        const std::unique_ptr<unsigned char[]> pixels{new (std::nothrow) unsigned char[bytes]};
         if (!pixels || !png_image_finish_read(&image, nullptr, pixels.get(), 0, nullptr))
             return false;
         // libpng's byte RGBA is straight alpha. Premultiply before the GPU filters across gutters.
-        for (std::size_t i = 0; i < BYTES; i += 4) {
+        for (std::size_t i = 0; i < bytes; i += 4) {
             const unsigned alpha = pixels[i + 3];
             for (std::size_t c = 0; c < 3; ++c)
                 pixels[i + c] = static_cast<unsigned char>((pixels[i + c] * alpha + 127) / 255);
@@ -246,14 +247,14 @@ namespace hyprimate {
             m_diagnostic_seed,
             m_diagnostic_owner);
         if (!m_atlas) return false;
-        const gl::TextureUploadBinding BINDING;
+        const gl::TextureUploadBinding binding;
         glBindTexture(GL_TEXTURE_2D, m_atlas);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         if (!gl::allocate_texture_2d(GL_RGBA8, WIDTH, HEIGHT)) return false;
-        m_atlas_bytes = BYTES;
+        m_atlas_bytes = bytes;
         m_atlas_bytes_known = true;
         gpu_diagnostics::storage("native",
             "renderer-owned-shared-cache",
@@ -264,7 +265,7 @@ namespace hyprimate {
             m_diagnostic_owner,
             m_atlas_bytes,
             true);
-        const gl::ClientPixelUnpack UNPACK;
+        const gl::ClientPixelUnpack unpack;
         glTexSubImage2D(
             GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
         return true;
@@ -502,7 +503,7 @@ namespace hyprimate {
         if (!m_program || batch.overflow || batch.count > batch.quads.size() ||
             !view.authorized_local_crop || !valid_attachment(image, output_texture))
             return false;
-        const ClearLayer CLEAR;
+        const ClearLayer clear;
         if (batch.count != 0) {
             bind_view(view, image);
             draw_instances(batch);
@@ -526,7 +527,7 @@ namespace hyprimate {
             !valid_attachment(image, output_texture) || (!faces.empty() && !initialize_close()))
             return false;
 
-        const ClearLayer CLEAR;
+        const ClearLayer clear;
         if (faces.empty() && effects.count == 0) return true;
         bind_view(view, faces.empty() ? 0 : image);
         if (!faces.empty()) {

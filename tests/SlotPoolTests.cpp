@@ -91,45 +91,45 @@ namespace {
     void hide_slot_until_destruction_finishes() {
         using Pool = ReentrantPool;
         Pool pool;
-        const auto ERASING = pool.emplace();
-        const auto OTHER = pool.emplace();
+        const auto erasing = pool.emplace();
+        const auto other = pool.emplace();
         auto replacement = Pool::INVALID_HANDLE;
-        pool.get(ERASING)->on_destroy = [&] {
+        pool.get(erasing)->on_destroy = [&] {
             const auto &read_only = pool;
             CHECK(pool.size() == 1);
-            CHECK(read_only.get(ERASING) == nullptr);
-            CHECK(pool.get(ERASING) == nullptr);
-            if (pool.get(ERASING)) {
+            CHECK(read_only.get(erasing) == nullptr);
+            CHECK(pool.get(erasing) == nullptr);
+            if (pool.get(erasing)) {
                 return;  // Avoid reentering destruction when the visibility check fails.
             }
-            CHECK(!pool.erase(ERASING));
+            CHECK(!pool.erase(erasing));
             // The slot being destroyed is in the same block, but must not be visited.
-            CHECK(snapshot_indices(pool) == std::vector<std::uint32_t>{OTHER.index});
+            CHECK(snapshot_indices(pool) == std::vector<std::uint32_t>{other.index});
             pool.clear();
             CHECK(pool.size() == 0);
-            CHECK(pool.get(OTHER) == nullptr);
+            CHECK(pool.get(other) == nullptr);
             replacement = pool.emplace();
-            CHECK(replacement.index != ERASING.index);
+            CHECK(replacement.index != erasing.index);
             CHECK(snapshot_indices(pool) == std::vector<std::uint32_t>{replacement.index});
         };
-        CHECK(pool.erase(ERASING));
+        CHECK(pool.erase(erasing));
         CHECK(pool.get(replacement) != nullptr);
-        const auto REUSED = pool.emplace();
-        CHECK(REUSED.index == ERASING.index);
-        CHECK(pool.get(ERASING) == nullptr);
+        const auto reused = pool.emplace();
+        CHECK(reused.index == erasing.index);
+        CHECK(pool.get(erasing) == nullptr);
         CHECK(pool.size() == 2);
     }
 
     void sparse_traversal_across_blocks() {
         using Pool = StatePool;
         Pool pool;
-        constexpr std::uint32_t COUNT = 200;
-        std::vector<Pool::SHandle> by_index(COUNT);
-        std::vector<int> value_by_index(COUNT);
-        for (int sequence = 0; sequence < static_cast<int>(COUNT); ++sequence) {
+        constexpr std::uint32_t count = 200;
+        std::vector<Pool::SHandle> by_index(count);
+        std::vector<int> value_by_index(count);
+        for (int sequence = 0; sequence < static_cast<int>(count); ++sequence) {
             const auto handle = pool.emplace(sequence);
-            CHECK(handle.index < COUNT);
-            if (handle.index >= COUNT) {
+            CHECK(handle.index < count);
+            if (handle.index >= count) {
                 return;  // Avoid indexing past the records above on failure.
             }
             by_index[handle.index] = handle;
@@ -138,7 +138,7 @@ namespace {
         }
         // Keep the first/last slots of blocks 0, 2 and 3, leaving block 1 (64..127) vacant.
         const std::vector<std::uint32_t> keepers{0, 63, 128, 129, 199};
-        for (std::uint32_t index = 0; index < COUNT; ++index) {
+        for (std::uint32_t index = 0; index < count; ++index) {
             bool keep = false;
             for (const auto keeper : keepers) {
                 keep = keep || index == keeper;
@@ -245,7 +245,7 @@ namespace {
         std::vector<std::pair<std::uint32_t, int>> visited;
         std::vector<std::pair<std::uint32_t, int>> visible_at_2;
         pool.for_each([&](Pool::SHandle handle, State &state) {
-            const int value_at_visit = state.value;
+            const int valueAtVisit = state.value;
             if (handle.index == 0U) {
                 // Erasing and replacing a later slot in the same block: the traversal must
                 // visit the replacement, not the erased handle, when it reaches index 5.
@@ -269,15 +269,15 @@ namespace {
             } else if (handle.index == 5U) {
                 CHECK(handle == replacement_at_5);
             }
-            visited.emplace_back(handle.index, value_at_visit);
+            visited.emplace_back(handle.index, valueAtVisit);
         });
 
         const std::vector<std::pair<std::uint32_t, int>> expected{
             {0, 0}, {1, 1}, {2, 2}, {3, 3}, {5, 555}, {6, 6}, {7, 7}, {8, 8}, {9, 9}};
         CHECK(visited == expected);
-        const std::vector<std::pair<std::uint32_t, int>> expected_at_2{
+        const std::vector<std::pair<std::uint32_t, int>> expectedAt2{
             {0, 0}, {1, 666}, {2, 2}, {3, 3}, {5, 555}, {6, 6}, {7, 7}, {8, 8}, {9, 9}};
-        CHECK(visible_at_2 == expected_at_2);
+        CHECK(visible_at_2 == expectedAt2);
         CHECK(pool.size() == 9);
         CHECK(pool.get(handles[1]) == nullptr);
         CHECK(pool.get(replacement_at_1)->value == 666);
@@ -285,7 +285,7 @@ namespace {
         CHECK(pool.get(handles[5]) == nullptr);
         CHECK(pool.get(replacement_at_5)->value == 555);
         // A fresh traversal sees the replacement at index 1 in its ascending position.
-        CHECK(snapshot_states(pool) == expected_at_2);
+        CHECK(snapshot_states(pool) == expectedAt2);
     }
 }  // namespace
 
@@ -296,30 +296,30 @@ int main() try {
     throwing_emplacement_that_grows();
     erase_and_replace_during_same_block_traversal();
     using Pool = hyprimate::CSlotPool<State>;
-    constexpr auto INVALID = Pool::INVALID_HANDLE;
-    static_assert(Pool::SHandle{} == INVALID);
+    constexpr auto invalid = Pool::INVALID_HANDLE;
+    static_assert(Pool::SHandle{} == invalid);
     Pool pool;
-    CHECK(pool.get(INVALID) == nullptr);
-    CHECK(!pool.erase(INVALID));
+    CHECK(pool.get(invalid) == nullptr);
+    CHECK(!pool.erase(invalid));
     pool.reserve(2);
-    const auto FIRST = pool.emplace(10);
-    const State *address = pool.get(FIRST);
+    const auto first = pool.emplace(10);
+    const State *address = pool.get(first);
     CHECK(address != nullptr);
-    const auto ERASED = pool.emplace(20);
-    CHECK(pool.erase(ERASED));
-    CHECK(pool.get(ERASED) == nullptr);
-    CHECK(!pool.erase(ERASED));
-    const auto REPLACEMENT = pool.emplace(30);
-    CHECK(REPLACEMENT.index == ERASED.index);
-    CHECK(REPLACEMENT != ERASED);
-    CHECK(pool.get(ERASED) == nullptr);
-    CHECK(pool.get(REPLACEMENT)->value == 30);
+    const auto erased = pool.emplace(20);
+    CHECK(pool.erase(erased));
+    CHECK(pool.get(erased) == nullptr);
+    CHECK(!pool.erase(erased));
+    const auto replacement = pool.emplace(30);
+    CHECK(replacement.index == erased.index);
+    CHECK(replacement != erased);
+    CHECK(pool.get(erased) == nullptr);
+    CHECK(pool.get(replacement)->value == 30);
 
-    std::vector<Pool::SHandle> handles{FIRST, REPLACEMENT};
+    std::vector<Pool::SHandle> handles{first, replacement};
     for (int i = 0; i < 200; ++i) {
         handles.push_back(pool.emplace(i));
     }
-    CHECK(pool.get(FIRST) == address);
+    CHECK(pool.get(first) == address);
     CHECK(address->value == 10);
     CHECK(pool.size() == handles.size());
     std::size_t visited = 0;
@@ -330,7 +330,7 @@ int main() try {
     });
     CHECK(visited == handles.size());
     pool.for_each([](Pool::SHandle, State &state) { ++state.value; });
-    CHECK(pool.get(FIRST)->value == 11);
+    CHECK(pool.get(first)->value == 11);
 
     try {
         (void)pool.emplace(-1);
@@ -338,9 +338,9 @@ int main() try {
     } catch (const std::runtime_error &) {
         CHECK(pool.size() == handles.size());
     }
-    const auto AFTER_FAILURE = pool.emplace(99);
-    handles.push_back(AFTER_FAILURE);
-    CHECK(pool.get(AFTER_FAILURE)->value == 99);
+    const auto afterFailure = pool.emplace(99);
+    handles.push_back(afterFailure);
+    CHECK(pool.get(afterFailure)->value == 99);
     pool.clear();
     CHECK(pool.size() == 0);
     for (const auto HANDLE : handles) {
@@ -349,12 +349,12 @@ int main() try {
     visited = 0;
     pool.for_each([&](Pool::SHandle, State &) { ++visited; });
     CHECK(visited == 0);
-    const auto AFTER_CLEAR = pool.emplace(42);
+    const auto afterClear = pool.emplace(42);
     for (const auto HANDLE : handles) {
-        CHECK(HANDLE != AFTER_CLEAR);
+        CHECK(HANDLE != afterClear);
         CHECK(pool.get(HANDLE) == nullptr);
     }
-    CHECK(pool.get(AFTER_CLEAR)->value == 42);
+    CHECK(pool.get(afterClear)->value == 42);
     return g_failures == 0 ? 0 : 1;
 } catch (const std::exception &) {
     return 1;

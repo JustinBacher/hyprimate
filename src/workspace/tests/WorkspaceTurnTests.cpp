@@ -101,33 +101,33 @@ namespace {
     };
 
     void landing_revision_distinguishes_supersession() {
-        for (const bool SUPERSEDE : {false, true}) {
+        for (const bool supersede : {false, true}) {
             LandingCallbackPort port;
             WorkspaceTurn turn{port};
-            const auto ONE = std::make_shared<FakeWorkspace>(1);
-            const auto TWO = std::make_shared<FakeWorkspace>(2);
-            const auto FROM = port.composition(ONE);
-            const auto TARGET = port.composition(TWO);
-            CHECK(turn.stage(FROM));
-            turn.begin(FROM, TARGET, 1.0, LINEAR);
-            turn.frame(TARGET, 0.0);
+            const auto one = std::make_shared<FakeWorkspace>(1);
+            const auto two = std::make_shared<FakeWorkspace>(2);
+            const auto from = port.composition(one);
+            const auto target = port.composition(two);
+            CHECK(turn.stage(from));
+            turn.begin(from, target, 1.0, LINEAR);
+            turn.frame(target, 0.0);
             CHECK(turn.drawable());
             turn.presented(true);
-            if (SUPERSEDE) {
-                port.on_landed = [&] { turn.begin(TARGET, FROM, 1.0, LINEAR); };
+            if (supersede) {
+                port.on_landed = [&] { turn.begin(target, from, 1.0, LINEAR); };
             }
             auto landing_revision = std::uint64_t{0};
             auto outcome = WorkspaceTurn::FrameOutcome::Continued;
             for (int i = 0; i < 40 && port.landings == 0; ++i) {
                 port.advance(.05);
                 landing_revision = turn.revision();
-                outcome = turn.frame(TARGET, .05);
+                outcome = turn.frame(target, .05);
                 if (turn.drawable()) {
                     turn.presented(true);
                 }
             }
             CHECK(port.landings == 1);
-            if (SUPERSEDE) {
+            if (supersede) {
                 CHECK(outcome == WorkspaceTurn::FrameOutcome::Superseded);
                 CHECK(turn.active());
                 CHECK(turn.revision() > landing_revision + 1);
@@ -151,27 +151,27 @@ namespace {
             }
         } port;
         WorkspaceTurn turn{port};
-        const auto SOURCE_WORKSPACE = std::make_shared<FakeWorkspace>(1);
-        const auto DESTINATION_WORKSPACE = std::make_shared<FakeWorkspace>(2);
-        const auto SOURCE = port.composition(SOURCE_WORKSPACE);
-        const auto DESTINATION = port.composition(DESTINATION_WORKSPACE);
-        CHECK(turn.stage(SOURCE));
-        turn.begin(SOURCE, DESTINATION, 1.0, LINEAR);
-        turn.frame(DESTINATION, 0.0);
+        const auto sourceWorkspace = std::make_shared<FakeWorkspace>(1);
+        const auto destinationWorkspace = std::make_shared<FakeWorkspace>(2);
+        const auto source = port.composition(sourceWorkspace);
+        const auto destination = port.composition(destinationWorkspace);
+        CHECK(turn.stage(source));
+        turn.begin(source, destination, 1.0, LINEAR);
+        turn.frame(destination, 0.0);
         CHECK(turn.drawable());
         turn.presented(true);
         port.on_damage = [&] { turn.cancel(); };
-        const auto OUTCOME = turn.frame(DESTINATION, .1);
-        CHECK(OUTCOME == WorkspaceTurn::FrameOutcome::Superseded);
+        const auto outcome = turn.frame(destination, .1);
+        CHECK(outcome == WorkspaceTurn::FrameOutcome::Superseded);
         CHECK(!turn.active());
     }
     void identity_and_direction() {
         Fixture fixture;
-        const auto SPECIAL = std::make_shared<FakeWorkspace>(99);
-        const auto WITH_SPECIAL = fixture.port.composition(fixture.one, SPECIAL);
+        const auto special = std::make_shared<FakeWorkspace>(99);
+        const auto withSpecial = fixture.port.composition(fixture.one, special);
         CHECK(fixture.port.composition(fixture.one).identity == fixture.a.identity);
-        CHECK(WITH_SPECIAL.identity != fixture.a.identity);
-        CHECK(fixture.port.composition(fixture.two, SPECIAL).identity != WITH_SPECIAL.identity);
+        CHECK(withSpecial.identity != fixture.a.identity);
+        CHECK(fixture.port.composition(fixture.two, special).identity != withSpecial.identity);
         CHECK(blocks_surface_feedback(CaptureKind::SourceIsolated));
         CHECK(!blocks_surface_feedback(CaptureKind::DestinationLive));
         CHECK(blocks_surface_feedback(CaptureKind::DestinationIsolated));
@@ -256,11 +256,11 @@ namespace {
         CHECK(fixture.turn.direction() == Direction::Backward);
         fixture.turn.cancel();
         CHECK(fixture.turn.stage(fixture.a));
-        fixture.turn.begin(fixture.a, WITH_SPECIAL, 1.0, LINEAR);
+        fixture.turn.begin(fixture.a, withSpecial, 1.0, LINEAR);
         CHECK(fixture.turn.direction() == Direction::Forward);
         fixture.turn.cancel();
-        CHECK(fixture.turn.stage(WITH_SPECIAL));
-        fixture.turn.begin(WITH_SPECIAL, fixture.a, 1.0, LINEAR);
+        CHECK(fixture.turn.stage(withSpecial));
+        fixture.turn.begin(withSpecial, fixture.a, 1.0, LINEAR);
         CHECK(fixture.turn.direction() == Direction::Backward);
         fixture.turn.cancel();
         CHECK(fixture.turn.stage(fixture.a));
@@ -271,33 +271,33 @@ namespace {
     void latched_shader_pair_lands_after_effect_disable() {
         Fixture fixture;
         WorkspaceTurns turns;
-        const auto RESOLVE = [](std::string_view) -> Transition::Curve { return LINEAR; };
-        turns.configure(true, 1, .6, "curve", true, RESOLVE);
-        const auto ACTIVE = turns.get(1, fixture.port);
-        CHECK(ACTIVE->stage(fixture.a));
-        ACTIVE->begin(fixture.a, fixture.b, turns.duration(), turns.curve());
-        ACTIVE->frame(fixture.b, 0.0);
-        CHECK(ACTIVE->drawable());
-        ACTIVE->presented(true);
+        const auto resolve = [](std::string_view) -> Transition::Curve { return LINEAR; };
+        turns.configure(true, 1, .6, "curve", true, resolve);
+        const auto activeValue = turns.get(1, fixture.port);
+        CHECK(activeValue->stage(fixture.a));
+        activeValue->begin(fixture.a, fixture.b, turns.duration(), turns.curve());
+        activeValue->frame(fixture.b, 0.0);
+        CHECK(activeValue->drawable());
+        activeValue->presented(true);
 
         CHECK(preserve_latched_shader_pair(
-            {.active = ACTIVE->active(), .has_program = true, .usable = true}));
+            {.active = activeValue->active(), .has_program = true, .usable = true}));
         // configure_style retains the registry duration while the latched entry exists.
-        turns.configure(true, 1, turns.duration(), "curve", true, RESOLVE);
+        turns.configure(true, 1, turns.duration(), "curve", true, resolve);
         CHECK(turns.enabled());
-        CHECK(ACTIVE->active());
-        for (int frame = 0; frame < 16 && ACTIVE->active(); ++frame) {
+        CHECK(activeValue->active());
+        for (int frame = 0; frame < 16 && activeValue->active(); ++frame) {
             fixture.port.advance(.1);
-            ACTIVE->frame(fixture.b, .1);
-            if (ACTIVE->drawable()) {
-                ACTIVE->presented(true);
+            activeValue->frame(fixture.b, .1);
+            if (activeValue->drawable()) {
+                activeValue->presented(true);
             }
         }
-        CHECK(!ACTIVE->active());
+        CHECK(!activeValue->active());
         CHECK(fixture.port.landings == 1);
 
         turns.remove(1);
-        turns.configure(true, 1, 0.0, "curve", true, RESOLVE);
+        turns.configure(true, 1, 0.0, "curve", true, resolve);
         CHECK(!turns.enabled());
         CHECK(!decltype(fixture.turn)::intercept_mutation({.enabled = turns.enabled()}));
         CHECK(turns.find(1) == nullptr);
@@ -334,9 +334,9 @@ namespace {
         fixture.frame(fixture.b, 0.0);
         CHECK(fixture.turn.drawable());
         CHECK(fixture.port.captures.back().kind == CaptureKind::DestinationLive);
-        const auto COUNT = fixture.port.captures.size();
+        const auto count = fixture.port.captures.size();
         fixture.frame(fixture.b, 0.0);
-        CHECK(fixture.port.captures.size() == COUNT + 1);
+        CHECK(fixture.port.captures.size() == count + 1);
         fixture.port.capture_succeeds = false;
         fixture.frame(fixture.b, 0.0);
         CHECK(!fixture.turn.active());
@@ -442,12 +442,12 @@ namespace {
         fixture.start();
         fixture.present();
         fixture.frame(fixture.b, 0.2);
-        const double BEFORE = fixture.turn.progress();
+        const double before = fixture.turn.progress();
         CHECK(fixture.turn.stage(fixture.b));
         fixture.turn.begin(fixture.b, fixture.a, 1.0, LINEAR);
-        CHECK(fixture.turn.progress() == BEFORE);
+        CHECK(fixture.turn.progress() == before);
         fixture.frame(fixture.a, 0.01);
-        CHECK(fixture.turn.progress() > BEFORE);  // velocity survives the reversal
+        CHECK(fixture.turn.progress() > before);  // velocity survives the reversal
         fixture.turn.begin(fixture.a, fixture.c, 1.0, LINEAR);
         fixture.turn.begin(fixture.c, fixture.d, 1.0, LINEAR);
         for (int i = 0; i < 40 && fixture.port.destination.identity != fixture.d.identity; ++i) {
@@ -563,19 +563,19 @@ namespace {
         fixture.start();
         fixture.present();  // Both slots are coherent even if the destination is too distant for
                             // live refresh.
-        const auto FIRST = fixture.port.captures.size();
+        const auto firstValue = fixture.port.captures.size();
         fixture.frame(fixture.b, 0.12);
         CHECK(fixture.port.inactive_source == fixture.a.identity);
         fixture.frame(fixture.b, 0.2);
         fixture.frame(fixture.b, 0.2);
         CHECK(fixture.port.captures.size() ==
-              FIRST + 1);  // Destination remains live during takeoff too.
+              firstValue + 1);  // Destination remains live during takeoff too.
         CHECK(fixture.turn.stage(fixture.b));
         CHECK(fixture.port.captures.size() ==
-              FIRST + 1);  // An interruption in flight must not replace a frozen image.
+              firstValue + 1);  // An interruption in flight must not replace a frozen image.
         fixture.frame(fixture.b, 0.2);
         fixture.frame(fixture.b, 0.15);
-        CHECK(fixture.port.captures.size() == FIRST + 2);
+        CHECK(fixture.port.captures.size() == firstValue + 2);
         fixture.turn.begin(fixture.b, fixture.c, 1.0, LINEAR);
         fixture.turn.begin(fixture.c, fixture.d, 1.0, LINEAR);
         CHECK(fixture.port.timed_pair.first == fixture.b.identity &&
@@ -607,9 +607,9 @@ namespace {
         CHECK(!first.turn.active());
         second.start();
         second.frame(second.b, 0.0);
-        const int damage_before = second.port.damages;
+        const int damageBefore = second.port.damages;
         second.turn.presented(false);
-        CHECK(second.port.damages > damage_before);
+        CHECK(second.port.damages > damageBefore);
         CHECK(!second.turn.active());
     }
 
@@ -623,18 +623,18 @@ namespace {
         fixture.frame(fixture.b, 0.1);
         auto old_id = fixture.a.identity;
         fixture.one.reset();
-        const auto REPLACEMENT = std::shared_ptr<FakeWorkspace>(&address, [](FakeWorkspace *) {});
-        const auto FRESH = fixture.port.composition(REPLACEMENT);
-        CHECK(FRESH.identity != old_id);
-        fixture.turn.begin(fixture.b, FRESH, 1.0, SQUARE);
-        fixture.frame(FRESH, 0.1);
+        const auto replacement = std::shared_ptr<FakeWorkspace>(&address, [](FakeWorkspace *) {});
+        const auto fresh = fixture.port.composition(replacement);
+        CHECK(fresh.identity != old_id);
+        fixture.turn.begin(fixture.b, fresh, 1.0, SQUARE);
+        fixture.frame(fresh, 0.1);
         CHECK(std::abs(fixture.turn.progress() - 0.2) < 0.000001);
         for (int i = 0; i < 30 && fixture.port.swaps == 0; ++i) {
-            fixture.frame(FRESH, 0.05);
+            fixture.frame(fresh, 0.05);
         }
         CHECK(fixture.port.swaps == 1);  // new identity is pending, not a reversal
         fixture.turn.presented(true);
-        fixture.frame(FRESH, 0.2);
+        fixture.frame(fresh, 0.2);
         CHECK(std::abs(fixture.turn.progress() - 0.04) < 0.000001);
     }
 
@@ -699,11 +699,11 @@ namespace {
         CHECK(renders == 1 && fixture.displays == 1);
 
         const auto next = fixture.turn.queue(true, [] { return true; });
-        const auto change_policy = [&](const auto &, const auto &may_present) {
+        const auto changePolicy = [&](const auto &, const auto &may_present) {
             fixture.port.safety_facts.locked = true;
             return may_present() && display();
         };
-        CHECK(Turn::draw_queued(next, current, change_policy) == Turn::Presentation::Cancelled);
+        CHECK(Turn::draw_queued(next, current, changePolicy) == Turn::Presentation::Cancelled);
         CHECK(fixture.displays == 1);
     }
 
@@ -885,8 +885,8 @@ namespace {
         turn.frame(b, .1);
         CHECK(turn.drawable() && std::abs(turn.progress() - .1) < 1e-9);
         throw_during_sample = true;
-        const auto CURVE_OUTCOME = turn.frame(b, .1);
-        CHECK(CURVE_OUTCOME == WorkspaceTurn::FrameOutcome::Finished);
+        const auto curveOutcome = turn.frame(b, .1);
+        CHECK(curveOutcome == WorkspaceTurn::FrameOutcome::Finished);
         CHECK(!turn.active());
         port.callback = [&] {
             CHECK(turn.stage(a));
@@ -931,62 +931,62 @@ namespace {
         WorkspaceTurns turns;
         int resolutions = 0;
         bool use_square = false;
-        const auto RESOLVE = [&](std::string_view) -> Transition::Curve {
+        const auto resolve = [&](std::string_view) -> Transition::Curve {
             ++resolutions;
             return use_square ? Transition::Curve(SQUARE) : Transition::Curve(LINEAR);
         };
-        turns.configure(true, 1, 1.0, "curve", true, RESOLVE);
+        turns.configure(true, 1, 1.0, "curve", true, resolve);
         CHECK(turns.enabled());
         CHECK(resolutions == 1);
         auto &turn = *turns.get(1, first);
         auto &other = *turns.get(2, second);
-        const auto ONE = std::make_shared<FakeWorkspace>(1);
-        const auto TWO = std::make_shared<FakeWorkspace>(2);
-        const auto SOURCE = first.composition(ONE);
-        const auto DESTINATION = first.composition(TWO);
-        CHECK(turn.stage(SOURCE));
-        turn.begin(SOURCE, DESTINATION, turns.duration(), turns.curve());
-        turn.frame(DESTINATION, 0.0);
+        const auto one = std::make_shared<FakeWorkspace>(1);
+        const auto two = std::make_shared<FakeWorkspace>(2);
+        const auto source = first.composition(one);
+        const auto destination = first.composition(two);
+        CHECK(turn.stage(source));
+        turn.begin(source, destination, turns.duration(), turns.curve());
+        turn.frame(destination, 0.0);
         turn.presented(true);
-        turn.frame(DESTINATION, 0.1);
-        CHECK(other.stage(SOURCE));
-        other.begin(SOURCE, DESTINATION, turns.duration(), turns.curve());
-        turns.configure(true, 1, 2.0, "curve", false, RESOLVE);
+        turn.frame(destination, 0.1);
+        CHECK(other.stage(source));
+        other.begin(source, destination, turns.duration(), turns.curve());
+        turns.configure(true, 1, 2.0, "curve", false, resolve);
         CHECK(resolutions == 2);
         use_square = true;
         turns.reload();
-        turns.configure(true, 1, 2.0, "curve", false, RESOLVE);
+        turns.configure(true, 1, 2.0, "curve", false, resolve);
         CHECK(resolutions == 3);
-        turn.frame(DESTINATION, 0.1);
+        turn.frame(destination, 0.1);
         CHECK(std::abs(turn.progress() - 0.2) < 0.000001);
         CHECK(std::abs(turns.curve()(0.5) - 0.25) < 0.000001);
         CHECK(turns.duration() == 2.0);
         turn.cancel();
-        CHECK(turn.stage(SOURCE));
-        turn.begin(SOURCE, DESTINATION, turns.duration(), turns.curve());
-        turn.frame(DESTINATION, 0.0);
+        CHECK(turn.stage(source));
+        turn.begin(source, destination, turns.duration(), turns.curve());
+        turn.frame(destination, 0.0);
         turn.presented(true);
-        turn.frame(DESTINATION, 0.2);
+        turn.frame(destination, 0.2);
         CHECK(std::abs(turn.progress() - 0.01) < 0.000001);
         turns.remove(1);
         CHECK(turns.find(1) == nullptr);
         CHECK(turns.find(2) != nullptr && turns.find(2)->active());
-        turns.configure(true, 2, 2.0, "curve", false, RESOLVE);
+        turns.configure(true, 2, 2.0, "curve", false, resolve);
         CHECK(turns.find(2) == nullptr);
         turns.get(2, second);
-        turns.configure(false, 2, 2.0, "curve", false, RESOLVE);
+        turns.configure(false, 2, 2.0, "curve", false, resolve);
         CHECK(!turns.enabled());
         CHECK(turns.find(2) == nullptr);
         WorkspaceTurns delayed;
         int attempts = 0;
-        const auto DELAYED_RESOLVE = [&](std::string_view) -> Transition::Curve {
+        const auto delayedResolve = [&](std::string_view) -> Transition::Curve {
             ++attempts;
             return attempts == 1 ? Transition::Curve{} : Transition::Curve(LINEAR);
         };
-        delayed.configure(true, 1, 1.0, "curve", false, DELAYED_RESOLVE);
+        delayed.configure(true, 1, 1.0, "curve", false, delayedResolve);
         CHECK(!delayed.curve());
         CHECK(!delayed.enabled());
-        delayed.configure(true, 1, 1.0, "curve", false, DELAYED_RESOLVE);
+        delayed.configure(true, 1, 1.0, "curve", false, delayedResolve);
         CHECK(attempts == 2);
         CHECK(static_cast<bool>(delayed.curve()));
         CHECK(delayed.enabled());
@@ -996,40 +996,40 @@ namespace {
         Fixture fixture;
         WorkspaceTurns turns;
         int resolutions = 0;
-        const auto RESOLVE = [&](std::string_view) -> Transition::Curve {
+        const auto resolve = [&](std::string_view) -> Transition::Curve {
             ++resolutions;
             return LINEAR;
         };
-        turns.configure(true, 1, .6, "curve", true, RESOLVE);
-        const auto ACTIVE = turns.get(1, fixture.port);
-        CHECK(ACTIVE->stage(fixture.a));
-        ACTIVE->begin(fixture.a, fixture.b, turns.duration(), turns.curve());
-        CHECK(ACTIVE->active());
+        turns.configure(true, 1, .6, "curve", true, resolve);
+        const auto activeValue = turns.get(1, fixture.port);
+        CHECK(activeValue->stage(fixture.a));
+        activeValue->begin(fixture.a, fixture.b, turns.duration(), turns.curve());
+        CHECK(activeValue->active());
 
-        turns.configure(true, 1, 0.0, "curve", true, RESOLVE);
+        turns.configure(true, 1, 0.0, "curve", true, resolve);
         CHECK(!turns.enabled());
         CHECK(!decltype(fixture.turn)::intercept_mutation({.enabled = turns.enabled()}));
-        CHECK(!ACTIVE->active());
+        CHECK(!activeValue->active());
         CHECK(turns.find(1) == nullptr);
         CHECK(resolutions == 1);
 
-        turns.configure(true, 1, .6, "curve", true, RESOLVE);
+        turns.configure(true, 1, .6, "curve", true, resolve);
         CHECK(turns.enabled());
         CHECK(resolutions == 2);
     }
 
     void wallpaper_identity_matching() {
         using Identity = WallpaperIdentity<int>;
-        const std::array<Identity, 2> SOURCE{
+        const std::array<Identity, 2> source{
             {{.texture = 7, .generation = 1}, {.texture = 8, .generation = 2}}};
-        auto destination = SOURCE;
-        CHECK(wallpaper_matches<int>(SOURCE, destination));
+        auto destination = source;
+        CHECK(wallpaper_matches<int>(source, destination));
         destination[1].generation = 3;
-        CHECK(!wallpaper_matches<int>(SOURCE, destination));
-        destination = SOURCE;
+        CHECK(!wallpaper_matches<int>(source, destination));
+        destination = source;
         destination[0].texture = 9;
-        CHECK(!wallpaper_matches<int>(SOURCE, destination));
-        CHECK(!wallpaper_matches<int>(SOURCE, std::span<const Identity>(destination.data(), 1)));
+        CHECK(!wallpaper_matches<int>(source, destination));
+        CHECK(!wallpaper_matches<int>(source, std::span<const Identity>(destination.data(), 1)));
     }
 
     void blend_handoff_and_failures() {
@@ -1046,9 +1046,9 @@ namespace {
         CHECK(fixture.port.clones.front() == CaptureKind::DestinationLive);
         CHECK(fixture.turn.blend_mix(CaptureKind::DestinationLive) == 0.0);
         fixture.port.advance(.02);
-        const double FIRST_MIX = fixture.turn.blend_mix(CaptureKind::DestinationLive);
-        CHECK(FIRST_MIX > .24 && FIRST_MIX < .26);
-        CHECK(fixture.turn.blend_mix(CaptureKind::DestinationLive) >= FIRST_MIX);
+        const double firstMix = fixture.turn.blend_mix(CaptureKind::DestinationLive);
+        CHECK(firstMix > .24 && firstMix < .26);
+        CHECK(fixture.turn.blend_mix(CaptureKind::DestinationLive) >= firstMix);
         fixture.port.advance(.08);
         CHECK(fixture.turn.blend_mix(CaptureKind::DestinationLive) == 1.0);
         CHECK(fixture.port.releases.size() == 1);
@@ -1110,13 +1110,13 @@ namespace {
         CHECK(replay.empty());
         fixture.port.hud_enabled = true;
         fixture.turn.replay_hud([&](HudReplay step) { replay.push_back(step); });
-        const std::vector<HudReplay> EXPECTED{HudReplay::Bottom,
+        const std::vector<HudReplay> expected{HudReplay::Bottom,
             HudReplay::Blur,
             HudReplay::Top,
             HudReplay::Overlay,
             HudReplay::Popups,
             HudReplay::RestoreBlur};
-        CHECK(replay == EXPECTED);
+        CHECK(replay == expected);
         CHECK(!fixture.turn.queue(true, [] { return false; }));
         CHECK(!fixture.turn.active());
     }
@@ -1178,11 +1178,11 @@ namespace {
         fixture.turn.presented(true);
         fixture.frame(fixture.c, .1);
         fixture.turn.cancel();
-        const auto CLONES = fixture.port.clones.size();
+        const auto clonesValue = fixture.port.clones.size();
         fixture.start();
         fixture.present();
         fixture.frame(fixture.b, .1);
-        CHECK(fixture.port.clones.size() == CLONES);
+        CHECK(fixture.port.clones.size() == clonesValue);
         CHECK(fixture.turn.blend_mix(CaptureKind::SourceIsolated) == 1.0);
         CHECK(fixture.turn.blend_mix(CaptureKind::DestinationLive) == 1.0);
     }
@@ -1233,15 +1233,15 @@ namespace {
         RecordingWorkspaceStyle style;
         CHECK(fixture.draw(style, true));
         fixture.frame(fixture.c, .1);
-        const auto PROGRESS = fixture.turn.progress();
+        const auto progressValue = fixture.turn.progress();
         fixture.turn.begin(fixture.c, fixture.c, 1.0, LINEAR);
-        CHECK(fixture.turn.progress() == PROGRESS);
+        CHECK(fixture.turn.progress() == progressValue);
         CHECK(fixture.turn.stage(fixture.c));
         fixture.turn.begin(fixture.c, fixture.d, 1.0, LINEAR);  // Queue after presentation.
         CHECK(fixture.turn.destination().identity == fixture.c.identity);
         CHECK(fixture.turn.stage(fixture.d));
         fixture.turn.begin(fixture.d, fixture.a, 1.0, LINEAR);  // Reverse and discard queue.
-        CHECK(fixture.turn.progress() == PROGRESS);
+        CHECK(fixture.turn.progress() == progressValue);
         for (int i = 0; i < 40 && fixture.turn.active(); ++i) {
             fixture.frame(fixture.a, .05);
             if (fixture.turn.drawable()) {
@@ -1285,8 +1285,8 @@ namespace {
         CHECK(matched.live_mix == .25F);
         CHECK(matched.facts.opacity == .9F);
         CHECK(matched.facts.order == 2.5);
-        const std::array<double, 4> EXPECTED_RECT{1., 2., 3., 4.};
-        CHECK(matched.facts.rect == EXPECTED_RECT);
+        const std::array<double, 4> expectedRect{1., 2., 3., 4.};
+        CHECK(matched.facts.rect == expectedRect);
         CHECK(presentation.old[0].rect[0] == 0.);
         CHECK(presentation.live[0].rect[0] == 4.);
         CHECK(fixture.turn.present_floating(CaptureKind::SourceIsolated, presentation, .75));
@@ -1516,58 +1516,57 @@ namespace {
         CHECK(Turn::draw_queued(ticket, current, draw) == Presentation::Skipped);
         CHECK(draws == 1);
 
-        const auto next_ticket = fixture.turn.queue(true, prepare);
-        CHECK(next_ticket);
-        if (!next_ticket) {
+        const auto nextTicket = fixture.turn.queue(true, prepare);
+        CHECK(nextTicket);
+        if (!nextTicket) {
             return;
         }
-        const auto next_staged = fixture.turn.queued_sample(*next_ticket);
-        const auto next_restaged = fixture.turn.queued_sample(*next_ticket);
-        CHECK(next_staged && next_restaged && *next_staged == *next_restaged);
-        if (!next_staged) {
+        const auto nextStaged = fixture.turn.queued_sample(*nextTicket);
+        const auto nextRestaged = fixture.turn.queued_sample(*nextTicket);
+        CHECK(nextStaged && nextRestaged && *nextStaged == *nextRestaged);
+        if (!nextStaged) {
             return;
         }
         // Two stagings and one successful commit advance the tick exactly once.
-        CHECK(next_staged->tick == staged->tick + 1);
-        CHECK(next_staged->generation == staged->generation &&
-              next_staged->progress == staged->progress &&
-              next_staged->elapsed == staged->elapsed && next_staged->delta == staged->delta &&
-              next_staged->duration == staged->duration &&
-              next_staged->direction == staged->direction);
+        CHECK(nextStaged->tick == staged->tick + 1);
+        CHECK(nextStaged->generation == staged->generation &&
+              nextStaged->progress == staged->progress && nextStaged->elapsed == staged->elapsed &&
+              nextStaged->delta == staged->delta && nextStaged->duration == staged->duration &&
+              nextStaged->direction == staged->direction);
 
         const auto replacement = fixture.turn.queue(true, prepare);
-        CHECK(replacement && replacement->ticket != next_ticket->ticket);
-        CHECK(!fixture.turn.queued_sample(*next_ticket));
+        CHECK(replacement && replacement->ticket != nextTicket->ticket);
+        CHECK(!fixture.turn.queued_sample(*nextTicket));
         if (replacement) {
-            const auto replacement_staged = fixture.turn.queued_sample(*replacement);
-            CHECK(replacement_staged && replacement_staged->tick == staged->tick + 1);
+            const auto replacementStaged = fixture.turn.queued_sample(*replacement);
+            CHECK(replacementStaged && replacementStaged->tick == staged->tick + 1);
         }
 
         // A draw that reports failure is cancelled, never presented.
         Fixture failed;
         failed.start();
         failed.frame(failed.b, .2, false);
-        const auto failed_ticket = failed.turn.queue(true, prepare);
-        CHECK(failed_ticket);
-        const auto failed_staged =
-            failed_ticket ? failed.turn.queued_sample(*failed_ticket) : std::nullopt;
-        CHECK(failed_staged && failed_staged->tick == 1);
+        const auto failedTicket = failed.turn.queue(true, prepare);
+        CHECK(failedTicket);
+        const auto failedStaged =
+            failedTicket ? failed.turn.queued_sample(*failedTicket) : std::nullopt;
+        CHECK(failedStaged && failedStaged->tick == 1);
         int failed_draws = 0;
-        const auto failed_result = Turn::draw_queued(
-            failed_ticket,
+        const auto failedResult = Turn::draw_queued(
+            failedTicket,
             [&] { return &failed.turn; },
             [&](const auto &sample, const auto &may_present) {
                 ++failed_draws;
-                CHECK(failed_staged && sample == *failed_staged);
+                CHECK(failedStaged && sample == *failedStaged);
                 CHECK(may_present());
                 return false;
             });
-        CHECK(failed_result == Presentation::Cancelled);
-        CHECK(failed_result != Presentation::FirstDisplay &&
-              failed_result != Presentation::Displayed);
+        CHECK(failedResult == Presentation::Cancelled);
+        CHECK(
+            failedResult != Presentation::FirstDisplay && failedResult != Presentation::Displayed);
         CHECK(failed_draws == 1 && !failed.turn.presented_once() && !failed.turn.active());
-        if (failed_ticket) {
-            CHECK(!failed.turn.queued_sample(*failed_ticket));
+        if (failedTicket) {
+            CHECK(!failed.turn.queued_sample(*failedTicket));
         }
     }
 

@@ -44,8 +44,8 @@ int main() {
     CHECK(corner_radii(native_corner_radii<NativeCorners>(radii.inset(2))) == radii.inset(2));
     CHECK(radii.valid());
     CHECK(!radii.uniform());
-    CHECK(radii.isRounded());
-    CHECK(!CornerRadii{}.isRounded());
+    CHECK(radii.is_rounded());
+    CHECK(!CornerRadii{}.is_rounded());
     CHECK(CornerRadii(8).uniform());
     CHECK(corner_radii(native_corner_radii<int>(corner_radii(8).inset(1))) == CornerRadii(7));
     const float nan = std::numeric_limits<float>::quiet_NaN();

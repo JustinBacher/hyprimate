@@ -34,8 +34,8 @@ int main() {
     after.body.x += 900;
     after.capture.x += 900;
     CHECK(!observe_motion(before, after, true, true));
-    const auto SWEEP = observe_motion(before, after, true, true, true);
-    CHECK(SWEEP && SWEEP->from_body.x == 100 && SWEEP->body.x == 1000);
+    const auto sweep = observe_motion(before, after, true, true, true);
+    CHECK(sweep && sweep->from_body.x == 100 && sweep->body.x == 1000);
     auto baseline = after;
     after.body.x += 30;
     after.capture.x += 30;

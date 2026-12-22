@@ -10,23 +10,23 @@
 #include <wayland-client.h>
 #include "ext-session-lock-v1-client-protocol.h"
 
-struct output {
+struct Output {
     struct wl_output *proxy;
     struct wl_surface *surface;
     struct ext_session_lock_surface_v1 *role;
     struct wl_buffer *buffer;
-    struct client *client;
-    struct output *next;
+    struct Client *client;
+    struct Output *next;
 };
 
-struct client {
+struct Client {
     struct wl_display *display;
     struct wl_registry *registry;
     struct wl_compositor *compositor;
     struct wl_shm *shm;
     struct ext_session_lock_manager_v1 *manager;
     struct ext_session_lock_v1 *lock;
-    struct output *outputs;
+    struct Output *outputs;
 };
 
 static void die(const char *message) {
@@ -40,7 +40,7 @@ static int anonymous_file(size_t size) {
     return fd;
 }
 
-static struct wl_buffer *solid_buffer(struct client *client, uint32_t width, uint32_t height) {
+static struct wl_buffer *solid_buffer(struct Client *client, uint32_t width, uint32_t height) {
     if (!width || !height || width > (uint32_t)(INT32_MAX / 4) ||
         height > (uint32_t)INT32_MAX || (size_t)height > SIZE_MAX / ((size_t)width * 4U))
         die("invalid lock surface extent");
@@ -69,7 +69,7 @@ static void surface_configure(void *data, struct ext_session_lock_surface_v1 *ro
                               uint32_t serial, uint32_t width, uint32_t height) {
     /* add_listener stores data as the role proxy's user-data, overwriting any
      * wl_proxy_set_user_data(role, surface) made earlier. Use data directly. */
-    struct output *output = data;
+    struct Output *output = data;
     if (!output || !output->surface || !output->client || output->role != role)
         die("missing lock surface state");
     ext_session_lock_surface_v1_ack_configure(role, serial);
@@ -80,7 +80,7 @@ static void surface_configure(void *data, struct ext_session_lock_surface_v1 *ro
     wl_surface_commit(output->surface);
 }
 
-static const struct ext_session_lock_surface_v1_listener surface_listener = {
+static const struct ext_session_lock_surface_v1_listener SURFACE_LISTENER = {
     .configure = surface_configure,
 };
 
@@ -97,21 +97,21 @@ static void finished(void *data, struct ext_session_lock_v1 *lock) {
     die("compositor refused or finished the lock");
 }
 
-static const struct ext_session_lock_v1_listener lock_listener = {
+static const struct ext_session_lock_v1_listener LOCK_LISTENER = {
     .locked = locked,
     .finished = finished,
 };
 
 static void registry_global(void *data, struct wl_registry *registry, uint32_t name,
                             const char *interface, uint32_t version) {
-    struct client *client = data;
+    struct Client *client = data;
     if (!strcmp(interface, wl_compositor_interface.name)) {
         client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface,
                                              version < 4 ? version : 4);
     } else if (!strcmp(interface, wl_shm_interface.name)) {
         client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (!strcmp(interface, wl_output_interface.name)) {
-        struct output *output = calloc(1, sizeof(*output));
+        struct Output *output = calloc(1, sizeof(*output));
         if (!output) die("out of memory for output");
         output->proxy = wl_registry_bind(registry, name, &wl_output_interface,
                                          version < 2 ? version : 2);
@@ -129,37 +129,37 @@ static void registry_remove(void *data, struct wl_registry *registry, uint32_t n
     (void)name;
 }
 
-static const struct wl_registry_listener registry_listener = {
+static const struct wl_registry_listener REGISTRY_LISTENER = {
     .global = registry_global,
     .global_remove = registry_remove,
 };
 
-static void create_lock_surfaces(struct client *client) {
-    for (struct output *output = client->outputs; output; output = output->next) {
+static void create_lock_surfaces(struct Client *client) {
+    for (struct Output *output = client->outputs; output; output = output->next) {
         output->client = client;
         output->surface = wl_compositor_create_surface(client->compositor);
         if (!output->surface) die("wl_compositor_create_surface failed");
         output->role = ext_session_lock_v1_get_lock_surface(client->lock, output->surface,
                                                             output->proxy);
         if (!output->role) die("get_lock_surface failed");
-        ext_session_lock_surface_v1_add_listener(output->role, &surface_listener, output);
+        ext_session_lock_surface_v1_add_listener(output->role, &SURFACE_LISTENER, output);
     }
 }
 
 int main(void) {
-    struct client client = {0};
+    struct Client client = {0};
     client.display = wl_display_connect(NULL);
     if (!client.display) die("cannot connect to private Wayland display");
     client.registry = wl_display_get_registry(client.display);
     if (!client.registry) die("wl_display_get_registry failed");
-    wl_registry_add_listener(client.registry, &registry_listener, &client);
+    wl_registry_add_listener(client.registry, &REGISTRY_LISTENER, &client);
     if (wl_display_roundtrip(client.display) < 0) die("registry roundtrip failed");
     if (!client.compositor || !client.shm || !client.manager || !client.outputs)
         die("required compositor, shm, output, or session-lock global unavailable");
 
     client.lock = ext_session_lock_manager_v1_lock(client.manager);
     if (!client.lock) die("session lock request failed");
-    ext_session_lock_v1_add_listener(client.lock, &lock_listener, &client);
+    ext_session_lock_v1_add_listener(client.lock, &LOCK_LISTENER, &client);
     create_lock_surfaces(&client);
 
     /* Only the compositor's locked event reports success. Stay locked until

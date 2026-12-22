@@ -29,9 +29,9 @@ namespace hyprimate::workspace {
         shader::WorkspaceCaptureProfile profile, bool explicit_effect, bool item_scene) {
         using Profile = shader::WorkspaceCaptureProfile;
         // Legacy identifies the sampling ABI, not the style that owns capture and travel.
-        const bool BUILTIN = profile == Profile::Legacy && !explicit_effect;
-        return {BUILTIN,
-            BUILTIN || item_scene,
+        const bool builtin = profile == Profile::Legacy && !explicit_effect;
+        return {builtin,
+            builtin || item_scene,
             profile == Profile::WindowCoverage || profile == Profile::SceneStack};
     }
 
@@ -67,13 +67,13 @@ namespace hyprimate::workspace {
         bool capture_live_layers,
         bool automatic_live_layers,
         bool native_timing) {
-        const auto STYLE_POLICY =
+        const auto stylePolicy =
             workspace_package_style_policy(profile, explicit_effect, item_scene);
         const bool AUTHORED = profile != shader::WorkspaceCaptureProfile::Legacy;
         return {.capture_profile = profile,
-            .inherit_builtin = STYLE_POLICY.inherit_builtin,
-            .use_style_scene = STYLE_POLICY.use_style_scene,
-            .package_window_planes = STYLE_POLICY.package_window_planes,
+            .inherit_builtin = stylePolicy.inherit_builtin,
+            .use_style_scene = stylePolicy.use_style_scene,
+            .package_window_planes = stylePolicy.package_window_planes,
             .live_layers = profile == shader::WorkspaceCaptureProfile::SceneStack &&
                            (capture_live_layers || automatic_live_layers),
             .item_scene = item_scene,
@@ -180,16 +180,15 @@ namespace hyprimate::workspace {
     template <class Style>
     WorkspaceStyleCapabilities::Planes prepare_workspace_plane_capabilities(
         const WorkspaceEffectPolicy &policy, const typename Style::Resources &resources) {
-        const bool WINDOW_PLANES =
-            policy.package_window_planes ||
-            (policy.inherit_builtin && needs_window_planes<Style>(resources));
+        const bool windowPlanes = policy.package_window_planes ||
+                                  (policy.inherit_builtin && needs_window_planes<Style>(resources));
         bool native_direction = policy.native_timing;
         if constexpr (requires { Style::USES_NATIVE_DIRECTION; }) {
             if (policy.inherit_builtin) native_direction = Style::USES_NATIVE_DIRECTION;
         }
-        return {.layered = WINDOW_PLANES || (policy.inherit_builtin && Style::LAYERED),
-            .window_planes = WINDOW_PLANES,
-            .uses_wallpaper = WINDOW_PLANES || (policy.inherit_builtin && Style::USES_WALLPAPER),
+        return {.layered = windowPlanes || (policy.inherit_builtin && Style::LAYERED),
+            .window_planes = windowPlanes,
+            .uses_wallpaper = windowPlanes || (policy.inherit_builtin && Style::USES_WALLPAPER),
             .native_direction = native_direction};
     }
 
@@ -209,15 +208,15 @@ namespace hyprimate::workspace {
             if constexpr (!(WorkspaceStyle<Styles> && ...)) {
                 return false;
             } else {
-                constexpr std::array<config::WorkspaceStyle, sizeof...(Styles)> KINDS{
+                constexpr std::array<config::WorkspaceStyle, sizeof...(Styles)> kinds{
                     Styles::KIND...};
                 if (sizeof...(Styles) != config::WORKSPACE_STYLES.size()) {
                     return false;
                 }
-                for (const auto EXPECTED : config::WORKSPACE_STYLES) {
+                for (const auto expected : config::WORKSPACE_STYLES) {
                     unsigned count = 0;
-                    for (const auto ACTUAL : KINDS) {
-                        count += ACTUAL == EXPECTED;
+                    for (const auto actual : kinds) {
+                        count += actual == expected;
                     }
                     if (count != 1) {
                         return false;

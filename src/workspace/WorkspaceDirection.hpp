@@ -11,15 +11,15 @@ namespace hyprimate::workspace {
     // A slide style's optional direction overrides that sign; vertical slides
     // still use the material's horizontal travel axis.
     inline Direction animation_direction(bool left, std::string_view style) {
-        const auto SEPARATOR = style.find_first_of(" \t");
-        if (SEPARATOR != std::string_view::npos) {
-            const auto START = style.find_first_not_of(" \t", SEPARATOR);
-            if (START != std::string_view::npos) {
-                const auto WORD = style.substr(START, style.find_first_of(" \t", START) - START);
-                if (WORD == "left" || WORD == "top") {
+        const auto separator = style.find_first_of(" \t");
+        if (separator != std::string_view::npos) {
+            const auto start = style.find_first_not_of(" \t", separator);
+            if (start != std::string_view::npos) {
+                const auto word = style.substr(start, style.find_first_of(" \t", start) - start);
+                if (word == "left" || word == "top") {
                     return Direction::Backward;
                 }
-                if (WORD == "right" || WORD == "bottom") {
+                if (word == "right" || word == "bottom") {
                     return Direction::Forward;
                 }
             }

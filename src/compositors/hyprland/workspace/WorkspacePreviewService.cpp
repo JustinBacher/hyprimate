@@ -35,21 +35,21 @@ namespace hyprimate::workspace {
 
     SP<Render::IFramebuffer> WorkspacePreviewService::preview_target(
         const PHLMONITOR &monitor, int longest_side) const {
-        const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-        if (!CONTEXT) {
+        const hyprimate::gl::ScopedCompositorContext context{};
+        if (!context) {
             return {};
         }
-        const auto SIZE = monitor->m_transformedSize;
-        const double SCALE = std::min(1.0, longest_side / std::max(SIZE.x, SIZE.y));
+        const auto size = monitor->m_transformedSize;
+        const double scale = std::min(1.0, longest_side / std::max(size.x, size.y));
         auto image =
             hyprimate::gl::retain_native(g_pHyprRenderer->createFB("hyprimate workspace preview"));
         if (!image) {
             return {};
         }
-        const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-        const hyprimate::gl::FramebufferAllocationState STATE;
-        if (!image->alloc(std::max(1, static_cast<int>(std::lround(SIZE.x * SCALE))),
-                std::max(1, static_cast<int>(std::lround(SIZE.y * SCALE))),
+        const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+        const hyprimate::gl::FramebufferAllocationState state;
+        if (!image->alloc(std::max(1, static_cast<int>(std::lround(size.x * scale))),
+                std::max(1, static_cast<int>(std::lround(size.y * scale))),
                 m_borrows.capture_format(monitor))) {
             return {};
         }
@@ -60,8 +60,8 @@ namespace hyprimate::workspace {
     bool WorkspacePreviewService::write_thumbnail_allowed(const SP<Render::IFramebuffer> &source,
         const SP<Render::IFramebuffer> &thumbnail,
         std::function_ref<bool()> allowed) const {
-        const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-        if (!CONTEXT) {
+        const hyprimate::gl::ScopedCompositorContext context{};
+        if (!context) {
             return false;
         }
         if (!allowed() || !m_borrows.copy_opaque(source, thumbnail, true, true) || !allowed()) {
@@ -72,9 +72,9 @@ namespace hyprimate::workspace {
         }
         // Only plugin-owned thumbnails receive mip levels; never modify a native
         // client texture.
-        const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-        const hyprimate::gl::Texture2DBindingScope STATE{thumbnail->getTexture()->m_texID};
-        const ProfileGpuScope GPU;
+        const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+        const hyprimate::gl::Texture2DBindingScope state{thumbnail->getTexture()->m_texID};
+        const ProfileGpuScope gpu;
         glGenerateMipmap(GL_TEXTURE_2D);
         return allowed();
     }
@@ -106,11 +106,11 @@ namespace hyprimate::workspace {
 
     SP<Render::IFramebuffer> WorkspacePreviewService::capture_preview(
         const CaptureRequest &request) const {
-        const ProfileCpuScope CPU{request.profile_key, perf::Phase::Setup};
-        const ProfileAttribution ATTRIBUTION{request.profile_key};
+        const ProfileCpuScope cpu{request.profile_key, perf::Phase::Setup};
+        const ProfileAttribution attribution{request.profile_key};
         // Local isolated scene resources can switch EGL when destroyed.
-        const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-        if (!CONTEXT) {
+        const hyprimate::gl::ScopedCompositorContext contextValue{};
+        if (!contextValue) {
             return {};
         }
         struct DrawData {
@@ -143,27 +143,27 @@ namespace hyprimate::workspace {
             .revoke = request.revoke,
             .ready = request.ready,
             .port_monitor = request.port_monitor};
-        const auto ALLOWED = [&] { return data.allowed(); };
-        if (!ALLOWED()) {
+        const auto allowedValue = [&] { return data.allowed(); };
+        if (!allowedValue()) {
             return {};
         }
-        const auto OWNER = data.monitor;
-        const auto CAPTURE_SCOPE = request.capture_scope();
+        const auto owner = data.monitor;
+        const auto captureScope = request.capture_scope();
         // The presentation target is scratch only before the ordinary output pass.
         auto scratch = request.presentation;
         auto resources = request.source_resources;
         if (request.plan.remote) {
-            const auto EXTENT = OWNER->m_transformedSize;
-            scratch = preview_target(OWNER, static_cast<int>(std::max(EXTENT.x, EXTENT.y)));
+            const auto extent = owner->m_transformedSize;
+            scratch = preview_target(owner, static_cast<int>(std::max(extent.x, extent.y)));
             if (!scratch) {
                 return {};
             }
-            const auto BLUR = hyprimate::gl::retain_native(
+            const auto blur = hyprimate::gl::retain_native(
                 g_pHyprRenderer->createFB("hyprimate workspace preview blur"));
-            if (!BLUR) {
+            if (!blur) {
                 return {};
             }
-            resources = hyprimate::gl::retain_native(makeShared<Render::CSceneResources>(BLUR,
+            resources = hyprimate::gl::retain_native(makeShared<Render::CSceneResources>(blur,
                 Render::SSceneBufferDescription{.format = scratch->m_drmFormat,
                     .imageDescription = scratch->imageDescription()}));
         }
@@ -171,13 +171,13 @@ namespace hyprimate::workspace {
             !hyprimate::gl::native_current(resources->blurFramebuffer())) {
             return {};
         }
-        const auto DRAW = [](void *context, Render::CRenderContext &ctx) {
+        const auto draw = [](void *context, Render::CRenderContext &ctx) {
             const auto &args = *static_cast<DrawData *>(context);
             if (!args.allowed()) {
                 return;
             }
             auto &renderer = *g_pHyprRenderer;
-            const auto NOW = Time::steadyNow();
+            const auto now = Time::steadyNow();
             if (!args.native_background) {
                 CTexPassElement::SRenderData layer;
                 // The queued pass retains the attachment independently of its FB.
@@ -200,12 +200,12 @@ namespace hyprimate::workspace {
                     return;
                 }
                 // Native render callbacks may remove layers while building the pass.
-                const auto LAYERS =
+                const auto layers =
                     args.monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND];
-                for (const auto &layer : LAYERS) {
-                    if (const auto SURFACE = layer.lock()) {
+                for (const auto &layer : layers) {
+                    if (const auto surface = layer.lock()) {
                         (renderer.*WorkspacePreviewDrawAccess::LAYER)(
-                            ctx, SURFACE, args.monitor, NOW, false, false, true);
+                            ctx, surface, args.monitor, now, false, false, true);
                         if (!args.allowed()) {
                             return;
                         }
@@ -216,29 +216,29 @@ namespace hyprimate::workspace {
                 ctx,
                 args.monitor,
                 args.workspace,
-                NOW,
+                now,
                 Render::eSceneMode::WORKSPACE_WINDOWS,
                 {},
                 1.F);
         };
-        const auto IMAGE = preview_target(OWNER, request.plan.side);
-        const bool CAPTURED =
-            IMAGE && data.original && ALLOWED() && g_pHyprRenderer && request.scene_capturer &&
+        const auto image = preview_target(owner, request.plan.side);
+        const bool captured =
+            image && data.original && allowedValue() && g_pHyprRenderer && request.scene_capturer &&
             request.scene_capturer->capture(*g_pHyprRenderer,
-                OWNER,
+                owner,
                 scratch,
                 resources,
                 CaptureKind::DestinationIsolated,
-                DRAW,
+                draw,
                 &data,
                 [](void *context) { return static_cast<DrawData *>(context)->allowed(); }) &&
-            write_thumbnail_allowed(scratch, IMAGE, ALLOWED);
-        if (!CAPTURED) {
+            write_thumbnail_allowed(scratch, image, allowedValue);
+        if (!captured) {
             return nullptr;
         }
         if (request.profile_previews) {
-            track_preview(*request.profile_previews, IMAGE);
+            track_preview(*request.profile_previews, image);
         }
-        return IMAGE;
+        return image;
     }
 }  // namespace hyprimate::workspace

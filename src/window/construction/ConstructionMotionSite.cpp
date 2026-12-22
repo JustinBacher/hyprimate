@@ -102,23 +102,23 @@ namespace hyprimate::construction {
         const Box from = fresh ? initial_body(*step.motion, step.body) : m_body;
         const bool resize = size_changed(from, step.body);
         const bool move = translated(from, step.body);
-        const double max_span = std::max({from.w, from.h, step.body.w, step.body.h});
+        const double maxSpan = std::max({from.w, from.h, step.body.w, step.body.h});
         // A missing/rejected tracker sample must not turn a teleport, stale frame, or scope rebase
         // into a new job. A decoration-only sample remains eligible to update the capture below.
         if (!is_usable(from) ||
             ((resize || move) &&
                 (!step.motion || (!fresh && !valid_time(step.motion->sample_seconds)) ||
                     size_changed(step.motion->body, step.body) ||
-                    std::hypot(step.body.x - from.x, step.body.y - from.y) > 1.5 * max_span)) ||
+                    std::hypot(step.body.x - from.x, step.body.y - from.y) > 1.5 * maxSpan)) ||
             (step.motion && step.motion->workspace_shifted && !move && !resize)) {
             return finish(true);
         }
 
         auto next = previous;
-        const bool moving_grab = step.held && !step.resize_held;
-        if (resize && !moving_grab) {
+        const bool movingGrab = step.held && !step.resize_held;
+        if (resize && !movingGrab) {
             next = Kind::Resize;
-        } else if (move || (resize && moving_grab)) {
+        } else if (move || (resize && movingGrab)) {
             // During a move grab, incidental configures do not enlist an edge crew. Intact
             // transport can follow the new size; a cut load has incompatible source geometry.
             if (step.resize_held && previous != Kind::Resize) return finish();
@@ -188,7 +188,7 @@ namespace hyprimate::construction {
                 model = &m_model.emplace<studies::PieceRelocation>();
                 model->reset(from, m_seed, m_worker_size);
             }
-            model->step(step.body, step.elapsed, moving_grab);
+            model->step(step.body, step.elapsed, movingGrab);
             active = model->active();
         } else if (next == Kind::Crane) {
             auto *model = std::get_if<studies::CraneTransport>(&m_model);

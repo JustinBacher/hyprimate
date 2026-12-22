@@ -81,7 +81,7 @@ namespace {
         exchange.presentation_checkpoints = true;
         exchange.publish_eligible = false;
         exchange.obstacles = &obstacles;
-        std::vector<std::byte> storage(WorkerMaxPayloadBytes);
+        std::vector<std::byte> storage(WORKER_MAX_PAYLOAD_BYTES);
         WorkerPacket packet{};
         std::uint64_t max_fuel = 0;
         unsigned poses = 0;
@@ -94,8 +94,14 @@ namespace {
                 work.observation.tick = tick + 1;
             }
             ExecutionStatistics stats{};
-            const auto result = instance.run_worker(
-                work, params, SPECS, packet, storage, &stats, MaxWorkerFuelPerQuantum, &exchange);
+            const auto result = instance.run_worker(work,
+                params,
+                SPECS,
+                packet,
+                storage,
+                &stats,
+                MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange);
             CHECK(result.has_value());
             if (!result) {
                 std::fprintf(stderr, "tick=%u %s\n", tick, result.error().c_str());
@@ -110,12 +116,12 @@ namespace {
         }
         CHECK(complete);
         CHECK(poses > 24);
-        CHECK(max_fuel <= MaxWorkerFuelPerQuantum);
+        CHECK(max_fuel <= MAX_WORKER_FUEL_PER_QUANTUM);
         std::printf("event=%u poses=%u max_fuel=%llu cap=%llu\n",
             event,
             poses,
             static_cast<unsigned long long>(max_fuel),
-            static_cast<unsigned long long>(MaxWorkerFuelPerQuantum));
+            static_cast<unsigned long long>(MAX_WORKER_FUEL_PER_QUANTUM));
     }
     void checkpoint_rollback(const Module &module, bool missing) {
         Instance instance;
@@ -128,7 +134,7 @@ namespace {
         exchange.presentation_checkpoints = true;
         exchange.obstacles = &obstacles;
         exchange.publish_eligible = false;
-        std::vector<std::byte> storage(WorkerMaxPayloadBytes);
+        std::vector<std::byte> storage(WORKER_MAX_PAYLOAD_BYTES);
         WorkerPacket packet{};
         std::vector<std::byte> first;
         for (std::uint64_t serial = 1; serial <= 29; ++serial) {
@@ -141,8 +147,14 @@ namespace {
             exchange.publish_eligible = serial >= 27;
             if (serial == 28) exchange.last_drawn_serial = 27;
             if (serial == 29) exchange.last_drawn_serial = 28;
-            const auto result = instance.run_worker(
-                work, params, SPECS, packet, storage, nullptr, MaxWorkerFuelPerQuantum, &exchange);
+            const auto result = instance.run_worker(work,
+                params,
+                SPECS,
+                packet,
+                storage,
+                nullptr,
+                MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange);
             CHECK(result && *result == WorkerStatus::Pose);
             if (!result || *result != WorkerStatus::Pose) return;
             if (serial == 27)
@@ -160,7 +172,7 @@ namespace {
         exchange.confirmed_serial = 27;
         exchange.retain_from_serial = 27;
         const auto result = instance.run_worker(
-            work, params, SPECS, packet, storage, nullptr, MaxWorkerFuelPerQuantum, &exchange);
+            work, params, SPECS, packet, storage, nullptr, MAX_WORKER_FUEL_PER_QUANTUM, &exchange);
         if (missing) {
             CHECK(!result);
         } else {
@@ -175,7 +187,7 @@ namespace {
 
     void rejected_inputs(const Module &module) {
         const auto params = parameters();
-        std::vector<std::byte> storage(WorkerMaxPayloadBytes);
+        std::vector<std::byte> storage(WORKER_MAX_PAYLOAD_BYTES);
         WorkerPacket packet{};
         HyprimateWindowWorkerObstaclesV3 obstacles{};
         WorkerExchange exchange{};
@@ -192,7 +204,7 @@ namespace {
             std::fill(storage.begin(), storage.end(), std::byte{0xa5});
             bool exhausted = false;
             unsigned pending = 0;
-            for (std::uint64_t poll = 0; poll <= MaxWorkerQuanta + 1; ++poll) {
+            for (std::uint64_t poll = 0; poll <= MAX_WORKER_QUANTA + 1; ++poll) {
                 packet.output_count = 0xdeadbeef;
                 packet.pose.progress = .625;
                 const auto result = instance.run_worker(
@@ -230,23 +242,23 @@ namespace {
                     packet,
                     storage,
                     nullptr,
-                    MaxWorkerFuelPerQuantum,
+                    MAX_WORKER_FUEL_PER_QUANTUM,
                     &exchange));
             }
             // A fault in one Store must not poison another instance of the same module.
             Instance isolated;
             CHECK(initialize(isolated, module));
             WorkerPacket isolated_packet{};
-            std::vector<std::byte> isolated_storage(WorkerMaxPayloadBytes);
+            std::vector<std::byte> isolated_storage(WORKER_MAX_PAYLOAD_BYTES);
             bool produced = false;
-            for (std::uint64_t poll = 0; poll <= MaxWorkerQuanta + 1; ++poll) {
+            for (std::uint64_t poll = 0; poll <= MAX_WORKER_QUANTA + 1; ++poll) {
                 const auto result = isolated.run_worker(work,
                     params,
                     SPECS,
                     isolated_packet,
                     isolated_storage,
                     nullptr,
-                    MaxWorkerFuelPerQuantum,
+                    MAX_WORKER_FUEL_PER_QUANTUM,
                     &exchange);
                 CHECK(result.has_value());
                 if (!result) break;
@@ -263,16 +275,28 @@ namespace {
             CHECK(initialize(instance, module));
             auto work = job(HYPRIMATE_OPEN);
             work.observation.capture[0] = std::numeric_limits<double>::quiet_NaN();
-            CHECK(!instance.run_worker(
-                work, params, SPECS, packet, storage, nullptr, MaxWorkerFuelPerQuantum, &exchange));
+            CHECK(!instance.run_worker(work,
+                params,
+                SPECS,
+                packet,
+                storage,
+                nullptr,
+                MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange));
         }
         {
             Instance instance;
             CHECK(initialize(instance, module));
             auto work = job(HYPRIMATE_OPEN);
             obstacles.count = HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES + 1;
-            CHECK(!instance.run_worker(
-                work, params, SPECS, packet, storage, nullptr, MaxWorkerFuelPerQuantum, &exchange));
+            CHECK(!instance.run_worker(work,
+                params,
+                SPECS,
+                packet,
+                storage,
+                nullptr,
+                MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange));
             obstacles = {};
         }
         {
@@ -286,8 +310,14 @@ namespace {
             bytes[0] ^= std::byte{1};
             exchange.handoff = bytes;
             exchange.last_drawn_serial = 77;
-            CHECK(!instance.run_worker(
-                work, params, SPECS, packet, storage, nullptr, MaxWorkerFuelPerQuantum, &exchange));
+            CHECK(!instance.run_worker(work,
+                params,
+                SPECS,
+                packet,
+                storage,
+                nullptr,
+                MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange));
         }
         {
             Instance instance;
@@ -296,8 +326,14 @@ namespace {
             std::array<std::byte, 1> bytes{};
             exchange.handoff = bytes;
             exchange.last_drawn_serial = 77;
-            CHECK(!instance.run_worker(
-                work, params, SPECS, packet, storage, nullptr, MaxWorkerFuelPerQuantum, &exchange));
+            CHECK(!instance.run_worker(work,
+                params,
+                SPECS,
+                packet,
+                storage,
+                nullptr,
+                MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange));
         }
     }
 }  // namespace

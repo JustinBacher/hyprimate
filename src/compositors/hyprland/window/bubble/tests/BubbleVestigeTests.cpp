@@ -50,16 +50,16 @@ namespace {
         std::array<int, 3> scanout_rechecks{};
 
         void tick(MonitorId monitor) {
-            const bool BEFORE = SBubbleModule::Screen::needs_frame(resources, monitor);
+            const bool before = SBubbleModule::Screen::needs_frame(resources, monitor);
             animation::ScreenFacts facts{};
             facts.monitor = monitor;
             facts.now = now;
             // Bubble is no longer selected and no transition is retained: tick_screen
             // keeps it enabled only while this monitor still needs a frame.
-            facts.enabled = BEFORE;
+            facts.enabled = before;
             SBubbleModule::Screen::tick(resources, facts);
-            const bool AFTER = SBubbleModule::Screen::needs_frame(resources, monitor);
-            if (BEFORE && !AFTER) {
+            const bool after = SBubbleModule::Screen::needs_frame(resources, monitor);
+            if (before && !after) {
                 ++final_repaints[monitor];
                 ++scanout_rechecks[monitor];
             }
@@ -109,8 +109,8 @@ namespace {
         auto &vestige = driver.resources.vestige;
         add_wake(vestige);
         auto clock = makeShared<SBubbleImpactClock>();
-        const BubbleImpact IMPACT{.radius = 5, .delay = 1};
-        CHECK(vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&IMPACT, 1}, clock));
+        const BubbleImpact impact{.radius = 5, .delay = 1};
+        CHECK(vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&impact, 1}, clock));
         CHECK(vestige.active(OTHER_MONITOR));
         clock->cancelled = true;
         driver.advance();
@@ -136,22 +136,22 @@ namespace {
         ScreenDriver driver;
         auto &vestige = driver.resources.vestige;
         add_wake(vestige);
-        const BubbleImpact IMPACT{.radius = 5, .delay = 1};
-        CHECK(vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&IMPACT, 1}, {}));
+        const BubbleImpact impact{.radius = 5, .delay = 1};
+        CHECK(vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&impact, 1}, {}));
         animation::ScreenFacts shutdown{};
         SBubbleModule::Screen::tick(driver.resources, shutdown);
         CHECK(!vestige.active(WAKE_MONITOR));
         CHECK(!vestige.active(OTHER_MONITOR));
-        CHECK(!vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&IMPACT, 1}, {}));
+        CHECK(!vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&impact, 1}, {}));
         animation::ScreenFacts local{};
         local.monitor = OTHER_MONITOR;
         local.now = driver.now;
         local.enabled = true;
         SBubbleModule::Screen::tick(driver.resources, local);
-        CHECK(!vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&IMPACT, 1}, {}));
+        CHECK(!vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&impact, 1}, {}));
         shutdown.enabled = true;
         SBubbleModule::Screen::tick(driver.resources, shutdown);
-        CHECK(vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&IMPACT, 1}, {}));
+        CHECK(vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&impact, 1}, {}));
     }
 }  // namespace
 

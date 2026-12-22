@@ -37,14 +37,14 @@ namespace hyprimate::cloth {
         // Evaluate acos(c) as 2 asin(sqrt((1 - c) / 2)) for absolute cosine c.
         [[gnu::always_inline]] inline float angle(
             Point edge, Point left, Point right, float product) noexcept {
-            const float COSINE = dot(left, right) / std::sqrt(product);
-            const float ABS_COSINE = std::min(std::abs(COSINE), 1.0F);
+            const float cosine = dot(left, right) / std::sqrt(product);
+            const float absCosine = std::min(std::abs(cosine), 1.0F);
             using namespace hinge_angle;
-            const float S = (1 - ABS_COSINE) * .5F;
-            const float SERIES = 1 + S * (C3 + S * (C5 + S * (C7 + S * (C9 + S * C11))));
-            const float MAGNITUDE = (2 * std::sqrt(S)) * SERIES;
-            const float SIGN = dot(cross(right, left), edge) < 0 ? -1.0F : 1.0F;
-            return SIGN * (COSINE < 0 ? PI - MAGNITUDE : MAGNITUDE);
+            const float s = (1 - absCosine) * .5F;
+            const float series = 1 + s * (C3 + s * (C5 + s * (C7 + s * (C9 + s * C11))));
+            const float magnitude = (2 * std::sqrt(s)) * series;
+            const float sign = dot(cross(right, left), edge) < 0 ? -1.0F : 1.0F;
+            return sign * (cosine < 0 ? PI - magnitude : magnitude);
         }
 
         struct Contact {
@@ -69,28 +69,31 @@ namespace hyprimate::cloth {
                 std::min(previous.z, next.z) >= box.max.z) {
                 return {};
             }
-            const std::array<float, 3> START{previous.x, previous.y, previous.z};
-            const std::array<float, 3> END{next.x, next.y, next.z};
-            const std::array<float, 3> MIN{box.min.x, box.min.y, box.min.z};
-            const std::array<float, 3> MAX{box.max.x, box.max.y, box.max.z};
-            constexpr std::array<Point, 3> AXES{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+            const std::array<float, 3> start{previous.x, previous.y, previous.z};
+            const std::array<float, 3> end{next.x, next.y, next.z};
+            const std::array<float, 3> minValue{box.min.x, box.min.y, box.min.z};
+            const std::array<float, 3> maxValue{box.max.x, box.max.y, box.max.z};
+            constexpr std::array<Point, 3> axes{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
             float enter = -std::numeric_limits<float>::infinity();
             float leave = 1;
             Contact entry;
             for (std::size_t axis = 0; axis < 3; ++axis) {
-                const float CHANGE = END[axis] - START[axis];
-                if (CHANGE == 0) {
+                const float change = end[axis] - start[axis];
+                if (change == 0) {
                     continue;  // broad-phase already established overlap on this axis
                 }
-                const bool POSITIVE = CHANGE > 0;
-                const float ENTER = ((POSITIVE ? MIN[axis] : MAX[axis]) - START[axis]) / CHANGE;
-                const float LEAVE = ((POSITIVE ? MAX[axis] : MIN[axis]) - START[axis]) / CHANGE;
-                if (ENTER > enter) {
-                    enter = ENTER;
-                    entry = POSITIVE ? Contact{AXES[axis] * -1, END[axis] - MIN[axis], ENTER}
-                                     : Contact{AXES[axis], MAX[axis] - END[axis], ENTER};
+                const bool positive = change > 0;
+                const float enterValue =
+                    ((positive ? minValue[axis] : maxValue[axis]) - start[axis]) / change;
+                const float leaveValue =
+                    ((positive ? maxValue[axis] : minValue[axis]) - start[axis]) / change;
+                if (enterValue > enter) {
+                    enter = enterValue;
+                    entry = positive
+                                ? Contact{axes[axis] * -1, end[axis] - minValue[axis], enterValue}
+                                : Contact{axes[axis], maxValue[axis] - end[axis], enterValue};
                 }
-                leave = std::min(leave, LEAVE);
+                leave = std::min(leave, leaveValue);
             }
             return enter >= 0 && enter < leave ? entry : Contact{};
         }
@@ -100,14 +103,14 @@ namespace hyprimate::cloth {
                 return;
             }
             position += contact.normal * contact.depth;
-            const auto NORMAL_VELOCITY = contact.normal * dot(velocity, contact.normal);
-            const auto TANGENT = velocity - NORMAL_VELOCITY;
-            const float TANGENT_SPEED = std::sqrt(lengthSquared(TANGENT));
-            if (TANGENT_SPEED > 0) {
+            const auto normalVelocity = contact.normal * dot(velocity, contact.normal);
+            const auto tangent = velocity - normalVelocity;
+            const float tangentSpeed = std::sqrt(lengthSquared(tangent));
+            if (tangentSpeed > 0) {
                 velocity -=
-                    TANGENT * std::min((friction * contact.depth) / (TANGENT_SPEED * DT), 1.F);
+                    tangent * std::min((friction * contact.depth) / (tangentSpeed * DT), 1.F);
             }
-            velocity -= NORMAL_VELOCITY;
+            velocity -= normalVelocity;
         }
 
         void extend(Box &box, Point point) noexcept {
@@ -120,8 +123,8 @@ namespace hyprimate::cloth {
         }
 
         Box empty_bounds() noexcept {
-            constexpr float INF = std::numeric_limits<float>::infinity();
-            return {{INF, INF, INF}, {-INF, -INF, -INF}};
+            constexpr float inf = std::numeric_limits<float>::infinity();
+            return {{inf, inf, inf}, {-inf, -inf, -inf}};
         }
 
         Plane contact_plane(
@@ -131,35 +134,33 @@ namespace hyprimate::cloth {
                              ? backing.offset - dot(backing.normal, position)
                              : -std::numeric_limits<float>::infinity();
             for (const auto &box : obstacles) {
-                const auto LOCAL = position - box.center;
-                const auto HALF = box.half_extent;
-                const Point CLOSEST{std::clamp(LOCAL.x, -HALF.x, HALF.x),
-                    std::clamp(LOCAL.y, -HALF.y, HALF.y),
-                    std::clamp(LOCAL.z, -HALF.z, HALF.z)};
-                const auto DELTA = LOCAL - CLOSEST;
-                const float DISTANCE_SQUARED = lengthSquared(DELTA);
-                if (DISTANCE_SQUARED > 0) {
-                    const float DISTANCE = std::sqrt(DISTANCE_SQUARED);
-                    if (-DISTANCE > best) {
-                        const auto NORMAL = DELTA / DISTANCE;
-                        plane = {NORMAL, dot(NORMAL, CLOSEST) + dot(NORMAL, box.center)};
-                        best = -DISTANCE;
+                const auto local = position - box.center;
+                const auto half = box.half_extent;
+                const Point closest{std::clamp(local.x, -half.x, half.x),
+                    std::clamp(local.y, -half.y, half.y),
+                    std::clamp(local.z, -half.z, half.z)};
+                const auto delta = local - closest;
+                const float distanceSquared = lengthSquared(delta);
+                if (distanceSquared > 0) {
+                    const float distance = std::sqrt(distanceSquared);
+                    if (-distance > best) {
+                        const auto NORMAL = delta / distance;
+                        plane = {NORMAL, dot(NORMAL, closest) + dot(NORMAL, box.center)};
+                        best = -distance;
                     }
                 } else {
-                    const auto DEPTH =
-                        HALF - Point{std::abs(LOCAL.x), std::abs(LOCAL.y), std::abs(LOCAL.z)};
-                    const int AXIS = DEPTH.x < DEPTH.y ? (DEPTH.z < DEPTH.x ? 2 : 0)
-                                                       : (DEPTH.z < DEPTH.y ? 2 : 1);
-                    const float SMALLEST = AXIS == 0 ? DEPTH.x : AXIS == 1 ? DEPTH.y : DEPTH.z;
-                    if (SMALLEST > best) {
-                        const Point NORMAL = AXIS == 0   ? Point{std::copysign(1.F, LOCAL.x), 0, 0}
-                                             : AXIS == 1 ? Point{0, std::copysign(1.F, LOCAL.y), 0}
-                                                         : Point{0, 0, std::copysign(1.F, LOCAL.z)};
-                        const float HALF_DISTANCE = AXIS == 0   ? HALF.x
-                                                    : AXIS == 1 ? HALF.y
-                                                                : HALF.z;
-                        plane = {NORMAL, HALF_DISTANCE + dot(NORMAL, box.center)};
-                        best = SMALLEST;
+                    const auto depth =
+                        half - Point{std::abs(local.x), std::abs(local.y), std::abs(local.z)};
+                    const int axis = depth.x < depth.y ? (depth.z < depth.x ? 2 : 0)
+                                                       : (depth.z < depth.y ? 2 : 1);
+                    const float smallest = axis == 0 ? depth.x : axis == 1 ? depth.y : depth.z;
+                    if (smallest > best) {
+                        const Point NORMAL = axis == 0   ? Point{std::copysign(1.F, local.x), 0, 0}
+                                             : axis == 1 ? Point{0, std::copysign(1.F, local.y), 0}
+                                                         : Point{0, 0, std::copysign(1.F, local.z)};
+                        const float halfDistance = axis == 0 ? half.x : axis == 1 ? half.y : half.z;
+                        plane = {NORMAL, halfDistance + dot(NORMAL, box.center)};
+                        best = smallest;
                     }
                 }
             }
@@ -174,9 +175,9 @@ namespace hyprimate::cloth {
             float friction) noexcept {
             Contact first;
             for (const auto &box : boxes) {
-                const auto HIT = box_entry(previous, position, box);
-                if (HIT.time < first.time) {
-                    first = HIT;
+                const auto hit = box_entry(previous, position, box);
+                if (hit.time < first.time) {
+                    first = hit;
                 }
             }
             // Select on the true sweep, before either projection changes its direction.
@@ -187,11 +188,11 @@ namespace hyprimate::cloth {
                 position,
                 velocity,
                 friction);
-            const auto EMBEDDED = [&](Point candidate) {
+            const auto embedded = [&](Point candidate) {
                 return std::ranges::any_of(
                     boxes, [&](const Box &box) { return contains(box, candidate); });
             };
-            if (!EMBEDDED(position)) {
+            if (!embedded(position)) {
                 return;
             }
 
@@ -199,21 +200,21 @@ namespace hyprimate::cloth {
             // alternately projecting inside the other box. Stable box/face order breaks ties.
             Contact closest{.normal = {}, .depth = std::numeric_limits<float>::infinity()};
             Point target = position;
-            const auto CONSIDER = [&](Point face, Point normal) {
-                const float DEPTH = dot(face - position, normal);
-                if (DEPTH > 0 && DEPTH < closest.depth &&
-                    dot(backing.normal, face) >= backing.offset && !EMBEDDED(face)) {
-                    closest = {normal, DEPTH};
+            const auto consider = [&](Point face, Point normal) {
+                const float depthValue = dot(face - position, normal);
+                if (depthValue > 0 && depthValue < closest.depth &&
+                    dot(backing.normal, face) >= backing.offset && !embedded(face)) {
+                    closest = {normal, depthValue};
                     target = face;
                 }
             };
             for (const auto &box : boxes) {
-                CONSIDER({box.min.x, position.y, position.z}, {-1, 0, 0});
-                CONSIDER({box.max.x, position.y, position.z}, {1, 0, 0});
-                CONSIDER({position.x, box.min.y, position.z}, {0, -1, 0});
-                CONSIDER({position.x, box.max.y, position.z}, {0, 1, 0});
-                CONSIDER({position.x, position.y, box.min.z}, {0, 0, -1});
-                CONSIDER({position.x, position.y, box.max.z}, {0, 0, 1});
+                consider({box.min.x, position.y, position.z}, {-1, 0, 0});
+                consider({box.max.x, position.y, position.z}, {1, 0, 0});
+                consider({position.x, box.min.y, position.z}, {0, -1, 0});
+                consider({position.x, box.max.y, position.z}, {0, 1, 0});
+                consider({position.x, position.y, box.min.z}, {0, 0, -1});
+                consider({position.x, position.y, box.max.z}, {0, 0, 1});
             }
             if (std::isfinite(closest.depth)) {
                 project(closest, position, velocity, friction);
@@ -303,61 +304,61 @@ namespace hyprimate::cloth {
         for (std::size_t i = 0; i < SHEET_TRIANGLES; ++i) {
             const auto &corners = sheet_triangle(i);
             for (std::size_t j = 0; j < 3; ++j) {
-                const auto A = static_cast<Index>(corners[j]);
-                const auto B = static_cast<Index>(corners[(j + 1) % 3]);
+                const auto a = static_cast<Index>(corners[j]);
+                const auto b = static_cast<Index>(corners[(j + 1) % 3]);
                 halfEdges.push_back(
-                    {std::min(A, B), std::max(A, B), static_cast<Index>(corners[(j + 2) % 3])});
+                    {std::min(a, b), std::max(a, b), static_cast<Index>(corners[(j + 2) % 3])});
             }
         }
         std::ranges::sort(
             halfEdges, {}, [](const HalfEdge &edge) { return std::tuple{edge.low, edge.high}; });
         std::vector<Edge> edges;
         std::vector<Hinge> hinges;
-        constexpr std::size_t CELLS = SHEET_CELLS;
-        constexpr auto BOUNDARY_EDGES = CELLS * 4;
-        constexpr auto MESH_EDGES = ((SHEET_TRIANGLES * 3) + BOUNDARY_EDGES) / 2;
-        constexpr auto STRIDE = CELLS + 1;
-        edges.reserve(MESH_EDGES + (CELLS * CELLS));
-        hinges.reserve(MESH_EDGES - BOUNDARY_EDGES);
-        const auto REST_POINT = [&](Index index) {
+        constexpr std::size_t cells = SHEET_CELLS;
+        constexpr auto boundaryEdges = cells * 4;
+        constexpr auto meshEdges = ((SHEET_TRIANGLES * 3) + boundaryEdges) / 2;
+        constexpr auto stride = cells + 1;
+        edges.reserve(meshEdges + (cells * cells));
+        hinges.reserve(meshEdges - boundaryEdges);
+        const auto restPoint = [&](Index index) {
             const auto &point = rest[index];
             return Point{static_cast<float>(point.x),
                 static_cast<float>(point.y),
                 static_cast<float>(point.z)};
         };
-        const auto ADD_EDGE = [&](Index first, Index second, float length) {
+        const auto addEdge = [&](Index first, Index second, float length) {
             if (m_inverseMasses[first] > 0 || m_inverseMasses[second] > 0) {
                 edges.push_back({{first, second}, length});
             }
         };
         for (std::size_t i = 0; i < halfEdges.size();) {
-            const auto FIRST = halfEdges[i++];
-            const auto ORIGIN = REST_POINT(FIRST.low);
-            const auto EDGE = REST_POINT(FIRST.high) - ORIGIN;
-            const float LENGTH = std::sqrt(lengthSquared(EDGE));
-            ADD_EDGE(FIRST.low, FIRST.high, LENGTH);
-            if (i == halfEdges.size() || halfEdges[i].low != FIRST.low ||
-                halfEdges[i].high != FIRST.high) {
+            const auto firstValue = halfEdges[i++];
+            const auto origin = restPoint(firstValue.low);
+            const auto edgeValue = restPoint(firstValue.high) - origin;
+            const float LENGTH = std::sqrt(lengthSquared(edgeValue));
+            addEdge(firstValue.low, firstValue.high, LENGTH);
+            if (i == halfEdges.size() || halfEdges[i].low != firstValue.low ||
+                halfEdges[i].high != firstValue.high) {
                 continue;
             }
-            const auto SECOND = halfEdges[i++];
-            const auto DELTA = static_cast<std::size_t>(FIRST.high - FIRST.low);
+            const auto secondValue = halfEdges[i++];
+            const auto delta = static_cast<std::size_t>(firstValue.high - firstValue.low);
             // Orient the hinge by vertex index, independent of the half-edge sort's ties.
-            const auto LEFT_TIP = std::min(FIRST.tip, SECOND.tip);
-            const auto RIGHT_TIP = std::max(FIRST.tip, SECOND.tip);
-            if (DELTA == STRIDE - 1) {
-                ADD_EDGE(LEFT_TIP,
-                    RIGHT_TIP,
-                    std::sqrt(lengthSquared(REST_POINT(LEFT_TIP) - REST_POINT(RIGHT_TIP))));
+            const auto leftTip = std::min(firstValue.tip, secondValue.tip);
+            const auto rightTip = std::max(firstValue.tip, secondValue.tip);
+            if (delta == stride - 1) {
+                addEdge(leftTip,
+                    rightTip,
+                    std::sqrt(lengthSquared(restPoint(leftTip) - restPoint(rightTip))));
             }
-            if (m_inverseMasses[LEFT_TIP] > 0 || m_inverseMasses[RIGHT_TIP] > 0) {
-                const auto LEFT_VECTOR = REST_POINT(LEFT_TIP) - ORIGIN;
-                const auto RIGHT_VECTOR = REST_POINT(RIGHT_TIP) - ORIGIN;
-                const auto LEFT_NORMAL = cross(LEFT_VECTOR, LEFT_VECTOR - EDGE);
-                const auto RIGHT_NORMAL = cross(RIGHT_VECTOR - EDGE, RIGHT_VECTOR);
-                const float PRODUCT = lengthSquared(LEFT_NORMAL) * lengthSquared(RIGHT_NORMAL);
-                hinges.push_back({{FIRST.low, FIRST.high, LEFT_TIP, RIGHT_TIP},
-                    PRODUCT > 0 ? angle(EDGE, LEFT_NORMAL, RIGHT_NORMAL, PRODUCT) : 0});
+            if (m_inverseMasses[leftTip] > 0 || m_inverseMasses[rightTip] > 0) {
+                const auto leftVector = restPoint(leftTip) - origin;
+                const auto rightVector = restPoint(rightTip) - origin;
+                const auto leftNormal = cross(leftVector, leftVector - edgeValue);
+                const auto rightNormal = cross(rightVector - edgeValue, rightVector);
+                const float product = lengthSquared(leftNormal) * lengthSquared(rightNormal);
+                hinges.push_back({{firstValue.low, firstValue.high, leftTip, rightTip},
+                    product > 0 ? angle(edgeValue, leftNormal, rightNormal, product) : 0});
             }
         }
         // Multi-source shortest paths over the fabric rather than through the volumes
@@ -403,13 +404,13 @@ namespace hyprimate::cloth {
                 }
                 const auto &neighbors = graph[VERTEX];
                 for (std::size_t slot = 0; slot < neighbors.count; ++slot) {
-                    const Index NEIGHBOR = neighbors.items[slot];
+                    const Index neighbor = neighbors.items[slot];
                     const float LENGTH = neighbors.lengths[slot];
-                    const float THROUGH = DISTANCE + LENGTH;
-                    if (THROUGH < distance[NEIGHBOR]) {
-                        distance[NEIGHBOR] = THROUGH;
-                        pin[NEIGHBOR] = pin[VERTEX];
-                        todo.emplace(THROUGH, NEIGHBOR);
+                    const float through = DISTANCE + LENGTH;
+                    if (through < distance[neighbor]) {
+                        distance[neighbor] = through;
+                        pin[neighbor] = pin[VERTEX];
+                        todo.emplace(through, neighbor);
                     }
                 }
             }
@@ -422,11 +423,9 @@ namespace hyprimate::cloth {
         // Define the serial order before leveling: the second diagonal follows its cell.
         std::ranges::sort(edges, {}, [](const Edge &edge) {
             const auto [LOW, HIGH] = edge.vertices;
-            const bool OTHER_DIAGONAL = static_cast<std::size_t>(HIGH - LOW) == GRID + 1;
-            return std::tuple{LOW,
-                LOW + (OTHER_DIAGONAL ? 1 : 0),
-                HIGH - (OTHER_DIAGONAL ? 1 : 0),
-                !OTHER_DIAGONAL};
+            const bool otherDiagonal = static_cast<std::size_t>(HIGH - LOW) == GRID + 1;
+            return std::tuple{
+                LOW, LOW + (otherDiagonal ? 1 : 0), HIGH - (otherDiagonal ? 1 : 0), !otherDiagonal};
         });
         std::ranges::sort(hinges, {}, [](const Hinge &hinge) {
             return std::tuple{
@@ -495,26 +494,26 @@ namespace hyprimate::cloth {
     }
     void Solver::solve_edges() noexcept {
         std::size_t index = 0;
-        for (const auto END : m_edges.ends) {
+        for (const auto end : m_edges.ends) {
             // Edges in one level share no vertices. Never pack across levels.
-            for (; END - index >= 4; index += 4) {
+            for (; end - index >= 4; index += 4) {
                 simd::solve_edges4(m_positions,
                     m_inverseMasses,
                     std::span<const Edge, 4>{m_edges.constraints.data() + index, 4},
                     EDGE_ALPHA);
             }
-            for (; index < END; ++index) {
+            for (; index < end; ++index) {
                 const auto &edge = m_edges.constraints[index];
                 const auto [LOW, HIGH] = edge.vertices;
-                const auto DELTA = m_positions[HIGH] - m_positions[LOW];
-                const float LENGTH = std::sqrt(lengthSquared(DELTA));
-                const float INV_LOW = m_inverseMasses[LOW];
-                const float INV_HIGH = m_inverseMasses[HIGH];
-                const float DENOMINATOR = LENGTH * (INV_LOW + INV_HIGH + EDGE_ALPHA);
-                if (DENOMINATOR >= 1e-12F) {
-                    const auto CORRECTION = divide(DELTA * (LENGTH - edge.restLength), DENOMINATOR);
-                    m_positions[LOW] += CORRECTION * INV_LOW;
-                    m_positions[HIGH] -= CORRECTION * INV_HIGH;
+                const auto delta = m_positions[HIGH] - m_positions[LOW];
+                const float length = std::sqrt(lengthSquared(delta));
+                const float invLow = m_inverseMasses[LOW];
+                const float invHigh = m_inverseMasses[HIGH];
+                const float denominator = length * (invLow + invHigh + EDGE_ALPHA);
+                if (denominator >= 1e-12F) {
+                    const auto correction = divide(delta * (length - edge.restLength), denominator);
+                    m_positions[LOW] += correction * invLow;
+                    m_positions[HIGH] -= correction * invHigh;
                 }
             }
         }
@@ -522,31 +521,31 @@ namespace hyprimate::cloth {
 
     void Solver::solve_hinges() noexcept {
         std::size_t index = 0;
-        for (const auto END : m_hinges.ends) {
+        for (const auto end : m_hinges.ends) {
             // Hinges in one level share no vertices. Never pack across levels.
-            for (; END - index >= 4; index += 4) {
+            for (; end - index >= 4; index += 4) {
                 simd::solve_hinges4(m_positions,
                     m_inverseMasses,
                     std::span<const Hinge, 4>{m_hinges.constraints.data() + index, 4},
                     BEND_ALPHA,
                     PI);
             }
-            for (; index < END; ++index) {
+            for (; index < end; ++index) {
                 const auto &hinge = m_hinges.constraints[index];
                 const auto [LOW, HIGH, LEFT, RIGHT] = hinge.vertices;
-                const auto EDGE = m_positions[HIGH] - m_positions[LOW];
-                const auto LEFT_TIP = m_positions[LEFT] - m_positions[HIGH];
-                const auto RIGHT_TIP = m_positions[RIGHT] - m_positions[HIGH];
-                auto left_normal = cross(m_positions[LEFT] - m_positions[LOW], LEFT_TIP);
-                auto right_normal = cross(RIGHT_TIP, m_positions[RIGHT] - m_positions[LOW]);
-                const float LEFT_AREA = lengthSquared(left_normal);
-                const float RIGHT_AREA = lengthSquared(right_normal);
-                const float AREA_PRODUCT = LEFT_AREA * RIGHT_AREA;
-                const float LENGTH = std::sqrt(lengthSquared(EDGE));
-                if (LENGTH < 1e-6F || AREA_PRODUCT < 1e-24F) {
+                const auto edge = m_positions[HIGH] - m_positions[LOW];
+                const auto leftTip = m_positions[LEFT] - m_positions[HIGH];
+                const auto rightTip = m_positions[RIGHT] - m_positions[HIGH];
+                auto left_normal = cross(m_positions[LEFT] - m_positions[LOW], leftTip);
+                auto right_normal = cross(rightTip, m_positions[RIGHT] - m_positions[LOW]);
+                const float leftArea = lengthSquared(left_normal);
+                const float rightArea = lengthSquared(right_normal);
+                const float areaProduct = leftArea * rightArea;
+                const float length = std::sqrt(lengthSquared(edge));
+                if (length < 1e-6F || areaProduct < 1e-24F) {
                     continue;
                 }
-                float bend = angle(EDGE, left_normal, right_normal, AREA_PRODUCT) - hinge.restAngle;
+                float bend = angle(edge, left_normal, right_normal, areaProduct) - hinge.restAngle;
                 if (bend > PI) {
                     bend -= 2 * PI;
                 } else if (bend < -PI) {
@@ -555,40 +554,38 @@ namespace hyprimate::cloth {
                 if (bend == 0) {
                     continue;
                 }
-                left_normal = divide(left_normal, LEFT_AREA);
-                right_normal = divide(right_normal, RIGHT_AREA);
-                const auto LEFT_GRAD = left_normal * LENGTH;
-                const auto RIGHT_GRAD = right_normal * LENGTH;
-                const auto LOW_GRAD =
-                    divide(left_normal * dot(LEFT_TIP, EDGE) + right_normal * dot(RIGHT_TIP, EDGE),
-                        LENGTH);
-                const auto HIGH_GRAD = Point{} - LOW_GRAD - LEFT_GRAD - RIGHT_GRAD;
-                const float INV_LOW = m_inverseMasses[LOW];
-                const float INV_HIGH = m_inverseMasses[HIGH];
-                const float INV_LEFT = m_inverseMasses[LEFT];
-                const float INV_RIGHT = m_inverseMasses[RIGHT];
+                left_normal = divide(left_normal, leftArea);
+                right_normal = divide(right_normal, rightArea);
+                const auto leftGrad = left_normal * length;
+                const auto rightGrad = right_normal * length;
+                const auto lowGrad = divide(
+                    left_normal * dot(leftTip, edge) + right_normal * dot(rightTip, edge), length);
+                const auto highGrad = Point{} - lowGrad - leftGrad - rightGrad;
+                const float invLow = m_inverseMasses[LOW];
+                const float invHigh = m_inverseMasses[HIGH];
+                const float invLeft = m_inverseMasses[LEFT];
+                const float invRight = m_inverseMasses[RIGHT];
                 // One XPBD projection per substep: the multiplier always starts at zero.
-                const float SCALE =
-                    -bend /
-                    ((INV_LOW * lengthSquared(LOW_GRAD)) + (INV_HIGH * lengthSquared(HIGH_GRAD)) +
-                        (INV_LEFT * lengthSquared(LEFT_GRAD)) +
-                        (INV_RIGHT * lengthSquared(RIGHT_GRAD)) + BEND_ALPHA);
-                m_positions[LOW] += LOW_GRAD * (SCALE * INV_LOW);
-                m_positions[HIGH] += HIGH_GRAD * (SCALE * INV_HIGH);
-                m_positions[LEFT] += LEFT_GRAD * (SCALE * INV_LEFT);
-                m_positions[RIGHT] += RIGHT_GRAD * (SCALE * INV_RIGHT);
+                const float scale = -bend / ((invLow * lengthSquared(lowGrad)) +
+                                                (invHigh * lengthSquared(highGrad)) +
+                                                (invLeft * lengthSquared(leftGrad)) +
+                                                (invRight * lengthSquared(rightGrad)) + BEND_ALPHA);
+                m_positions[LOW] += lowGrad * (scale * invLow);
+                m_positions[HIGH] += highGrad * (scale * invHigh);
+                m_positions[LEFT] += leftGrad * (scale * invLeft);
+                m_positions[RIGHT] += rightGrad * (scale * invRight);
             }
         }
     }
 
     void Solver::solve_attachments() noexcept {
         for (const auto &constraint : m_attachments) {
-            const auto ANCHOR = m_positions[constraint.pin];
+            const auto anchor = m_positions[constraint.pin];
             auto &position = m_positions[constraint.vertex];
-            const auto DELTA = position - ANCHOR;
-            const float SQUARED = lengthSquared(DELTA);
-            if (SQUARED > constraint.range * constraint.range) {
-                position = ANCHOR + divide(DELTA * constraint.range, std::sqrt(SQUARED));
+            const auto delta = position - anchor;
+            const float squared = lengthSquared(delta);
+            if (squared > constraint.range * constraint.range) {
+                position = anchor + divide(delta * constraint.range, std::sqrt(squared));
             }
         }
     }
@@ -596,10 +593,10 @@ namespace hyprimate::cloth {
     int Solver::self_contact_interval() const noexcept {
         // Rigid translation does not require more searches. Fast relative motion
         // can cross the margin between the search radius and the contact gap.
-        const Point CENTER = m_velocities[SHEET_GRID_VERTICES / 2];
+        const Point center = m_velocities[SHEET_GRID_VERTICES / 2];
         float peak = 0;
         for (const auto &velocity : m_velocities) {
-            peak = std::max(peak, lengthSquared(velocity - CENTER));
+            peak = std::max(peak, lengthSquared(velocity - center));
         }
         if (peak > 3.8F * 3.8F) return SUBSTEPS / 4;
         if (peak > 3.F * 3.F) return SUBSTEPS / 2;
@@ -629,18 +626,19 @@ namespace hyprimate::cloth {
     void Solver::find_self_contacts() noexcept {
         m_pairCount = 0;
         if (panel_is_spread()) return;
-        constexpr Index EMPTY = std::numeric_limits<Index>::max();
-        constexpr std::size_t MASK = BIN_STRIDE * BIN_STRIDE - 1;
-        static_assert(SHEET_GRID_VERTICES < EMPTY && MASK < EMPTY);
-        m_heads.fill(EMPTY);
+        constexpr Index empty = std::numeric_limits<Index>::max();
+        constexpr std::size_t mask = BIN_STRIDE * BIN_STRIDE - 1;
+        static_assert(SHEET_GRID_VERTICES < empty && mask < empty);
+        m_heads.fill(empty);
         for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
-            const auto P = m_positions[i];
+            const auto p = m_positions[i];
             // Out-of-range motion must never reach a trapping WASM float-to-int conversion.
-            if (!(std::abs(P.x) < 1e7F && std::abs(P.y) < 1e7F)) return;
-            const auto X = static_cast<int>(std::floor(P.x / SEARCH_RADIUS));
-            const auto Y = static_cast<int>(std::floor(P.y / SEARCH_RADIUS));
+            if (!(std::abs(p.x) < 1e7F && std::abs(p.y) < 1e7F)) return;
+            const auto xValue = static_cast<int>(std::floor(p.x / SEARCH_RADIUS));
+            const auto yValue = static_cast<int>(std::floor(p.y / SEARCH_RADIUS));
             const auto BIN =
-                (static_cast<std::size_t>(X) + BIN_STRIDE * static_cast<std::size_t>(Y)) & MASK;
+                (static_cast<std::size_t>(xValue) + BIN_STRIDE * static_cast<std::size_t>(yValue)) &
+                mask;
             m_bins[i] = static_cast<Index>(BIN);
             m_links[i] = std::exchange(m_heads[BIN], static_cast<Index>(i));
         }
@@ -650,20 +648,20 @@ namespace hyprimate::cloth {
         for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
             const auto BIN = m_bins[i];
             for (auto j : {m_links[i],
-                     m_heads[(BIN + 1) & MASK],
-                     m_heads[(BIN + BIN_STRIDE - 1) & MASK],
-                     m_heads[(BIN + BIN_STRIDE) & MASK],
-                     m_heads[(BIN + BIN_STRIDE + 1) & MASK]}) {
-                for (; j != EMPTY; j = m_links[j]) {
+                     m_heads[(BIN + 1) & mask],
+                     m_heads[(BIN + BIN_STRIDE - 1) & mask],
+                     m_heads[(BIN + BIN_STRIDE) & mask],
+                     m_heads[(BIN + BIN_STRIDE + 1) & mask]}) {
+                for (; j != empty; j = m_links[j]) {
                     if (budget-- == 0) return;
                     if (lengthSquared(m_positions[i] - m_positions[j]) >=
                         SEARCH_RADIUS * SEARCH_RADIUS)
                         continue;
                     if (m_inverseMasses[i] + m_inverseMasses[j] == 0) continue;
                     // Structural edges and both shear diagonals already constrain these pairs.
-                    const auto DX = static_cast<int>(i % GRID) - static_cast<int>(j % GRID);
-                    const auto DY = static_cast<int>(i / GRID) - static_cast<int>(j / GRID);
-                    if (std::abs(DX) <= 1 && std::abs(DY) <= 1) continue;
+                    const auto dx = static_cast<int>(i % GRID) - static_cast<int>(j % GRID);
+                    const auto dy = static_cast<int>(i / GRID) - static_cast<int>(j / GRID);
+                    if (std::abs(dx) <= 1 && std::abs(dy) <= 1) continue;
                     m_pairs[m_pairCount++] = {static_cast<Index>(i), j};
                     if (m_pairCount == m_pairs.size()) return;
                 }
@@ -674,67 +672,68 @@ namespace hyprimate::cloth {
     void Solver::solve_self_contacts(float maxCorrection) noexcept {
         for (const auto &[a, b] : std::span(m_pairs).first(m_pairCount)) {
             auto normal = m_positions[a] - m_positions[b];
-            const float SQUARED = lengthSquared(normal);
-            if (SQUARED >= CONTACT_GAP * CONTACT_GAP) continue;
-            const float DISTANCE = std::sqrt(SQUARED);
-            if (DISTANCE < 1e-7F) {
+            const float squared = lengthSquared(normal);
+            if (squared >= CONTACT_GAP * CONTACT_GAP) continue;
+            const float distance = std::sqrt(squared);
+            if (distance < 1e-7F) {
                 normal = m_previous[a] - m_previous[b];
-                const float OLD = std::sqrt(lengthSquared(normal));
-                normal = OLD > 1e-7F ? normal / OLD : Point{0, 0, 1};
+                const float old = std::sqrt(lengthSquared(normal));
+                normal = old > 1e-7F ? normal / old : Point{0, 0, 1};
             } else {
-                normal = normal / DISTANCE;
+                normal = normal / distance;
             }
             // Unilateral, compliant separation. Limit the impulse when starting
             // from a deeply gathered curtain; velocity is reconstructed below.
-            const float INVERSE_MASS = m_inverseMasses[a] + m_inverseMasses[b];
-            const auto CORRECTION =
-                normal * (std::min(CONTACT_GAP - DISTANCE, maxCorrection) / (INVERSE_MASS + .2F));
-            m_positions[a] += CORRECTION * m_inverseMasses[a];
-            m_positions[b] -= CORRECTION * m_inverseMasses[b];
+            const float inverseMass = m_inverseMasses[a] + m_inverseMasses[b];
+            const auto correction =
+                normal * (std::min(CONTACT_GAP - distance, maxCorrection) / (inverseMass + .2F));
+            m_positions[a] += correction * m_inverseMasses[a];
+            m_positions[b] -= correction * m_inverseMasses[b];
         }
     }
 
     void Solver::step(const StepSettings &settings) noexcept {
-        const float DAMPING = std::max(0.0F, 1 - settings.damping * DT);
-        const float GRAVITY = settings.gravity * DT;
-        const Point PADDING{settings.radius, settings.radius, settings.radius};
-        const Point MIN = m_broad_bounds.min - PADDING;
-        const Point MAX = m_broad_bounds.max + PADDING;
+        const float dampingValue = std::max(0.0F, 1 - settings.damping * DT);
+        const float gravityValue = settings.gravity * DT;
+        const Point padding{settings.radius, settings.radius, settings.radius};
+        const Point minValue = m_broad_bounds.min - padding;
+        const Point maxValue = m_broad_bounds.max + padding;
         std::size_t count = 0;
-        const auto OBSTACLES = settings.boxes.first(std::min(settings.boxes.size(), kMaxBoxes));
-        for (std::size_t i = 0; i < OBSTACLES.size(); ++i) {
-            const auto &box = OBSTACLES[i];
-            const auto LOW = box.center - box.half_extent;
-            const auto HIGH = box.center + box.half_extent;
-            m_expanded[i] = {LOW - PADDING, HIGH + PADDING};
-            if (MIN.x <= HIGH.x && MIN.y <= HIGH.y && MIN.z <= HIGH.z && MAX.x >= LOW.x &&
-                MAX.y >= LOW.y && MAX.z >= LOW.z) {
+        const auto obstacles = settings.boxes.first(std::min(settings.boxes.size(), kMaxBoxes));
+        for (std::size_t i = 0; i < obstacles.size(); ++i) {
+            const auto &box = obstacles[i];
+            const auto low = box.center - box.half_extent;
+            const auto high = box.center + box.half_extent;
+            m_expanded[i] = {low - padding, high + padding};
+            if (minValue.x <= high.x && minValue.y <= high.y && minValue.z <= high.z &&
+                maxValue.x >= low.x && maxValue.y >= low.y && maxValue.z >= low.z) {
                 m_active[count++] = box;
             }
         }
-        const auto NORMAL = settings.backing.normal;
-        const bool HAS_BACKING = lengthSquared(NORMAL) > 0;
-        const Point BACK_CORNER{NORMAL.x >= 0 ? MIN.x : MAX.x,
-            NORMAL.y >= 0 ? MIN.y : MAX.y,
-            NORMAL.z >= 0 ? MIN.z : MAX.z};
-        const bool BACKING = HAS_BACKING && dot(NORMAL, BACK_CORNER) <= settings.backing.offset;
-        const Plane SELECTED_BACKING = BACKING ? settings.backing : Plane{};
-        const bool CONTACTS = BACKING || count != 0;
-        if (CONTACTS) {
-            const auto ACTIVE = std::span(m_active).first(count);
+        const auto normalValue = settings.backing.normal;
+        const bool hasBacking = lengthSquared(normalValue) > 0;
+        const Point backCorner{normalValue.x >= 0 ? minValue.x : maxValue.x,
+            normalValue.y >= 0 ? minValue.y : maxValue.y,
+            normalValue.z >= 0 ? minValue.z : maxValue.z};
+        const bool backingValue =
+            hasBacking && dot(normalValue, backCorner) <= settings.backing.offset;
+        const Plane selectedBacking = backingValue ? settings.backing : Plane{};
+        const bool contacts = backingValue || count != 0;
+        if (contacts) {
+            const auto active = std::span(m_active).first(count);
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
-                m_planes[i] = contact_plane(m_positions[i], ACTIVE, SELECTED_BACKING);
+                m_planes[i] = contact_plane(m_positions[i], active, selectedBacking);
             }
         }
-        const int INTERVAL = self_contact_interval();
-        const float MAX_CORRECTION = (INTERVAL == SUBSTEPS ? .08F : .10F) * CELL;
+        const int interval = self_contact_interval();
+        const float maxCorrection = (interval == SUBSTEPS ? .08F : .10F) * CELL;
         for (int iteration = 0; iteration < SUBSTEPS; ++iteration) {
-            if (iteration % INTERVAL == 0) find_self_contacts();
+            if (iteration % interval == 0) find_self_contacts();
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 auto &velocity = m_velocities[i];
                 if (m_inverseMasses[i] > 0) {
-                    velocity.y += GRAVITY;
-                    velocity *= DAMPING;
+                    velocity.y += gravityValue;
+                    velocity *= dampingValue;
                 }
                 m_previous[i] = m_positions[i];
                 m_positions[i] += velocity * DT;
@@ -742,7 +741,7 @@ namespace hyprimate::cloth {
             if (iteration % BEND_INTERVAL == 0) solve_hinges();
             solve_edges();
             solve_attachments();
-            solve_self_contacts(MAX_CORRECTION);
+            solve_self_contacts(maxCorrection);
             solve_rod(settings.rod);
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 if (m_inverseMasses[i] == 0) {
@@ -751,36 +750,36 @@ namespace hyprimate::cloth {
                 auto &position = m_positions[i];
                 auto &velocity = m_velocities[i];
                 velocity = divide(position - m_previous[i], DT);
-                if (CONTACTS) {
+                if (contacts) {
                     const auto plane = m_planes[i];
-                    const float DEPTH =
+                    const float depth =
                         settings.radius - (dot(plane.normal, position) - plane.offset);
-                    project({plane.normal, DEPTH}, position, velocity, settings.friction);
+                    project({plane.normal, depth}, position, velocity, settings.friction);
                 }
                 if (count > 1) {
                     // Resolve seams where a face projection can push into an adjoining box.
-                    const Plane EXPANDED_BACKING =
-                        BACKING ? Plane{NORMAL, settings.backing.offset + settings.radius}
-                                : Plane{};
+                    const Plane expandedBacking =
+                        backingValue ? Plane{normalValue, settings.backing.offset + settings.radius}
+                                     : Plane{};
                     resolve_boxes(m_previous[i],
                         position,
                         velocity,
-                        std::span(m_expanded).first(OBSTACLES.size()),
-                        EXPANDED_BACKING,
+                        std::span(m_expanded).first(obstacles.size()),
+                        expandedBacking,
                         settings.friction);
-                } else if (!OBSTACLES.empty()) {
+                } else if (!obstacles.empty()) {
                     // Catch a complete crossing even if it spans adjacent substeps. Ordinary
                     // shallow entries retain the contact plane selected for this tick.
                     Contact first;
-                    for (const auto &box : std::span(m_expanded).first(OBSTACLES.size())) {
-                        const auto HIT = box_entry(m_previous[i], position, box);
-                        if (!(HIT.time < first.time)) {
+                    for (const auto &box : std::span(m_expanded).first(obstacles.size())) {
+                        const auto hit = box_entry(m_previous[i], position, box);
+                        if (!(hit.time < first.time)) {
                             continue;
                         }
-                        const float THICKNESS = std::abs(dot(HIT.normal, box.max - box.min));
-                        const float TRAVEL = -dot(HIT.normal, velocity) * kTick;
-                        if (!contains(box, position) || TRAVEL >= THICKNESS) {
-                            first = HIT;
+                        const float thickness = std::abs(dot(hit.normal, box.max - box.min));
+                        const float travel = -dot(hit.normal, velocity) * kTick;
+                        if (!contains(box, position) || travel >= thickness) {
+                            first = hit;
                         }
                     }
                     project(first, position, velocity, settings.friction);
@@ -788,22 +787,22 @@ namespace hyprimate::cloth {
             }
         }
         if (settings.speedCap > 0) {
-            const float CAP_SQUARED = settings.speedCap * settings.speedCap;
+            const float capSquared = settings.speedCap * settings.speedCap;
             for (std::size_t i = 0; i < m_velocities.size(); ++i) {
                 if (m_inverseMasses[i] > 0) {
-                    const float SPEED_SQUARED = lengthSquared(m_velocities[i]);
-                    if (SPEED_SQUARED > CAP_SQUARED) {
-                        m_velocities[i] *= std::sqrt(CAP_SQUARED / SPEED_SQUARED);
+                    const float speedSquared = lengthSquared(m_velocities[i]);
+                    if (speedSquared > capSquared) {
+                        m_velocities[i] *= std::sqrt(capSquared / speedSquared);
                     }
                 }
             }
         }
-        if (HAS_BACKING || !OBSTACLES.empty()) {
+        if (hasBacking || !obstacles.empty()) {
             m_broad_bounds = empty_bounds();
-            const Point FALL{0, (36 * (DT * DT)) * settings.gravity, 0};
+            const Point fall{0, (36 * (DT * DT)) * settings.gravity, 0};
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 extend(m_broad_bounds, m_positions[i]);
-                extend(m_broad_bounds, m_positions[i] + m_velocities[i] * kTick + FALL);
+                extend(m_broad_bounds, m_positions[i] + m_velocities[i] * kTick + fall);
             }
         }
     }

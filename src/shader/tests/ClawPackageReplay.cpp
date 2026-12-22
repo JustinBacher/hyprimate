@@ -201,14 +201,14 @@ int main(int argc, char **argv) try {
     target.clear_before_render = true;
     target.private_output = s::PrivateOutput{CANVAS_W, CANVAS_H, CANVAS_W * CANVAS_H * 4};
 
-    const auto parameter_index = [&](std::string_view name) {
+    const auto parameterIndex = [&](std::string_view name) {
         const auto &ps = program.package().parameters;
         const auto it =
             std::find_if(ps.begin(), ps.end(), [&](const auto &p) { return p.name == name; });
         require(it != ps.end(), "missing parameter: " + std::string(name));
         return static_cast<std::size_t>(it - ps.begin());
     };
-    const auto swipes_index = parameter_index("swipes"), talons_index = parameter_index("talons");
+    const auto swipesIndex = parameterIndex("swipes"), talonsIndex = parameterIndex("talons");
 
     auto run = [&](std::uint64_t seed,
                    const s::Values &values,
@@ -367,10 +367,10 @@ int main(int argc, char **argv) try {
     };
 
     auto values = *defaults;
-    constexpr unsigned variety_tick = 38;
+    constexpr unsigned varietyTick = 38;
     const auto baseline = run(SEED, values, 300, true);
-    const auto same_seed = run(SEED, values, variety_tick, false);
-    const auto alternate = run(SEED + 1, values, variety_tick, false);
+    const auto sameSeed = run(SEED, values, varietyTick, false);
+    const auto alternate = run(SEED + 1, values, varietyTick, false);
     auto frame_at = [](const SavedFrames &frames, unsigned tick) -> const Pixels & {
         const auto it = std::find_if(frames.frames.begin(),
             frames.frames.end(),
@@ -378,15 +378,15 @@ int main(int argc, char **argv) try {
         require(it != frames.frames.end(), "requested replay tick was not rendered");
         return it->second;
     };
-    require(frame_at(baseline, variety_tick) == frame_at(same_seed, variety_tick),
+    require(frame_at(baseline, varietyTick) == frame_at(sameSeed, varietyTick),
         "same-seed replay is not deterministic");
-    const auto &repeat_pixels = frame_at(same_seed, variety_tick);
-    const auto &alternate_pixels = frame_at(alternate, variety_tick);
+    const auto &repeat_pixels = frame_at(sameSeed, varietyTick);
+    const auto &alternate_pixels = frame_at(alternate, varietyTick);
     std::size_t different = 0;
     for (std::size_t i = 0; i < repeat_pixels.size(); i += 4)
         different += !std::equal(
             repeat_pixels.begin() + i, repeat_pixels.begin() + i + 4, alternate_pixels.begin() + i);
-    threshold(different >= 96, "alternate-seed changed pixels", variety_tick, different, 96);
+    threshold(different >= 96, "alternate-seed changed pixels", varietyTick, different, 96);
     auto rejection = [&](auto mutate, const char *label) {
         s::Instance instance;
         require(instance.initialize(program, WIDTH, HEIGHT, error), "rejection instance: " + error);
@@ -412,13 +412,12 @@ int main(int argc, char **argv) try {
             !instance.observe_window(first, values, result, error), "changed capture was admitted");
     }
     auto dense = *defaults;
-    dense[swipes_index].integer = 3;
-    dense[talons_index].integer = 4;
-    const auto dense_frames = run(SEED, dense, variety_tick, false);
-    check_initial(frame_at(dense_frames, 1), image, 1);
-    const auto dense_below = stats(frame_at(dense_frames, variety_tick)).below;
-    threshold(
-        dense_below >= 300, "dense below-window opaque pixels", variety_tick, dense_below, 300);
+    dense[swipesIndex].integer = 3;
+    dense[talonsIndex].integer = 4;
+    const auto denseFrames = run(SEED, dense, varietyTick, false);
+    check_initial(frame_at(denseFrames, 1), image, 1);
+    const auto denseBelow = stats(frame_at(denseFrames, varietyTick)).below;
+    threshold(denseBelow >= 300, "dense below-window opaque pixels", varietyTick, denseBelow, 300);
     glDeleteFramebuffers(1, &fbo);
     glDeleteTextures(1, &color);
     glDeleteTextures(1, &src);
@@ -428,7 +427,7 @@ int main(int argc, char **argv) try {
         "dense_below=%zu\n",
         baseline.frames.size(),
         different,
-        dense_below);
+        denseBelow);
     return 0;
 } catch (const std::exception &e) {
     std::fprintf(stderr, "Claw package replay: %s\n", e.what());

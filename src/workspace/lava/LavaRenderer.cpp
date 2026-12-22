@@ -124,18 +124,18 @@ namespace hyprimate::workspace::lava {
                 return false;
             }
             GLuint unit = 0;
-            for (const GLuint TEXTURE : images) {
-                if (TEXTURE == 0 || TEXTURE == output) {
+            for (const GLuint texture : images) {
+                if (texture == 0 || texture == output) {
                     return false;
                 }
-                if (glIsTexture(TEXTURE) == GL_FALSE) {
+                if (glIsTexture(texture) == GL_FALSE) {
                     return false;
                 }
                 glActiveTexture(GL_TEXTURE0 + unit++);
-                glBindTexture(GL_TEXTURE_2D, TEXTURE);
+                glBindTexture(GL_TEXTURE_2D, texture);
                 if (minor >= 1 &&
                     !bound_image_matches(
-                        TEXTURE, baseline.viewport_width, baseline.viewport_height, coverage)) {
+                        texture, baseline.viewport_width, baseline.viewport_height, coverage)) {
                     return false;
                 }
             }
@@ -150,24 +150,24 @@ namespace hyprimate::workspace::lava {
     }
 
     bool Renderer::initialize() {
-        const gl::EglContextId CURRENT{
+        const gl::EglContextId current{
             .display = eglGetCurrentDisplay(), .context = eglGetCurrentContext()};
-        if (!CURRENT.valid() || eglQueryAPI() != EGL_OPENGL_ES_API ||
-            (m_context.valid() && m_context != CURRENT)) {
+        if (!current.valid() || eglQueryAPI() != EGL_OPENGL_ES_API ||
+            (m_context.valid() && m_context != current)) {
             return false;
         }
         EGLint version = 0;
         if (eglQueryContext(
-                CURRENT.display, CURRENT.context, EGL_CONTEXT_CLIENT_VERSION, &version) !=
+                current.display, current.context, EGL_CONTEXT_CLIENT_VERSION, &version) !=
                 EGL_TRUE ||
             version < 3) {
             return false;
         }
-        m_context = CURRENT;
+        m_context = current;
         if (m_program != 0) {
             return true;
         }
-        const DrawState<0> STATE{{}};
+        const DrawState<0> state{{}};
         m_program = gl_harness::build_program(VERTEX_SHADER, FRAGMENT_SHADER);
         if (!initialize_bindings()) {
             release_objects();
@@ -198,11 +198,11 @@ namespace hyprimate::workspace::lava {
             std::pair{"specialB", &Uniforms::special_b},
         };
         for (const auto &[NAME, MEMBER] : LOCATIONS) {
-            const GLint LOCATION = glGetUniformLocation(m_program, NAME);
-            if (LOCATION < 0) {
+            const GLint location = glGetUniformLocation(m_program, NAME);
+            if (location < 0) {
                 return false;
             }
-            m_uniforms.*MEMBER = LOCATION;
+            m_uniforms.*MEMBER = location;
         }
         glGenVertexArrays(1, &m_vao);
         if (m_vao == 0) {
@@ -220,9 +220,9 @@ namespace hyprimate::workspace::lava {
 
     void Renderer::release() {
         if (m_program != 0 || m_vao != 0) {
-            const gl::ScopedEglContext CONTEXT{m_context};
-            if (CONTEXT) {
-                const DrawState<0> STATE{{}};
+            const gl::ScopedEglContext context{m_context};
+            if (context) {
+                const DrawState<0> state{{}};
                 release_objects();
             }
         }
@@ -267,25 +267,25 @@ namespace hyprimate::workspace::lava {
             return false;
         }
 
-        const gl::SShadowedState BASELINE{
+        const gl::SShadowedState baseline{
             .viewport_width = width, .viewport_height = height, .framebuffer = framebuffer};
-        const auto DRAW = [&]<std::size_t Units>(const std::array<GLuint, Units> &images) {
-            const DrawState<Units> STATE{BASELINE};
-            if (!bind_images(images, output, BASELINE, material.burn_up)) {
+        const auto draw = [&]<std::size_t Units>(const std::array<GLuint, Units> &images) {
+            const DrawState<Units> state{baseline};
+            if (!bind_images(images, output, baseline, material.burn_up)) {
                 return false;
             }
             draw_material(width, height, progress, direction, material);
             return true;
         };
         if (material.burn_up) {
-            return DRAW(std::array{source,
+            return draw(std::array{source,
                 destination,
                 planes.source_bottom,
                 planes.source_windows,
                 planes.destination_bottom,
                 planes.destination_windows});
         }
-        return DRAW(std::array{source, destination});
+        return draw(std::array{source, destination});
     }
 
     void Renderer::draw_material(

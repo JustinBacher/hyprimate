@@ -28,8 +28,8 @@ namespace hyprimate::cloth_detail {
             double time,
             std::span<const cloth::Point> positions,
             std::span<const cloth::Point> velocities) {
-            const unsigned HEAD = run.output_head.load(std::memory_order_relaxed);
-            if (HEAD - run.output_tail.load(std::memory_order_acquire) == Run::OUTPUT_CAPACITY) {
+            const unsigned head = run.output_head.load(std::memory_order_relaxed);
+            if (head - run.output_tail.load(std::memory_order_acquire) == Run::OUTPUT_CAPACITY) {
                 run.overflow.store(true, std::memory_order_release);
                 return TerminalReason::QueueOverflow;
             }
@@ -37,29 +37,29 @@ namespace hyprimate::cloth_detail {
             snapshot.time = time;
             snapshot.rigid_velocity = run.snapshot_rigid_velocity;
             for (std::size_t i = 0; i < positions.size(); ++i) {
-                const auto POSITION = positions[i];
-                const auto VELOCITY = velocities[i];
+                const auto positionValue = positions[i];
+                const auto velocityValue = velocities[i];
                 // Header vertices follow the rod directly; only the free panel uses the partial
                 // inertial rebase.
                 const auto &frame_velocity =
                     i < GRID ? run.snapshot_rigid_velocity : run.publish_velocity;
-                if (!std::isfinite(POSITION.x) || !std::isfinite(POSITION.y) ||
-                    !std::isfinite(POSITION.z) || !std::isfinite(VELOCITY.x) ||
-                    !std::isfinite(VELOCITY.y) || !std::isfinite(VELOCITY.z)) {
+                if (!std::isfinite(positionValue.x) || !std::isfinite(positionValue.y) ||
+                    !std::isfinite(positionValue.z) || !std::isfinite(velocityValue.x) ||
+                    !std::isfinite(velocityValue.y) || !std::isfinite(velocityValue.z)) {
                     return TerminalReason::RecordingFailure;
                 }
                 snapshot.values[i] = {
-                    .position = {POSITION.x, POSITION.y, POSITION.z},
+                    .position = {positionValue.x, positionValue.y, positionValue.z},
                     .velocity =
                         {
-                            static_cast<float>(VELOCITY.x + frame_velocity.x),
-                            static_cast<float>(VELOCITY.y + frame_velocity.y),
-                            static_cast<float>(VELOCITY.z + frame_velocity.z),
+                            static_cast<float>(velocityValue.x + frame_velocity.x),
+                            static_cast<float>(velocityValue.y + frame_velocity.y),
+                            static_cast<float>(velocityValue.z + frame_velocity.z),
                         },
                 };
             }
             run.output_write_index = (run.output_write_index + 1) % Run::OUTPUT_CAPACITY;
-            run.output_head.store(HEAD + 1, std::memory_order_release);
+            run.output_head.store(head + 1, std::memory_order_release);
             run.recorded.fetch_add(1, std::memory_order_release);
             return TerminalReason::Running;
         }
@@ -72,45 +72,45 @@ namespace hyprimate::cloth_detail {
             std::in_place, perf::Key{perf::Domain::Window, "cloth", "move"}, perf::Phase::Worker};
         // Any stop_source request wakes epoch waiters: a direct request bypasses
         // Run::request_stop, so the worker's own stop_callback owns that wake.
-        [[maybe_unused]] const std::stop_callback WAKE_ON_STOP{
+        [[maybe_unused]] const std::stop_callback wakeOnStop{
             run.stop.get_token(), [] { wake_simulation_workers(); }};
-        const auto STOPPED = [&] { return run.stop.stop_requested(); };
-        if (STOPPED()) {
+        const auto stopped = [&] { return run.stop.stop_requested(); };
+        if (stopped()) {
             return TerminalReason::Cancelled;
         }
         MovementStepper stepper(run.start, run.velocity, run.window, run.movement, phase);
-        if (const auto FIRST =
+        if (const auto first =
                 publish_movement(run, -STEP_SECONDS, stepper.positions(), stepper.velocities());
-            FIRST != TerminalReason::Running) {
-            return FIRST;
+            first != TerminalReason::Running) {
+            return first;
         }
-        if (const auto SECOND = publish_movement(run, 0, stepper.positions(), stepper.velocities());
-            SECOND != TerminalReason::Running) {
-            return SECOND;
+        if (const auto second = publish_movement(run, 0, stepper.positions(), stepper.velocities());
+            second != TerminalReason::Running) {
+            return second;
         }
         setup_profile.reset();
-        while (!STOPPED()) {
+        while (!stopped()) {
             // Obtain the epoch before checking pause or the input queue: a publication after
             // this load changes the epoch, so the wait below returns at once rather than
             // sleeping through a wake that arrived just before it.
-            const unsigned EPOCH = simulation_epoch();
+            const unsigned epoch = simulation_epoch();
             if (s_pause.load(std::memory_order_acquire) &&
                 run.recorded.load(std::memory_order_relaxed) >=
                     s_pause_after.load(std::memory_order_relaxed)) {
-                wait_for_simulation_epoch(EPOCH);
+                wait_for_simulation_epoch(epoch);
                 continue;
             }
-            const unsigned TAIL = run.input_tail.load(std::memory_order_relaxed);
-            if (TAIL == run.input_head.load(std::memory_order_acquire)) {
-                wait_for_simulation_epoch(EPOCH);
+            const unsigned tail = run.input_tail.load(std::memory_order_relaxed);
+            if (tail == run.input_head.load(std::memory_order_acquire)) {
+                wait_for_simulation_epoch(epoch);
                 continue;
             }
-            const Run::Target TARGET = run.targets.at(TAIL % Run::INPUT_CAPACITY);
-            const perf::CpuScope PROFILE{
+            const Run::Target target = run.targets.at(tail % Run::INPUT_CAPACITY);
+            const perf::CpuScope profile{
                 {perf::Domain::Window, "cloth", "move"}, perf::Phase::Worker};
-            run.input_tail.store(TAIL + 1, std::memory_order_release);
-            const auto RESULT = stepper.advance_to(
-                TARGET,
+            run.input_tail.store(tail + 1, std::memory_order_release);
+            const auto result = stepper.advance_to(
+                target,
                 [&run](double time,
                     std::span<const cloth::Point> positions,
                     std::span<const cloth::Point> velocities,
@@ -120,9 +120,9 @@ namespace hyprimate::cloth_detail {
                     run.publish_velocity = publish_velocity;
                     return publish_movement(run, time, positions, velocities);
                 },
-                STOPPED);
-            if (RESULT != TerminalReason::Running) {
-                return RESULT;
+                stopped);
+            if (result != TerminalReason::Running) {
+                return result;
             }
         }
         return TerminalReason::Cancelled;
@@ -136,9 +136,9 @@ namespace hyprimate::cloth_detail {
         std::optional<perf::CpuScope> setup_profile{std::in_place, key, perf::Phase::Worker};
         const auto stopped = [&] { return run.stop.stop_requested(); };
         // See simulate_movement: the stop_callback owns the wake for any stop_source request.
-        [[maybe_unused]] const std::stop_callback wake_on_stop{
+        [[maybe_unused]] const std::stop_callback wakeOnStop{
             run.stop.get_token(), [] { wake_simulation_workers(); }};
-        const auto wait_publication = [&] {
+        const auto waitPublication = [&] {
             while (!stopped()) {
                 // Epoch before the pause predicate, as in simulate_movement.
                 const unsigned epoch = simulation_epoch();
@@ -151,7 +151,7 @@ namespace hyprimate::cloth_detail {
             }
             return !stopped();
         };
-        if (!wait_publication()) return TerminalReason::Cancelled;
+        if (!waitPublication()) return TerminalReason::Cancelled;
         try {
             allocate_recording(run);
         } catch (const std::bad_alloc &) {
@@ -180,7 +180,7 @@ namespace hyprimate::cloth_detail {
             return TerminalReason::RecordingFailure;
         setup_profile.reset();
         for (int step = 1; step < run.frames; ++step) {
-            if (!wait_publication()) return TerminalReason::Cancelled;
+            if (!waitPublication()) return TerminalReason::Cancelled;
             const perf::CpuScope profile{key, perf::Phase::Worker};
             if (!stepper.step(step)) return TerminalReason::SolverFailure;
             if (!record(run, step, stepper.positions(), stepper.velocities()))

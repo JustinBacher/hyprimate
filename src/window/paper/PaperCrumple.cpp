@@ -301,9 +301,9 @@ namespace hyprimate {
             return;
         }
         // These overrides have exactly the lifetime and values of native pack().
-        const double visible_duration = m_params.duration;
-        const PaperQuality visible_quality = m_params.simulation_quality;
-        const double visible_step = m_step;
+        const double visibleDuration = m_params.duration;
+        const PaperQuality visibleQuality = m_params.simulation_quality;
+        const double visibleStep = m_step;
         m_params.duration = 0.2;
         m_params.simulation_quality = PaperQuality::Low;
         m_step = STEP;
@@ -316,9 +316,9 @@ namespace hyprimate {
             --max_steps;
         }
         m_phase = Phase::PreparingOpen;
-        m_params.duration = visible_duration;
-        m_params.simulation_quality = visible_quality;
-        m_step = visible_step;
+        m_params.duration = visibleDuration;
+        m_params.simulation_quality = visibleQuality;
+        m_step = visibleStep;
         if (stop.stop_requested()) reset();
     }
 
@@ -552,9 +552,9 @@ namespace hyprimate {
         ++m_tick;
         m_previous_angles.assign(
             m_topology.hinges.size(), std::numeric_limits<double>::quiet_NaN());
-        const double time_scale = 1 / m_params.duration;
+        const double timeScale = 1 / m_params.duration;
         const double damping =
-            closing ? paper::math::exp(-m_step * time_scale * (3 + 12 * m_params.settling) /
+            closing ? paper::math::exp(-m_step * timeScale * (3 + 12 * m_params.settling) /
                                        (1 + (m_params.inertia - 0.45)))
                     : 0;
         // While the sheet fades out, a few fewer elasticity sweeps are invisible. Fewer
@@ -571,14 +571,14 @@ namespace hyprimate {
             // A stiff sheet should resist a hand, not absorb its prescribed motion
             // as stretching. Reduce only the external load at saturated material
             // points; internal lengths, bending and contact keep their full strength.
-            const double elastic_range = 0.03 + 0.04 * (1 - m_params.paper_stiffness);
+            const double elasticRange = 0.03 + 0.04 * (1 - m_params.paper_stiffness);
             for (const auto &hinge : m_topology.hinges) {
                 if (hinge.length <= 0) continue;
                 const double strain =
                     std::abs(norm(sub(m_topology.nodes[hinge.a].x, m_topology.nodes[hinge.b].x)) /
                                  hinge.length -
                              1);
-                const double compliance = elastic_range / (elastic_range + strain);
+                const double compliance = elasticRange / (elasticRange + strain);
                 m_grip_compliance[hinge.a] = std::min(m_grip_compliance[hinge.a], compliance);
                 m_grip_compliance[hinge.b] = std::min(m_grip_compliance[hinge.b], compliance);
             }
@@ -589,7 +589,7 @@ namespace hyprimate {
             const double finish = 1 - dwell;
             // Compress the stagger with the available travel interval below the
             // normal 100 ms finish, rather than letting any onset overtake it.
-            const double onset_scale = std::min(1.0, finish / 0.75);
+            const double onsetScale = std::min(1.0, finish / 0.75);
             const double now = 1 - m_fraction, before = 1 - m_previous_fraction;
             // Every tool follows one unfolding curve across the whole duration. Its
             // response is quasi-static: removing a share of what remains means a
@@ -601,14 +601,14 @@ namespace hyprimate {
             inverse_reach = {
                 1 / std::max(1.0, m_material.x / 1.8), 1 / std::max(1.0, m_material.y / 1.8)};
             const double slack = 0.03 * clearance * clearance;
-            const double span_x =
+            const double spanX =
                 slack > 0 ? 1 - std::min(0.3, slack / (m_material.x * m_material.x)) : 1;
-            const double span_y =
+            const double spanY =
                 slack > 0 ? 1 - std::min(0.3, slack / (m_material.y * m_material.y)) : 1;
             // The palm/table pair closes after the grips have started pulling, so
             // it irons out what remains rather than flattening a wad with its folds.
-            const double PRESS_START = 0.2 * onset_scale;
-            gap = m_press_height * unfolding_left((now - PRESS_START) / (finish - PRESS_START));
+            const double pressStart = 0.2 * onsetScale;
+            gap = m_press_height * unfolding_left((now - pressStart) / (finish - pressStart));
             tool_travel = std::max(0.025, 6 * m_step / m_params.duration) / iterations;
             // Finite-compliance hand loads: rim traction transmits through the
             // immutable material metric; released faces can meet the support plane.
@@ -617,7 +617,7 @@ namespace hyprimate {
             // the path sets the pace. Counterbending keeps up with a few times the share.
             const double hold = -paper::math::expm1(
                 -(70 + 30 * m_params.unfold_tension) * m_step / (m_params.duration * iterations));
-            const double drive_cap = (6 + 9 * m_params.unfold_tension) * m_step / m_params.duration;
+            const double driveCap = (6 + 9 * m_params.unfold_tension) * m_step / m_params.duration;
             constexpr double lead = 2.0;
             const double turn = m_params.rotation_intensity *
                                 (m_params.force_direction == PaperForce::Rotational ? 2.5 : 0.45) *
@@ -635,7 +635,7 @@ namespace hyprimate {
                     double onset = g.start * (0.4 + 0.4 * m_params.crumpliness);
                     if (m_params.force_direction == PaperForce::Directional)
                         onset += 0.15 * (1 - g.uv.x);
-                    onset *= onset_scale;
+                    onset *= onsetScale;
                     const double width = finish - onset;
                     left_now += influence * unfolding_left((now - onset) / width);
                     left_before += influence * unfolding_left((before - onset) / width);
@@ -648,10 +648,10 @@ namespace hyprimate {
                 const double edge = std::max(std::abs(node.uv.x - 0.5), std::abs(node.uv.y - 0.5));
                 auto &load = m_opening_loads[i];
                 load.rim = smoothstep(0.35, 0.49, edge) * hold;
-                load.gain = std::min(drive_cap, 1 - paper::math::pow(kept, lead / iterations));
+                load.gain = std::min(driveCap, 1 - paper::math::pow(kept, lead / iterations));
                 Vec3 goal = rest(node.uv);
-                goal.x *= span_x;
-                goal.y *= span_y;
+                goal.x *= spanX;
+                goal.y *= spanY;
                 const Vec3 lever = sub(goal, pivot);
                 goal = add(pivot,
                     {cosine * lever.x - sine * lever.y, sine * lever.x + cosine * lever.y, 0});
@@ -675,10 +675,10 @@ namespace hyprimate {
                 continue;
             }
             node.velocity = add(mul(node.velocity, damping),
-                mul(force(node), m_step * time_scale * time_scale * m_grip_compliance[i]));
+                mul(force(node), m_step * timeScale * timeScale * m_grip_compliance[i]));
             const double speed = norm(node.velocity);
-            const double max_speed = std::min(6 * time_scale, 0.025 / m_step);
-            if (speed > max_speed) node.velocity = mul(node.velocity, max_speed / speed);
+            const double maxSpeed = std::min(6 * timeScale, 0.025 / m_step);
+            if (speed > maxSpeed) node.velocity = mul(node.velocity, maxSpeed / speed);
             node.x = add(node.x, mul(node.velocity, m_step));
         }
         for (unsigned i = 0; i < iterations; ++i) {
@@ -771,19 +771,19 @@ namespace hyprimate {
                     const auto &c = m_topology.nodes[h.c], &d = m_topology.nodes[h.d];
                     // Sustained counterpressure can creep a stationary crease too.
                     // Buried/untouched folds retain their signed plastic preference.
-                    const bool held_pressure =
+                    const bool heldPressure =
                         !(a.contact || b.contact || c.contact || d.contact) &&
                         std::max(
                             {std::abs(a.x.z), std::abs(b.x.z), std::abs(c.x.z), std::abs(d.x.z)}) >
                             gap &&
                         std::abs(wrap(theta - previous)) * m_params.duration / m_step < 0.1;
-                    if ((std::abs(theta) + 1e-7 < std::abs(previous) || held_pressure) &&
+                    if ((std::abs(theta) + 1e-7 < std::abs(previous) || heldPressure) &&
                         std::abs(theta) < std::abs(h.memory)) {
                         const double target = theta * h.memory > 0 ? theta : 0;
                         const double rate = (4 + 18 * m_params.unfold_tension) *
                                             (1 - 0.9 * m_params.crease_persistence) *
-                                            (held_pressure ? 4 : 1);
-                        const double flow = -paper::math::expm1(-m_step * time_scale * rate);
+                                            (heldPressure ? 4 : 1);
+                        const double flow = -paper::math::expm1(-m_step * timeScale * rate);
                         h.memory += flow * (target - h.memory);
                     }
                 }
@@ -1139,9 +1139,9 @@ namespace hyprimate {
             const auto edges = m_topology.face_edges(i, generation);
             if (edges.size() != 3) continue;
             for (unsigned e = 0; e < 3; ++e) {
-                const auto hinge_index = edges[e];
-                if (hinge_index < m_crease_scratch.size())
-                    face.crease[e] = m_crease_scratch[hinge_index].second;
+                const auto hingeIndex = edges[e];
+                if (hingeIndex < m_crease_scratch.size())
+                    face.crease[e] = m_crease_scratch[hingeIndex].second;
             }
         }
     }

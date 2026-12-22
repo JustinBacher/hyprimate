@@ -113,8 +113,8 @@ namespace {
         auto values = s::parameter_values(*package);
         require(bool(values), values ? "" : values.error());
         (void)matched_default_parameters(*package, *values);
-        const auto count_index = parameter_index(*package, "count");
-        (*values)[count_index].integer = count;
+        const auto countIndex = parameter_index(*package, "count");
+        (*values)[countIndex].integer = count;
         s::Program program;
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, resolve),
@@ -126,7 +126,7 @@ namespace {
                 "instance initialize: " + error);
             const Box goal{300, 210, double(width), double(height)};
             constexpr Box screen{0, 0, 1920, 1080};
-            constexpr std::uint32_t edge_sides =
+            constexpr std::uint32_t edgeSides =
                 HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
             const auto source = targets.source();
             const auto target = targets.target();
@@ -134,7 +134,7 @@ namespace {
                 const double elapsed = static_cast<double>(tick) * FRAME_SECONDS;
                 auto wire = observation(tick, elapsed, goal, screen);
                 HyprimateWindowStepResultV1 result{};
-                require(instance.observe_window(wire, *values, result, error, edge_sides),
+                require(instance.observe_window(wire, *values, result, error, edgeSides),
                     "observe tick " + std::to_string(tick) + ": " + error);
                 if (tick != 48 && tick != 84 && tick != 94) continue;
                 wire.phase = HYPRIMATE_WINDOW_PROJECT;
@@ -160,17 +160,17 @@ namespace {
                     return static_cast<std::uint64_t>(value.tv_sec) * 1000000000ULL +
                            static_cast<std::uint64_t>(value.tv_nsec);
                 };
-                const auto wall_start = std::chrono::steady_clock::now();
-                const auto cpu_start = thread_cpu_ns();
+                const auto wallStart = std::chrono::steady_clock::now();
+                const auto cpuStart = thread_cpu_ns();
                 instance.profile_wasm(true);
-                const auto wasm_before = instance.wasm_statistics();
+                const auto wasmBefore = instance.wasm_statistics();
                 const bool projected = instance.project_window(wire, frame, error);
-                const auto wasm_after = instance.wasm_statistics();
+                const auto wasmAfter = instance.wasm_statistics();
                 instance.profile_wasm(false);
-                const auto cpu_ns = thread_cpu_ns() - cpu_start;
-                const auto wall_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    std::chrono::steady_clock::now() - wall_start)
-                                         .count();
+                const auto cpuNs = thread_cpu_ns() - cpuStart;
+                const auto wallNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - wallStart)
+                                        .count();
                 std::fprintf(stderr,
                     "PROJECT_PROFILE timing=INTRUSIVE_DIAGNOSTIC_ONLY width=%u height=%u count=%u "
                     "tick=%llu "
@@ -180,17 +180,16 @@ namespace {
                     height,
                     count,
                     static_cast<unsigned long long>(tick),
-                    static_cast<unsigned long long>(cpu_ns),
-                    static_cast<unsigned long long>(wall_ns),
+                    static_cast<unsigned long long>(cpuNs),
+                    static_cast<unsigned long long>(wallNs),
+                    static_cast<unsigned long long>(wasmAfter.entry_calls - wasmBefore.entry_calls),
+                    static_cast<unsigned long long>(wasmAfter.host_calls - wasmBefore.host_calls),
+                    static_cast<unsigned long long>(wasmAfter.math_calls - wasmBefore.math_calls),
                     static_cast<unsigned long long>(
-                        wasm_after.entry_calls - wasm_before.entry_calls),
-                    static_cast<unsigned long long>(wasm_after.host_calls - wasm_before.host_calls),
-                    static_cast<unsigned long long>(wasm_after.math_calls - wasm_before.math_calls),
+                        wasmAfter.transfer_bytes - wasmBefore.transfer_bytes),
                     static_cast<unsigned long long>(
-                        wasm_after.transfer_bytes - wasm_before.transfer_bytes),
-                    static_cast<unsigned long long>(
-                        wasm_after.inclusive_ns - wasm_before.inclusive_ns),
-                    static_cast<unsigned long long>(wasm_after.host_ns - wasm_before.host_ns));
+                        wasmAfter.inclusive_ns - wasmBefore.inclusive_ns),
+                    static_cast<unsigned long long>(wasmAfter.host_ns - wasmBefore.host_ns));
                 std::fflush(stderr);
                 require(projected, "project tick " + std::to_string(tick) + ": " + error);
                 for (unsigned replay = 0; replay < 4; ++replay) {
@@ -236,7 +235,7 @@ namespace {
         const auto source = targets.source();
         const auto target = targets.target();
         constexpr Box screen{0, 0, 1920, 1080};
-        constexpr std::uint32_t edge_sides =
+        constexpr std::uint32_t edgeSides =
             HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
         using Clock = std::chrono::steady_clock;
         for (const bool move : {false, true}) {
@@ -257,8 +256,7 @@ namespace {
                 auto wire = move ? move_observation(step, capture, &previous, true, screen)
                                  : observation(step, step * FRAME_SECONDS, capture, screen);
                 HyprimateWindowStepResultV1 result{};
-                require(
-                    instance.observe_window(wire, *values, result, error, move ? 0 : edge_sides),
+                require(instance.observe_window(wire, *values, result, error, move ? 0 : edgeSides),
                     "observe tick " + std::to_string(step) + ": " + error);
                 require(result.status == HYPRIMATE_WINDOW_DRAW, "guest active status mismatch");
                 wire.phase = HYPRIMATE_WINDOW_PROJECT;
@@ -280,7 +278,7 @@ namespace {
                 glFinish();
                 const auto begin = Clock::now();
                 const bool projected = instance.project_window(wire, frame, error);
-                const auto render_begin = Clock::now();
+                const auto renderBegin = Clock::now();
                 const bool drawn =
                     projected &&
                     instance.render_window(source, target, s::WindowDrawMode::Owner, step, error);
@@ -294,24 +292,24 @@ namespace {
                     committed && committed->tick == step, "small-tail render did not commit tick");
                 const auto after = instance.statistics();
                 if (step < 9) continue;
-                const double total_ms =
+                const double totalMs =
                     std::chrono::duration<double, std::milli>(end - begin).count();
-                const double project_ms =
-                    std::chrono::duration<double, std::milli>(render_begin - begin).count();
-                const double render_ms =
-                    std::chrono::duration<double, std::milli>(end - render_begin).count();
-                totals.push_back(total_ms);
-                projects.push_back(project_ms);
-                renders.push_back(render_ms);
+                const double projectMs =
+                    std::chrono::duration<double, std::milli>(renderBegin - begin).count();
+                const double renderMs =
+                    std::chrono::duration<double, std::milli>(end - renderBegin).count();
+                totals.push_back(totalMs);
+                projects.push_back(projectMs);
+                renders.push_back(renderMs);
                 std::printf(
                     "SMALL_TAIL event=%s step=%llu total_ms=%.9f project_ms=%.9f render_ms=%.9f "
                     "draws=%llu upload_bytes=%llu copy_bytes=%llu allocations=%llu "
                     "allocated_bytes=%llu\n",
                     move ? "move" : "open",
                     static_cast<unsigned long long>(step),
-                    total_ms,
-                    project_ms,
-                    render_ms,
+                    totalMs,
+                    projectMs,
+                    renderMs,
                     static_cast<unsigned long long>(after.draws - before.draws),
                     static_cast<unsigned long long>(after.upload_bytes - before.upload_bytes),
                     static_cast<unsigned long long>(after.copy_bytes - before.copy_bytes),
@@ -348,8 +346,8 @@ namespace {
         require(context.valid(), "cannot create GLES context");
         const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         require(renderer != nullptr, "cannot query GL renderer");
-        const std::string_view actual_renderer{renderer};
-        offscreen_device::require_renderer(actual_renderer, required_renderer);
+        const std::string_view actualRenderer{renderer};
+        offscreen_device::require_renderer(actualRenderer, required_renderer);
         offscreen_device::require_owned_pci(required_pci);
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);

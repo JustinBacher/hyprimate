@@ -246,16 +246,16 @@ namespace {
     }
 
     void long_held_round_trip_converges() {
-        constexpr double TICK = 1.0 / 120;
+        constexpr double tick = 1.0 / 120;
         const Box outbound{PREVIEW.x + 7680, PREVIEW.y, PREVIEW.w, PREVIEW.h};
         PieceRelocation model;
         model.reset(PREVIEW, 1307);
         model.step(outbound, 0, true);
         const auto original = snapshot(model);
-        for (int i = 0; i < 12 * 120 && model.active(); ++i) model.step(outbound, TICK, true);
+        for (int i = 0; i < 12 * 120 && model.active(); ++i) model.step(outbound, tick, true);
         CHECK(model.active());
-        const auto at_turn = snapshot(model);
-        CHECK(std::any_of(at_turn.begin(), at_turn.end(), [&](const Face &face) {
+        const auto atTurn = snapshot(model);
+        CHECK(std::any_of(atTurn.begin(), atTurn.end(), [&](const Face &face) {
             const auto *start = match(original, face);
             return start && face.placement == Placement::Carried &&
                    point(face, .5, .5).x - point(*start, .5, .5).x > 7500;
@@ -263,7 +263,7 @@ namespace {
 
         model.step(PREVIEW, 0, true);
         CHECK(same(model.body(), PREVIEW));
-        no_jump(at_turn, model.faces());
+        no_jump(atTurn, model.faces());
         int return_ticks = 0;
         const auto returned = [&] {
             return std::any_of(model.faces().begin(), model.faces().end(), [&](const Face &face) {
@@ -273,15 +273,15 @@ namespace {
             });
         };
         for (; return_ticks < 9 * 120 && model.active() && !returned(); ++return_ticks)
-            model.step(PREVIEW, TICK, true);
+            model.step(PREVIEW, tick, true);
         CHECK(model.active() && returned());
-        const auto at_release = snapshot(model);
+        const auto atRelease = snapshot(model);
         model.step(PREVIEW, 0, false);
-        no_jump(at_release, model.faces());
+        no_jump(atRelease, model.faces());
 
         bool seated = false;
         for (; return_ticks < 10 * 120 && model.active(); ++return_ticks) {
-            model.step(PREVIEW, TICK, false);
+            model.step(PREVIEW, tick, false);
             seated |= exact_seated(model.faces(), PREVIEW);
         }
         CHECK(seated && !model.active());
@@ -331,9 +331,9 @@ namespace {
             if (!model.active()) break;
             check_frame(model, dest, original);
             if (exact_seated(model.faces(), dest)) {
-                const Vec3 old_center{source.x + .5 * source.w, source.y + .5 * source.h, 0};
+                const Vec3 oldCenter{source.x + .5 * source.w, source.y + .5 * source.h, 0};
                 CHECK(std::none_of(model.faces().begin(), model.faces().end(), [&](const auto &f) {
-                    return contains(f, old_center);
+                    return contains(f, oldCenter);
                 }));
                 final = true;
             }

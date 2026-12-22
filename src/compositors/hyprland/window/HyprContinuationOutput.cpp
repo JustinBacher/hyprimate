@@ -2116,7 +2116,7 @@ std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationBase::take_
     Handle handle, std::uint64_t token, ProducerSample current) noexcept {
     for (auto &entry : m->observations.worker_samples) {
         if (!token || entry.token != token || entry.handle != handle) continue;
-        const bool frame_live = std::ranges::any_of(m->frames, [&](const auto &frame) {
+        const bool frameLive = std::ranges::any_of(m->frames, [&](const auto &frame) {
             return frame.monitor && frame.stamp.monitor == entry.stamp.monitor &&
                    frame.stamp.frame == current.model_frame &&
                    (entry.kind == PublicationKind::AcceptedOwnerDraw && entry.owner_proof
@@ -2127,7 +2127,7 @@ std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationBase::take_
             (entry.kind == PublicationKind::AcceptedOwnerDraw
                     ? !entry.owner_proof
                     : current.model_frame != entry.sample.model_frame) ||
-            current.first_close_fadeout != entry.sample.first_close_fadeout || !frame_live) {
+            current.first_close_fadeout != entry.sample.first_close_fadeout || !frameLive) {
             m->observations.cancel_sample(entry);
             return std::nullopt;
         }
@@ -2269,14 +2269,14 @@ std::optional<StagedContinuation> CHyprContinuationBase::adopt_staged(Handle han
                 source = &entry;
                 break;
             }
-        const bool frame_live = source && std::ranges::any_of(m->frames, [&](const auto &frame) {
+        const bool frameLive = source && std::ranges::any_of(m->frames, [&](const auto &frame) {
             return frame.monitor && frame.stamp.monitor == source->stamp.monitor &&
                    (source->kind == PublicationKind::AcceptedOwnerDraw && source->owner_proof
                            ? frame.stamp.frame >= source->stamp.frame
                            : frame.stamp.frame == source->stamp.frame &&
                                  frame.stamp.now == source->stamp.now);
         });
-        if (!source || !source->claimed || !source->approved || !frame_live ||
+        if (!source || !source->claimed || !source->approved || !frameLive ||
             Clock::now() >= source->expires || source->reservation.producer != key ||
             source->reservation.revision != revision ||
             source->sample.model_frame != sample.model_frame ||

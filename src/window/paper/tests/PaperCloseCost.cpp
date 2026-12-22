@@ -187,16 +187,16 @@ int main(int argc, char **argv) try {
         // One workload, two passes: the timed pass never encodes payloads; the
         // optional trace pass replays the identical edit sequence untimed and
         // captures post-split and post-collapse states.
-        const auto run_cycles = [&](bool trace,
-                                    std::FILE *out,
-                                    std::size_t &net_added,
-                                    std::size_t &net_removed,
-                                    double &split_ms,
-                                    double &collapse_ms,
-                                    std::uint64_t &generation_edits) {
+        const auto runCycles = [&](bool trace,
+                                   std::FILE *out,
+                                   std::size_t &net_added,
+                                   std::size_t &net_removed,
+                                   double &split_ms,
+                                   double &collapse_ms,
+                                   std::uint64_t &generation_edits) {
             paper::Topology topology;
             topology.initialize({400, 300}, 17, params);
-            const auto generation_start = topology.adjacency_generation();
+            const auto generationStart = topology.adjacency_generation();
             const Canon canon{out};
             for (std::uint64_t cycle = 0; cycle < 16; ++cycle) {
                 for (auto &node : topology.nodes) {
@@ -207,12 +207,12 @@ int main(int argc, char **argv) try {
                     node.velocity = {};
                 }
                 const auto start = Clock::now();
-                const auto before_split = topology.nodes.size();
+                const auto beforeSplit = topology.nodes.size();
                 for (std::uint64_t i = 0; i < 8; ++i)
                     topology.adapt(params, cycle * 256 + i * 4 + 4);
-                const auto after_split = topology.nodes.size();
+                const auto afterSplit = topology.nodes.size();
                 if (!trace) split_ms += elapsed_ms(start, Clock::now());
-                if (after_split > before_split) net_added += after_split - before_split;
+                if (afterSplit > beforeSplit) net_added += afterSplit - beforeSplit;
                 if (trace) {
                     canon.u64(cycle);
                     canon.u64(1);
@@ -225,24 +225,24 @@ int main(int argc, char **argv) try {
                     node.prev = node.x;
                     node.velocity = {};
                 }
-                const auto collapse_start = Clock::now();
+                const auto collapseStart = Clock::now();
                 for (std::uint64_t i = 0; i < 32; ++i)
                     topology.adapt(params, cycle * 256 + 64 + i * 4);
-                const auto after_collapse = topology.nodes.size();
-                if (!trace) collapse_ms += elapsed_ms(collapse_start, Clock::now());
-                if (after_split > after_collapse) net_removed += after_split - after_collapse;
+                const auto afterCollapse = topology.nodes.size();
+                if (!trace) collapse_ms += elapsed_ms(collapseStart, Clock::now());
+                if (afterSplit > afterCollapse) net_removed += afterSplit - afterCollapse;
                 if (trace) {
                     canon.u64(cycle);
                     canon.u64(2);
                     serialize_topology(canon, topology);
                 }
             }
-            generation_edits = topology.adjacency_generation() - generation_start;
+            generation_edits = topology.adjacency_generation() - generationStart;
         };
         std::size_t net_added = 0, net_removed = 0;
         std::uint64_t generation_edits = 0;
         double split_ms = 0, collapse_ms = 0;
-        run_cycles(false, nullptr, net_added, net_removed, split_ms, collapse_ms, generation_edits);
+        runCycles(false, nullptr, net_added, net_removed, split_ms, collapse_ms, generation_edits);
         require(net_added > 0 && net_removed > 0, "topology workload did not edit");
         std::printf(
             "topology_cycles=16 net_added=%zu net_removed=%zu generation_edits=%llu "
@@ -259,7 +259,7 @@ int main(int argc, char **argv) try {
             std::size_t traced_added = 0, traced_removed = 0;
             std::uint64_t traced_edits = 0;
             double traced_split_ms = 0, traced_collapse_ms = 0;
-            run_cycles(true,
+            runCycles(true,
                 trace_file,
                 traced_added,
                 traced_removed,
@@ -346,7 +346,7 @@ int main(int argc, char **argv) try {
                 static_cast<std::uint32_t>(package->buffers[ref.index].bytes),
                 0});
     }
-    std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+    std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
     w::WorkerPacket packet{};
     w::WorkerExchange exchange{};
     exchange.handoff_bytes = package->window_lifecycle->handoff_bytes.value_or(0);
@@ -394,20 +394,26 @@ int main(int argc, char **argv) try {
         }
         auto start = Clock::now();
         if (serial > 1) native.advance(job.advance_s);
-        const auto solver_end = Clock::now();
+        const auto solverEnd = Clock::now();
         // Only the last slice of a batch is published; the others advance the solver alone.
         const bool publish = serial == 1 || serial % batch == 0;
         exchange.publish_eligible = publish;
         if (publish) native.frame(surface);
-        const auto frame_end = Clock::now();
+        const auto frameEnd = Clock::now();
         if (publish && !surface.faces.empty()) require(mesh.build(surface), "native mesh");
         const auto mid = Clock::now();
         w::ExecutionStatistics stats{};
         auto result = guest.run_worker(
-            job, bank, specs, packet, storage, &stats, w::MaxWorkerFuelPerQuantum, &exchange);
+            job, bank, specs, packet, storage, &stats, w::MAX_WORKER_FUEL_PER_QUANTUM, &exchange);
         while (result && *result == w::WorkerStatus::Pending)
-            result = guest.run_worker(
-                job, bank, specs, packet, storage, &stats, w::MaxWorkerFuelPerQuantum, &exchange);
+            result = guest.run_worker(job,
+                bank,
+                specs,
+                packet,
+                storage,
+                &stats,
+                w::MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange);
         auto end = Clock::now();
         require(bool(result), result ? "" : result.error());
         // Trace runs after both timed slices; ordinary runs encode nothing.
@@ -421,14 +427,14 @@ int main(int argc, char **argv) try {
             const auto ms = [](auto a, auto b) {
                 return std::chrono::duration<double, std::milli>(b - a).count();
             };
-            const double native_slice = ms(start, mid), wasm_slice = ms(mid, end);
-            native_ms += native_slice;
-            wasm_ms += wasm_slice;
-            solver_ms += ms(start, solver_end);
-            frame_ms += ms(solver_end, frame_end);
-            mesh_ms += ms(frame_end, mid);
-            native_samples.push_back(native_slice);
-            wasm_samples.push_back(wasm_slice);
+            const double nativeSlice = ms(start, mid), wasmSlice = ms(mid, end);
+            native_ms += nativeSlice;
+            wasm_ms += wasmSlice;
+            solver_ms += ms(start, solverEnd);
+            frame_ms += ms(solverEnd, frameEnd);
+            mesh_ms += ms(frameEnd, mid);
+            native_samples.push_back(nativeSlice);
+            wasm_samples.push_back(wasmSlice);
             math_calls += stats.math_calls;
             fuel += stats.worker_fuel;
         }

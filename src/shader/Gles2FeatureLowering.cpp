@@ -476,13 +476,13 @@ namespace hyprimate::shader {
         if (compiler.ir.default_entry_point != 0)
             pending_functions.push_back(compiler.ir.default_entry_point);
         while (!pending_functions.empty()) {
-            const auto function_id = pending_functions.back();
+            const auto functionId = pending_functions.back();
             pending_functions.pop_back();
-            if (!visited_functions.insert(function_id).second) continue;
-            auto *function = compiler.maybe_get<spirv_cross::SPIRFunction>(function_id);
+            if (!visited_functions.insert(functionId).second) continue;
+            auto *function = compiler.maybe_get<spirv_cross::SPIRFunction>(functionId);
             if (!function) continue;
-            for (const auto block_id : function->blocks) {
-                const auto &block = compiler.get<spirv_cross::SPIRBlock>(block_id);
+            for (const auto blockId : function->blocks) {
+                const auto &block = compiler.get<spirv_cross::SPIRBlock>(blockId);
                 for (const auto &instruction : block.ops) {
                     const auto op = static_cast<spv::Op>(instruction.op);
                     const auto *operands = compiler.stream(instruction);
@@ -508,10 +508,10 @@ namespace hyprimate::shader {
                     // 3D images are only admissible through the volume-atlas
                     // lowering; classify every other image use here so fetch
                     // and size keep their dedicated messages below.
-                    const auto image_index = image_operand_index(op);
-                    if (image_index && instruction.length > *image_index &&
+                    const auto imageIndex = image_operand_index(op);
+                    if (imageIndex && instruction.length > *imageIndex &&
                         !is_texture_fetch_operation(op) && !is_texture_size_operation(op)) {
-                        auto image_id = operands[*image_index];
+                        auto image_id = operands[*imageIndex];
                         if (auto it = image_sources.find(image_id); it != image_sources.end())
                             image_id = it->second;
                         const auto &image_type = compiler.expression_type(image_id);
@@ -531,19 +531,19 @@ namespace hyprimate::shader {
                                     construct, name, "requires an admitted volume atlas input"));
                             // The vertex stage lowers texture() to an explicit LOD of zero and
                             // the atlas is single-level, so that sampling is served as-is.
-                            const bool implicit_lod = (op == spv::Op::OpImageSampleImplicitLod &&
-                                                       instruction.length == 4);
+                            const bool implicitLod = (op == spv::Op::OpImageSampleImplicitLod &&
+                                                      instruction.length == 4);
                             auto *lod_constant =
                                 (op == spv::Op::OpImageSampleExplicitLod && instruction.length >= 6)
                                     ? compiler.maybe_get<spirv_cross::SPIRConstant>(operands[5])
                                     : nullptr;
-                            const bool explicit_lod_zero =
+                            const bool explicitLodZero =
                                 (op == spv::Op::OpImageSampleExplicitLod &&
                                     instruction.length >= 6 &&
                                     (operands[4] & ~std::uint32_t{spv::ImageOperandsLodMask}) ==
                                         0 &&
                                     lod_constant != nullptr && lod_constant->scalar() == 0U);
-                            if (!implicit_lod && !explicit_lod_zero)
+                            if (!implicitLod && !explicitLodZero)
                                 return std::unexpected(diagnostic(construct,
                                     name,
                                     "is not served by the 3D texture atlas lowering"));
@@ -573,10 +573,10 @@ namespace hyprimate::shader {
                                 construct, sampler->name, "texelFetch coordinate is missing"));
                         if (instruction.length >= 5) {
                             const std::uint32_t flags = operands[4];
-                            const std::uint32_t OFFSET_FLAGS = spv::ImageOperandsConstOffsetMask |
-                                                               spv::ImageOperandsOffsetMask |
-                                                               spv::ImageOperandsConstOffsetsMask;
-                            if ((flags & OFFSET_FLAGS) != 0)
+                            const std::uint32_t offsetFlags = spv::ImageOperandsConstOffsetMask |
+                                                              spv::ImageOperandsOffsetMask |
+                                                              spv::ImageOperandsConstOffsetsMask;
+                            if ((flags & offsetFlags) != 0)
                                 return std::unexpected(diagnostic(
                                     construct, sampler->name, "texel offsets are not supported"));
                             if ((flags & ~std::uint32_t{spv::ImageOperandsLodMask}) != 0)
@@ -718,13 +718,13 @@ namespace hyprimate::shader {
             } else {
                 const auto lod = operands[3];
                 auto *constant = compiler.maybe_get<spirv_cross::SPIRConstant>(lod);
-                const bool lod_is_zero = constant && constant->scalar_i64() == 0;
-                if (lod_is_zero) {
+                const bool lodIsZero = constant && constant->scalar_i64() == 0;
+                if (lodIsZero) {
                     expression = "ivec2(" + sampler.texture_size_name + ")";
                 } else {
-                    const std::string lod_expression = compiler.to_expression(lod);
+                    const std::string lodExpression = compiler.to_expression(lod);
                     expression = "ivec2(max(floor(" + sampler.texture_size_name + " / exp2(float(" +
-                                 lod_expression + "))), vec2(1.0)))";
+                                 lodExpression + "))), vec2(1.0)))";
                 }
             }
             compiler.emit_op(operands[0], operands[1], expression, false);
@@ -786,60 +786,60 @@ namespace hyprimate::shader {
 
         const std::uint32_t lhs = operands[2];
         const std::uint32_t rhs = operands[3];
-        const bool lhs_vertex_id = is_vertex_id(lhs);
-        const bool rhs_vertex_id = is_vertex_id(rhs);
-        if (!lhs_vertex_id && !rhs_vertex_id) return false;
-        const std::uint32_t vertex_id = lhs_vertex_id ? lhs : rhs;
-        const std::uint32_t constant_id = lhs_vertex_id ? rhs : lhs;
-        const bool plain_vertex_id = is_plain_vertex_id(vertex_id);
-        const std::string vertex_expression = "a_vertex_id";
+        const bool lhsVertexId = is_vertex_id(lhs);
+        const bool rhsVertexId = is_vertex_id(rhs);
+        if (!lhsVertexId && !rhsVertexId) return false;
+        const std::uint32_t vertexId = lhsVertexId ? lhs : rhs;
+        const std::uint32_t constantId = lhsVertexId ? rhs : lhs;
+        const bool plainVertexId = is_plain_vertex_id(vertexId);
+        const std::string vertexExpression = "a_vertex_id";
         const auto result_type = operands[0];
-        const auto result_id = operands[1];
+        const auto resultId = operands[1];
         const auto &result_type_info = compiler.get<spirv_cross::SPIRType>(result_type);
         if (result_type_info.vecsize != 1 || result_type_info.columns != 1) return false;
 
         if (op == spv::Op::OpBitwiseAnd) {
-            const auto constant = constant_integer(constant_id);
+            const auto constant = constant_integer(constantId);
             if (!constant || *constant < 0) return false;
             const auto mask = static_cast<std::uint64_t>(*constant);
             std::string expression;
-            if (plain_vertex_id && mask == 1U) {
-                expression = "int(mod(" + vertex_expression + ", 2.0))";
-            } else if (plain_vertex_id && mask == 2U) {
-                expression = "int(2.0 * mod(floor(" + vertex_expression + " / 2.0), 2.0))";
-            } else if (!plain_vertex_id && mask == 2U &&
-                       state.vertex_id_left_shifts.at(vertex_id) == 1U) {
-                expression = "int(2.0 * mod(" + vertex_expression + ", 2.0))";
-            } else if (plain_vertex_id) {
+            if (plainVertexId && mask == 1U) {
+                expression = "int(mod(" + vertexExpression + ", 2.0))";
+            } else if (plainVertexId && mask == 2U) {
+                expression = "int(2.0 * mod(floor(" + vertexExpression + " / 2.0), 2.0))";
+            } else if (!plainVertexId && mask == 2U &&
+                       state.vertex_id_left_shifts.at(vertexId) == 1U) {
+                expression = "int(2.0 * mod(" + vertexExpression + ", 2.0))";
+            } else if (plainVertexId) {
                 const auto exponent = mask_exponent(mask);
                 if (!exponent) return false;
                 if (*exponent == 1U)
-                    expression = "int(mod(" + vertex_expression + ", 2.0))";
+                    expression = "int(mod(" + vertexExpression + ", 2.0))";
                 else
-                    expression = "int(mod(" + vertex_expression + ", exp2(float(" +
+                    expression = "int(mod(" + vertexExpression + ", exp2(float(" +
                                  std::to_string(*exponent) + "))))";
             } else {
                 return false;
             }
-            compiler.emit_op(result_type, result_id, expression, false);
+            compiler.emit_op(result_type, resultId, expression, false);
             return true;
         }
 
         if (op == spv::Op::OpShiftRightLogical || op == spv::Op::OpShiftRightArithmetic ||
             op == spv::Op::OpShiftLeftLogical) {
-            if (!lhs_vertex_id || !plain_vertex_id) return false;
+            if (!lhsVertexId || !plainVertexId) return false;
             const auto shift = constant_integer(rhs);
             if (!shift || *shift < 0 || *shift >= 32) return false;
-            const auto shift_value = static_cast<std::uint32_t>(*shift);
-            const std::string exponent = "exp2(float(" + std::to_string(shift_value) + "))";
+            const auto shiftValue = static_cast<std::uint32_t>(*shift);
+            const std::string exponent = "exp2(float(" + std::to_string(shiftValue) + "))";
             std::string expression;
             if (op == spv::Op::OpShiftRightLogical || op == spv::Op::OpShiftRightArithmetic)
-                expression = "int(floor(" + vertex_expression + " / " + exponent + "))";
+                expression = "int(floor(" + vertexExpression + " / " + exponent + "))";
             else {
-                expression = "int(" + vertex_expression + " * " + exponent + ")";
-                state.vertex_id_left_shifts[result_id] = shift_value;
+                expression = "int(" + vertexExpression + " * " + exponent + ")";
+                state.vertex_id_left_shifts[resultId] = shiftValue;
             }
-            compiler.emit_op(result_type, result_id, expression, false);
+            compiler.emit_op(result_type, resultId, expression, false);
             return true;
         }
 
@@ -863,8 +863,8 @@ namespace hyprimate::shader {
         if ((op == spv::Op::OpImageSampleImplicitLod || op == spv::Op::OpImageSampleExplicitLod) &&
             !sparse) {
             const auto *operands = compiler.stream(instruction);
-            const std::uint32_t expected_length = op == spv::Op::OpImageSampleImplicitLod ? 4U : 6U;
-            if (!operands || instruction.length < expected_length)
+            const std::uint32_t expectedLength = op == spv::Op::OpImageSampleImplicitLod ? 4U : 6U;
+            if (!operands || instruction.length < expectedLength)
                 return std::unexpected(diagnostic("texture", {}, "malformed image operation"));
             const auto &state = feature_state(compiler);
             if (auto *var = compiler.maybe_get_backing_variable(operands[2]);
@@ -958,28 +958,28 @@ namespace hyprimate::shader {
             const auto byte = [&](const std::string &texel_expr, std::string_view ch) {
                 return "floor(" + texel_expr + "." + std::string{ch} + " * 255.0 + 0.5)";
             };
-            const auto lane_pair = [&](std::uint32_t k) {
+            const auto lanePair = [&](std::uint32_t k) {
                 const std::string t = texel(k);
                 const std::string lo = byte(t, "r") + " + " + byte(t, "g") + " * 256.0";
                 const std::string hi = byte(t, "b") + " + " + byte(t, "a") + " * 256.0";
                 return "vec2(" + lo + ", " + hi + ")";
             };
             const auto &result_type = compiler.get<spirv_cross::SPIRType>(operands[0]);
-            const std::uint32_t result_lanes = result_type.vecsize;
+            const std::uint32_t resultLanes = result_type.vecsize;
             std::vector<std::string> columns;
-            for (std::uint32_t k = 0; k < result_lanes; ++k) {
-                columns.push_back(lane_pair(k));
+            for (std::uint32_t k = 0; k < resultLanes; ++k) {
+                columns.push_back(lanePair(k));
             }
             std::string expression;
-            if (result_lanes <= 1) {
+            if (resultLanes <= 1) {
                 expression = columns.front();
             } else {
-                expression = "mat" + std::to_string(result_lanes) + "(";
-                const std::string column = "vec" + std::to_string(result_lanes);
-                for (std::uint32_t lane = 0; lane < result_lanes; ++lane) {
+                expression = "mat" + std::to_string(resultLanes) + "(";
+                const std::string column = "vec" + std::to_string(resultLanes);
+                for (std::uint32_t lane = 0; lane < resultLanes; ++lane) {
                     if (lane != 0) expression += ", ";
                     expression += column + "(" + columns[lane];
-                    for (std::uint32_t c = 2; c < result_lanes; ++c) expression += ", 0.0";
+                    for (std::uint32_t c = 2; c < resultLanes; ++c) expression += ", 0.0";
                     expression += ")";
                 }
                 expression += ")";
@@ -1013,27 +1013,27 @@ namespace hyprimate::shader {
 
         auto *lod_constant =
             lod_id ? compiler.maybe_get<spirv_cross::SPIRConstant>(*lod_id) : nullptr;
-        const bool lod_is_zero = !lod_id || (lod_constant && lod_constant->scalar_i64() == 0);
-        const std::string sampler_expression = compiler.to_expression(operands[2]);
+        const bool lodIsZero = !lod_id || (lod_constant && lod_constant->scalar_i64() == 0);
+        const std::string samplerExpression = compiler.to_expression(operands[2]);
         const std::string coordinate = "(vec2(" + compiler.to_expression(operands[3]) + ") + 0.5)";
         std::string expression;
-        if (lod_is_zero) {
-            expression = "texture2D(" + sampler_expression + ", " + coordinate + " / " +
+        if (lodIsZero) {
+            expression = "texture2D(" + samplerExpression + ", " + coordinate + " / " +
                          sampler.texture_size_name;
             if (state.fetched_samplers.contains(sampler.variable_id))
                 expression += ", hypr_grid_bias_" + sampler_identifier(sampler.name);
             expression += ")";
         } else {
-            const std::string lod_expression = compiler.to_expression(*lod_id);
-            const std::string lod_float = "float(" + lod_expression + ")";
-            const std::string level_size = "max(floor(" + sampler.texture_size_name + " / exp2(" +
-                                           lod_float + ")), vec2(1.0))";
+            const std::string lodExpression = compiler.to_expression(*lod_id);
+            const std::string lodFloat = "float(" + lodExpression + ")";
+            const std::string levelSize =
+                "max(floor(" + sampler.texture_size_name + " / exp2(" + lodFloat + ")), vec2(1.0))";
             const std::string function =
                 compiler.stage() == Gles2Stage::Vertex ? "texture2DLod" : "texture2DLodEXT";
             if (compiler.stage() == Gles2Stage::Fragment)
                 compiler.require_extension_internal("GL_EXT_shader_texture_lod");
-            expression = function + "(" + sampler_expression + ", " + coordinate + " / " +
-                         level_size + ", " + lod_float + ")";
+            expression = function + "(" + samplerExpression + ", " + coordinate + " / " +
+                         levelSize + ", " + lodFloat + ")";
         }
         compiler.emit_op(operands[0], operands[1], expression, false);
         return true;

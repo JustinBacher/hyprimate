@@ -324,9 +324,9 @@ namespace {
             const auto &a = surface.points[f.vertex[0]].position;
             const auto &b = surface.points[f.vertex[1]].position;
             const auto &c = surface.points[f.vertex[2]].position;
-            const double normal_z = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            front += std::max(normal_z, 0.0);
-            back += std::max(-normal_z, 0.0);
+            const double normalZ = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            front += std::max(normalZ, 0.0);
+            back += std::max(-normalZ, 0.0);
             for (unsigned e = 0; e < 3; ++e) {
                 const auto &p = surface.points[f.vertex[e]];
                 const auto &q = surface.points[f.vertex[(e + 1) % 3]];
@@ -364,8 +364,8 @@ namespace {
         // published opacity interpolates between ticks 211 and 212; the old
         // one-tick native solver would already publish tick 212 here.
         constexpr double fade = (211.5 * tick - 0.88) / (1 - 0.88);
-        constexpr double expected_opacity = 1 - fade * fade * (3 - 2 * fade);
-        CHECK(std::abs(frame(model).opacity - expected_opacity) < 1e-6);
+        constexpr double expectedOpacity = 1 - fade * fade * (3 - 2 * fade);
+        CHECK(std::abs(frame(model).opacity - expectedOpacity) < 1e-6);
 
         run(model, 26 * tick);
         CHECK(model.active());
@@ -474,11 +474,11 @@ namespace {
     void test_crushed_packet_contact_corpus() {
         PaperParams params;
         params.duration = 0.6;
-        constexpr Vec2 CAPTURE{1280, 720};
-        const double pixels = std::sqrt(CAPTURE.x * CAPTURE.y);
+        constexpr Vec2 capture{1280, 720};
+        const double pixels = std::sqrt(capture.x * capture.y);
         for (std::uint64_t seed = 433; seed <= 444; ++seed) {
             PaperCrumple model;
-            model.begin(Transition::Open, params, seed, CAPTURE);
+            model.begin(Transition::Open, params, seed, capture);
             no_piercing(frame(model));
             for (unsigned sample = 0; sample < 6; ++sample) {
                 run(model, 0.1);
@@ -504,8 +504,8 @@ namespace {
         no_piercing(frame(close));
     }
     void test_directional_opening_shape_release() {
-        constexpr double PIXELS = 620;
-        constexpr double DT = 1.0 / 120;
+        constexpr double pixels = 620;
+        constexpr double dt = 1.0 / 120;
         using MaterialKey = std::pair<double, double>;
         const std::array<MaterialKey, 4> corners{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
         struct Scenario {
@@ -533,45 +533,45 @@ namespace {
             params.crumple_origin = scenario.origin;
             params.force_direction = scenario.force;
             PaperCrumple model;
-            model.begin(Transition::Open, params, seed, {PIXELS, PIXELS});
+            model.begin(Transition::Open, params, seed, {pixels, pixels});
             std::map<MaterialKey, Vec3> previous;
             double held = 0, longest = 0, penultimate = 0;
             for (const auto &point : frame(model).points) {
                 previous[{point.uv.x, point.uv.y}] = point.position;
                 penultimate = std::max(
-                    penultimate, PIXELS * distance(point.position, rest(point, {PIXELS, PIXELS})));
+                    penultimate, pixels * distance(point.position, rest(point, {pixels, pixels})));
             }
-            const auto ticks = static_cast<unsigned>(std::lround(params.duration / DT));
+            const auto ticks = static_cast<unsigned>(std::lround(params.duration / dt));
             unsigned finished = 0;
             for (unsigned tick = 1; tick <= ticks + 60; ++tick) {
-                model.advance(DT);
+                model.advance(dt);
                 const auto surface = frame(model);
                 std::map<MaterialKey, Vec3> current;
                 double flat_error = 0;
                 for (const auto &point : surface.points) {
                     current[{point.uv.x, point.uv.y}] = point.position;
                     flat_error = std::max(
-                        flat_error, PIXELS * distance(point.position, rest(point, surface.size)));
+                        flat_error, pixels * distance(point.position, rest(point, surface.size)));
                 }
                 double shape_change = 0, shape_error = 0;
                 for (const auto &[uv, point] : current) {
                     const auto old = previous.find(uv);
                     if (old == previous.end()) continue;
                     for (const auto &corner : corners) {
-                        const Vec3 flat_point{uv.first - 0.5, uv.second - 0.5, 0};
-                        const Vec3 flat_corner{corner.first - 0.5, corner.second - 0.5, 0};
+                        const Vec3 flatPoint{uv.first - 0.5, uv.second - 0.5, 0};
+                        const Vec3 flatCorner{corner.first - 0.5, corner.second - 0.5, 0};
                         shape_error = std::max(shape_error,
-                            PIXELS * std::abs(distance(point, current.at(corner)) -
-                                              distance(flat_point, flat_corner)));
+                            pixels * std::abs(distance(point, current.at(corner)) -
+                                              distance(flatPoint, flatCorner)));
                         // Material chord lengths remove both shared translation and
                         // rigid rotation: moving a glued wad cannot pass this gate.
                         shape_change = std::max(shape_change,
-                            PIXELS * std::abs(distance(point, current.at(corner)) -
+                            pixels * std::abs(distance(point, current.at(corner)) -
                                               distance(old->second, previous.at(corner))));
                     }
                 }
-                const double time = tick * DT;
-                held = time > 0.1 && shape_error > 1 && shape_change < 0.05 ? held + DT : 0;
+                const double time = tick * dt;
+                held = time > 0.1 && shape_error > 1 && shape_change < 0.05 ? held + dt : 0;
                 longest = std::max(longest, held);
                 if (!model.active()) {
                     finished = tick;
@@ -586,7 +586,7 @@ namespace {
                 static_cast<unsigned long long>(seed),
                 longest,
                 penultimate,
-                finished * DT);
+                finished * dt);
             CHECK(longest < 0.1);
             CHECK(penultimate < 1);
             CHECK(finished > 0 && finished <= ticks + 12);
@@ -681,15 +681,15 @@ namespace {
                 PaperOrigin::Bottom,
                 PaperForce::Inward},
         }};
-        constexpr double DT = 1.0 / 240;
+        constexpr double dt = 1.0 / 240;
         // Fractions of the nominal duration at which the worst-probe error is bounded,
         // as a share of the sheet's size (sqrt of its area), and the largest allowed
         // retreat. Across these scenarios the model measures at most 8.1% / 0.76% /
         // 0.04% of size and a 2.4% retreat; the limits leave about 1.5x headroom,
         // except the retreat, which stays tight enough to catch a repeated spring.
-        constexpr std::array<double, 3> SCHEDULE{0.75, 0.85, 0.95};
-        constexpr std::array<double, 3> ERROR_LIMIT{0.12, 0.015, 0.001};
-        constexpr double RETREAT_LIMIT = 0.03;
+        constexpr std::array<double, 3> schedule{0.75, 0.85, 0.95};
+        constexpr std::array<double, 3> errorLimit{0.12, 0.015, 0.001};
+        constexpr double retreatLimit = 0.03;
         for (const auto &scenario : scenarios) {
             PaperParams params;
             params.duration = scenario.duration;
@@ -715,20 +715,20 @@ namespace {
             std::array<double, 3> error_at{};
             double retreat = 0;
             best.fill(std::numeric_limits<double>::infinity());
-            const unsigned ticks = static_cast<unsigned>(std::ceil(params.duration / DT));
+            const unsigned ticks = static_cast<unsigned>(std::ceil(params.duration / dt));
             for (unsigned tick = 1; tick <= ticks + 120; ++tick) {
-                model.advance(DT);
+                model.advance(dt);
                 model.frame(surface);
-                const double fraction = tick * DT / params.duration;
-                const double next_angle = face_residual_angle(surface);
+                const double fraction = tick * dt / params.duration;
+                const double nextAngle = face_residual_angle(surface);
                 if (fraction >= 0.2 && fraction <= 0.4)
-                    early_angle = std::max(early_angle, next_angle);
-                if (fraction >= 0.9) late_angle = std::max(late_angle, next_angle);
-                if (fraction >= 0.65) angle_rebound += std::max(0.0, next_angle - angle);
-                angle = next_angle;
+                    early_angle = std::max(early_angle, nextAngle);
+                if (fraction >= 0.9) late_angle = std::max(late_angle, nextAngle);
+                if (fraction >= 0.65) angle_rebound += std::max(0.0, nextAngle - angle);
+                angle = nextAngle;
                 const Vec3 corner =
                     fraction >= 0.2 && fraction <= 0.4 ? material_sample(surface, {0, 0}) : Vec3{};
-                const Vec3 flat_corner = rest({{}, {0, 0}}, surface.size);
+                const Vec3 flatCorner = rest({{}, {0, 0}}, surface.size);
                 double error = 0;
                 for (unsigned i = 0; i < previous.size(); ++i) {
                     const Vec2 uv{(i % 5) / 4.0, (i / 5) / 4.0};
@@ -739,14 +739,14 @@ namespace {
                         const Vec3 flat = rest({{}, uv}, surface.size);
                         early_chord_error = std::max(early_chord_error,
                             pixels *
-                                std::abs(distance(point, corner) - distance(flat, flat_corner)));
+                                std::abs(distance(point, corner) - distance(flat, flatCorner)));
                     }
                     if (fraction >= 0.65) {
                         retreat = std::max(retreat, next - best[i]);
                         best[i] = std::min(best[i], next);
-                        peak_speed = std::max(peak_speed, pixels * distance(displacement, {}) / DT);
+                        peak_speed = std::max(peak_speed, pixels * distance(displacement, {}) / dt);
                         peak_kick =
-                            std::max(peak_kick, pixels * distance(displacement, velocity[i]) / DT);
+                            std::max(peak_kick, pixels * distance(displacement, velocity[i]) / dt);
                     }
                     error = std::max(error, next);
                     previous[i] = point;
@@ -754,7 +754,7 @@ namespace {
                     residual[i] = next;
                 }
                 for (unsigned k = 0; k < 3; ++k)
-                    if (tick == static_cast<unsigned>(std::lround(SCHEDULE[k] * ticks)))
+                    if (tick == static_cast<unsigned>(std::lround(schedule[k] * ticks)))
                         error_at[k] = error;
                 if (!model.active()) {
                     finished = tick;
@@ -781,16 +781,16 @@ namespace {
                 late_angle,
                 early_angle,
                 early_chord_error,
-                finished * DT);
+                finished * dt);
             // The opening unfolds under traction, so the worst of 25 material probes
             // must close on its rest position on schedule. Contacts and remeshing can
             // swing a freed edge briefly outward while the sheet is still folded, so
             // exact monotonicity is not required: bound the error at fixed points of
             // the schedule, require it to shrink between them, and bound how far any
             // probe may retreat from the closest it has been.
-            for (unsigned i = 0; i < 3; ++i) CHECK(error_at[i] <= pixels * ERROR_LIMIT[i]);
+            for (unsigned i = 0; i < 3; ++i) CHECK(error_at[i] <= pixels * errorLimit[i]);
             CHECK(error_at[1] <= error_at[0] && error_at[2] <= error_at[1]);
-            CHECK(retreat <= pixels * RETREAT_LIMIT);
+            CHECK(retreat <= pixels * retreatLimit);
             CHECK(late_angle < 0.25);
             CHECK(
                 early_angle > 0.1);  // Do not pass by replacing the folded opening with flat paper.
@@ -819,12 +819,12 @@ namespace {
             mean.y += n.y;
             mean.z += n.z;
         }
-        const double mean_length = distance(mean, {});
+        const double meanLength = distance(mean, {});
         double spread = 0, weighted_squared = 0, total_area = 0;
         for (const auto &face : surface.faces) {
             const auto n = normal(face);
             const double area = distance(n, {});
-            const double denominator = area * mean_length;
+            const double denominator = area * meanLength;
             CHECK(denominator > 1e-15);
             const double angle =
                 std::acos(std::clamp(dot(n, mean) / std::max(denominator, 1e-15), -1.0, 1.0));
@@ -910,13 +910,13 @@ namespace {
             const Vec2 size = strip ? Vec2{240, 2600} : Vec2{1280, 720};
             PaperCrumple model;
             model.begin(Transition::Open, p, strip ? 82950 : 74986, size);
-            constexpr double SAMPLE = 1.0 / 960;
-            run(model, p.duration - SAMPLE);
+            constexpr double sample = 1.0 / 960;
+            run(model, p.duration - sample);
             CHECK(model.active());
             for (const auto &point : frame(model).points)
                 CHECK(std::sqrt(size.x * size.y) * distance(point.position, rest(point, size)) <
                       0.25);
-            run(model, SAMPLE + 1e-7);
+            run(model, sample + 1e-7);
             CHECK(!model.active());
             identity(frame(model));
         }
@@ -991,8 +991,8 @@ namespace {
         // Contact-locked seeds must still finish shortly after schedule, flat,
         // without the demonstrated one-frame stall snap. Only the post-schedule
         // settle phase is measured, using the shader projection below.
-        constexpr double SAMPLE = 0.01;
-        constexpr double MAX_ADJACENT_PX = 120;
+        constexpr double sample = 0.01;
+        constexpr double maxAdjacentPx = 120;
         struct Scenario {
             std::uint64_t seed;
             double duration;
@@ -1020,32 +1020,32 @@ namespace {
                 CHECK(std::isfinite(w) && w >= 0.25);
                 return Vec2{position.x * pixels * 3.0 / w, position.y * pixels * 3.0 / w};
             };
-            const auto by_uv = [&](const PaperSurface &surface) {
+            const auto byUv = [&](const PaperSurface &surface) {
                 std::map<std::pair<double, double>, Vec2> projected;
                 for (const auto &point : surface.points)
                     projected[{point.uv.x, point.uv.y}] = project(point.position);
                 return projected;
             };
-            const auto at_schedule = frame(model);
-            valid(at_schedule);
+            const auto atSchedule = frame(model);
+            valid(atSchedule);
             double schedule_error = 0;
-            for (const auto &point : at_schedule.points) {
+            for (const auto &point : atSchedule.points) {
                 const Vec2 projected = project(point.position);
-                const Vec2 flat = project(rest(point, at_schedule.size));
+                const Vec2 flat = project(rest(point, atSchedule.size));
                 schedule_error = std::max(
                     schedule_error, std::hypot(projected.x - flat.x, projected.y - flat.y));
             }
             // Premise guard: completion must visibly move the sheet by more
             // than the bound, otherwise the adjacency check passes vacuously.
-            CHECK(schedule_error > MAX_ADJACENT_PX);
-            auto previous = by_uv(at_schedule);
+            CHECK(schedule_error > maxAdjacentPx);
+            auto previous = byUv(atSchedule);
             double settle = 0, worst_adjacent_px = 0;
-            for (; settle < 1.0 && model.active(); settle += SAMPLE) {
-                run(model, SAMPLE);
+            for (; settle < 1.0 && model.active(); settle += sample) {
+                run(model, sample);
                 const auto surface = frame(model);
                 valid(surface);
                 CHECK(surface.opacity == 1);
-                auto current = by_uv(surface);
+                auto current = byUv(surface);
                 double adjacent_px = 0;
                 std::size_t matched = 0;
                 for (const auto &[uv, point] : current) {
@@ -1070,7 +1070,7 @@ namespace {
             CHECK(!model.active() && !model.closed());
             CHECK(settle <= 0.5);
             CHECK(std::isfinite(worst_adjacent_px));
-            CHECK(worst_adjacent_px <= MAX_ADJACENT_PX);
+            CHECK(worst_adjacent_px <= maxAdjacentPx);
             identity(frame(model));
         }
     }

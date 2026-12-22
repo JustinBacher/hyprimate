@@ -261,20 +261,19 @@ namespace {
 
         // Float -> int coercion is guarded before conversion: only finite,
         // integral, in-int-range values apply, and rejections do not mutate.
-        const auto shading_it = std::ranges::find_if(package.parameters,
+        const auto shadingIt = std::ranges::find_if(package.parameters,
             [](const shader::Parameter &parameter) { return parameter.name == "shading"; });
-        check(shading_it != package.parameters.end(), "shading parameter present");
-        const auto shading_index =
-            static_cast<std::size_t>(shading_it - package.parameters.begin());
+        check(shadingIt != package.parameters.end(), "shading parameter present");
+        const auto shadingIndex = static_cast<std::size_t>(shadingIt - package.parameters.begin());
         check(apply_named_parameter(package, *values, "shading", real_value(3.0)),
             "integral float coerces to int parameter");
-        check((*values)[shading_index] == int_value(3), "coerced int landed");
+        check((*values)[shadingIndex] == int_value(3), "coerced int landed");
         check(apply_named_parameter(package, *values, "shading", real_value(999.0)),
             "out-of-range integral float applies clamped");
-        check((*values)[shading_index] == int_value(7), "coerced int clamped to range");
+        check((*values)[shadingIndex] == int_value(7), "coerced int clamped to range");
         check(apply_named_parameter(package, *values, "shading", real_value(3.0)),
             "reset shading for rejection checks");
-        const auto shading_before = (*values)[shading_index];
+        const auto shadingBefore = (*values)[shadingIndex];
         const double rejected[] = {std::numeric_limits<double>::quiet_NaN(),
             std::numeric_limits<double>::infinity(),
             -std::numeric_limits<double>::infinity(),
@@ -286,7 +285,7 @@ namespace {
         for (const double bad : rejected) {
             check(!apply_named_parameter(package, *values, "shading", real_value(bad)),
                 "nonfinite/fractional/overflow float rejected for int parameter");
-            check((*values)[shading_index] == shading_before,
+            check((*values)[shadingIndex] == shadingBefore,
                 "rejected float->int conversion leaves value unchanged");
         }
 
@@ -342,7 +341,7 @@ namespace {
         config.smoke.movement.roundness = 0.9;
         config.smoke.open.turbulence = 0.35;
         config.smoke.close.turbulence = 0.75;
-        const NamedValues smoke_expected{{"cfg_color", color_value(0x80402010)},
+        const NamedValues smokeExpected{{"cfg_color", color_value(0x80402010)},
             {"cfg_density", real_value(1.25)},
             {"cfg_variation", real_value(0.3)},
             {"cfg_strength", real_value(1.1)},
@@ -358,7 +357,7 @@ namespace {
             {"cfg_roundness", real_value(0.9)}};
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
             const auto smoke = window_parameters(config, config::Style::Smoke, which);
-            for (const auto &[name, value] : smoke_expected) {
+            for (const auto &[name, value] : smokeExpected) {
                 const auto found = std::ranges::find_if(
                     smoke, [&](const auto &param) { return param.first == name; });
                 check(found != smoke.end() && found->second == value,
@@ -394,7 +393,7 @@ namespace {
         check(bool(parsed), "escaped explicit key parses");
         check(parsed->explicit_keys.size() == 1 && parsed->explicit_keys[0] == "shading",
             "escaped key decodes to shading");
-        check(parsed->values[shading_index] == int_value(1),
+        check(parsed->values[shadingIndex] == int_value(1),
             "explicit default-equal value retained in values");
         check(std::ranges::contains(parsed->explicit_keys, std::string{"shading"}),
             "explicit shading beats mapped value even at package default");
@@ -412,18 +411,18 @@ namespace {
             const NamedValues mapped{{"shading", int_value(5)}};
             const auto controlled =
                 mapped_parameter_values(package, std::span<const NamedValue>{mapped}, "{}");
-            check(bool(controlled) && (*controlled)[shading_index] == int_value(5),
+            check(bool(controlled) && (*controlled)[shadingIndex] == int_value(5),
                 "mapped shading reaches values via span");
-            const auto explicit_wins = mapped_parameter_values(
+            const auto explicitWins = mapped_parameter_values(
                 package, std::span<const NamedValue>{mapped}, R"({"shad\u0069ng":1})");
-            check(bool(explicit_wins) && (*explicit_wins)[shading_index] == int_value(1),
+            check(bool(explicitWins) && (*explicitWins)[shadingIndex] == int_value(1),
                 "escaped explicit shading beats mapped value");
             check(!mapped_parameter_values(
                       package, std::span<const NamedValue>{mapped}, R"({"shading":})"),
                 "malformed explicit JSON rejected");
             const std::array<NamedValue, 1> arr{{{"shading", int_value(3)}}};
-            const auto arr_mapped = mapped_parameter_values(package, arr, "{}");
-            check(bool(arr_mapped) && (*arr_mapped)[shading_index] == int_value(3),
+            const auto arrMapped = mapped_parameter_values(package, arr, "{}");
+            check(bool(arrMapped) && (*arrMapped)[shadingIndex] == int_value(3),
                 "span array mapped without vector");
             // Duration sanitization: non-finite style durations fall back.
             config.burn.open.duration = std::numeric_limits<double>::quiet_NaN();

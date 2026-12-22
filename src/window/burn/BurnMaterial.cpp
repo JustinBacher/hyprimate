@@ -39,20 +39,20 @@ namespace {
 void CBurnMaterial::bind_vertices(GLuint vao, GLuint buffer) {
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
-    constexpr std::array<GLint, 5> SIZES{3, 2, 2, 3, 4};
-    constexpr std::array<std::size_t, 5> OFFSETS{offsetof(Vertex, x),
+    constexpr std::array<GLint, 5> sizes{3, 2, 2, 3, 4};
+    constexpr std::array<std::size_t, 5> offsets{offsetof(Vertex, x),
         offsetof(Vertex, u),
         offsetof(Vertex, local_u),
         offsetof(Vertex, nx),
         offsetof(Vertex, kind)};
-    for (GLuint i = 0; i < SIZES.size(); ++i) {
+    for (GLuint i = 0; i < sizes.size(); ++i) {
         glEnableVertexAttribArray(i);
         glVertexAttribPointer(i,
-            SIZES[i],
+            sizes[i],
             GL_FLOAT,
             GL_FALSE,
             sizeof(Vertex),
-            reinterpret_cast<const void *>(OFFSETS[i]));
+            reinterpret_cast<const void *>(offsets[i]));
     }
 }
 
@@ -92,9 +92,9 @@ bool CBurnMaterial::initialize(GLuint program) {
         for (std::size_t y = 0; y < GRID; ++y) {
             for (std::size_t x = 0; x < GRID; ++x) {
                 for (const auto &corner : CORNERS) {
-                    const float U = (static_cast<float>(x) + corner[0]) / static_cast<float>(GRID);
-                    const float V = (static_cast<float>(y) + corner[1]) / static_cast<float>(GRID);
-                    grid.push_back({0, 0, 0, U, V, U, V, 0, 0, 1, 0, 1, 1, 0});
+                    const float u = (static_cast<float>(x) + corner[0]) / static_cast<float>(GRID);
+                    const float v = (static_cast<float>(y) + corner[1]) / static_cast<float>(GRID);
+                    grid.push_back({0, 0, 0, u, v, u, v, 0, 0, 1, 0, 1, 1, 0});
                 }
             }
         }
@@ -139,13 +139,13 @@ bool CBurnMaterial::resize(GLsizei width, GLsizei height) {
     glGenFramebuffers(1, &framebuffer);
     glGenTextures(1, &color);
     glGenRenderbuffers(1, &depth);
-    const auto DISCARD = [&] {
+    const auto discard = [&] {
         hyprimate::gl::delete_framebuffer(framebuffer);
         glDeleteTextures(1, &color);
         glDeleteRenderbuffers(1, &depth);
     };
     if (!framebuffer || !color || !depth) {
-        DISCARD();
+        discard();
         return false;
     }
     glActiveTexture(GL_TEXTURE0);
@@ -155,12 +155,12 @@ bool CBurnMaterial::resize(GLsizei width, GLsizei height) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     if (!hyprimate::gl::allocate_texture_2d(GL_RGBA8, capacity_x, capacity_y)) {
-        DISCARD();
+        discard();
         return false;
     }
     glBindRenderbuffer(GL_RENDERBUFFER, depth);
     if (!hyprimate::gl::allocate_renderbuffer(GL_DEPTH_COMPONENT24, capacity_x, capacity_y)) {
-        DISCARD();
+        discard();
         return false;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
@@ -177,11 +177,11 @@ bool CBurnMaterial::resize(GLsizei width, GLsizei height) {
         &attached_depth);
     if (static_cast<GLuint>(attached_color) != color ||
         static_cast<GLuint>(attached_depth) != depth) {
-        DISCARD();
+        discard();
         return false;
     }
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        DISCARD();
+        discard();
         return false;
     }
     hyprimate::gl::delete_framebuffer(m_framebuffer);
@@ -241,23 +241,23 @@ bool CBurnMaterial::draw(const hyprimate::BurnSimulation &simulation,
     if (target.canvas.x > m_target_limit || target.canvas.y > m_target_limit ||
         target.canvas.x * target.canvas.y > MAX_TARGET_PIXELS)
         return false;
-    const LocalState STATE;
-    const auto WIDTH = static_cast<GLsizei>(target.canvas.x);
-    const auto HEIGHT = static_cast<GLsizei>(target.canvas.y);
-    if (!resize(WIDTH, HEIGHT)) return false;
+    const LocalState state;
+    const auto width = static_cast<GLsizei>(target.canvas.x);
+    const auto height = static_cast<GLsizei>(target.canvas.y);
+    if (!resize(width, height)) return false;
     glViewport(0, 0, static_cast<GLsizei>(target.canvas.x), static_cast<GLsizei>(target.canvas.y));
     glEnable(GL_SCISSOR_TEST);
-    glScissor(0, 0, WIDTH, HEIGHT);
+    glScissor(0, 0, width, height);
     glDisable(GL_STENCIL_TEST);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    constexpr std::array<GLfloat, 4> CLEAR{};
-    glClearBufferfv(GL_COLOR, 0, CLEAR.data());
-    constexpr GLfloat DEPTH = 1;
-    glClearBufferfv(GL_DEPTH, 0, &DEPTH);
+    constexpr std::array<GLfloat, 4> clear{};
+    glClearBufferfv(GL_COLOR, 0, clear.data());
+    constexpr GLfloat depth = 1;
+    glClearBufferfv(GL_DEPTH, 0, &depth);
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -299,20 +299,20 @@ bool CBurnMaterial::draw(const hyprimate::BurnSimulation &simulation,
     glBindSampler(0, 0);
     if (front.progress > 0) {
         glBindVertexArray(m_vao[0]);
-        const bool FLAT = !front.closing || simulation.params().consume ||
+        const bool flat = !front.closing || simulation.params().consume ||
                           simulation.params().curl <= 0 || front.progress >= 1;
-        glDrawArrays(GL_TRIANGLES, FLAT ? 0 : 6, FLAT ? 6 : static_cast<GLsizei>(GRID * GRID * 6));
+        glDrawArrays(GL_TRIANGLES, flat ? 0 : 6, flat ? 6 : static_cast<GLsizei>(GRID * GRID * 6));
     }
-    const auto COUNT = debris(simulation, target);
-    if (COUNT > 0) {
+    const auto count = debris(simulation, target);
+    if (count > 0) {
         glBindVertexArray(m_vao[1]);
         glBindBuffer(GL_ARRAY_BUFFER, m_buffer[1]);
         glBufferSubData(
-            GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(COUNT * sizeof(Vertex)), m_debris.data());
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(COUNT));
+            GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(count * sizeof(Vertex)), m_debris.data());
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(count));
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, m_framebuffer);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, output_framebuffer);
-    glBlitFramebuffer(0, 0, WIDTH, HEIGHT, 0, 0, WIDTH, HEIGHT, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     return true;
 }

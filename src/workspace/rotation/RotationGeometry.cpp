@@ -6,30 +6,30 @@
 namespace hyprimate::workspace::rotation {
     namespace {
         std::array<float, 9> inverse(double angle, double center_x, double center_y) {
-            const double COSINE = std::cos(angle);
-            const double SINE = std::sin(angle);
-            return {static_cast<float>(COSINE),
-                static_cast<float>(-SINE),
+            const double cosine = std::cos(angle);
+            const double sine = std::sin(angle);
+            return {static_cast<float>(cosine),
+                static_cast<float>(-sine),
                 0,
-                static_cast<float>(SINE),
-                static_cast<float>(COSINE),
+                static_cast<float>(sine),
+                static_cast<float>(cosine),
                 0,
-                static_cast<float>(center_x - (COSINE * center_x) - (SINE * center_y)),
-                static_cast<float>(center_y + (SINE * center_x) - (COSINE * center_y)),
+                static_cast<float>(center_x - (cosine * center_x) - (sine * center_y)),
+                static_cast<float>(center_y + (sine * center_x) - (cosine * center_y)),
                 1};
         }
     }  // namespace
     Frame make_frame(Extent extent, double position, Direction direction) {
-        const double PROGRESS = std::isfinite(position) ? std::clamp(position, 0.0, 1.0) : 0.0;
+        const double progress = std::isfinite(position) ? std::clamp(position, 0.0, 1.0) : 0.0;
         const double WIDTH = std::max(extent.width, 1);
-        const double RADIUS = 2.0 * WIDTH;
-        const double STEP = 2.0 * std::atan(WIDTH / (2.0 * RADIUS));
-        const double SIGN = direction == Direction::Forward ? 1.0 : -1.0;
-        const double OUTGOING = -SIGN * STEP * PROGRESS;
-        const double INCOMING = SIGN * STEP * (1.0 - PROGRESS);
-        return {.source = inverse(OUTGOING, WIDTH / 2.0, extent.height + RADIUS),
-            .destination = inverse(INCOMING, WIDTH / 2.0, extent.height + RADIUS),
-            .source_angle = OUTGOING,
-            .destination_angle = INCOMING};
+        const double radius = 2.0 * WIDTH;
+        const double step = 2.0 * std::atan(WIDTH / (2.0 * radius));
+        const double sign = direction == Direction::Forward ? 1.0 : -1.0;
+        const double outgoing = -sign * step * progress;
+        const double incoming = sign * step * (1.0 - progress);
+        return {.source = inverse(outgoing, WIDTH / 2.0, extent.height + radius),
+            .destination = inverse(incoming, WIDTH / 2.0, extent.height + radius),
+            .source_angle = outgoing,
+            .destination_angle = incoming};
     }
 }  // namespace hyprimate::workspace::rotation

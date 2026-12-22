@@ -26,7 +26,7 @@ namespace gl_harness {
                 (void)std::fprintf(stderr, "Cannot initialize EGL; try EGL_PLATFORM=surfaceless\n");
                 return;
             }
-            const std::array<EGLint, 13> ATTRIBUTES{EGL_SURFACE_TYPE,
+            const std::array<EGLint, 13> attributes{EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 EGL_OPENGL_ES3_BIT,
@@ -41,14 +41,14 @@ namespace gl_harness {
                 EGL_NONE};
             EGLConfig config{};
             EGLint count = 0;
-            if (eglChooseConfig(m_display, ATTRIBUTES.data(), &config, 1, &count) == EGL_FALSE ||
+            if (eglChooseConfig(m_display, attributes.data(), &config, 1, &count) == EGL_FALSE ||
                 count != 1) {
                 return;
             }
-            const std::array<EGLint, 5> SURFACE{EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
-            const std::array<EGLint, 3> CONTEXT{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-            m_surface = eglCreatePbufferSurface(m_display, config, SURFACE.data());
-            m_context = eglCreateContext(m_display, config, EGL_NO_CONTEXT, CONTEXT.data());
+            const std::array<EGLint, 5> surface{EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
+            const std::array<EGLint, 3> context{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+            m_surface = eglCreatePbufferSurface(m_display, config, surface.data());
+            m_context = eglCreateContext(m_display, config, EGL_NO_CONTEXT, context.data());
             m_valid = m_surface != EGL_NO_SURFACE && m_context != EGL_NO_CONTEXT &&
                       eglMakeCurrent(m_display, m_surface, m_surface, m_context) != EGL_FALSE;
             if (m_valid) {
@@ -88,21 +88,21 @@ namespace gl_harness {
 
     namespace detail {
         inline GLuint compile(GLenum type, std::string_view source) {
-            const GLuint SHADER = glCreateShader(type);
+            const GLuint shader = glCreateShader(type);
             const char *text = source.data();
-            const auto LENGTH = static_cast<GLint>(source.size());
-            glShaderSource(SHADER, 1, &text, &LENGTH);
-            glCompileShader(SHADER);
+            const auto length = static_cast<GLint>(source.size());
+            glShaderSource(shader, 1, &text, &length);
+            glCompileShader(shader);
             GLint compiled = 0;
-            glGetShaderiv(SHADER, GL_COMPILE_STATUS, &compiled);
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
             if (compiled == 0) {
                 std::array<char, 4096> log{};
-                glGetShaderInfoLog(SHADER, log.size(), nullptr, log.data());
+                glGetShaderInfoLog(shader, log.size(), nullptr, log.data());
                 (void)std::fprintf(stderr, "test shader: %s\n", log.data());
-                glDeleteShader(SHADER);
+                glDeleteShader(shader);
                 return 0;
             }
-            return SHADER;
+            return shader;
         }
     }  // namespace detail
 

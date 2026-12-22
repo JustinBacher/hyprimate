@@ -36,7 +36,7 @@ namespace hyprimate::backend {
             }
             std::unreachable();
         };
-        const auto put_edges = [&](const auto &open, const auto &close) {
+        const auto putEdges = [&](const auto &open, const auto &close) {
             if (which == Case::Open) {
                 put(out, "open_edge_bounds", enum_value(open.edgeBounds));
                 put(out, "open_fallback_edge", fallback(open.defaultAnimationEdge));
@@ -49,7 +49,7 @@ namespace hyprimate::backend {
         switch (style) {
             case Style::Liquid: {
                 const auto &liquid = config.liquid;
-                put_edges(liquid.open, liquid.close);
+                putEdges(liquid.open, liquid.close);
                 if (which == Case::Open) {
                     put(out, "open_strength", real_value(liquid.open.strength));
                     put(out, "open_elasticity", real_value(liquid.open.elasticity));
@@ -124,7 +124,7 @@ namespace hyprimate::backend {
                     put(out, "shine", real_value(cloth.movement.shine));
                     put(out, "variation", real_value(cloth.movement.variation));
                 } else {
-                    put_edges(cloth.open, cloth.close);
+                    putEdges(cloth.open, cloth.close);
                     const auto &transition = which == Case::Open ? cloth.open : cloth.close;
                     put(out, "flutter", real_value(transition.flutter));
                     put(out, "shading", real_value(transition.shading));
@@ -228,84 +228,84 @@ namespace hyprimate::backend {
     inline double window_backend_duration_ms(
         const config::SConfig &config, config::Style style, Case which, double fallback_ms) {
         using namespace config;
-        const double safe_fallback =
+        const double safeFallback =
             std::isfinite(fallback_ms) && fallback_ms >= 0.0 ? fallback_ms : 600.0;
-        const auto finite_nonneg = [](double v) { return std::isfinite(v) && v >= 0.0; };
+        const auto finiteNonneg = [](double v) { return std::isfinite(v) && v >= 0.0; };
         switch (style) {
             case Style::Liquid:
                 if (which == Case::Open) {
                     const double d = config.liquid.open.duration;
-                    return finite_nonneg(d) ? d : safe_fallback;
+                    return finiteNonneg(d) ? d : safeFallback;
                 }
                 if (which == Case::Close) {
                     const double d = config.liquid.close.duration;
-                    return finite_nonneg(d) ? d : safe_fallback;
+                    return finiteNonneg(d) ? d : safeFallback;
                 }
                 break;
             case Style::Paper:
                 if (which == Case::Open) {
                     const double d = config.paper.open.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 if (which == Case::Close) {
                     const double d = config.paper.close.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 break;
             case Style::Cloth:
                 if (which == Case::Open) {
                     const double d = config.cloth.open.duration;
-                    return finite_nonneg(d) ? d : safe_fallback;
+                    return finiteNonneg(d) ? d : safeFallback;
                 }
                 if (which == Case::Close) {
                     const double d = config.cloth.close.duration;
-                    return finite_nonneg(d) ? d : safe_fallback;
+                    return finiteNonneg(d) ? d : safeFallback;
                 }
                 break;
             case Style::Bubble:
                 if (which == Case::Open) {
                     const double d = config.bubble.open.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 if (which == Case::Close) {
                     const double d = config.bubble.close.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 break;
             case Style::Smoke:
                 if (which == Case::Open) {
                     const double d = config.smoke.open.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 if (which == Case::Close) {
                     const double d = config.smoke.close.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 break;
             case Style::Burn:
                 if (which == Case::Open) {
                     const double d = config.burn.open.duration;
-                    return finite_nonneg(d) ? d : safe_fallback;
+                    return finiteNonneg(d) ? d : safeFallback;
                 }
                 if (which == Case::Close) {
                     const double d = config.burn.close.duration;
-                    return finite_nonneg(d) ? d : safe_fallback;
+                    return finiteNonneg(d) ? d : safeFallback;
                 }
                 break;
             case Style::Construction:
                 if (which == Case::Open) {
                     const double d = config.construction.open.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 if (which == Case::Close) {
                     const double d = config.construction.close.duration;
-                    return std::isfinite(d) && d > 0.0 ? d : safe_fallback;
+                    return std::isfinite(d) && d > 0.0 ? d : safeFallback;
                 }
                 break;
             case Style::Swarm:
             case Style::Shader:
                 break;
         }
-        return safe_fallback;
+        return safeFallback;
     }
 }  // namespace hyprimate::backend

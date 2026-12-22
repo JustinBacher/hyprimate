@@ -148,9 +148,9 @@ namespace hyprimate::gl {
 
         caps.vertex_array_object.advertised =
             has_extension(extensions, "GL_OES_vertex_array_object");
-        const bool vao_resolved = resolve_vertex_array_object(
+        const bool vaoResolved = resolve_vertex_array_object(
             caps.vertex_array_object_entry_points, caps.vertex_array_object.advertised, resolve);
-        caps.vertex_array_object.available = caps.vertex_array_object.advertised && vao_resolved;
+        caps.vertex_array_object.available = caps.vertex_array_object.advertised && vaoResolved;
 
         caps.element_index_uint =
             gles2_detail::extension_without_procedures(extensions, "GL_OES_element_index_uint");
@@ -160,11 +160,11 @@ namespace hyprimate::gl {
             has_extension(extensions, "GL_ANGLE_instanced_arrays");
         caps.instanced_arrays.advertised =
             caps.ext_instanced_arrays_advertised || caps.angle_instanced_arrays_advertised;
-        const bool instanced_resolved = resolve_instanced_arrays(caps.instanced_arrays_entry_points,
+        const bool instancedResolved = resolve_instanced_arrays(caps.instanced_arrays_entry_points,
             caps.ext_instanced_arrays_advertised,
             caps.angle_instanced_arrays_advertised,
             resolve);
-        caps.instanced_arrays.available = caps.instanced_arrays.advertised && instanced_resolved;
+        caps.instanced_arrays.available = caps.instanced_arrays.advertised && instancedResolved;
 
         caps.texture_half_float =
             gles2_detail::extension_without_procedures(extensions, "GL_OES_texture_half_float");
@@ -180,9 +180,9 @@ namespace hyprimate::gl {
             gles2_detail::extension_without_procedures(extensions, "GL_EXT_shader_texture_lod");
 
         caps.draw_buffers.advertised = has_extension(extensions, "GL_EXT_draw_buffers");
-        const bool draw_buffers_resolved = resolve_draw_buffers(
+        const bool drawBuffersResolved = resolve_draw_buffers(
             caps.draw_buffers_entry_points, caps.draw_buffers.advertised, resolve);
-        caps.draw_buffers.available = caps.draw_buffers.advertised && draw_buffers_resolved;
+        caps.draw_buffers.available = caps.draw_buffers.advertised && drawBuffersResolved;
         caps.texture_npot =
             gles2_detail::extension_without_procedures(extensions, "GL_OES_texture_npot");
         caps.blend_minmax =

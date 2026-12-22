@@ -118,35 +118,35 @@ namespace hyprimate {
         }
 
         // Indexed by the Edge value.
-        constexpr std::array<Edge, 4> K_EDGES{Edge::Left, Edge::Right, Edge::Top, Edge::Bottom};
-        const auto SLOT = [](Edge edge) { return static_cast<std::size_t>(edge); };
+        constexpr std::array<Edge, 4> kEdges{Edge::Left, Edge::Right, Edge::Top, Edge::Bottom};
+        const auto slot = [](Edge edge) { return static_cast<std::size_t>(edge); };
         std::array<double, 4> contact{};
         for (const Box &adjacent : neighbours) {
             if (!is_usable(adjacent)) {
                 continue;
             }
             auto *amount = contact.data();
-            for (const Edge SIDE : K_EDGES) {
+            for (const Edge SIDE : kEdges) {
                 *amount += contact_length(body, SIDE, adjacent);
                 ++amount;
             }
         }
-        const double MOST = *std::ranges::max_element(contact);
-        const auto FREE = [&](Edge edge) { return !(contact[SLOT(edge)] > 0.0); };
-        const double BODY_CENTRE_X = body.x + (0.5 * body.w);
-        const double BODY_CENTRE_Y = body.y + (0.5 * body.h);
-        const std::array<double, 4> REACH{
-            BODY_CENTRE_X - screen.x,
-            screen.x + screen.w - BODY_CENTRE_X,
-            BODY_CENTRE_Y - screen.y,
-            screen.y + screen.h - BODY_CENTRE_Y,
+        const double most = *std::ranges::max_element(contact);
+        const auto free = [&](Edge edge) { return !(contact[slot(edge)] > 0.0); };
+        const double bodyCentreX = body.x + (0.5 * body.w);
+        const double bodyCentreY = body.y + (0.5 * body.h);
+        const std::array<double, 4> reachValue{
+            bodyCentreX - screen.x,
+            screen.x + screen.w - bodyCentreX,
+            bodyCentreY - screen.y,
+            screen.y + screen.h - bodyCentreY,
         };
 
-        if (MOST > 0.0) {
+        if (most > 0.0) {
             const auto *amount = contact.data();
-            for (const Edge SIDE : K_EDGES) {
+            for (const Edge SIDE : kEdges) {
                 // Untouched sides must not pass the tie threshold, as in resolve_edge_frame.
-                if (*amount > 0.0 && *amount >= MOST - TIE_TOLERANCE && FREE(opposite(SIDE))) {
+                if (*amount > 0.0 && *amount >= most - TIE_TOLERANCE && free(opposite(SIDE))) {
                     sides.add(opposite(SIDE));
                 }
                 ++amount;
@@ -157,20 +157,20 @@ namespace hyprimate {
         }
 
         // Nearest edges among the free ones; among all four when every side is touched.
-        const bool ANY_FREE = std::ranges::any_of(K_EDGES, FREE);
-        const auto ALLOWED = [&](Edge edge) { return !ANY_FREE || FREE(edge); };
+        const bool anyFree = std::ranges::any_of(kEdges, free);
+        const auto allowed = [&](Edge edge) { return !anyFree || free(edge); };
         double best = std::numeric_limits<double>::infinity();
-        const auto *reach = REACH.data();
-        for (const Edge EDGE_OPTION : K_EDGES) {
-            if (ALLOWED(EDGE_OPTION)) {
+        const auto *reach = reachValue.data();
+        for (const Edge edgeOption : kEdges) {
+            if (allowed(edgeOption)) {
                 best = std::min(best, *reach);
             }
             ++reach;
         }
-        reach = REACH.data();
-        for (const Edge EDGE : K_EDGES) {
-            if (ALLOWED(EDGE) && *reach <= best + TIE_TOLERANCE) {
-                sides.add(EDGE);
+        reach = reachValue.data();
+        for (const Edge edgeValue : kEdges) {
+            if (allowed(edgeValue) && *reach <= best + TIE_TOLERANCE) {
+                sides.add(edgeValue);
             }
             ++reach;
         }
@@ -192,33 +192,33 @@ namespace hyprimate {
     }
 
     Vec2 edge_point(const EdgeFrame &frame, double tangent, double n) noexcept {
-        const double EDGE_DISTANCE = frame.edge_distance;
+        const double edgeDistance = frame.edge_distance;
         switch (frame.edge) {
             case Edge::Left:
-                return {.x = n - EDGE_DISTANCE, .y = tangent};
+                return {.x = n - edgeDistance, .y = tangent};
             case Edge::Right:
-                return {.x = EDGE_DISTANCE - n, .y = tangent};
+                return {.x = edgeDistance - n, .y = tangent};
             case Edge::Top:
-                return {.x = tangent, .y = n - EDGE_DISTANCE};
+                return {.x = tangent, .y = n - edgeDistance};
             case Edge::Bottom:
-                return {.x = tangent, .y = EDGE_DISTANCE - n};
+                return {.x = tangent, .y = edgeDistance - n};
         }
-        return {.x = tangent, .y = EDGE_DISTANCE - n};
+        return {.x = tangent, .y = edgeDistance - n};
     }
 
     double edge_normal(const EdgeFrame &frame, Vec2 point) noexcept {
-        const double EDGE_DISTANCE = frame.edge_distance;
+        const double edgeDistance = frame.edge_distance;
         switch (frame.edge) {
             case Edge::Left:
-                return EDGE_DISTANCE + point.x;
+                return edgeDistance + point.x;
             case Edge::Right:
-                return EDGE_DISTANCE - point.x;
+                return edgeDistance - point.x;
             case Edge::Top:
-                return EDGE_DISTANCE + point.y;
+                return edgeDistance + point.y;
             case Edge::Bottom:
-                return EDGE_DISTANCE - point.y;
+                return edgeDistance - point.y;
         }
-        return EDGE_DISTANCE - point.y;
+        return edgeDistance - point.y;
     }
 
     double edge_tangent(const EdgeFrame &frame, Vec2 point) noexcept {
@@ -237,8 +237,8 @@ namespace hyprimate {
             return std::nullopt;
         }
 
-        constexpr std::array<Edge, 4> K_ORDER{Edge::Bottom, Edge::Right, Edge::Left, Edge::Top};
-        const auto SLOT = [](auto &values, Edge edge) -> auto & {
+        constexpr std::array<Edge, 4> kOrder{Edge::Bottom, Edge::Right, Edge::Left, Edge::Top};
+        const auto slot = [](auto &values, Edge edge) -> auto & {
             switch (edge) {
                 case Edge::Left:
                     return std::get<0>(values);
@@ -251,53 +251,53 @@ namespace hyprimate {
             }
             return std::get<0>(values);
         };
-        const double RIGHT = screen.x + screen.w;
-        const double BOTTOM = screen.y + screen.h;
-        const double CENTRE_X = body.x + (0.5 * body.w);
-        const double CENTRE_Y = body.y + (0.5 * body.h);
-        const auto GAP = [&](Edge edge) {
+        const double right = screen.x + screen.w;
+        const double bottom = screen.y + screen.h;
+        const double centreX = body.x + (0.5 * body.w);
+        const double centreY = body.y + (0.5 * body.h);
+        const auto gap = [&](Edge edge) {
             switch (edge) {
                 case Edge::Left:
                     return body.x - screen.x;
                 case Edge::Right:
-                    return RIGHT - (body.x + body.w);
+                    return right - (body.x + body.w);
                 case Edge::Top:
                     return body.y - screen.y;
                 case Edge::Bottom:
-                    return BOTTOM - (body.y + body.h);
+                    return bottom - (body.y + body.h);
             }
             return -1.0;
         };
-        const auto REACH = [&](Edge edge) {
+        const auto reach = [&](Edge edge) {
             switch (edge) {
                 case Edge::Left:
-                    return CENTRE_X - screen.x;
+                    return centreX - screen.x;
                 case Edge::Right:
-                    return RIGHT - CENTRE_X;
+                    return right - centreX;
                 case Edge::Top:
-                    return CENTRE_Y - screen.y;
+                    return centreY - screen.y;
                 case Edge::Bottom:
-                    return BOTTOM - CENTRE_Y;
+                    return bottom - centreY;
             }
             return std::numeric_limits<double>::infinity();
         };
-        const auto VALID = [&](Edge edge) { return GAP(edge) >= -EDGE_TOLERANCE; };
+        const auto valid = [&](Edge edge) { return gap(edge) >= -EDGE_TOLERANCE; };
 
         // Nearest valid edge among `allowed`; ties within TIE_TOLERANCE go to fallback, then
         // kOrder.
-        const auto NEAREST_AMONG = [&](const std::array<bool, 4> &allowed) -> std::optional<Edge> {
-            const auto IS_ALLOWED = [&](Edge edge) { return SLOT(allowed, edge) && VALID(edge); };
+        const auto nearestAmong = [&](const std::array<bool, 4> &allowed) -> std::optional<Edge> {
+            const auto isAllowed = [&](Edge edge) { return slot(allowed, edge) && valid(edge); };
             double best = std::numeric_limits<double>::infinity();
-            for (const Edge CANDIDATE : K_ORDER) {
-                if (IS_ALLOWED(CANDIDATE)) {
-                    best = std::min(best, REACH(CANDIDATE));
+            for (const Edge candidate : kOrder) {
+                if (isAllowed(candidate)) {
+                    best = std::min(best, reach(candidate));
                 }
             }
-            if (IS_ALLOWED(fallback) && REACH(fallback) <= best + TIE_TOLERANCE) {
+            if (isAllowed(fallback) && reach(fallback) <= best + TIE_TOLERANCE) {
                 return fallback;
             }
-            for (Edge edge_option : K_ORDER) {
-                if (IS_ALLOWED(edge_option) && REACH(edge_option) <= best + TIE_TOLERANCE) {
+            for (Edge edge_option : kOrder) {
+                if (isAllowed(edge_option) && reach(edge_option) <= best + TIE_TOLERANCE) {
                     return edge_option;
                 }
             }
@@ -311,61 +311,61 @@ namespace hyprimate {
             if (!is_usable(neighbour)) {
                 continue;
             }
-            for (const Edge SIDE : K_ORDER) {
-                SLOT(contact, SIDE) += contact_length(body, SIDE, neighbour);
+            for (const Edge SIDE : kOrder) {
+                slot(contact, SIDE) += contact_length(body, SIDE, neighbour);
             }
         }
-        const double MOST = *std::ranges::max_element(contact);
-        const bool ANY_CONTACT = MOST > 0.0;
+        const double most = *std::ranges::max_element(contact);
+        const bool anyContact = most > 0.0;
         std::array<bool, 4> candidate{};
-        if (ANY_CONTACT) {
-            for (const Edge SIDE : K_ORDER) {
-                if (SLOT(contact, SIDE) > 0.0 && SLOT(contact, SIDE) >= MOST - TIE_TOLERANCE) {
-                    SLOT(candidate, opposite(SIDE)) = true;
+        if (anyContact) {
+            for (const Edge SIDE : kOrder) {
+                if (slot(contact, SIDE) > 0.0 && slot(contact, SIDE) >= most - TIE_TOLERANCE) {
+                    slot(candidate, opposite(SIDE)) = true;
                 }
             }
         }
 
         std::optional<Edge> chosen;
-        if (prefer_fallback && VALID(fallback)) {
+        if (prefer_fallback && valid(fallback)) {
             chosen = fallback;
         } else {
-            if (ANY_CONTACT) {
-                chosen = NEAREST_AMONG(candidate);
+            if (anyContact) {
+                chosen = nearestAmong(candidate);
             }
             if (!chosen) {
-                chosen = NEAREST_AMONG({true, true, true, true});
+                chosen = nearestAmong({true, true, true, true});
             }
         }
         if (!chosen) {
             return std::nullopt;
         }
 
-        const Edge EDGE = *chosen;
-        const bool HORIZONTAL = runs_horizontally(EDGE);
-        const double CCX = capture.x + (0.5 * capture.w);
-        const double CCY = capture.y + (0.5 * capture.h);
+        const Edge edgeValue = *chosen;
+        const bool horizontal = runs_horizontally(edgeValue);
+        const double ccx = capture.x + (0.5 * capture.w);
+        const double ccy = capture.y + (0.5 * capture.h);
         EdgeFrame frame;
-        frame.edge = EDGE;
-        switch (EDGE) {
+        frame.edge = edgeValue;
+        switch (edgeValue) {
             case Edge::Left:
-                frame.edge_distance = CCX - screen.x;
+                frame.edge_distance = ccx - screen.x;
                 break;
             case Edge::Right:
-                frame.edge_distance = RIGHT - CCX;
+                frame.edge_distance = right - ccx;
                 break;
             case Edge::Top:
-                frame.edge_distance = CCY - screen.y;
+                frame.edge_distance = ccy - screen.y;
                 break;
             case Edge::Bottom:
-                frame.edge_distance = BOTTOM - CCY;
+                frame.edge_distance = bottom - ccy;
                 break;
         }
-        frame.capture_far = frame.edge_distance + (0.5 * (HORIZONTAL ? capture.h : capture.w));
-        frame.body_near = std::max(0.0, GAP(EDGE));
-        frame.body_far = frame.body_near + (HORIZONTAL ? body.h : body.w);
-        frame.body_t0 = HORIZONTAL ? body.x - CCX : body.y - CCY;
-        frame.body_t1 = frame.body_t0 + (HORIZONTAL ? body.w : body.h);
+        frame.capture_far = frame.edge_distance + (0.5 * (horizontal ? capture.h : capture.w));
+        frame.body_near = std::max(0.0, gap(edgeValue));
+        frame.body_far = frame.body_near + (horizontal ? body.h : body.w);
+        frame.body_t0 = horizontal ? body.x - ccx : body.y - ccy;
+        frame.body_t1 = frame.body_t0 + (horizontal ? body.w : body.h);
         return frame;
     }
 }  // namespace hyprimate

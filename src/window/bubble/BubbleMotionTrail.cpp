@@ -9,9 +9,9 @@ namespace hyprimate {
     using namespace bubble_motion_detail;
 
     double BubbleMotion::trailing_angle() const noexcept {
-        const Vec2 DIRECTION = vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
+        const Vec2 direction = vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
         return std::atan2(
-            DIRECTION.y / std::max(m_body.h, 1.0), DIRECTION.x / std::max(m_body.w, 1.0));
+            direction.y / std::max(m_body.h, 1.0), direction.x / std::max(m_body.w, 1.0));
     }
     bool BubbleMotion::start_strand(
         double angle, double half_width, double thickness, double reach) {
@@ -33,94 +33,95 @@ namespace hyprimate {
     }
 
     void BubbleMotion::emit_trail(double elapsed, Vec2 acceleration) {
-        const bool DRAWING = m_params.trail > 0 && m_params.strength > 0;
-        const double TRAVEL = std::clamp((m_speed - TRAIL_SPEED) / 1100, 0.0, 1.5);
-        const double LIMIT = drag_limit();
-        const double STRETCH = LIMIT > 0 ? std::clamp(vec_length(m_lag) / LIMIT, 0.0, 1.0) : 0;
-        const double TURN = turning(m_velocity, m_speed, acceleration);
-        const double DENSITY =
+        const bool drawing = m_params.trail > 0 && m_params.strength > 0;
+        const double travelValue = std::clamp((m_speed - TRAIL_SPEED) / 1100, 0.0, 1.5);
+        const double limit = drag_limit();
+        const double stretch = limit > 0 ? std::clamp(vec_length(m_lag) / limit, 0.0, 1.0) : 0;
+        const double turn = turning(m_velocity, m_speed, acceleration);
+        const double density =
             std::clamp(2 * m_params.trail *
                            std::pow(std::clamp((m_speed - TRAIL_SPEED) / 2200, 0.0, 1.0), .8) *
-                           (.7 + (.5 * STRETCH) + (.6 * TURN)),
+                           (.7 + (.5 * stretch) + (.6 * turn)),
                 0.0,
                 1.0);
-        if (DRAWING && TRAVEL > 0) {
-            const bool SHEET = std::ranges::any_of(
+        if (drawing && travelValue > 0) {
+            const bool sheet = std::ranges::any_of(
                 m_strands, [](const Strand &strand) { return strand.live && !strand.thread; });
-            if (!SHEET && DENSITY > .04 && draw01() < 12 * elapsed) {
+            if (!sheet && density > .04 && draw01() < 12 * elapsed) {
                 const Vec2 DIRECTION = vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
-                const Vec2 EXTENT =
+                const Vec2 extent =
                     bubble_round_half({.x = m_size.x * .5, .y = m_size.y * .5}, m_shape);
-                const double ACROSS =
-                    std::abs(EXTENT.x * DIRECTION.y) + std::abs(EXTENT.y * DIRECTION.x);
+                const double across =
+                    std::abs(extent.x * DIRECTION.y) + std::abs(extent.y * DIRECTION.x);
                 // Sequence draws explicitly in the shipping (WASI) order, half-width before
                 // reach: unsequenced argument draws can swap fields between compilers.
                 const double HALF_WIDTH_DRAW = draw01();
                 const double REACH_DRAW = draw01();
                 start_strand(trailing_angle(),
-                    std::max(6.0, ACROSS * (.03 + (.07 * DENSITY)) * (.7 + (.6 * HALF_WIDTH_DRAW))),
-                    480 + (380 * DENSITY),
-                    (260 + (420 * REACH_DRAW)) * (.6 + (.8 * DENSITY)));
+                    std::max(6.0, across * (.03 + (.07 * density)) * (.7 + (.6 * HALF_WIDTH_DRAW))),
+                    480 + (380 * density),
+                    (260 + (420 * REACH_DRAW)) * (.6 + (.8 * density)));
             }
-            m_thread_hazard += m_params.trail * 2.4 * TRAVEL * (1 + TURN) * elapsed;
+            m_thread_hazard += m_params.trail * 2.4 * travelValue * (1 + turn) * elapsed;
             if (draw01() < m_thread_hazard * elapsed * 8) {
                 m_thread_hazard = 0;
                 const Vec2 DIRECTION = vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
-                const Vec2 UNIT{.x = DIRECTION.x / std::max(m_body.w, 1.0),
+                const Vec2 unit{.x = DIRECTION.x / std::max(m_body.w, 1.0),
                     .y = DIRECTION.y / std::max(m_body.h, 1.0)};
-                const double SIGN_X = UNIT.x >= 0 ? 1 : -1;
-                const double SIGN_Y = UNIT.y >= 0 ? 1 : -1;
-                const bool FLIP = std::abs(UNIT.x) > std::abs(UNIT.y);
-                const double PICK = draw01() < .5 ? 1 : -1;
-                const double CORNER_X = FLIP ? SIGN_X : PICK;
-                const double CORNER_Y = FLIP ? PICK : SIGN_Y;
+                const double signX = unit.x >= 0 ? 1 : -1;
+                const double signY = unit.y >= 0 ? 1 : -1;
+                const bool flip = std::abs(unit.x) > std::abs(unit.y);
+                const double pick = draw01() < .5 ? 1 : -1;
+                const double cornerX = flip ? signX : pick;
+                const double cornerY = flip ? pick : signY;
                 // Sequence draws explicitly in the shipping (WASI) order: half-width, thickness,
                 // then reach.
                 const double HALF_WIDTH_DRAW = draw01();
-                const double THICKNESS_DRAW = draw01();
+                const double thicknessDraw = draw01();
                 const double REACH_DRAW = draw01();
-                start_strand(std::atan2(CORNER_Y, CORNER_X),
+                start_strand(std::atan2(cornerY, cornerX),
                     1.2 + (2.5 * HALF_WIDTH_DRAW),
-                    350 + (400 * THICKNESS_DRAW),
+                    350 + (400 * thicknessDraw),
                     50 + (200 * REACH_DRAW));
             }
         }
-        const double TRAILING = trailing_angle();
+        const double trailing = trailing_angle();
         for (auto &strand : m_strands) {
             if (!strand.live) {
                 continue;
             }
             if (!strand.thread) {
                 strand.angle +=
-                    std::remainder(TRAILING - strand.angle, TAU) * (1 - std::exp(-elapsed / .15));
+                    std::remainder(trailing - strand.angle, TAU) * (1 - std::exp(-elapsed / .15));
             }
-            const auto OUTLINE = outline(strand.angle);
-            const double MOVED = m_speed * elapsed;
-            strand.travel += MOVED;
-            strand.length += MOVED;
+            const auto outlineValue = outline(strand.angle);
+            const double moved = m_speed * elapsed;
+            strand.travel += moved;
+            strand.length += moved;
             strand.slack = m_speed < .6 * TRAIL_SPEED ? strand.slack + elapsed : 0;
-            const bool LAST = !DRAWING || strand.length >= strand.reach || strand.slack > .08 ||
-                              vec_dot(OUTLINE.normal, m_behind) < .1;
-            const double SPACING = std::clamp(m_speed * .012, 6.0, 14.0);
-            const bool FIXED = strand.travel >= SPACING || LAST;
-            if (FIXED) {
+            const bool lastValue = !drawing || strand.length >= strand.reach ||
+                                   strand.slack > .08 ||
+                                   vec_dot(outlineValue.normal, m_behind) < .1;
+            const double spacing = std::clamp(m_speed * .012, 6.0, 14.0);
+            const bool fixed = strand.travel >= spacing || lastValue;
+            if (fixed) {
                 strand.travel = 0;
             }
             if (m_trail_count < m_trail.size()) {
                 BubbleTrailPoint point;
-                point.position = vec_subtract(
-                    OUTLINE.point, vec_scale(OUTLINE.normal, std::min(2.0, strand.half_width)));
+                point.position = vec_subtract(outlineValue.point,
+                    vec_scale(outlineValue.normal, std::min(2.0, strand.half_width)));
                 point.velocity = vec_scale(m_velocity, FILM_INHERIT);
                 point.half_width =
                     strand.half_width * (1 - ((strand.thread ? .2 : .45) *
                                                  std::min(1.0, strand.length / strand.reach)));
                 point.thickness = strand.thickness;
                 point.strand = strand.id;
-                point.provisional = !FIXED;
-                point.last = LAST;
+                point.provisional = !fixed;
+                point.last = lastValue;
                 m_trail[m_trail_count++] = point;
             }
-            if (LAST) {
+            if (lastValue) {
                 strand.live = false;
             }
         }

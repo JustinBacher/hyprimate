@@ -142,19 +142,19 @@ namespace hyprimate::workspace {
     inline constexpr std::uint64_t CAPTURE_BYTES_PER_PIXEL_NARROW = 4;
     inline std::optional<std::uint64_t> capture_extent_bytes(
         double width, double height, bool wide_color) {
-        constexpr double MAX_SIZE = std::numeric_limits<int>::max();
+        constexpr double maxSize = std::numeric_limits<int>::max();
         if (!std::isfinite(width) || !std::isfinite(height) || width <= 0 || height <= 0 ||
-            width > MAX_SIZE || height > MAX_SIZE || std::trunc(width) != width ||
+            width > maxSize || height > maxSize || std::trunc(width) != width ||
             std::trunc(height) != height) {
             return std::nullopt;
         }
-        const auto PIXELS = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
-        const std::uint64_t BYTES_PER_PIXEL =
+        const auto pixels = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
+        const std::uint64_t bytesPerPixel =
             wide_color ? CAPTURE_BYTES_PER_PIXEL_WIDE : CAPTURE_BYTES_PER_PIXEL_NARROW;
-        if (PIXELS > std::numeric_limits<std::uint64_t>::max() / BYTES_PER_PIXEL) {
+        if (pixels > std::numeric_limits<std::uint64_t>::max() / bytesPerPixel) {
             return std::nullopt;
         }
-        return PIXELS * BYTES_PER_PIXEL;
+        return pixels * bytesPerPixel;
     }
 
     struct CaptureAllocationFacts {
@@ -165,11 +165,11 @@ namespace hyprimate::workspace {
     };
 
     constexpr bool capture_allocation_allowed(const CaptureAllocationFacts &facts) {
-        const std::uint64_t MONITOR_LIMIT = (facts.wide_color ? 1024ULL : 512ULL) * 1024 * 1024;
-        constexpr std::uint64_t GLOBAL_LIMIT = 2048ULL * 1024 * 1024;
-        return facts.bytes != 0 && facts.bytes <= MONITOR_LIMIT &&
-               facts.monitor_bytes <= MONITOR_LIMIT - facts.bytes &&
-               facts.total_bytes <= GLOBAL_LIMIT - facts.bytes;
+        const std::uint64_t monitorLimit = (facts.wide_color ? 1024ULL : 512ULL) * 1024 * 1024;
+        constexpr std::uint64_t globalLimit = 2048ULL * 1024 * 1024;
+        return facts.bytes != 0 && facts.bytes <= monitorLimit &&
+               facts.monitor_bytes <= monitorLimit - facts.bytes &&
+               facts.total_bytes <= globalLimit - facts.bytes;
     }
     struct CaptureTargetFacts {
         bool present = false;
@@ -265,23 +265,23 @@ namespace hyprimate::workspace {
                 return {};
             }
             CaptureBoundaryPlan result;
-            const auto ADD = [&](CapturePlane plane) { result.planes[result.count++] = plane; };
+            const auto add = [&](CapturePlane plane) { result.planes[result.count++] = plane; };
             if (boundary == CaptureBoundary::Wallpaper) {
-                ADD(CapturePlane::Wallpaper);
+                add(CapturePlane::Wallpaper);
                 m_wallpaper_seen = true;
             } else if (m_features.layered && boundary == CaptureBoundary::BeforeWindows) {
                 if (!m_pre_windows_seen) {
-                    ADD(CapturePlane::Bottom);
+                    add(CapturePlane::Bottom);
                     m_pre_windows_seen = true;
                 } else if (m_features.individual) {
                     m_failed = true;
                 }
             } else if (m_features.layered && boundary == CaptureBoundary::AfterWindows) {
                 if (!m_features.individual || m_features.verify_boundary_copies) {
-                    ADD(CapturePlane::Windows);
+                    add(CapturePlane::Windows);
                 }
                 if (m_features.individual && !m_features.verify_boundary_copies) {
-                    ADD(CapturePlane::TopBackdrop);
+                    add(CapturePlane::TopBackdrop);
                 }
                 m_post_windows_seen = true;
             }
@@ -290,10 +290,10 @@ namespace hyprimate::workspace {
         // Called by the copy pass, not by the event that enqueued it. A missing,
         // failed or reordered copy cannot authorize an accumulated scene stack.
         void copied(CaptureBoundary boundary, bool success) {
-            constexpr std::array ORDER{CaptureBoundary::Wallpaper,
+            constexpr std::array order{CaptureBoundary::Wallpaper,
                 CaptureBoundary::BeforeWindows,
                 CaptureBoundary::AfterWindows};
-            if (!success || m_copies == ORDER.size() || ORDER[m_copies] != boundary) {
+            if (!success || m_copies == order.size() || order[m_copies] != boundary) {
                 m_failed = true;
                 return;
             }

@@ -94,8 +94,8 @@ namespace hyprimate::shader {
                 // is not a CPU upload, so m_uploaded_bytes is not incremented.
                 const gl::ColorMaskScope mask;
                 if (!mask) return 0;
-                constexpr std::array<GLfloat, 4> ZERO{};
-                glClearBufferfv(GL_COLOR, 0, ZERO.data());
+                constexpr std::array<GLfloat, 4> zero{};
+                glClearBufferfv(GL_COLOR, 0, zero.data());
             }
             if (glGetError() != GL_NO_ERROR) return 0;
             glBindFramebuffer(GL_READ_FRAMEBUFFER, name(m_mailbox));

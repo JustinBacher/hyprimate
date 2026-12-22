@@ -97,8 +97,8 @@ namespace {
         }
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
-            constexpr hyprimate::perf::Key KEY{hyprimate::perf::Domain::Window, "bubble", "shared"};
-            const hyprimate::perf::CpuScope CPU_PROFILE{KEY, hyprimate::perf::Phase::Draw};
+            constexpr hyprimate::perf::Key key{hyprimate::perf::Domain::Window, "bubble", "shared"};
+            const hyprimate::perf::CpuScope cpuProfile{key, hyprimate::perf::Phase::Draw};
             if (!g_pHyprRenderer || !Render::GL::g_pHyprOpenGL || ctx.m_renderingCapture ||
                 ctx.m_renderingSnapshot ||
                 g_pHyprRenderer->type() != Render::IHyprRenderer::RT_GL) {
@@ -109,30 +109,30 @@ namespace {
                 !stock_scene_allowed(ctx, true) || m_target.lock() != ctx.m_data.currentFB ||
                 m_monitor.lock() != ctx.m_data.pMonitor.lock())
                 return {};
-            const auto SOURCE = ctx.m_data.currentFB;
-            if (!SOURCE || !SOURCE->getTexture() || (SOURCE->getTexture()->m_texID == 0U) ||
+            const auto source = ctx.m_data.currentFB;
+            if (!source || !source->getTexture() || (source->getTexture()->m_texID == 0U) ||
                 m_source.empty()) {
                 return {};
             }
 
             // Stock is admitted only for an untransformed normal target. Its
             // framebuffer rows and damage are both top-first output pixels.
-            const double RIGHT_EDGE = m_bounds.x + m_bounds.w;
-            const double BOTTOM_EDGE = m_bounds.y + m_bounds.h;
-            const double LEFT = std::max(0.0, std::floor(std::min(m_bounds.x, RIGHT_EDGE)) - 1.0);
-            const double CLIP_TOP =
-                std::max(0.0, std::floor(std::min(m_bounds.y, BOTTOM_EDGE)) - 1.0);
-            const double RIGHT =
-                std::min(SOURCE->m_size.x, std::ceil(std::max(m_bounds.x, RIGHT_EDGE)) + 1.0);
-            const double TOP =
-                std::min(SOURCE->m_size.y, std::ceil(std::max(m_bounds.y, BOTTOM_EDGE)) + 1.0);
-            const Vector2D EXTENT{RIGHT - LEFT, TOP - CLIP_TOP};
-            if (!(EXTENT.x > 0) || !(EXTENT.y > 0) || !std::isfinite(EXTENT.x) ||
-                !std::isfinite(EXTENT.y)) {
+            const double rightEdge = m_bounds.x + m_bounds.w;
+            const double bottomEdge = m_bounds.y + m_bounds.h;
+            const double left = std::max(0.0, std::floor(std::min(m_bounds.x, rightEdge)) - 1.0);
+            const double clipTop =
+                std::max(0.0, std::floor(std::min(m_bounds.y, bottomEdge)) - 1.0);
+            const double right =
+                std::min(source->m_size.x, std::ceil(std::max(m_bounds.x, rightEdge)) + 1.0);
+            const double top =
+                std::min(source->m_size.y, std::ceil(std::max(m_bounds.y, bottomEdge)) + 1.0);
+            const Vector2D extent{right - left, top - clipTop};
+            if (!(extent.x > 0) || !(extent.y > 0) || !std::isfinite(extent.x) ||
+                !std::isfinite(extent.y)) {
                 return {};
             }
-            if (EXTENT.x * EXTENT.y > 32.0 * 1024 * 1024 / 8) return {};
-            CRegion missing{LEFT, CLIP_TOP, EXTENT.x, EXTENT.y};
+            if (extent.x * extent.y > 32.0 * 1024 * 1024 / 8) return {};
+            CRegion missing{left, clipTop, extent.x, extent.y};
             missing.subtract(ctx.m_data.damage);
             if (!missing.empty()) {
                 if (trace_stock_scene())
@@ -140,31 +140,31 @@ namespace {
                 return {};
             }
 
-            const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-            const auto STATE = ctx.saveDrawState();
+            const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+            const auto state = ctx.saveDrawState();
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): RT_GL selects the GL
             // framebuffer backend.
-            const auto SOURCE_ID =
-                static_cast<Render::GL::CGLFramebuffer *>(SOURCE.get())->getFBID();
+            const auto sourceId =
+                static_cast<Render::GL::CGLFramebuffer *>(source.get())->getFBID();
             SP<Render::IFramebuffer> destination;
             const auto &existing = m_lower_scene->framebuffer;
-            const bool reuse = existing && existing->isAllocated() && existing->m_size == EXTENT &&
-                               existing->m_drmFormat == SOURCE->m_drmFormat;
+            const bool reuse = existing && existing->isAllocated() && existing->m_size == extent &&
+                               existing->m_drmFormat == source->m_drmFormat;
             if (reuse) {
                 destination = existing;
-                destination->setImageDescription(SOURCE->imageDescription());
+                destination->setImageDescription(source->imageDescription());
             } else {
                 destination = g_pHyprRenderer->createFB("hyprimate mapped backdrop");
                 if (!destination || !hyprimate::gl::allocate_framebuffer(*destination,
-                                        static_cast<int>(EXTENT.x),
-                                        static_cast<int>(EXTENT.y),
-                                        SOURCE->m_drmFormat)) {
+                                        static_cast<int>(extent.x),
+                                        static_cast<int>(extent.y),
+                                        source->m_drmFormat)) {
                     return {};
                 }
-                destination->setImageDescription(SOURCE->imageDescription());
+                destination->setImageDescription(source->imageDescription());
             }
             if (!destination->getTexture() ||
-                destination->getTexture()->m_texID == SOURCE->getTexture()->m_texID) {
+                destination->getTexture()->m_texID == source->getTexture()->m_texID) {
                 return {};
             }
             // Anchor a plugin-created capture before replacing any old capture or publishing
@@ -174,25 +174,25 @@ namespace {
                 if (!destination) return {};
             }
 
-            const hyprimate::perf::GpuScope GPU_PROFILE{KEY};
+            const hyprimate::perf::GpuScope gpuProfile{key};
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): RT_GL selects
             // the GL framebuffer backend.
-            const auto DESTINATION_ID =
+            const auto destinationId =
                 static_cast<Render::GL::CGLFramebuffer *>(destination.get())->getFBID();
             hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
             bool blit_ok = false;
             {
-                const hyprimate::gl::FramebufferScissorScope fb_scope{
-                    shadow, SOURCE_ID, DESTINATION_ID};
-                const hyprimate::gl::ReadBufferScope read_scope;
-                glBlitFramebuffer(static_cast<GLint>(LEFT),
-                    static_cast<GLint>(CLIP_TOP),
-                    static_cast<GLint>(RIGHT),
-                    static_cast<GLint>(TOP),
+                const hyprimate::gl::FramebufferScissorScope fbScope{
+                    shadow, sourceId, destinationId};
+                const hyprimate::gl::ReadBufferScope readScope;
+                glBlitFramebuffer(static_cast<GLint>(left),
+                    static_cast<GLint>(clipTop),
+                    static_cast<GLint>(right),
+                    static_cast<GLint>(top),
                     0,
                     0,
-                    static_cast<GLint>(EXTENT.x),
-                    static_cast<GLint>(EXTENT.y),
+                    static_cast<GLint>(extent.x),
+                    static_cast<GLint>(extent.y),
                     GL_COLOR_BUFFER_BIT,
                     GL_NEAREST);
                 blit_ok = glGetError() == GL_NO_ERROR;
@@ -202,7 +202,7 @@ namespace {
                 hyprimate::gl::release_native(m_lower_scene->framebuffer, m_lower_scene->owner);
                 m_lower_scene->framebuffer = std::move(destination);
             }
-            m_lower_scene->stock_crop = {LEFT, CLIP_TOP, EXTENT.x, EXTENT.y};
+            m_lower_scene->stock_crop = {left, clipTop, extent.x, extent.y};
             m_lower_scene->stock_ready = true;
             m_completed = true;
             if (trace_stock_scene())

@@ -137,7 +137,7 @@ vec2 hypr_source_coordinate(vec2 uv, ivec2 size) {
     return clamp(hypr_source_uv.xy + uv * hypr_source_uv.zw, lo, hi);
 }
 )";
-            const auto sample_helper = [&](bool named) {
+            const auto sampleHelper = [&](bool named) {
                 const std::string_view sampler = named ? "src" : "hypr_source";
                 const std::string_view suffix = named ? "_named" : "";
                 if (package.window_lifecycle) {
@@ -185,8 +185,8 @@ vec2 hypr_source_coordinate(vec2 uv, ivec2 size) {
                 source += sampler;
                 source += vertex ? ", mapped, 0.0);\n}\n" : ", mapped);\n}\n";
             };
-            sample_helper(false);
-            sample_helper(true);
+            sampleHelper(false);
+            sampleHelper(true);
             if (!vertex)
                 source += R"(
 in vec2 hypr_uv;

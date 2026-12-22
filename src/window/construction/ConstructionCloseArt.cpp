@@ -12,15 +12,15 @@ namespace hyprimate::construction::close_detail {
             double pixel,
             double opacity) noexcept {
             const double dx = part.tip.x - part.pivot.x, dy = part.tip.y - part.pivot.y;
-            const double length_squared = dx * dx + dy * dy;
+            const double lengthSquared = dx * dx + dy * dy;
             const Vec3 delta = b - a;
             const Vec3 side = unit({delta.y, -delta.x, 0}, {1, 0, 0}) *
-                              (std::sqrt(length_squared) * pixel * facing);
+                              (std::sqrt(lengthSquared) * pixel * facing);
             stamp(effects,
                 part,
                 a,
-                (delta * dx + side * dy) * (1 / length_squared),
-                (delta * dy - side * dx) * (1 / length_squared),
+                (delta * dx + side * dy) * (1 / lengthSquared),
+                (delta * dy - side * dx) * (1 / lengthSquared),
                 opacity);
         }
 

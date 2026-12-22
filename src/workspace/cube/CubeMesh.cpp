@@ -48,8 +48,8 @@ namespace hyprimate::workspace::cube::detail {
         // Work from the nearer endpoint, maintaining exact head-on poses and avoiding
         // cancellation in the room's quintic when approaching its destination.
         Angle quarter_turn(double amount, double progress) {
-            const auto ROTATION = angle(amount * std::numbers::pi / 2.0);
-            return progress <= 0.5 ? ROTATION : Angle{ROTATION.cosine, ROTATION.sine};
+            const auto rotation = angle(amount * std::numbers::pi / 2.0);
+            return progress <= 0.5 ? rotation : Angle{rotation.cosine, rotation.sine};
         }
 
         constexpr std::array<Point2, 4> SOLID_CORNERS{{{1, 1}, {1, -1}, {-1, -1}, {-1, 1}}};
@@ -76,10 +76,10 @@ namespace hyprimate::workspace::cube::detail {
         constexpr double SOLID_FOCAL = 3.4;
 
         Point2 solid_stop(std::size_t index, double radius) {
-            const Point2 CORNER = SOLID_CORNERS[index / 5];
-            const Point2 OUTWARD = ARC[(index - (index / 5)) % ARC.size()];
-            return {(CORNER.x * (1.0 - radius)) + (radius * OUTWARD.x),
-                (CORNER.z * (1.0 - radius)) + (radius * OUTWARD.z)};
+            const Point2 corner = SOLID_CORNERS[index / 5];
+            const Point2 outward = ARC[(index - (index / 5)) % ARC.size()];
+            return {(corner.x * (1.0 - radius)) + (radius * outward.x),
+                (corner.z * (1.0 - radius)) + (radius * outward.z)};
         }
 
         class SolidCamera {
@@ -91,12 +91,12 @@ namespace hyprimate::workspace::cube::detail {
                 if (m_pitch.sine != 0.0) {
                     // Fit the unrounded silhouette before adding the level dolly.
                     for (const auto &corner : SOLID_CORNERS) {
-                        for (const double HEIGHT : {-pose.half_height, pose.half_height}) {
-                            const auto TURNED = rotated(corner, HEIGHT);
-                            const double EXTENT =
-                                std::max(std::abs(TURNED.x), std::abs(TURNED.y) / pose.half_height);
+                        for (const double height : {-pose.half_height, pose.half_height}) {
+                            const auto turned = rotated(corner, height);
+                            const double extent =
+                                std::max(std::abs(turned.x), std::abs(turned.y) / pose.half_height);
                             retreat = std::max(
-                                retreat, -TURNED.depth - 1.0 + (SOLID_FOCAL * (EXTENT - 1.0)));
+                                retreat, -turned.depth - 1.0 + (SOLID_FOCAL * (extent - 1.0)));
                         }
                     }
                 }
@@ -110,8 +110,8 @@ namespace hyprimate::workspace::cube::detail {
             }
 
             [[nodiscard]] Point2 eye_plan() const {
-                const double TOWARD = m_pitch.cosine * m_eye_distance;
-                return {m_yaw.sine * TOWARD, m_yaw.cosine * TOWARD};
+                const double toward = m_pitch.cosine * m_eye_distance;
+                return {m_yaw.sine * toward, m_yaw.cosine * toward};
             }
 
             [[nodiscard]] double eye_height() const {
@@ -123,11 +123,11 @@ namespace hyprimate::workspace::cube::detail {
 
           private:
             [[nodiscard]] CameraPoint rotated(const Point2 &position, double height) const {
-                const double ACROSS = (m_yaw.cosine * position.x) - (m_yaw.sine * position.z);
-                const double TOWARD = (m_yaw.sine * position.x) + (m_yaw.cosine * position.z);
-                return {ACROSS,
-                    (m_pitch.cosine * height) + (m_pitch.sine * TOWARD),
-                    (m_pitch.sine * height) - (m_pitch.cosine * TOWARD)};
+                const double across = (m_yaw.cosine * position.x) - (m_yaw.sine * position.z);
+                const double toward = (m_yaw.sine * position.x) + (m_yaw.cosine * position.z);
+                return {across,
+                    (m_pitch.cosine * height) + (m_pitch.sine * toward),
+                    (m_pitch.sine * height) - (m_pitch.cosine * toward)};
             }
 
             Angle m_yaw;
@@ -145,18 +145,18 @@ namespace hyprimate::workspace::cube::detail {
             }
 
             [[nodiscard]] Rgb shade(std::size_t index) const {
-                const Point2 ARC_START = ARC[(index - (index / 5)) % ARC.size()];
-                const double KEY =
-                    std::max(0.0, (ARC_START.x * m_key.sine) + (ARC_START.z * m_key.cosine));
-                const double GLINT =
-                    std::max(0.0, (ARC_START.x * m_glint.sine) + (ARC_START.z * m_glint.cosine));
-                const double GLINT2 = GLINT * GLINT;
-                const double GLINT4 = GLINT2 * GLINT2;
-                const double GLINT8 = GLINT4 * GLINT4;
-                const double LIGHT = 0.15 + (0.19 * KEY) + (0.32 * GLINT8 * GLINT4 * GLINT2);
-                return {static_cast<GLfloat>(LIGHT * 0.86),
-                    static_cast<GLfloat>(LIGHT * 0.95),
-                    static_cast<GLfloat>(LIGHT)};
+                const Point2 arcStart = ARC[(index - (index / 5)) % ARC.size()];
+                const double key =
+                    std::max(0.0, (arcStart.x * m_key.sine) + (arcStart.z * m_key.cosine));
+                const double glint =
+                    std::max(0.0, (arcStart.x * m_glint.sine) + (arcStart.z * m_glint.cosine));
+                const double glinT2 = glint * glint;
+                const double glinT4 = glinT2 * glinT2;
+                const double glinT8 = glinT4 * glinT4;
+                const double light = 0.15 + (0.19 * key) + (0.32 * glinT8 * glinT4 * glinT2);
+                return {static_cast<GLfloat>(light * 0.86),
+                    static_cast<GLfloat>(light * 0.95),
+                    static_cast<GLfloat>(light)};
             }
 
           private:
@@ -165,58 +165,58 @@ namespace hyprimate::workspace::cube::detail {
         };
 
         void solid(Mesh &mesh, const Pose &pose) {
-            const double EDGE_PROGRESS = std::min(pose.progress, 1.0 - pose.progress);
-            const double ENVELOPE = std::sin(std::numbers::pi * EDGE_PROGRESS);
-            const SolidCamera CAMERA(pose, EDGE_PROGRESS, ENVELOPE);
-            const Projection PROJECT(SOLID_FOCAL, pose.half_height, pose.direction);
-            const double RADIUS = 0.012 * ENVELOPE;
+            const double edgeProgress = std::min(pose.progress, 1.0 - pose.progress);
+            const double envelope = std::sin(std::numbers::pi * edgeProgress);
+            const SolidCamera camera(pose, edgeProgress, envelope);
+            const Projection project(SOLID_FOCAL, pose.half_height, pose.direction);
+            const double radius = 0.012 * envelope;
             std::array<Point2, STOPS> plan{};
             std::array<Clip, STOPS> top{};
             std::array<Clip, STOPS> bottom{};
             for (std::size_t i = 0; i < STOPS; ++i) {
-                plan[i] = solid_stop(i, RADIUS);
-                top[i] = PROJECT(CAMERA.view(plan[i], pose.half_height));
-                bottom[i] = PROJECT(CAMERA.view(plan[i], -pose.half_height));
+                plan[i] = solid_stop(i, radius);
+                top[i] = project(camera.view(plan[i], pose.half_height));
+                bottom[i] = project(camera.view(plan[i], -pose.half_height));
             }
 
-            if (ENVELOPE != 0.0) {
+            if (envelope != 0.0) {
                 mesh.sky();
             }
-            const Point2 EYE = CAMERA.eye_plan();
-            const BevelLight ALUMINIUM(pose.progress);
+            const Point2 eye = camera.eye_plan();
+            const BevelLight aluminium(pose.progress);
             for (std::size_t i = 0; i < STOPS; ++i) {
-                const std::size_t NEXT = (i + 1) % STOPS;
+                const std::size_t next = (i + 1) % STOPS;
                 const auto &left = plan[i];
-                const auto &right = plan[NEXT];
+                const auto &right = plan[next];
                 // Outward normal of a clockwise section edge is (-dz, dx). The
                 // visible faces of a convex opaque solid never overlap in projection.
-                if ((right.x - left.x) * (EYE.z - left.z) <=
-                    (right.z - left.z) * (EYE.x - left.x)) {
+                if ((right.x - left.x) * (eye.z - left.z) <=
+                    (right.z - left.z) * (eye.x - left.x)) {
                     continue;
                 }
-                const Quad SIDE{top[i], top[NEXT], bottom[NEXT], bottom[i]};
+                const Quad side{top[i], top[next], bottom[next], bottom[i]};
                 if (i == 19) {
                     const auto LIGHT =
-                        static_cast<GLfloat>(1.0 - (0.24 * (1.0 - CAMERA.yaw().cosine)));
-                    mesh.quad(SIDE, Chart::Source, {LIGHT, LIGHT, LIGHT});
+                        static_cast<GLfloat>(1.0 - (0.24 * (1.0 - camera.yaw().cosine)));
+                    mesh.quad(side, Chart::Source, {LIGHT, LIGHT, LIGHT});
                 } else if (i == 4) {
                     const auto LIGHT =
-                        static_cast<GLfloat>(1.0 - (0.29 * (1.0 - CAMERA.yaw().sine)));
-                    mesh.quad(SIDE, Chart::Destination, {LIGHT, LIGHT, LIGHT});
+                        static_cast<GLfloat>(1.0 - (0.29 * (1.0 - camera.yaw().sine)));
+                    mesh.quad(side, Chart::Destination, {LIGHT, LIGHT, LIGHT});
                 } else {
-                    mesh.quad(SIDE, Chart::Paint, ALUMINIUM.shade(i));
+                    mesh.quad(side, Chart::Paint, aluminium.shade(i));
                 }
             }
 
-            const double EYE_Y = CAMERA.eye_height();
-            if (std::abs(EYE_Y) > pose.half_height) {
-                const bool CROWN = EYE_Y > 0;
-                const auto &ring = CROWN ? top : bottom;
-                const Rgb COLOR = CROWN ? Rgb{0.19F, 0.23F, 0.26F} : Rgb{0.14F, 0.17F, 0.20F};
-                const Clip CENTER =
-                    PROJECT(CAMERA.view({0, 0}, CROWN ? pose.half_height : -pose.half_height));
+            const double eyeY = camera.eye_height();
+            if (std::abs(eyeY) > pose.half_height) {
+                const bool crown = eyeY > 0;
+                const auto &ring = crown ? top : bottom;
+                const Rgb color = crown ? Rgb{0.19F, 0.23F, 0.26F} : Rgb{0.14F, 0.17F, 0.20F};
+                const Clip center =
+                    project(camera.view({0, 0}, crown ? pose.half_height : -pose.half_height));
                 for (std::size_t i = 0; i < STOPS; ++i) {
-                    mesh.triangle({CENTER, ring[i], ring[(i + 1) % STOPS]}, COLOR);
+                    mesh.triangle({center, ring[i], ring[(i + 1) % STOPS]}, color);
                 }
             }
         }
@@ -225,48 +225,48 @@ namespace hyprimate::workspace::cube::detail {
         constexpr double ROOM_FOCAL = 0.8125;
 
         void inside_out(Mesh &mesh, const Pose &pose) {
-            const double EDGE = std::min(pose.progress, 1.0 - pose.progress);
-            const double TURN = EDGE * EDGE * EDGE * (10.0 + (EDGE * (-15.0 + (6.0 * EDGE))));
-            const Angle YAW = quarter_turn(TURN, pose.progress);
-            const double ARC_ENVELOPE = 4.0 * pose.progress * (1.0 - pose.progress);
-            const double REVEAL = ARC_ENVELOPE * ARC_ENVELOPE;
-            const double SQUARE_SINE = YAW.sine * YAW.sine;
-            const double SQUARE_COSINE = YAW.cosine * YAW.cosine;
+            const double edge = std::min(pose.progress, 1.0 - pose.progress);
+            const double turn = edge * edge * edge * (10.0 + (edge * (-15.0 + (6.0 * edge))));
+            const Angle yaw = quarter_turn(turn, pose.progress);
+            const double arcEnvelope = 4.0 * pose.progress * (1.0 - pose.progress);
+            const double reveal = arcEnvelope * arcEnvelope;
+            const double squareSine = yaw.sine * yaw.sine;
+            const double squareCosine = yaw.cosine * yaw.cosine;
             // The fourth norm bounds each component of the eye displacement. Even
             // at full retreat the eye stays strictly inside all six room planes.
-            const double MAX_RETREAT =
+            const double maxRetreat =
                 0.90 /
-                std::sqrt(std::sqrt((SQUARE_SINE * SQUARE_SINE) + (SQUARE_COSINE * SQUARE_COSINE)));
-            const double REAR = std::lerp(0.22, MAX_RETREAT, pose.zoom);
-            const double RADIUS = std::lerp(1.0 - ROOM_FOCAL, -REAR, REVEAL);
-            const Point2 EYE{YAW.sine * RADIUS, -YAW.cosine * RADIUS};
-            const Angle PITCH = angle(pose.tilt * REVEAL);
-            const Projection PROJECT(ROOM_FOCAL, pose.half_height, pose.direction);
-            const auto VIEW = [&](const Point2 &position, double height) {
-                const double across = position.x - EYE.x;
-                const double toward = position.z - EYE.z;
-                const double DEPTH = (YAW.sine * across) - (YAW.cosine * toward);
-                return PROJECT({(YAW.cosine * across) + (YAW.sine * toward),
-                    (PITCH.cosine * height) - (PITCH.sine * DEPTH),
-                    (PITCH.cosine * DEPTH) + (PITCH.sine * height)});
+                std::sqrt(std::sqrt((squareSine * squareSine) + (squareCosine * squareCosine)));
+            const double rear = std::lerp(0.22, maxRetreat, pose.zoom);
+            const double radius = std::lerp(1.0 - ROOM_FOCAL, -rear, reveal);
+            const Point2 eye{yaw.sine * radius, -yaw.cosine * radius};
+            const Angle pitch = angle(pose.tilt * reveal);
+            const Projection project(ROOM_FOCAL, pose.half_height, pose.direction);
+            const auto view = [&](const Point2 &position, double height) {
+                const double across = position.x - eye.x;
+                const double toward = position.z - eye.z;
+                const double depth = (yaw.sine * across) - (yaw.cosine * toward);
+                return project({(yaw.cosine * across) + (yaw.sine * toward),
+                    (pitch.cosine * height) - (pitch.sine * depth),
+                    (pitch.cosine * depth) + (pitch.sine * height)});
             };
             Quad lower{};
             Quad upper{};
             for (std::size_t i = 0; i < ROOM_CORNERS.size(); ++i) {
-                lower[i] = VIEW(ROOM_CORNERS[i], -pose.half_height);
-                upper[i] = VIEW(ROOM_CORNERS[i], pose.half_height);
+                lower[i] = view(ROOM_CORNERS[i], -pose.half_height);
+                upper[i] = view(ROOM_CORNERS[i], pose.half_height);
             }
-            const auto WALL = [&](std::size_t left, std::size_t right) -> Quad {
+            const auto wall = [&](std::size_t left, std::size_t right) -> Quad {
                 return {upper[left], upper[right], lower[right], lower[left]};
             };
             // Each view ray exits exactly one room face. Signed-w clipping discards
             // the portions behind the eye without a far wall painting over a near one.
-            mesh.quad(WALL(0, 1), Chart::Source, WHITE);
-            mesh.quad(WALL(1, 2), Chart::Destination, WHITE);
+            mesh.quad(wall(0, 1), Chart::Source, WHITE);
+            mesh.quad(wall(1, 2), Chart::Destination, WHITE);
             mesh.quad(
-                WALL(2, 3), Chart::Paint, {0.24F, 0.26F, 0.28F}, {0.92F, 0.77F, 0.77F, 0.92F});
+                wall(2, 3), Chart::Paint, {0.24F, 0.26F, 0.28F}, {0.92F, 0.77F, 0.77F, 0.92F});
             mesh.quad(
-                WALL(3, 0), Chart::Paint, {0.28F, 0.29F, 0.30F}, {0.77F, 0.92F, 0.92F, 0.77F});
+                wall(3, 0), Chart::Paint, {0.28F, 0.29F, 0.30F}, {0.77F, 0.92F, 0.92F, 0.77F});
             mesh.quad(lower, Chart::Paint, {0.31F, 0.33F, 0.35F}, {0.92F, 0.65F, 0.82F, 1.09F});
             mesh.quad({upper[3], upper[2], upper[1], upper[0]},
                 Chart::Paint,

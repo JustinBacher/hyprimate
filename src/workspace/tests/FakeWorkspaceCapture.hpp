@@ -39,13 +39,13 @@ namespace hyprimate::workspace::test {
         std::vector<std::array<Target, 2>> targets;
 
         bool prepare_target(Target &target, const CaptureRect &crop) {
-            const auto PLAN = capture_target_plan({.present = target.present,
+            const auto plan = capture_target_plan({.present = target.present,
                 .matching_extent = target.width == crop.width && target.height == crop.height});
-            if (PLAN.release) {
+            if (plan.release) {
                 retained_bytes -= target.bytes;
                 target = {};
             }
-            if (PLAN.allocate) {
+            if (plan.allocate) {
                 const auto BYTES = static_cast<std::uint64_t>(crop.width) *
                                    static_cast<std::uint64_t>(crop.height) * (wide_color ? 8 : 4);
                 if (!capture_allocation_allowed({.bytes = BYTES,
@@ -69,9 +69,9 @@ namespace hyprimate::workspace::test {
                 targets.emplace_back();
             }
             auto &pair = targets[used++];
-            const bool BACKDROP = prepare_target(pair[0], *plan.crop);
-            const bool ACCUMULATED = prepare_target(pair[1], *plan.crop);
-            if (!BACKDROP || !ACCUMULATED) {
+            const bool backdrop = prepare_target(pair[0], *plan.crop);
+            const bool accumulated = prepare_target(pair[1], *plan.crop);
+            if (!backdrop || !accumulated) {
                 return false;
             }
             crops.push_back(*plan.crop);

@@ -27,8 +27,8 @@ namespace hyprimate::construction {
         }
 
         void paint_boom(Paint &paint, const studies::CarryCranePose &rig) noexcept {
-            constexpr Tint OUTLINE{34, 49, 58, 255}, GOLD{226, 164, 65, 255},
-                LIGHT{255, 212, 115, 255}, STEEL{144, 178, 177, 255};
+            constexpr Tint outline{34, 49, 58, 255}, gold{226, 164, 65, 255},
+                light{255, 212, 115, 255}, steel{144, 178, 177, 255};
             const Vec3 heel = flat(rig.heel), collar = flat(rig.collar), nose = flat(rig.nose),
                        sheave = flat(rig.sheave);
             const Vec3 side = normal(collar - heel) * 5.5;
@@ -40,24 +40,24 @@ namespace hyprimate::construction {
             for (int i = 1; i <= cells; ++i) {
                 const Vec3 next =
                     mix(heel, collar, static_cast<double>(i) / cells) + side * (i % 2 ? 1 : -1);
-                stroke(paint, previous, next, 3, OUTLINE);
-                stroke(paint, previous, next, 1.5, GOLD);
+                stroke(paint, previous, next, 3, outline);
+                stroke(paint, previous, next, 1.5, gold);
                 previous = next;
             }
-            stroke(paint, heel - side, collar - side, 4, OUTLINE);
-            stroke(paint, heel + side, collar + side, 4, OUTLINE);
-            stroke(paint, heel - side, collar - side, 2, LIGHT);
-            stroke(paint, heel + side, collar + side, 2, GOLD);
-            stroke(paint, collar, nose, 9, OUTLINE);
-            stroke(paint, collar, nose, 5, GOLD);
-            stroke(paint, nose, sheave, 6, OUTLINE);
-            stroke(paint, nose, sheave, 3, STEEL);
+            stroke(paint, heel - side, collar - side, 4, outline);
+            stroke(paint, heel + side, collar + side, 4, outline);
+            stroke(paint, heel - side, collar - side, 2, light);
+            stroke(paint, heel + side, collar + side, 2, gold);
+            stroke(paint, collar, nose, 9, outline);
+            stroke(paint, collar, nose, 5, gold);
+            stroke(paint, nose, sheave, 6, outline);
+            stroke(paint, nose, sheave, 3, steel);
             const Vec3 ram_base = flat(rig.ram_base), ram_tip = flat(rig.ram_tip),
-                       ram_rod = mix(ram_base, ram_tip, .57);
-            stroke(paint, ram_base, ram_tip, 4, OUTLINE);
-            stroke(paint, ram_base, ram_rod, 6, OUTLINE);
-            stroke(paint, ram_base, ram_rod, 3.5, GOLD);
-            stroke(paint, ram_rod, ram_tip, 2, STEEL);
+                       ramRod = mix(ram_base, ram_tip, .57);
+            stroke(paint, ram_base, ram_tip, 4, outline);
+            stroke(paint, ram_base, ramRod, 6, outline);
+            stroke(paint, ram_base, ramRod, 3.5, gold);
+            stroke(paint, ramRod, ram_tip, 2, steel);
         }
 
         template <typename Crane>
@@ -65,8 +65,8 @@ namespace hyprimate::construction {
             const auto &face = crane.face();
             const auto &rig = *crane.crane();
             const Box cap{0, 0, capture.w, capture.h};
-            const bool separate_backdrop = has_scene_outset(body, capture);
-            if (separate_backdrop) paint.backdrop(body);
+            const bool separateBackdrop = has_scene_outset(body, capture);
+            if (separateBackdrop) paint.backdrop(body);
 
             atlas_box(paint, CONTACT_SHADOW, rig.track_shadow, 1, tint(WHITE, .70));
             if (face.lift > 0) {
@@ -80,14 +80,14 @@ namespace hyprimate::construction {
                 const Vec3 origin = paint.local(flat(face.origin)), u = flat(face.u),
                            v = flat(face.v);
                 paint.add(origin + v, u, {0, .85 * face.lift, 0}, {74, 64, 53, 255});
-                if (separate_backdrop) {
+                if (separateBackdrop) {
                     paint.client(body, origin, u, v);
                 } else {
                     const Vec3 dx = u * (1 / body.w), dy = v * (1 / body.h);
                     paint.client(cap, origin - dx * body.x - dy * body.y, dx * cap.w, dy * cap.h);
                 }
             } else {
-                paint.identity(separate_backdrop ? body : cap);
+                paint.identity(separateBackdrop ? body : cap);
             }
 
             // The crawler is in the foreground, including when the apron fits only inside the
@@ -102,8 +102,8 @@ namespace hyprimate::construction {
                     FASTENER, hub, {.17, 0, 0}, {0, .17, 0}, tint({210, 231, 249, 255}, .92));
                 stroke(paint, hub, flat(rig.tread_marks[i]), 1.35, {220, 233, 224, 255});
             }
-            const double cab_x = rig.cab.x + rig.cab.w * (rig.facing == 1 ? .58 : .42);
-            const Vec3 lever{cab_x, rig.cab.y + rig.cab.h * .68, 0};
+            const double cabX = rig.cab.x + rig.cab.w * (rig.facing == 1 ? .58 : .42);
+            const Vec3 lever{cabX, rig.cab.y + rig.cab.h * .68, 0};
             stroke(paint,
                 lever,
                 lever + Vec3{rig.facing * std::lerp(-2., 5., rig.lever), -6, 0},
@@ -115,15 +115,15 @@ namespace hyprimate::construction {
                 const Vec3 root = flat(wire.sheave), middle = flat(wire.midpoint),
                            end = flat(wire.end);
                 if (end.x == root.x && end.y == root.y) continue;
-                constexpr Tint CABLE{79, 103, 119, 255};
+                constexpr Tint cable{79, 103, 119, 255};
                 const Vec3 width = normal(end - root) * wire.width;
                 if (wire.taut || middle.y == (root.y + end.y) * .5) {
-                    ribbon(paint, root, end, width, CABLE);
+                    ribbon(paint, root, end, width, cable);
                 } else {
                     // A shared cross-section joins the slack segments with no crack or doubled
                     // line.
-                    ribbon(paint, root, middle, width, CABLE);
-                    ribbon(paint, middle, end, width, CABLE);
+                    ribbon(paint, root, middle, width, cable);
+                    ribbon(paint, middle, end, width, cable);
                 }
             }
             paint.atlas(SHEAVE, flat(rig.sheave), {.38, 0, 0}, {0, .38, 0}, WHITE);

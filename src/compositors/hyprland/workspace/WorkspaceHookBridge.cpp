@@ -43,10 +43,10 @@ namespace hyprimate::workspace {
         HANDLE handle, std::span<const InstallSpec> specs, void *owner, std::string &error) {
         activate(owner);
         for (const auto &spec : specs) {
-            void *const ADDRESS = resolve_exact(handle, spec.name, spec.signature);
-            if (ADDRESS != nullptr) {
+            void *const address = resolve_exact(handle, spec.name, spec.signature);
+            if (address != nullptr) {
                 slot(spec.hook) =
-                    HyprlandAPI::createFunctionHook(handle, ADDRESS, spec.replacement);
+                    HyprlandAPI::createFunctionHook(handle, address, spec.replacement);
                 if (slot(spec.hook) != nullptr && slot(spec.hook)->hook()) {
                     continue;
                 }
@@ -71,9 +71,9 @@ namespace hyprimate::workspace {
 
     void WorkspaceHookBridge::release(HANDLE handle) {
         for (std::size_t index = static_cast<std::size_t>(Hook::Count); index-- > 0;) {
-            CFunctionHook *const installed_hook = m_hooks[index];
-            if (installed_hook != nullptr) {
-                HyprlandAPI::removeFunctionHook(handle, installed_hook);
+            CFunctionHook *const installedHook = m_hooks[index];
+            if (installedHook != nullptr) {
+                HyprlandAPI::removeFunctionHook(handle, installedHook);
             }
             m_hooks[index] = nullptr;
         }

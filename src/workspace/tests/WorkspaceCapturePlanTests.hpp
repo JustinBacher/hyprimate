@@ -70,10 +70,10 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         scene.events.insert(scene.events.begin() + 3,
             window({.left = 100.0, .top = 100.0, .right = 400.0, .bottom = 300.0}));
         CHECK(fixture.stage());
-        const auto LAYOUT = capture_plane_layout(scene.features);
-        CHECK(LAYOUT.layered);
-        CHECK(!LAYOUT.separate_windows);
-        CHECK(LAYOUT.separate_top_backdrop);
+        const auto layout = capture_plane_layout(scene.features);
+        CHECK(layout.layered);
+        CHECK(!layout.separate_windows);
+        CHECK(layout.separate_top_backdrop);
         CHECK((scene.boundaries == std::vector<CapturePlane>{CapturePlane::Wallpaper,
                                        CapturePlane::Bottom,
                                        CapturePlane::TopBackdrop}));
@@ -83,10 +83,10 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(scene.crops[0].width == 291 && scene.crops[0].height == 201);
         CHECK(scene.crops[1].x == 100 && scene.crops[1].width == 300);
         CHECK(scene.retained_bytes == 8ULL * ((291ULL * 201ULL) + (300ULL * 200ULL)));
-        const auto RETAINED = scene.retained_bytes;
+        const auto retained = scene.retained_bytes;
         fixture.turn.release_gesture();
         CHECK(fixture.stage());
-        CHECK(scene.retained_bytes == RETAINED);
+        CHECK(scene.retained_bytes == retained);
 
         Fixture aggregate;
         aggregate.port.capture_scene.features.individual = false;
@@ -108,8 +108,8 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(stack.stage());
         CHECK(stack.port.capture_scene.crops.size() == 2);
         CHECK(stack.port.capture_scene.native_window_draws == 2);
-        const auto STACK_LAYOUT = capture_plane_layout(stack.port.capture_scene.features);
-        CHECK(STACK_LAYOUT.separate_windows && !STACK_LAYOUT.separate_top_backdrop);
+        const auto stackLayout = capture_plane_layout(stack.port.capture_scene.features);
+        CHECK(stackLayout.separate_windows && !stackLayout.separate_top_backdrop);
         CHECK((stack.port.capture_scene.boundaries ==
                std::vector<CapturePlane>{
                    CapturePlane::Wallpaper, CapturePlane::Bottom, CapturePlane::Windows}));
@@ -162,22 +162,22 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(offscreen.port.capture_scene.crops.empty());
         CHECK(offscreen.port.capture_scene.native_window_draws == 1);
 
-        for (const bool WIDE : {false, true}) {
+        for (const bool wide : {false, true}) {
             Fixture exact;
             auto &scene = exact.port.capture_scene;
-            scene.wide_color = WIDE;
-            const std::uint64_t LIMIT = (WIDE ? 1024ULL : 512ULL) * 1024 * 1024;
-            const std::uint64_t CROP_PAIR_BYTES = 2ULL * 100 * 100 * (WIDE ? 8U : 4U);
-            scene.retained_bytes = LIMIT - CROP_PAIR_BYTES;
+            scene.wide_color = wide;
+            const std::uint64_t limit = (wide ? 1024ULL : 512ULL) * 1024 * 1024;
+            const std::uint64_t cropPairBytes = 2ULL * 100 * 100 * (wide ? 8U : 4U);
+            scene.retained_bytes = limit - cropPairBytes;
             scene.events.insert(scene.events.begin() + 2,
                 window({.left = 0, .top = 0, .right = 100, .bottom = 100}));
             CHECK(exact.stage());
-            CHECK(scene.retained_bytes == LIMIT);
+            CHECK(scene.retained_bytes == limit);
 
             Fixture over;
             over.port.capture_scene = scene;
             over.port.capture_scene.targets.clear();
-            over.port.capture_scene.retained_bytes = (LIMIT - CROP_PAIR_BYTES) + 1;
+            over.port.capture_scene.retained_bytes = (limit - cropPairBytes) + 1;
             CHECK(!over.stage());
             CHECK(over.port.capture_scene.native_window_draws == 1);
             CHECK(over.port.source.identity == 0);
@@ -208,31 +208,31 @@ namespace hyprimate::workspace::test::capture_plan_tests {
     }
 
     inline void invalid_crop_geometry() {
-        const double NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
-        const double INFINITY_VALUE = std::numeric_limits<double>::infinity();
+        const double nanValue = std::numeric_limits<double>::quiet_NaN();
+        const double infinityValue = std::numeric_limits<double>::infinity();
         CHECK(capture_extent_bytes(100, 50, false) == 20000);
         CHECK(capture_extent_bytes(100, 50, true) == 40000);
-        const double EXTENT_MAX = std::numeric_limits<int>::max();
-        CHECK(capture_extent_bytes(EXTENT_MAX, EXTENT_MAX, false).has_value());
-        CHECK(!capture_extent_bytes(EXTENT_MAX, EXTENT_MAX, true).has_value());
+        const double extentMax = std::numeric_limits<int>::max();
+        CHECK(capture_extent_bytes(extentMax, extentMax, false).has_value());
+        CHECK(!capture_extent_bytes(extentMax, extentMax, true).has_value());
         for (const double invalid :
-            {NAN_VALUE, INFINITY_VALUE, -INFINITY_VALUE, -1.0, 0.0, 1.5, EXTENT_MAX + 1}) {
+            {nanValue, infinityValue, -infinityValue, -1.0, 0.0, 1.5, extentMax + 1}) {
             for (const bool wide : {false, true}) {
                 CHECK(!capture_extent_bytes(invalid, 10, wide).has_value());
                 CHECK(!capture_extent_bytes(10, invalid, wide).has_value());
             }
         }
-        const auto VALID = window({.left = 0, .top = 0, .right = 10, .bottom = 10});
-        for (const double BAD : {NAN_VALUE, INFINITY_VALUE, -INFINITY_VALUE}) {
+        const auto valid = window({.left = 0, .top = 0, .right = 10, .bottom = 10});
+        for (const double bad : {nanValue, infinityValue, -infinityValue}) {
             for (int field = 0; field < 6; ++field) {
-                auto invalid = VALID;
+                auto invalid = valid;
                 std::array<double *, 6> values{&invalid.bounds.left,
                     &invalid.bounds.top,
                     &invalid.bounds.right,
                     &invalid.bounds.bottom,
                     &invalid.output_width,
                     &invalid.output_height};
-                *values[field] = BAD;
+                *values[field] = bad;
                 CaptureSession session{{.layered = true, .individual = true}};
                 session.boundary(CaptureBoundary::BeforeWindows);
                 CHECK(!session.window(invalid).crop.has_value());
@@ -242,7 +242,7 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         }
 
         for (int field = 0; field < 6; ++field) {
-            auto invalid = VALID;
+            auto invalid = valid;
             if (field == 0) invalid.output_width = -1;
             if (field == 1) invalid.output_height = 0;
             if (field == 2) invalid.bounds.right = -1;
@@ -256,13 +256,13 @@ namespace hyprimate::workspace::test::capture_plan_tests {
             CHECK(!session.complete({.native_captured = true}));
         }
 
-        const double MAX_SIZE = std::numeric_limits<int>::max();
+        const double maxSize = std::numeric_limits<int>::max();
         CaptureSession maximum{{.layered = true, .individual = true}};
         maximum.boundary(CaptureBoundary::BeforeWindows);
-        auto large = window({.left = 0, .top = 0, .right = MAX_SIZE, .bottom = 1});
-        large.output_width = MAX_SIZE;
+        auto large = window({.left = 0, .top = 0, .right = maxSize, .bottom = 1});
+        large.output_width = maxSize;
         CHECK(maximum.window(large).crop.has_value());
-        large.bounds = {.left = MAX_SIZE - 1, .top = 0, .right = MAX_SIZE, .bottom = 1};
+        large.bounds = {.left = maxSize - 1, .top = 0, .right = maxSize, .bottom = 1};
         CHECK(maximum.window(large).crop.has_value());
         maximum.boundary(CaptureBoundary::AfterWindows);
         CHECK(maximum.complete({.native_captured = true}));
@@ -270,15 +270,15 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         for (const bool vertical : {false, true}) {
             CaptureSession outside{{.layered = true, .individual = true}};
             outside.boundary(CaptureBoundary::BeforeWindows);
-            auto distant = VALID;
+            auto distant = valid;
             if (vertical) {
-                distant.output_height = MAX_SIZE + 2;
-                distant.bounds.top = MAX_SIZE + 1;
-                distant.bounds.bottom = MAX_SIZE + 2;
+                distant.output_height = maxSize + 2;
+                distant.bounds.top = maxSize + 1;
+                distant.bounds.bottom = maxSize + 2;
             } else {
-                distant.output_width = MAX_SIZE + 2;
-                distant.bounds.left = MAX_SIZE + 1;
-                distant.bounds.right = MAX_SIZE + 2;
+                distant.output_width = maxSize + 2;
+                distant.bounds.left = maxSize + 1;
+                distant.bounds.right = maxSize + 2;
             }
             CHECK(!outside.window(distant).crop.has_value());
             outside.boundary(CaptureBoundary::AfterWindows);
@@ -287,8 +287,8 @@ namespace hyprimate::workspace::test::capture_plan_tests {
 
         CaptureSession overflow{{.layered = true, .individual = true}};
         overflow.boundary(CaptureBoundary::BeforeWindows);
-        large.bounds = {.left = 0, .top = 0, .right = MAX_SIZE, .bottom = MAX_SIZE};
-        large.output_width = large.output_height = MAX_SIZE;
+        large.bounds = {.left = 0, .top = 0, .right = maxSize, .bottom = maxSize};
+        large.output_width = large.output_height = maxSize;
         CHECK(!overflow.window(large).crop.has_value());
         overflow.boundary(CaptureBoundary::AfterWindows);
         CHECK(!overflow.complete({.native_captured = true}));
@@ -299,18 +299,18 @@ namespace hyprimate::workspace::test::capture_plan_tests {
             events.begin() + 2, window({.left = 10.2, .top = 2, .right = 10.2, .bottom = 5}));
         events.insert(
             events.begin() + 3, window({.left = 2, .top = 10.2, .right = 5, .bottom = 10.2}));
-        events.insert(events.begin() + 4, VALID);
+        events.insert(events.begin() + 4, valid);
         CHECK(empty.stage());
         CHECK(empty.port.capture_scene.crops.size() == 1);
         CHECK(empty.port.capture_scene.native_window_draws == 3);
 
         Fixture stale;
         auto &scene = stale.port.capture_scene;
-        scene.events.insert(scene.events.begin() + 2, VALID);
+        scene.events.insert(scene.events.begin() + 2, valid);
         CHECK(stale.stage());
         stale.turn.release_gesture();
-        auto invalid = VALID;
-        invalid.bounds.left = NAN_VALUE;
+        auto invalid = valid;
+        invalid.bounds.left = nanValue;
         scene.events.insert(scene.events.begin() + 2, invalid);
         CHECK(!stale.stage());
         CHECK(scene.crops.empty());
@@ -359,13 +359,13 @@ namespace hyprimate::workspace::test::capture_plan_tests {
     }
 
     inline void privacy_and_frozen_buffers() {
-        constexpr std::array FLAGS{&CaptureSafetyFacts::locked,
+        constexpr std::array flags{&CaptureSafetyFacts::locked,
             &CaptureSafetyFacts::exclusive_input,
             &CaptureSafetyFacts::input_method,
             &CaptureSafetyFacts::non_window_focus,
             &CaptureSafetyFacts::protected_content,
             &CaptureSafetyFacts::invalid_fadeout};
-        for (const auto FLAG : FLAGS) {
+        for (const auto FLAG : flags) {
             Fixture fixture;
             fixture.port.safety_facts.*FLAG = true;
             CHECK(!fixture.stage());
@@ -388,9 +388,9 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         allocating.port.capture_buffer_facts.base[0] = false;
         CHECK(allocating.stage());
         CHECK(allocating.port.buffer_allocations == 1);
-        const auto SECOND = std::make_shared<FakeWorkspace>(2);
+        const auto second = std::make_shared<FakeWorkspace>(2);
         allocating.turn.begin(
-            allocating.composition, allocating.port.composition(SECOND), 1.0, [](double time) {
+            allocating.composition, allocating.port.composition(second), 1.0, [](double time) {
                 return time;
             });
         allocating.port.capture_buffer_facts.base[0] = false;
@@ -428,61 +428,61 @@ namespace hyprimate::workspace::test::capture_plan_tests {
 
         Fixture inactive;
         CHECK(inactive.stage());
-        const auto SECOND = std::make_shared<FakeWorkspace>(2);
-        const auto DESTINATION = inactive.port.composition(SECOND);
+        const auto second = std::make_shared<FakeWorkspace>(2);
+        const auto destination = inactive.port.composition(second);
         inactive.turn.begin(
-            inactive.composition, DESTINATION, 1.0, [](double time) { return time; });
-        inactive.turn.frame(DESTINATION, 0.0);
+            inactive.composition, destination, 1.0, [](double time) { return time; });
+        inactive.turn.frame(destination, 0.0);
         CHECK(inactive.turn.drawable());
         inactive.turn.presented(true);
         inactive.port.capture_scene.events.emplace_back(
             window({.left = 0, .top = 0, .right = 100, .bottom = 100}));
-        inactive.turn.frame(DESTINATION, .1);
+        inactive.turn.frame(destination, .1);
         CHECK(!inactive.turn.active());
         CHECK(inactive.port.inactive_source == inactive.composition.identity);
         CHECK(inactive.port.capture_scene.native_window_draws == 1);
     }
 
     inline void view_receipts_require_ordered_complete_boundaries() {
-        constexpr auto WALL = CaptureBoundary::Wallpaper;
-        constexpr auto PRE = CaptureBoundary::BeforeWindows;
-        constexpr auto POST = CaptureBoundary::AfterWindows;
+        constexpr auto wall = CaptureBoundary::Wallpaper;
+        constexpr auto pre = CaptureBoundary::BeforeWindows;
+        constexpr auto post = CaptureBoundary::AfterWindows;
         constexpr CaptureCompletionFacts COMPLETE{
             .native_captured = true, .wallpaper_captured = true};
-        for (const auto &sequence : {std::array{WALL, PRE, POST},
-                 std::array{WALL, POST, PRE},
-                 std::array{WALL, PRE, PRE},
-                 std::array{PRE, WALL, POST}}) {
+        for (const auto &sequence : {std::array{wall, pre, post},
+                 std::array{wall, post, pre},
+                 std::array{wall, pre, pre},
+                 std::array{pre, wall, post}}) {
             CaptureSession session({.wallpaper = true, .layered = true, .strict_boundaries = true});
             for (const auto boundary : sequence) session.boundary(boundary);
-            CHECK(session.complete(COMPLETE) == (sequence == std::array{WALL, PRE, POST}));
+            CHECK(session.complete(COMPLETE) == (sequence == std::array{wall, pre, post}));
         }
 
-        const auto observed_boundaries = [&] {
+        const auto observedBoundaries = [&] {
             CaptureSession session({.wallpaper = true,
                 .layered = true,
                 .strict_boundaries = true,
                 .verify_boundary_copies = true});
-            for (const auto boundary : {WALL, PRE, POST}) session.boundary(boundary);
+            for (const auto boundary : {wall, pre, post}) session.boundary(boundary);
             return session;
         };
-        auto correct = observed_boundaries();
+        auto correct = observedBoundaries();
         CHECK(!correct.complete(COMPLETE));  // Stage notifications cannot authorize sampling.
-        correct.copied(WALL, true);
-        correct.copied(PRE, true);
+        correct.copied(wall, true);
+        correct.copied(pre, true);
         CHECK(!correct.complete(COMPLETE));
-        correct.copied(POST, true);
+        correct.copied(post, true);
         CHECK(correct.complete(COMPLETE));
 
-        auto failed = observed_boundaries();
-        failed.copied(WALL, true);
-        failed.copied(PRE, false);
-        failed.copied(POST, true);
+        auto failed = observedBoundaries();
+        failed.copied(wall, true);
+        failed.copied(pre, false);
+        failed.copied(post, true);
         CHECK(!failed.complete(COMPLETE));
-        auto reordered = observed_boundaries();
-        reordered.copied(WALL, true);
-        reordered.copied(POST, true);
-        reordered.copied(PRE, true);
+        auto reordered = observedBoundaries();
+        reordered.copied(wall, true);
+        reordered.copied(post, true);
+        reordered.copied(pre, true);
         CHECK(!reordered.complete(COMPLETE));
     }
 

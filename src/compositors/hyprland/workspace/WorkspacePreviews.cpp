@@ -25,12 +25,12 @@ namespace {
         if (!owner) {
             return nullptr;
         }
-        const auto SCENE_SAFE = [owner] { return owner->scene_safe(); };
-        const hyprimate::workspace::WorkspacePreviewService SERVICE{
+        const auto sceneSafe = [owner] { return owner->scene_safe(); };
+        const hyprimate::workspace::WorkspacePreviewService service{
             {.capture_format = capture_format,
                 .copy_opaque = copy_opaque,
-                .scene_safe = SCENE_SAFE}};
-        return SERVICE.preview_target(monitor, longest_side);
+                .scene_safe = sceneSafe}};
+        return service.preview_target(monitor, longest_side);
     }
 
     template <class Allowed>
@@ -41,12 +41,12 @@ namespace {
         if (!owner) {
             return false;
         }
-        const auto SCENE_SAFE = [owner] { return owner->scene_safe(); };
-        const hyprimate::workspace::WorkspacePreviewService SERVICE{
+        const auto sceneSafe = [owner] { return owner->scene_safe(); };
+        const hyprimate::workspace::WorkspacePreviewService service{
             {.capture_format = capture_format,
                 .copy_opaque = copy_opaque,
-                .scene_safe = SCENE_SAFE}};
-        return SERVICE.write_thumbnail(source, thumbnail, allowed);
+                .scene_safe = sceneSafe}};
+        return service.write_thumbnail(source, thumbnail, allowed);
     }
 
     bool write_thumbnail(CWorkspaceAnimation::Impl *owner,
@@ -55,12 +55,12 @@ namespace {
         if (!owner) {
             return false;
         }
-        const auto SCENE_SAFE = [owner] { return owner->scene_safe(); };
-        const hyprimate::workspace::WorkspacePreviewService SERVICE{
+        const auto sceneSafe = [owner] { return owner->scene_safe(); };
+        const hyprimate::workspace::WorkspacePreviewService service{
             {.capture_format = capture_format,
                 .copy_opaque = copy_opaque,
-                .scene_safe = SCENE_SAFE}};
-        return SERVICE.write_thumbnail(source, thumbnail);
+                .scene_safe = sceneSafe}};
+        return service.write_thumbnail(source, thumbnail);
     }
 }  // namespace
 
@@ -72,19 +72,19 @@ void CWorkspaceAnimation::Impl::remember_wallpaper(const PHLMONITOR &monitor,
     }
     using Observation = hyprimate::workspace::
         WallpaperObservation<PHLWORKSPACEREF, PHLMONITORREF, WallpaperSignature>;
-    const Observation OBSERVATION{.workspace = workspace,
+    const Observation observation{.workspace = workspace,
         .monitor = monitor,
         .signature = {.allocation = {.size = monitor->m_transformedSize,
                           .format = source->m_drmFormat,
                           .description = source->imageDescription()},
             .transform = monitor->m_transform}};
-    const auto COPY = [&](SP<Render::IFramebuffer> image) {
+    const auto copy = [&](SP<Render::IFramebuffer> image) {
         if (!image) {
             image = preview_target(this, monitor, 256);
         }
         return write_thumbnail(this, source, image) ? image : nullptr;
     };
-    hyprimate::workspace::WorkspaceTurn::observe_wallpaper(m_observed, OBSERVATION, COPY);
+    hyprimate::workspace::WorkspaceTurn::observe_wallpaper(m_observed, observation, copy);
 }
 
 std::vector<hyprimate::workspace::InventoryWorkspaceFact>
@@ -92,37 +92,37 @@ CWorkspaceAnimation::Impl::InventoryPort::workspaces() const {
     std::vector<hyprimate::workspace::InventoryWorkspaceFact> facts;
     facts.reserve(workspace_count());
     for (const auto &weak : State::Workspace::state()->workspaces()) {
-        const auto WORKSPACE = weak.lock();
-        if (!WORKSPACE) {
+        const auto workspaceValue = weak.lock();
+        if (!workspaceValue) {
             continue;
         }
-        const auto MONITOR = WORKSPACE->m_monitor.lock();
-        const bool SPECIAL = WORKSPACE->type() == Workspace::eWorkspaceType::SPECIAL;
+        const auto monitorValue = workspaceValue->m_monitor.lock();
+        const bool SPECIAL = workspaceValue->type() == Workspace::eWorkspaceType::SPECIAL;
         hyprimate::workspace::InventoryWorkspaceFact fact{
-            .workspace = owner->association_for(WORKSPACE),
-            .endpoint = {.identity = SPECIAL ? owner->m_compositions.get({}, WORKSPACE)
-                                             : owner->m_compositions.get(WORKSPACE, {}),
-                .numbered = numbered(WORKSPACE),
+            .workspace = owner->association_for(workspaceValue),
+            .endpoint = {.identity = SPECIAL ? owner->m_compositions.get({}, workspaceValue)
+                                             : owner->m_compositions.get(workspaceValue, {}),
+                .numbered = numbered(workspaceValue),
                 .special = SPECIAL,
-                .owner = MONITOR ? static_cast<std::uint64_t>(MONITOR->m_id) : UINT64_MAX,
-                .monitor_x = MONITOR ? MONITOR->m_position.x : 0,
-                .monitor_y = MONITOR ? MONITOR->m_position.y : 0,
-                .monitor_width = MONITOR ? MONITOR->m_size.x : 1,
-                .monitor_height = MONITOR ? MONITOR->m_size.y : 1},
-            .name = WORKSPACE->addressableName(),
+                .owner = monitorValue ? static_cast<std::uint64_t>(monitorValue->m_id) : UINT64_MAX,
+                .monitor_x = monitorValue ? monitorValue->m_position.x : 0,
+                .monitor_y = monitorValue ? monitorValue->m_position.y : 0,
+                .monitor_width = monitorValue ? monitorValue->m_size.x : 1,
+                .monitor_height = monitorValue ? monitorValue->m_size.y : 1},
+            .name = workspaceValue->addressableName(),
             .wallpaper = {},
-            .owner_ready = owner->ready(MONITOR),
-            .local = MONITOR == monitor,
-            .has_windows = WORKSPACE->getWindowCount() != 0,
+            .owner_ready = owner->ready(monitorValue),
+            .local = monitorValue == monitor,
+            .has_windows = workspaceValue->getWindowCount() != 0,
             .has_retiring = !Desktop::fadingOutState()->fadeouts().empty()};
-        if (MONITOR) {
-            const WallpaperSignature SIGNATURE{
-                .allocation = {.size = MONITOR->m_transformedSize,
-                    .format = capture_format(MONITOR),
-                    .description = MONITOR->workBufferImageDescription()},
-                .transform = MONITOR->m_transform};
+        if (monitorValue) {
+            const WallpaperSignature signature{
+                .allocation = {.size = monitorValue->m_transformedSize,
+                    .format = capture_format(monitorValue),
+                    .description = monitorValue->workBufferImageDescription()},
+                .transform = monitorValue->m_transform};
             fact.wallpaper = owner->image_handle(owner->m_observed.find(
-                PHLWORKSPACEREF{WORKSPACE}, PHLMONITORREF{MONITOR}, SIGNATURE));
+                PHLWORKSPACEREF{workspaceValue}, PHLMONITORREF{monitorValue}, signature));
         }
         facts.push_back(std::move(fact));
     }
@@ -137,11 +137,11 @@ bool CWorkspaceAnimation::Impl::InventoryPort::allowed() const {
         return false;
     }
     const auto *current = owner->turn(monitor);
-    const bool ALLOWED = current && current == turn_identity && current->drawable() &&
-                         current->revision() == turn_revision &&
-                         owner->composition_id(monitor) == composition_identity;
-    revoked = !ALLOWED;
-    return ALLOWED;
+    const bool allowedValue = current && current == turn_identity && current->drawable() &&
+                              current->revision() == turn_revision &&
+                              owner->composition_id(monitor) == composition_identity;
+    revoked = !allowedValue;
+    return allowedValue;
 }
 
 std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::local_wallpaper(int side) const {
@@ -149,31 +149,31 @@ std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::local_wallpaper(
         return {};
     }
     auto CAPTURE_SCOPE = owner->m_capture_activity.preview_depth();
-    const auto WALLPAPER = entry->destination_frame.wallpaper;
-    const auto IMAGE = preview_target(owner, monitor, side);
-    if (!write_thumbnail(owner, WALLPAPER, IMAGE, [&] { return allowed(); })) {
+    const auto wallpaperValue = entry->destination_frame.wallpaper;
+    const auto image = preview_target(owner, monitor, side);
+    if (!write_thumbnail(owner, wallpaperValue, image, [&] { return allowed(); })) {
         return nullptr;
     }
-    track_preview(*entry, IMAGE);
-    return owner->image_handle(IMAGE);
+    track_preview(*entry, image);
+    return owner->image_handle(image);
 }
 
 hyprimate::workspace::PreviewCaptureFacts CWorkspaceAnimation::Impl::InventoryPort::capture_facts(
     hyprimate::workspace::WorkspaceAssociation workspace) const {
-    const auto WORKSPACE = owner->resolve_workspace(workspace);
-    const auto MONITOR = WORKSPACE ? WORKSPACE->m_monitor.lock() : nullptr;
+    const auto workspaceValue = owner->resolve_workspace(workspace);
+    const auto monitorValue = workspaceValue ? workspaceValue->m_monitor.lock() : nullptr;
     return hyprimate::workspace::WorkspacePreviewService::capture_facts(
-        owner->ready(MONITOR), MONITOR == monitor, MONITOR);
+        owner->ready(monitorValue), monitorValue == monitor, monitorValue);
 }
 
 std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::capture(
     hyprimate::workspace::WorkspaceAssociation workspace,
     const std::shared_ptr<void> &wallpaper,
     hyprimate::workspace::PreviewCapturePlan plan) const {
-    const auto WORKSPACE = owner->resolve_workspace(workspace);
-    return WORKSPACE ? owner->image_handle(owner->capture_preview(
-                           *this, WORKSPACE, owner->image_from_handle(wallpaper), plan))
-                     : nullptr;
+    const auto workspaceValue = owner->resolve_workspace(workspace);
+    return workspaceValue ? owner->image_handle(owner->capture_preview(
+                                *this, workspaceValue, owner->image_from_handle(wallpaper), plan))
+                          : nullptr;
 }
 
 SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::capture_preview(const InventoryPort &port,
@@ -187,10 +187,10 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::capture_preview(const Invent
     if (!port.owner || port.owner != this || Impl::HookBridge::active<Impl>() != this) {
         return {};
     }
-    const auto SCENE_SAFE = [this] { return scene_safe(); };
-    const hyprimate::workspace::WorkspacePreviewService SERVICE{
-        {.capture_format = capture_format, .copy_opaque = copy_opaque, .scene_safe = SCENE_SAFE}};
-    return SERVICE.capture_preview({.workspace = workspace,
+    const auto sceneSafe = [this] { return scene_safe(); };
+    const hyprimate::workspace::WorkspacePreviewService service{
+        {.capture_format = capture_format, .copy_opaque = copy_opaque, .scene_safe = sceneSafe}};
+    return service.capture_preview({.workspace = workspace,
         .wallpaper = paper,
         .plan = plan,
         .allowed = [&] { return port.allowed(); },

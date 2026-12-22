@@ -146,7 +146,7 @@ namespace hyprimate::paper_interaction_handoff {
                 static_cast<double>(static_cast<float>(opacity)) != opacity ||
                 static_cast<double>(static_cast<float>(shading)) != shading)
                 return false;
-            const auto position_offset = at;
+            const auto positionOffset = at;
             for (std::size_t i = 0; i < Points * 3; ++i)
                 if (!position(get<double>(bytes, at))) return false;
             PaperSurface surface;
@@ -158,7 +158,7 @@ namespace hyprimate::paper_interaction_handoff {
             surface.interaction_mesh = true;
             surface.points.resize(Points);
             surface.faces.resize(Cells * Cells * 2);
-            at = position_offset;
+            at = positionOffset;
             for (std::size_t y = 0; y < Side; ++y)
                 for (std::size_t x = 0; x < Side; ++x) {
                     auto &p = surface.points[y * Side + x];

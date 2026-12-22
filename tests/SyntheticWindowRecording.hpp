@@ -161,13 +161,13 @@ namespace hyprimate::test::recording {
                 throw std::runtime_error("invalid recording fields");
             Frame f{};
             auto &v = f.input;
-            const auto unsigned_field = [&](const char *name, std::uint64_t maximum) {
+            const auto unsignedField = [&](const char *name, std::uint64_t maximum) {
                 const auto &value = j.at(name);
                 if (!value.is_number_unsigned() || value.get<std::uint64_t>() > maximum)
                     throw std::runtime_error("invalid unsigned recording field");
             };
             for (const char *name : {"tick", "acquisition_seed", "event_seed"})
-                unsigned_field(name, UINT64_MAX);
+                unsignedField(name, UINT64_MAX);
             for (const char *name : {"event",
                      "previous_event",
                      "flags",
@@ -175,7 +175,7 @@ namespace hyprimate::test::recording {
                      "edge",
                      "opening_edge",
                      "output_transform"})
-                unsigned_field(name, UINT32_MAX);
+                unsignedField(name, UINT32_MAX);
             const auto &extent = j.at("output_extent");
             if (!extent.is_array() || extent.size() != 2)
                 throw std::runtime_error("invalid output extent");

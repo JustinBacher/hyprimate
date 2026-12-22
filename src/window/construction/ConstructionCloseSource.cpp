@@ -69,14 +69,14 @@ namespace hyprimate::construction::close_detail {
             count = currently_visible->size();
             if (count > faces.size()) return false;
             std::array<SourceEdges, Regional::MAX_VISIBLE_FACES> edges;
-            const double eps_x = seam_epsilon(cap.w), eps_y = seam_epsilon(cap.h);
+            const double epsX = seam_epsilon(cap.w), epsY = seam_epsilon(cap.h);
             const auto cuts = std::span{edges}.first(count);
             for (std::size_t i = 0; i < count; ++i) {
                 const auto &q = (*currently_visible)[i];
                 const Box source{q.uv[0], q.uv[1], q.uv[2], q.uv[3]};
                 if (q.surface != ConstructionSurface::Client || !valid_box(source) ||
                     source.x < -seam_epsilon(0) || source.y < -seam_epsilon(0) ||
-                    right(source) > cap.w + eps_x || bottom(source) > cap.h + eps_y)
+                    right(source) > cap.w + epsX || bottom(source) > cap.h + epsY)
                     return false;
                 cuts[i] = {source.x, source.y, right(source), bottom(source)};
             }

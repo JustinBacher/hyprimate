@@ -172,7 +172,7 @@ namespace {
         }
         const auto initial = images.read();
         const auto before = moving.compute_statistics();
-        const auto passes_before = moving.statistics();
+        const auto passesBefore = moving.statistics();
         // No explicit transfers, glReadPixels, or CPU simulation occur in this warm interval.
         for (unsigned tick = 2; tick <= 33; ++tick) {
             frame.tick = tick;
@@ -185,11 +185,11 @@ namespace {
             }
         }
         const auto after = moving.compute_statistics();
-        const auto passes_after = moving.statistics();
+        const auto passesAfter = moving.statistics();
         const auto final = images.read();
         bool ok = true;
         const auto expected = std::uint64_t{32} * (particle ? 1 : 8);
-        ok &= require(passes_after.update_passes - passes_before.update_passes == expected,
+        ok &= require(passesAfter.update_passes - passesBefore.update_passes == expected,
             "exact update iteration count");
         ok &= require(after.native_dispatches - before.native_dispatches ==
                           (backend == compute::Backend::Native ? expected : 0),
@@ -200,8 +200,8 @@ namespace {
         ok &= require(after.upload_bytes == before.upload_bytes &&
                           after.readback_bytes == before.readback_bytes &&
                           after.copy_bytes == before.copy_bytes &&
-                          passes_after.upload_bytes == passes_before.upload_bytes &&
-                          passes_after.copy_bytes == passes_before.copy_bytes,
+                          passesAfter.upload_bytes == passesBefore.upload_bytes &&
+                          passesAfter.copy_bytes == passesBefore.copy_bytes,
             "no warm simulation transfers");
         ok &= require(at(final, -1, -1) == sentinel && at(final, W, H) == sentinel,
             "off-origin target preserves exterior");
@@ -220,9 +220,9 @@ namespace {
             // These pixels address exact texels around each impulse in the 256x256 field.
             for (const auto cell : {std::array<int, 2>{85, 64}, {88, 64}, {170, 192}, {173, 192}}) {
                 const int x = cell[0], y = cell[1];
-                const Pixel expected_pixel =
+                const Pixel expectedPixel =
                     stencil_pixel(oracle[y * 256 + x], sampled_source(2 * x, 2 * y));
-                ok &= require(near(at(final, 2 * x, 2 * y), expected_pixel, 2),
+                ok &= require(near(at(final, 2 * x, 2 * y), expectedPixel, 2),
                     "stencil rendered pixel matches CPU diffusion oracle");
             }
             ok &= require(at(initial, 170, 128) != at(final, 170, 128),

@@ -102,14 +102,14 @@ namespace hyprimate::animation {
         auto *entry = ticket.valid() ? core.record(handle) : nullptr;
         if (!entry || !entry->is_dying()) return DyingAwaitingPhase::Stale;
         if (!entry->dying().awaiting_close_presentation) return DyingAwaitingPhase::NotAwaiting;
-        const auto expected_monitor = entry->monitor;
-        const auto expected_frame = entry->last_frame;
-        const auto expected_revision = entry->dying().close_revision;
+        const auto expectedMonitor = entry->monitor;
+        const auto expectedFrame = entry->last_frame;
+        const auto expectedRevision = entry->dying().close_revision;
         const bool switching = workspace_switch ? (*workspace_switch)(stamp.monitor) : false;
         entry = ticket.valid() ? core.record(handle) : nullptr;
         if (!entry || !entry->is_dying() || !entry->dying().awaiting_close_presentation ||
-            entry->monitor != expected_monitor || entry->last_frame != expected_frame ||
-            entry->monitor != stamp.monitor || entry->dying().close_revision != expected_revision)
+            entry->monitor != expectedMonitor || entry->last_frame != expectedFrame ||
+            entry->monitor != stamp.monitor || entry->dying().close_revision != expectedRevision)
             return DyingAwaitingPhase::Stale;
         if (switching) entry->last_step = stamp.now;
         return std::chrono::duration<double>(stamp.now - entry->last_step).count() >
@@ -135,7 +135,7 @@ namespace hyprimate::animation {
         entry->current = facts.next;
         const auto view = WindowAnimationCore::dying_view(*entry);
         std::uint64_t expected_revision = entry->dying().close_revision;
-        const auto expected_frame = entry->last_frame;
+        const auto expectedFrame = entry->last_frame;
         const bool lifecycle = entry->window_lifecycle;
         const bool running = entry->current.running;
         const bool owner_pending = entry->current.owner_pending;
@@ -143,19 +143,19 @@ namespace hyprimate::animation {
             const bool allowed = hooks.geometry_allowed(*entry, view);
             entry = advance_current();
             if (!entry || entry->dying().close_revision != expected_revision ||
-                entry->last_frame != expected_frame)
+                entry->last_frame != expectedFrame)
                 return {};
             if (!allowed) return {.kind = DyingPostAdvanceResult::Kind::PendingGeometryRejected};
         }
         entry = advance_current();
         if (!entry || entry->dying().close_revision != expected_revision ||
-            entry->last_frame != expected_frame)
+            entry->last_frame != expectedFrame)
             return {};
         if (lifecycle && running && !owner_pending) {
             const bool allowed = hooks.geometry_allowed(*entry, view);
             entry = advance_current();
             if (!entry || entry->dying().close_revision != expected_revision ||
-                entry->last_frame != expected_frame)
+                entry->last_frame != expectedFrame)
                 return {};
             if (!allowed) return {.kind = DyingPostAdvanceResult::Kind::GeometryRejected};
             ++entry->dying().close_revision;
@@ -169,7 +169,7 @@ namespace hyprimate::animation {
             hooks.damage_dying(*entry, view);
             entry = advance_current();
             if (!entry || entry->dying().close_revision != expected_revision ||
-                entry->last_frame != expected_frame)
+                entry->last_frame != expectedFrame)
                 return {};
         }
         return {
@@ -198,7 +198,7 @@ namespace hyprimate::animation {
         auto *entry = ticket.valid() ? core.record(handle) : nullptr;
         if (!entry || !entry->is_owned()) return {};
         const auto generation = hooks.generation();
-        const auto is_current = [&]() -> WindowAnimationCore::Record * {
+        const auto isCurrent = [&]() -> WindowAnimationCore::Record * {
             if (!generation.ticket.valid() || !hooks.generation_current(generation) ||
                 !ticket.valid())
                 return nullptr;
@@ -206,7 +206,7 @@ namespace hyprimate::animation {
             return fresh && fresh->is_owned() ? fresh : nullptr;
         };
         const auto close_facts = hooks.close_facts(facts.fadeout);
-        entry = is_current();
+        entry = isCurrent();
         if (!entry) return {};
         const bool requested = entry->current.publish_continuation_observation;
         const bool basic =
@@ -222,15 +222,15 @@ namespace hyprimate::animation {
         if (!basic) {
             DyingFirstCloseReason reason = DyingFirstCloseReason::None;
             if (facts.diagnostics && requested) {
-                const bool has_owner = entry->dying().continuation_close_owner.has_value();
-                const bool owner_matches =
+                const bool hasOwner = entry->dying().continuation_close_owner.has_value();
+                const bool ownerMatches =
                     close_facts &&
                     close_facts->continuation_owner == entry->dying().continuation_close_owner;
-                const bool monitor_matches = close_facts && close_facts->monitor == entry->monitor;
-                const bool scale_matches =
+                const bool monitorMatches = close_facts && close_facts->monitor == entry->monitor;
+                const bool scaleMatches =
                     close_facts && close_facts->scale == entry->captured_scale;
-                const bool box_matches = close_facts && detail::same_box(close_facts->native_box,
-                                                            entry->dying().fadeout_info.native_box);
+                const bool boxMatches = close_facts && detail::same_box(close_facts->native_box,
+                                                           entry->dying().fadeout_info.native_box);
                 if (!close_facts)
                     reason = DyingFirstCloseReason::NoFacts;
                 else if (!close_facts->alive)
@@ -239,15 +239,15 @@ namespace hyprimate::animation {
                     reason = DyingFirstCloseReason::NoImage;
                 else if (close_facts->no_screen_share)
                     reason = DyingFirstCloseReason::Protected;
-                else if (!has_owner)
+                else if (!hasOwner)
                     reason = DyingFirstCloseReason::NoCloseOwner;
-                else if (!owner_matches)
+                else if (!ownerMatches)
                     reason = DyingFirstCloseReason::Owner;
-                else if (!monitor_matches)
+                else if (!monitorMatches)
                     reason = DyingFirstCloseReason::Monitor;
-                else if (!scale_matches)
+                else if (!scaleMatches)
                     reason = DyingFirstCloseReason::Scale;
-                else if (!box_matches)
+                else if (!boxMatches)
                     reason = DyingFirstCloseReason::Box;
                 else if (!hooks.session_unlocked())
                     reason = DyingFirstCloseReason::Locked;
@@ -258,19 +258,19 @@ namespace hyprimate::animation {
         }
         if (!hooks.session_unlocked())
             return {DyingFirstCloseOutcome::Rejected, DyingFirstCloseReason::Locked, requested};
-        entry = is_current();
+        entry = isCurrent();
         if (!entry) return {};
         if (!facts.during_workspace_switch && hooks.workspace_switch(facts.stamp.monitor)) {
-            if (!is_current()) return {};
+            if (!isCurrent()) return {};
             return {DyingFirstCloseOutcome::Rejected,
                 DyingFirstCloseReason::GeometryOrSwitch,
                 requested};
         }
-        entry = is_current();
+        entry = isCurrent();
         if (!entry) return {};
         const auto view = WindowAnimationCore::dying_view(*entry);
         const bool geometry = hooks.geometry_allowed(*entry, view);
-        entry = is_current();
+        entry = isCurrent();
         if (!entry) return {};
         if (!geometry)
             return {DyingFirstCloseOutcome::Rejected,
@@ -283,12 +283,12 @@ namespace hyprimate::animation {
             true,
             entry->monitor,
             0);
-        const auto finite_step =
+        const auto finiteStep =
             is_usable(step.capture) && std::isfinite(step.capture.x + step.capture.w) &&
             std::isfinite(step.capture.y + step.capture.h) && is_usable(step.body) &&
             std::isfinite(step.body.x + step.body.w) && std::isfinite(step.body.y + step.body.h);
         const auto seed = entry->continuation_event_seed;
-        if (!finite_step)
+        if (!finiteStep)
             return {DyingFirstCloseOutcome::Passed, DyingFirstCloseReason::None, requested};
         hooks.approve(handle,
             *close_facts,
@@ -298,7 +298,7 @@ namespace hyprimate::animation {
                 .capture = step.capture,
                 .event_seed = seed,
                 .observation_requested = true});
-        if (!is_current()) return {};
+        if (!isCurrent()) return {};
         return {DyingFirstCloseOutcome::Approved, DyingFirstCloseReason::None, requested};
     }
 
@@ -306,14 +306,14 @@ namespace hyprimate::animation {
         Handle handle,
         const DyingTerminalApprovalFacts &facts,
         const DyingTerminalApprovalHooks &hooks) {
-        const auto still_current = [&]() -> WindowAnimationCore::Record * {
+        const auto stillCurrent = [&]() -> WindowAnimationCore::Record * {
             if (!facts.generation.ticket.valid() || !hooks.revisions_current(facts.generation))
                 return nullptr;
             auto *fresh = core.record(handle);
             return fresh && fresh->is_owned() ? fresh : nullptr;
         };
         const auto close_facts = hooks.close_facts(facts.fadeout);
-        auto *entry = still_current();
+        auto *entry = stillCurrent();
         if (!entry) return {};
         const auto fail = [&](DyingTerminalApprovalReason reason) {
             return DyingTerminalApprovalResult{DyingTerminalApprovalOutcome::Rejected, reason};
@@ -340,19 +340,19 @@ namespace hyprimate::animation {
             return fail(DyingTerminalApprovalReason::OwnerMismatch);
         if (!valid_owner(*entry, handle, *close_facts->continuation_owner))
             return fail(DyingTerminalApprovalReason::InvalidOwner);
-        const auto expected_fadeout = entry->fadeout();
-        const auto expected_frame = entry->last_frame;
-        const auto expected_revision = entry->dying().close_revision;
+        const auto expectedFadeout = entry->fadeout();
+        const auto expectedFrame = entry->last_frame;
+        const auto expectedRevision = entry->dying().close_revision;
         auto same_publication = [&]() -> WindowAnimationCore::Record * {
-            auto *fresh = still_current();
-            return fresh && fresh->fadeout() == expected_fadeout &&
-                           fresh->last_frame == expected_frame &&
-                           fresh->dying().close_revision == expected_revision
+            auto *fresh = stillCurrent();
+            return fresh && fresh->fadeout() == expectedFadeout &&
+                           fresh->last_frame == expectedFrame &&
+                           fresh->dying().close_revision == expectedRevision
                        ? fresh
                        : nullptr;
         };
         if (!hooks.session_unlocked())
-            return still_current() && !same_publication()
+            return stillCurrent() && !same_publication()
                        ? DyingTerminalApprovalResult{}
                        : fail(DyingTerminalApprovalReason::Locked);
         entry = same_publication();

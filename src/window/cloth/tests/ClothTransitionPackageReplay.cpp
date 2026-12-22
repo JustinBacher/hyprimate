@@ -316,8 +316,8 @@ namespace {
         std::uint64_t request_tick,
         std::uint64_t pose_tick,
         float opacity) {
-        const auto shape_pixels = blur_shape_pixels();
-        const auto glass_pixels = transparent_glass_pixels();
+        const auto shapePixels = blur_shape_pixels();
+        const auto glassPixels = transparent_glass_pixels();
         struct SampleTextures {
             GLuint ids[2]{};
             SampleTextures() {
@@ -341,8 +341,8 @@ namespace {
                 GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
             require(glGetError() == GL_NO_ERROR, "shape matte fixture upload failed");
         };
-        upload(samples.ids[0], shape_pixels);
-        upload(samples.ids[1], glass_pixels);
+        upload(samples.ids[0], shapePixels);
+        upload(samples.ids[1], glassPixels);
 
         const s::Source shape{.texture = samples.ids[0], .width = WIDTH, .height = HEIGHT};
         const s::Source glass{.texture = samples.ids[1], .width = WIDTH, .height = HEIGHT};
@@ -350,14 +350,14 @@ namespace {
             .texture = targets.native_shade,
             .shape = &shape};
 
-        const auto inside_frame = [](const std::array<int, 2> &p) {
+        const auto insideFrame = [](const std::array<int, 2> &p) {
             return p[0] >= 0 && p[0] < static_cast<int>(WIDTH) && p[1] >= 0 &&
                    p[1] < static_cast<int>(HEIGHT);
         };
-        const auto center_id = vertex_at_uv({.5, .5});
-        const auto center = frame_pixel(frame, center_id);
+        const auto centerId = vertex_at_uv({.5, .5});
+        const auto center = frame_pixel(frame, centerId);
         require(
-            inside_frame(center), "fractional-opacity Cloth center is outside the raster target");
+            insideFrame(center), "fractional-opacity Cloth center is outside the raster target");
 
         auto target = targets.dst();
         std::string error;
@@ -398,7 +398,7 @@ namespace {
             {23.0 / 24.0, 23.0 / 24.0}}};
         for (const auto uv : corners) {
             const auto point = frame_pixel(frame, vertex_at_uv(uv));
-            if (!inside_frame(point) || point[0] < 2 || point[1] < 2 ||
+            if (!insideFrame(point) || point[0] < 2 || point[1] < 2 ||
                 point[0] + 2 >= static_cast<int>(WIDTH) || point[1] + 2 >= static_cast<int>(HEIGHT))
                 continue;
             for (int y = point[1] - 2; y <= point[1] + 2; ++y)
@@ -481,14 +481,14 @@ namespace {
             // BEGIN records frame 0 and is ready for Open exactly like Close,
             // so Open advances from the first ADVANCE like every other event.
             // Captured clocks are independent of mailbox timing.
-            const double generated_delta =
+            const double generatedDelta =
                 motion || (!first && (drawn || recording_enabled)) ? SLICE : 0;
-            elapsed += generated_delta;
+            elapsed += generatedDelta;
             auto input = synthetic_input(wire_for(tick + 1,
                 event,
                 result.capture,
                 previous,
-                generated_delta,
+                generatedDelta,
                 elapsed,
                 first,
                 motion,
@@ -545,7 +545,7 @@ namespace {
                 const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
                 require(
                     staged && staged->frame.tick < references.size(), "invalid receipt provenance");
-                const auto pose_tick = staged->frame.tick;
+                const auto poseTick = staged->frame.tick;
                 const auto &reference = references[static_cast<std::size_t>(staged->frame.tick)];
                 SheetFrame native_frame;
                 reference.native.frame({result.capture.w, result.capture.h}, native_frame);
@@ -571,7 +571,7 @@ namespace {
                         targets,
                         native_frame,
                         tick,
-                        pose_tick,
+                        poseTick,
                         static_cast<float>(reference.native.opacity()));
                     shape_mask_checked = true;
                 }
@@ -611,11 +611,11 @@ namespace {
                 // the same zero coverage as a fully outside sheet. Only the
                 // blank/blank arm below may use this geometric visibility margin;
                 // one-sided or premature interior blanks remain hard failures.
-                const double margin_x = 2.0 / result.capture.w, margin_y = 2.0 / result.capture.h;
-                const bool outside = native_frame.max_position.x <= -.5 + margin_x ||
-                                     native_frame.min_position.x >= .5 - margin_x ||
-                                     native_frame.max_position.y <= -.5 + margin_y ||
-                                     native_frame.min_position.y >= .5 - margin_y;
+                const double marginX = 2.0 / result.capture.w, marginY = 2.0 / result.capture.h;
+                const bool outside = native_frame.max_position.x <= -.5 + marginX ||
+                                     native_frame.min_position.x >= .5 - marginX ||
+                                     native_frame.max_position.y <= -.5 + marginY ||
+                                     native_frame.min_position.y >= .5 - marginY;
                 compare_appearance(expected,
                     actual,
                     event,
@@ -784,32 +784,32 @@ namespace {
             require(partial_pixels > 32, "held predecessor lacks a visible translucent source");
         }
         const auto *committed = instance.window_pose(s::WindowPoseSelection::Committed);
-        const auto accepted_serial = instance.window_worker_serial(false);
-        require(committed && accepted_serial != 0, "accepted motion pose or serial is missing");
-        const s::WindowPose accepted_pose = *committed;
+        const auto acceptedSerial = instance.window_worker_serial(false);
+        require(committed && acceptedSerial != 0, "accepted motion pose or serial is missing");
+        const s::WindowPose acceptedPose = *committed;
         if (best_effort_close) {
-            const auto refused = instance.retire_window_worker_for_close(accepted_serial);
+            const auto refused = instance.retire_window_worker_for_close(acceptedSerial);
             require(refused.serial == 0 && refused.bytes.empty(),
                 "best-effort-only acceptance acquired motion retirement authority");
-            require(instance.accept_window_worker_raster(accepted_serial),
+            require(instance.accept_window_worker_raster(acceptedSerial),
                 "best-effort predecessor could not align scene acceptance for retirement");
         }
 
-        const auto wrong_serial = accepted_serial ^ 1ULL;
-        const auto wrong_handoff = instance.retire_window_worker_for_close(wrong_serial);
-        require(wrong_handoff.serial == 0 && wrong_handoff.bytes.empty(),
+        const auto wrongSerial = acceptedSerial ^ 1ULL;
+        const auto wrongHandoff = instance.retire_window_worker_for_close(wrongSerial);
+        require(wrongHandoff.serial == 0 && wrongHandoff.bytes.empty(),
             "wrong serial acquired motion retirement authority");
-        require(instance.retired_window_pose(accepted_serial) == nullptr &&
+        require(instance.retired_window_pose(acceptedSerial) == nullptr &&
                     instance.window_pose(s::WindowPoseSelection::Committed) == committed,
             "wrong serial retired the accepted motion pose");
 
-        const auto handoff = instance.retire_window_worker_for_close(accepted_serial);
-        require(handoff.serial == accepted_serial && handoff.bytes.size() == 78008,
+        const auto handoff = instance.retire_window_worker_for_close(acceptedSerial);
+        require(handoff.serial == acceptedSerial && handoff.bytes.size() == 78008,
             "accepted motion retirement did not return its exact Close handoff");
-        const auto *retired_pose = instance.retired_window_pose(accepted_serial);
-        require(retired_pose && same_window_pose(*retired_pose, accepted_pose),
+        const auto *retired_pose = instance.retired_window_pose(acceptedSerial);
+        require(retired_pose && same_window_pose(*retired_pose, acceptedPose),
             "retired motion pose differs from the previously accepted pose");
-        require(instance.retired_window_pose(wrong_serial) == nullptr,
+        require(instance.retired_window_pose(wrongSerial) == nullptr,
             "retired pose accepted a different serial");
         require(instance.window_pose(s::WindowPoseSelection::Committed) == nullptr &&
                     instance.window_pose(s::WindowPoseSelection::Staged) == nullptr &&
@@ -848,64 +848,64 @@ namespace {
         const auto status = close_instance.project_worker_window(input, frame, error);
         require(status == s::WindowProjectStatus::Awaiting,
             "new Close did not begin without polling a result: " + error);
-        const bool close_authorized =
+        const bool closeAuthorized =
             close_instance.authorize_worker_window(close_tick, pool, error);
-        require(close_authorized, "Close authorize: " + error);
+        require(closeAuthorized, "Close authorize: " + error);
 
         IsolatedRasterSource isolated;
         require(isolated.texture != targets.source && glIsTexture(isolated.texture),
             "retired draw source is not an independent GLES texture");
         const auto source = isolated.source();
         auto target = targets.dst();
-        const auto scratch_bytes = std::uint64_t{target.width} * target.height * 4;
-        target.private_output = s::PrivateOutput{target.width, target.height, scratch_bytes};
-        require(instance.fits_window_output(target.width, target.height, scratch_bytes),
+        const auto scratchBytes = std::uint64_t{target.width} * target.height * 4;
+        target.private_output = s::PrivateOutput{target.width, target.height, scratchBytes};
+        require(instance.fits_window_output(target.width, target.height, scratchBytes),
             "existing replay target does not fit the retired output budget");
 
         require(!instance.render_retired_window(source,
                     target,
-                    wrong_serial,
+                    wrongSerial,
                     static_cast<unsigned>(capture.w),
                     static_cast<unsigned>(capture.h),
                     error),
             "retired draw accepted a different serial");
         require(!instance.render_retired_window(
-                    source, target, accepted_serial, 0, static_cast<unsigned>(capture.h), error),
+                    source, target, acceptedSerial, 0, static_cast<unsigned>(capture.h), error),
             "retired draw accepted an invalid presentation extent");
         auto wrong_target = target;
         wrong_target.private_output = s::PrivateOutput{
             target.width - 1, target.height, std::uint64_t{target.width - 1} * target.height * 4};
         require(!instance.render_retired_window(source,
                     wrong_target,
-                    accepted_serial,
+                    acceptedSerial,
                     static_cast<unsigned>(capture.w),
                     static_cast<unsigned>(capture.h),
                     error),
             "retired draw escaped its target scratch extent");
 
         const auto uploads = instance.statistics().upload_bytes;
-        const auto guest_calls = instance.wasm_statistics().host_calls;
+        const auto guestCalls = instance.wasm_statistics().host_calls;
         probe::uploads.clear();
         probe::capture = true;
         const bool rendered = instance.render_retired_window(source,
             target,
-            accepted_serial,
+            acceptedSerial,
             static_cast<unsigned>(capture.w),
             static_cast<unsigned>(capture.h),
             error);
         probe::capture = false;
         require(rendered, "retired predecessor draw: " + error);
         require(probe::uploads.empty() && instance.statistics().upload_bytes == uploads &&
-                    instance.wasm_statistics().host_calls == guest_calls,
+                    instance.wasm_statistics().host_calls == guestCalls,
             "retired replay uploaded data or updated guest state");
-        require(handoff.serial == accepted_serial && handoff.bytes.size() == 78008,
+        require(handoff.serial == acceptedSerial && handoff.bytes.size() == 78008,
             "retired raster replay consumed the Close handoff");
 
-        const auto *still_retired = instance.retired_window_pose(accepted_serial);
-        require(still_retired && same_window_pose(*still_retired, accepted_pose),
+        const auto *still_retired = instance.retired_window_pose(acceptedSerial);
+        require(still_retired && same_window_pose(*still_retired, acceptedPose),
             "retired replay changed its saved pose");
         require(!instance.render_window(
-                    source, target, s::WindowDrawMode::Owner, accepted_pose.tick, error) &&
+                    source, target, s::WindowDrawMode::Owner, acceptedPose.tick, error) &&
                     instance.window_pose(s::WindowPoseSelection::Committed) == nullptr,
             "retired instance accepted an ordinary live draw");
 
@@ -916,10 +916,10 @@ namespace {
             renderer.render(native_frame, static_cast<float>(native.opacity()), true, targets);
         }
         read_rgba(targets.native_output_framebuffer, expected);
-        compare_appearance(expected, actual, predecessor, last_tick, accepted_pose.tick, native);
+        compare_appearance(expected, actual, predecessor, last_tick, acceptedPose.tick, native);
         require(instance.render_retired_window(targets.src(),
                     target,
-                    accepted_serial,
+                    acceptedSerial,
                     static_cast<unsigned>(capture.w),
                     static_cast<unsigned>(capture.h),
                     error),
@@ -955,7 +955,7 @@ namespace {
             require(close_instance.window_pose(s::WindowPoseSelection::Committed) == nullptr,
                 "completed Close retained a drawable pose");
             instance.release();
-            require(instance.retired_window_pose(accepted_serial) == nullptr,
+            require(instance.retired_window_pose(acceptedSerial) == nullptr,
                 "released predecessor retained its retired pose");
             glBindFramebuffer(GL_FRAMEBUFFER, targets.framebuffer);
             glClearColor(0, 0, 0, 0);
@@ -965,7 +965,7 @@ namespace {
                 "could not clear retired target");
             require(!instance.render_retired_window(targets.src(),
                         target,
-                        accepted_serial,
+                        acceptedSerial,
                         static_cast<unsigned>(capture.w),
                         static_cast<unsigned>(capture.h),
                         error),
@@ -979,7 +979,7 @@ namespace {
                 "held-fade predecessor=%s serial=%llu bridge=exact first_close=exact "
                 "erasure=exact\n",
                 predecessor == s::Event::Resize ? "resize" : "move",
-                static_cast<unsigned long long>(accepted_serial));
+                static_cast<unsigned long long>(acceptedSerial));
         }
     }
 
@@ -1000,15 +1000,15 @@ namespace {
         require(instance.initialize(
                     motion ? motion->program : transition.program, WIDTH, HEIGHT, error),
             "instance: " + error);
-        const std::array<Box, 2> open_obstacles{{
+        const std::array<Box, 2> openObstacles{{
             {REST.x - 20, REST.y, 16, REST.h},
             {REST.x + REST.w + 4, REST.y + 10, 18, REST.h / 2},
         }};
-        const std::array<Box, 2> close_obstacles{{
+        const std::array<Box, 2> closeObstacles{{
             {REST.x - 14, REST.y + 12, 10, REST.h},
             {REST.x, REST.y + REST.h + 8, REST.w, 20},
         }};
-        const auto wire_obstacles = [](const auto &boxes) {
+        const auto wireObstacles = [](const auto &boxes) {
             HyprimateWindowWorkerObstaclesV3 wire{};
             wire.count = static_cast<std::uint32_t>(boxes.size());
             for (std::size_t i = 0; i < boxes.size(); ++i) {
@@ -1020,8 +1020,7 @@ namespace {
             return wire;
         };
         if (!motion)
-            require(
-                instance.set_window_obstacles(wire_obstacles(open_obstacles)), "Open obstacles");
+            require(instance.set_window_obstacles(wireObstacles(openObstacles)), "Open obstacles");
         auto pool = s::make_window_worker_pool();
         require(bool(pool), "worker pool");
         Targets targets;
@@ -1052,7 +1051,7 @@ namespace {
                 params,
                 SEED ^ 0xabcdef1234567890ULL,
                 capture,
-                open_obstacles,
+                openObstacles,
                 ClothCloseGeometry{Edge::Bottom, SCREEN});
             require(native.wait_for_recording(), "native Open recording");
             auto opened = drive(instance,
@@ -1096,8 +1095,8 @@ namespace {
             native = moved.native;
             capture = moved.capture;
             if (scratch_negative) {
-                const auto newer_serial = instance.window_worker_serial(false);
-                require(moved.accepted_serial && newer_serial != moved.accepted_serial,
+                const auto newerSerial = instance.window_worker_serial(false);
+                require(moved.accepted_serial && newerSerial != moved.accepted_serial,
                     "scratch-only draw did not replace the accepted serial");
                 require(moved.accepted_pixels != moved.pixels,
                     "scratch-only raster did not visibly change");
@@ -1113,8 +1112,8 @@ namespace {
             replay_retired_predecessor(instance,
                 transition.program,
                 transition.values,
-                close_obstacles,
-                wire_obstacles(close_obstacles),
+                closeObstacles,
+                wireObstacles(closeObstacles),
                 *pool,
                 targets,
                 renderer,
@@ -1127,13 +1126,13 @@ namespace {
                 held_fade);
             return;
         }
-        require(instance.set_window_obstacles(wire_obstacles(close_obstacles)),
+        require(instance.set_window_obstacles(wireObstacles(closeObstacles)),
             "Close obstacle snapshot");
         native.begin(Transition::Close,
             params,
             SEED ^ 0xabcdef1234567890ULL,
             capture,
-            close_obstacles,
+            closeObstacles,
             ClothCloseGeometry{Edge::Bottom, SCREEN});
         require(native.wait_for_recording(), "native Close recording");
         drive(instance,

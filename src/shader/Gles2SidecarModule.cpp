@@ -655,7 +655,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
     // Declines both stages with one shared reason; returns false (and resets
     // both) if the reason string cannot be allocated so a half-declined pair is
     // never published.
-    const auto decline_pair = [&](const std::string &reason) -> int32_t {
+    const auto declinePair = [&](const std::string &reason) -> int32_t {
         vertex_result->status = HYPRIMATE_GLES2_RESULT_DECLINED;
         vertex_result->decline_reason = clone_string(reason);
         fragment_result->status = HYPRIMATE_GLES2_RESULT_DECLINED;
@@ -675,23 +675,23 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         // The paired volume-atlas associations are wire-validated before
         // cache or admission; the compiler declines descriptor/layout
         // semantics precisely.
-        const auto volume_inputs = to_volume_inputs(*request);
-        if (!volume_inputs) return decline_pair(volume_inputs.error());
-        const std::vector<Gles2PairVolumeRecord> volume_records =
-            to_pair_volume_records(*volume_inputs);
-        const auto packed_inputs = to_packed_field_inputs(*request);
-        if (!packed_inputs) return decline_pair(packed_inputs.error());
-        const std::vector<Gles2PairPackedFieldRecord> packed_records =
-            to_pair_packed_records(*packed_inputs);
+        const auto volumeInputs = to_volume_inputs(*request);
+        if (!volumeInputs) return declinePair(volumeInputs.error());
+        const std::vector<Gles2PairVolumeRecord> volumeRecords =
+            to_pair_volume_records(*volumeInputs);
+        const auto packedInputs = to_packed_field_inputs(*request);
+        if (!packedInputs) return declinePair(packedInputs.error());
+        const std::vector<Gles2PairPackedFieldRecord> packedRecords =
+            to_pair_packed_records(*packedInputs);
 
         // Paired-source cache: a hit publishes the stored pair directly;
         // any miss (including an unusable cache base) falls through to the
         // live frontend + admission path below. Capability gating is part
         // of the key, so a hit was admitted under these same facts.
-        const std::string cache_base = pair_cache_base_dir();
-        if (!cache_base.empty()) {
-            const Gles2PairSourceCache cache(cache_base);
-            const auto key = make_pair_cache_key(*request, volume_records, packed_records);
+        const std::string cacheBase = pair_cache_base_dir();
+        if (!cacheBase.empty()) {
+            const Gles2PairSourceCache cache(cacheBase);
+            const auto key = make_pair_cache_key(*request, volumeRecords, packedRecords);
             if (const auto cached = cache.lookup(key)) {
                 PendingPayload vertex_payload;
                 PendingPayload fragment_payload;
@@ -707,29 +707,29 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         }
 
         const auto compiled = compile_gles2_sources(vertex_source, fragment_source);
-        if (!compiled) return decline_pair(compiled.error());
+        if (!compiled) return declinePair(compiled.error());
 
-        const std::span<const std::uint32_t> vertex_spirv(compiled->vertex);
-        const std::span<const std::uint32_t> fragment_spirv(compiled->fragment);
+        const std::span<const std::uint32_t> vertexSpirv(compiled->vertex);
+        const std::span<const std::uint32_t> fragmentSpirv(compiled->fragment);
         const std::vector<Gles2PackageShader> package = {
             Gles2PackageShader{
                 .pass = request->pass,
                 .source = request->vertex_label,
                 .stage = Gles2Stage::Vertex,
-                .spirv = vertex_spirv,
+                .spirv = vertexSpirv,
             },
             Gles2PackageShader{
                 .pass = request->pass,
                 .source = request->fragment_label,
                 .stage = Gles2Stage::Fragment,
-                .spirv = fragment_spirv,
+                .spirv = fragmentSpirv,
             },
         };
         const auto admitted =
-            admit_gles2_package(package, to_capabilities(*request), *volume_inputs, *packed_inputs);
-        if (!admitted) return decline_pair(admitted.error());
+            admit_gles2_package(package, to_capabilities(*request), *volumeInputs, *packedInputs);
+        if (!admitted) return declinePair(admitted.error());
         if (admitted->size() < 2)
-            return decline_pair("paired translation did not produce both stages");
+            return declinePair("paired translation did not produce both stages");
 
         PendingPayload vertex_payload;
         PendingPayload fragment_payload;
@@ -743,10 +743,10 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
             return HYPRIMATE_GLES2_ERR_INTERNAL;
         }
         // Best-effort store: a cache write failure never changes the outcome.
-        if (!cache_base.empty()) {
+        if (!cacheBase.empty()) {
             try {
-                Gles2PairSourceCache cache(cache_base);
-                (void)cache.store(make_pair_cache_key(*request, volume_records, packed_records),
+                Gles2PairSourceCache cache(cacheBase);
+                (void)cache.store(make_pair_cache_key(*request, volumeRecords, packedRecords),
                     {make_pair_stage_entry(*vertex_result),
                         make_pair_stage_entry(*fragment_result)});
             } catch (const std::exception &) {
@@ -779,7 +779,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
     // Declines the whole split with one precise reason on `vertex` and no
     // variants; resets everything if the reason string cannot be allocated so
     // a half-declined split is never published.
-    const auto decline_mrt = [&](const std::string &reason) -> int32_t {
+    const auto declineMrt = [&](const std::string &reason) -> int32_t {
         result->vertex.status = HYPRIMATE_GLES2_RESULT_DECLINED;
         result->vertex.decline_reason = clone_string(reason);
         if (!result->vertex.decline_reason) {
@@ -796,23 +796,23 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
         // The paired volume-atlas associations are wire-validated before any
         // shader work; the compiler declines descriptor/layout semantics
         // precisely.
-        const auto volume_inputs = to_volume_inputs(*request);
-        if (!volume_inputs) return decline_mrt(volume_inputs.error());
-        const auto packed_inputs = to_packed_field_inputs(*request);
-        if (!packed_inputs) return decline_mrt(packed_inputs.error());
-        const std::vector<Gles2PairVolumeRecord> volume_records =
-            to_pair_volume_records(*volume_inputs);
-        const std::vector<Gles2PairPackedFieldRecord> packed_records =
-            to_pair_packed_records(*packed_inputs);
+        const auto volumeInputsValue = to_volume_inputs(*request);
+        if (!volumeInputsValue) return declineMrt(volumeInputsValue.error());
+        const auto packedInputsValue = to_packed_field_inputs(*request);
+        if (!packedInputsValue) return declineMrt(packedInputsValue.error());
+        const std::vector<Gles2PairVolumeRecord> volumeRecords =
+            to_pair_volume_records(*volumeInputsValue);
+        const std::vector<Gles2PairPackedFieldRecord> packedRecords =
+            to_pair_packed_records(*packedInputsValue);
 
         // Consult the MRT-split disk cache (HYPG2MC1) before invoking glslang /
         // SPIRV-Cross. Any read error or schema mismatch is a miss.
-        const std::string cache_base = hyprimate::shader::Gles2ShaderCache::resolve_base_dir();
-        const Gles2PairSourceCacheKey cache_key =
-            make_pair_cache_key(*request, volume_records, packed_records);
-        if (!cache_base.empty()) {
-            const hyprimate::shader::Gles2MrtSourceCache cache(cache_base);
-            if (const auto cached = cache.lookup(cache_key)) {
+        const std::string cacheBaseValue = hyprimate::shader::Gles2ShaderCache::resolve_base_dir();
+        const Gles2PairSourceCacheKey cacheKey =
+            make_pair_cache_key(*request, volumeRecords, packedRecords);
+        if (!cacheBaseValue.empty()) {
+            const hyprimate::shader::Gles2MrtSourceCache cache(cacheBaseValue);
+            if (const auto cached = cache.lookup(cacheKey)) {
                 hyprimate_gles2_mrt_variant *slots =
                     new (std::nothrow) hyprimate_gles2_mrt_variant[cached->variants.size()]();
                 if (!slots) {
@@ -846,11 +846,11 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
         // or depth writes, buffer/image/atomic side effects) precisely, and
         // that decline is the paired failure.
         const auto compiled = compile_gles2_sources(vertex_source, fragment_source);
-        if (!compiled) return decline_mrt(compiled.error());
+        if (!compiled) return declineMrt(compiled.error());
 
-        const std::span<const std::uint32_t> fragment_spirv(compiled->fragment);
-        const auto split = split_gles2_mrt(fragment_spirv);
-        if (!split) return decline_mrt(split.error());
+        const std::span<const std::uint32_t> fragmentSpirvValue(compiled->fragment);
+        const auto split = split_gles2_mrt(fragmentSpirvValue);
+        if (!split) return declineMrt(split.error());
 
         // Admission precision, required extensions and volume-atlas options
         // apply to the vertex and every split fragment alike (ABI4 request
@@ -881,11 +881,11 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
                 .spirv = std::span<const std::uint32_t>(variant.spirv),
             });
         }
-        const auto admitted =
-            admit_gles2_package(package, to_capabilities(*request), *volume_inputs, *packed_inputs);
-        if (!admitted) return decline_mrt(admitted.error());
+        const auto admitted = admit_gles2_package(
+            package, to_capabilities(*request), *volumeInputsValue, *packedInputsValue);
+        if (!admitted) return declineMrt(admitted.error());
         if (admitted->size() != split->size() + 1)
-            return decline_mrt("paired translation did not produce every split stage");
+            return declineMrt("paired translation did not produce every split stage");
 
         // Publish atomically through the same bounded reflection/output
         // publication as the pair path: the vertex and every variant slot are
@@ -913,7 +913,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
                 return HYPRIMATE_GLES2_ERR_INTERNAL;
             }
         }
-        if (!cache_base.empty()) {
+        if (!cacheBaseValue.empty()) {
             hyprimate::shader::Gles2MrtSourceCacheEntry entry;
             entry.vertex = make_pair_stage_entry(result->vertex);
             entry.variants.reserve(split->size());
@@ -923,8 +923,8 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
                     .fragment = make_pair_stage_entry(slots[index].fragment),
                 });
             }
-            hyprimate::shader::Gles2MrtSourceCache cache(cache_base);
-            (void)cache.store(cache_key, entry);
+            hyprimate::shader::Gles2MrtSourceCache cache(cacheBaseValue);
+            (void)cache.store(cacheKey, entry);
         }
         return HYPRIMATE_GLES2_OK;
     } catch (...) {

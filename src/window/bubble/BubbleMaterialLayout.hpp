@@ -23,7 +23,7 @@ namespace bubble_material_detail {
 
     inline constexpr std::size_t K_MICRO_INSTANCES = std::max({hyprimate::K_BUBBLE_MICRO_CAPACITY,
         hyprimate::K_BUBBLE_WAKE_BUBBLES,
-        hyprimate::kBubbleFormationCapacity});
+        hyprimate::BUBBLE_FORMATION_CAPACITY});
 
     inline void vector(GLint location, hyprimate::Vec2 value) {
         glUniform2f(location, static_cast<float>(value.x), static_cast<float>(value.y));

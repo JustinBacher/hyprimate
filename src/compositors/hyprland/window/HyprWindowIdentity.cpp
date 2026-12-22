@@ -5,19 +5,19 @@
 using namespace hyprimate::animation;
 
 WindowId CHyprWindowPort::identity(const WindowRef &ref) const {
-    const auto WINDOW = ref.lock();
-    if (!WINDOW) {
+    const auto window = ref.lock();
+    if (!window) {
         return 0;
     }
     for (const auto &item : m_windows) {
-        if (item.object.lock() == WINDOW) {
+        if (item.object.lock() == window) {
             return item.id;
         }
     }
     std::erase_if(m_windows, [](const auto &item) { return item.object.expired(); });
-    const auto IDENTITY = m_next_window++;
-    m_windows.push_back({.id = IDENTITY, .object = ref});
-    return IDENTITY;
+    const auto identityValue = m_next_window++;
+    m_windows.push_back({.id = identityValue, .object = ref});
+    return identityValue;
 }
 std::optional<Observation> CHyprWindowPort::observe_id(WindowId id) const {
     if (!id) return std::nullopt;
@@ -36,9 +36,9 @@ MonitorId CHyprWindowPort::monitor_identity(const PHLMONITOR &monitor) const {
         }
     }
     std::erase_if(m_monitors, [](const auto &item) { return item.object.expired(); });
-    const auto IDENTITY = m_next_monitor++;
-    m_monitors.push_back({.id = IDENTITY, .object = PHLMONITORREF{monitor}});
-    return IDENTITY;
+    const auto identity = m_next_monitor++;
+    m_monitors.push_back({.id = identity, .object = PHLMONITORREF{monitor}});
+    return identity;
 }
 WorkspaceId CHyprWindowPort::workspace_identity(const PHLWORKSPACE &workspace) const {
     if (!workspace) {
@@ -50,21 +50,21 @@ WorkspaceId CHyprWindowPort::workspace_identity(const PHLWORKSPACE &workspace) c
         }
     }
     std::erase_if(m_workspaces, [](const auto &item) { return item.object.expired(); });
-    const auto IDENTITY = m_next_workspace++;
-    m_workspaces.push_back({.id = IDENTITY, .object = PHLWORKSPACEREF{workspace}});
-    return IDENTITY;
+    const auto identity = m_next_workspace++;
+    m_workspaces.push_back({.id = identity, .object = PHLWORKSPACEREF{workspace}});
+    return identity;
 }
 std::uint64_t CHyprWindowPort::register_fadeout(const SP<Desktop::CWindowFadeout> &fadeout) {
     if (!fadeout) {
         return 0;
     }
-    const SP<Desktop::IFadeout> BASE = fadeout;
-    if (const auto IDENTITY = fadeout_identity(BASE)) {
+    const SP<Desktop::IFadeout> base = fadeout;
+    if (const auto IDENTITY = fadeout_identity(base)) {
         return IDENTITY;
     }
     std::erase_if(m_fadeouts, [](const auto &item) { return item.object.expired(); });
     const auto IDENTITY = m_next_fadeout++;
-    m_fadeouts.push_back({.id = IDENTITY, .object = WP<Desktop::IFadeout>{BASE}});
+    m_fadeouts.push_back({.id = IDENTITY, .object = WP<Desktop::IFadeout>{base}});
     return IDENTITY;
 }
 std::uint64_t CHyprWindowPort::fadeout_identity(const SP<Desktop::IFadeout> &fadeout) const {

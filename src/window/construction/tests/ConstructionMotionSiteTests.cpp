@@ -155,9 +155,9 @@ namespace {
         const Box bigger{HOME.x - 37, HOME.y - 30, HOME.w + 30, HOME.h + 24};
         MotionSite stretch(1307);
         const auto grow = resizing(first(HOME, bigger));
-        const auto first_pull = stretch.advance(grow);
-        intact_publication(stretch, first_pull, grow, true);
-        CHECK(first_pull.native_presentation && stretch.batch().count == 1);
+        const auto firstPull = stretch.advance(grow);
+        intact_publication(stretch, firstPull, grow, true);
+        CHECK(firstPull.native_presentation && stretch.batch().count == 1);
         CHECK(stretch.kind() == MotionSite::Kind::Resize);
 
         Box body = bigger;
@@ -268,8 +268,8 @@ namespace {
         CHECK(site.advance(tick(bigger, false)).running);  // Let the old held resize release.
         auto after = bigger;
         after.y -= 30;
-        const auto next_drag = first(bigger, after);
-        CHECK(site.advance(next_drag).running && site.kind() == MotionSite::Kind::Carry);
+        const auto nextDrag = first(bigger, after);
+        CHECK(site.advance(nextDrag).running && site.kind() == MotionSite::Kind::Carry);
         auto decorations = tick(after);
         decorations.capture.x -= 2.5;
         decorations.capture.w += 2.5;
@@ -386,14 +386,14 @@ namespace {
                 CHECK(seated_at_outer_edge && site.batch().count == 0);
                 return;
             }
-            const bool identity_face = std::all_of(site.batch().quads.begin(),
+            const bool identityFace = std::all_of(site.batch().quads.begin(),
                 site.batch().quads.begin() + site.batch().count,
                 [](const ConstructionQuad &quad) {
                     return quad.surface != ConstructionSurface::Client || identity(quad);
                 });
             const auto left = release.capture.x + frame.bounds.x;
             const auto right = left + frame.bounds.w;
-            seated_at_outer_edge |= identity_face && site.batch().count > 1 &&
+            seated_at_outer_edge |= identityFace && site.batch().count > 1 &&
                                     left > outputs.front().x + outputs.front().w &&
                                     right > SCREEN.w - 12;
         }
@@ -403,7 +403,7 @@ namespace {
     void crane_declines_a_blocked_route_and_does_not_switch_after_acquisition() {
         constexpr Box left{-450, 0, 400, 900}, right{1490, 0, 400, 900};
         constexpr std::array blocked{left, SCREEN, right};
-        constexpr std::array only_right_open{left, SCREEN}, only_left_open{SCREEN, right};
+        constexpr std::array onlyRightOpen{left, SCREEN}, onlyLeftOpen{SCREEN, right};
         const Box moved{HOME.x + 35, HOME.y, HOME.w, HOME.h};
         auto press = first(HOME, moved);
         press.visible_output_owner = SCREEN;
@@ -412,12 +412,12 @@ namespace {
         const auto declined = surrounded.advance(press);
         CHECK(declined.interrupted && !declined.running && surrounded.batch().count == 0);
 
-        press.visible_outputs = only_right_open;
+        press.visible_outputs = onlyRightOpen;
         MotionSite changed(42, TransportVariant::Crane);
         CHECK(changed.advance(press).running);
         auto release = tick(moved, false);
         release.visible_output_owner = SCREEN;
-        release.visible_outputs = only_left_open;
+        release.visible_outputs = onlyLeftOpen;
         const auto stopped = changed.advance(release);
         CHECK(stopped.interrupted && !stopped.running && changed.batch().count == 0);
     }
@@ -430,7 +430,7 @@ namespace {
             step.visible_outputs = outputs;
             return step;
         };
-        const auto displaced_client = [&](const MotionSite &candidate) {
+        const auto displacedClient = [&](const MotionSite &candidate) {
             return std::any_of(candidate.batch().quads.begin(),
                 candidate.batch().quads.begin() + candidate.batch().count,
                 [](const ConstructionQuad &quad) {
@@ -440,9 +440,8 @@ namespace {
         const Box moved{HOME.x + 35, HOME.y, HOME.w, HOME.h};
         const Box larger{moved.x, moved.y, moved.w + 96, moved.h + 48};
         const Box enlarged{larger.x - 24, larger.y - 18, larger.w + 48, larger.h + 36};
-        const Box crane_target{enlarged.x + 28, enlarged.y - 14, enlarged.w, enlarged.h};
-        const Box final_size{
-            crane_target.x, crane_target.y, crane_target.w + 56, crane_target.h + 32};
+        const Box craneTarget{enlarged.x + 28, enlarged.y - 14, enlarged.w, enlarged.h};
+        const Box finalSize{craneTarget.x, craneTarget.y, craneTarget.w + 56, craneTarget.h + 32};
 
         MotionSite site(42, TransportVariant::Crane);
         const auto press = mapped(first(HOME, moved));
@@ -467,14 +466,14 @@ namespace {
             intact_publication(site, frame, held, false);
             CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), larger));
             drawn |= !frame.native_presentation && site.batch().count > 1;
-            posed |= displaced_client(site);
+            posed |= displacedClient(site);
         }
         CHECK(drawn && posed);
 
         const auto resize = mapped(resizing(first(larger, enlarged)));
-        const auto resize_frame = site.advance(resize);
-        intact_publication(site, resize_frame, resize, true);
-        CHECK(site.kind() == MotionSite::Kind::Resize && resize_frame.native_presentation &&
+        const auto resizeFrame = site.advance(resize);
+        intact_publication(site, resizeFrame, resize, true);
+        CHECK(site.kind() == MotionSite::Kind::Resize && resizeFrame.native_presentation &&
               same(site.body(), enlarged));
         for (int i = 0; i < 48; ++i) {
             const auto held = mapped(resizing(tick(enlarged)));
@@ -486,38 +485,38 @@ namespace {
         CHECK(site.kind() == MotionSite::Kind::Resize);
 
         // The next held move re-acquires the crane from the resized body, not the old source.
-        const auto regrab = mapped(first(enlarged, crane_target));
+        const auto regrab = mapped(first(enlarged, craneTarget));
         intact_publication(site, site.advance(regrab), regrab, false);
-        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), crane_target));
+        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), craneTarget));
 
         drawn = false;
         posed = false;
         for (int i = 0; i < 360; ++i) {
-            const auto held = mapped(tick(crane_target));
+            const auto held = mapped(tick(craneTarget));
             const auto frame = site.advance(held);
             intact_publication(site, frame, held, false);
-            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), crane_target));
+            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), craneTarget));
             drawn |= !frame.native_presentation && site.batch().count > 1;
-            posed |= displaced_client(site);
+            posed |= displacedClient(site);
         }
         CHECK(drawn && posed);
 
-        const auto final_incidental = mapped(first(crane_target, final_size));
-        intact_publication(site, site.advance(final_incidental), final_incidental, true);
-        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), final_size));
+        const auto finalIncidental = mapped(first(craneTarget, finalSize));
+        intact_publication(site, site.advance(finalIncidental), finalIncidental, true);
+        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), finalSize));
         posed = false;
         for (int i = 0; i < 60; ++i) {
-            const auto held = mapped(tick(final_size));
+            const auto held = mapped(tick(finalSize));
             intact_publication(site, site.advance(held), held, false);
-            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), final_size));
-            posed |= displaced_client(site);
+            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), finalSize));
+            posed |= displacedClient(site);
         }
         CHECK(posed);
 
         for (int i = 0; i < 12; ++i) {
-            const auto released_crane = mapped(tick(final_size, false));
-            intact_publication(site, site.advance(released_crane), released_crane, false);
-            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), final_size));
+            const auto releasedCrane = mapped(tick(finalSize, false));
+            intact_publication(site, site.advance(releasedCrane), releasedCrane, false);
+            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), finalSize));
         }
     }
 
@@ -563,12 +562,12 @@ namespace {
                 const auto [l, t, w, h] = quad.uv;
                 CHECK(l >= 0 && t >= 0 && w > 0 && h > 0);
                 CHECK(l + w <= step.capture.w + 1e-4 && t + h <= step.capture.h + 1e-4);
-                const auto overlap_w =
+                const auto overlapW =
                     std::max(0.0, std::min(double(l + w), HOME.w + 6) - std::max(double(l), 6.0));
-                const auto overlap_h =
+                const auto overlapH =
                     std::max(0.0, std::min(double(t + h), HOME.h + 4) - std::max(double(t), 4.0));
-                if (overlap_w > 0 && overlap_h > 0) {
-                    covered += overlap_w * overlap_h;
+                if (overlapW > 0 && overlapH > 0) {
+                    covered += overlapW * overlapH;
                     ++faces;
                     displaced += !identity(quad);
                 }
@@ -641,10 +640,10 @@ namespace {
         auto observation = first(moved, next);
         observation.elapsed = .2;
         observation.motion->sample_seconds = 0;
-        const auto unknown_frame = unknown.advance(observation);
+        const auto unknownFrame = unknown.advance(observation);
         observation.motion->sample_seconds = .2;
-        const auto measured_frame = measured.advance(observation);
-        CHECK(unknown_frame.running && measured_frame.running);
+        const auto measuredFrame = measured.advance(observation);
+        CHECK(unknownFrame.running && measuredFrame.running);
         bool different_pose = false;
         for (std::size_t i = 0; i < std::min(unknown.batch().count, measured.batch().count); ++i) {
             const auto &a = unknown.batch().quads[i], &b = measured.batch().quads[i];
@@ -663,7 +662,7 @@ namespace {
             return Step{
                 .elapsed = 0, .body = body, .capture = capture, .screen = SCREEN, .dying = true};
         };
-        const auto worker_batch = [](std::size_t count) {
+        const auto workerBatch = [](std::size_t count) {
             ConstructionBatch batch;
             for (std::size_t i = 0; i < count; ++i)
                 stamp(batch, HEAD, {50 + static_cast<double>(i % 8) * 10, 80, 0}, .17, .92);
@@ -675,29 +674,29 @@ namespace {
         const auto site = std::make_unique<CloseSite>();
         ConstructionBatch effects;
         CHECK(site->start(body, capture, std::nullopt, 19, 1.0));
-        const ConstructionBatch at_bound = worker_batch(MAX_DEPARTING_WORKER_QUADS);
-        CHECK(at_bound.count == MAX_DEPARTING_WORKER_QUADS && !at_bound.overflow);
-        CHECK(site->depart(at_bound));
+        const ConstructionBatch atBound = workerBatch(MAX_DEPARTING_WORKER_QUADS);
+        CHECK(atBound.count == MAX_DEPARTING_WORKER_QUADS && !atBound.overflow);
+        CHECK(site->depart(atBound));
         CHECK(site->advance(step()).running);
         CHECK(site->emit(crop, *frame, effects));
         CHECK(effects.count == MAX_DEPARTING_WORKER_QUADS && !effects.overflow);
-        CHECK(effects.quads[0].origin == at_bound.quads[0].origin &&
-              effects.quads[0].uv == at_bound.quads[0].uv &&
+        CHECK(effects.quads[0].origin == atBound.quads[0].origin &&
+              effects.quads[0].uv == atBound.quads[0].uv &&
               effects.quads[MAX_DEPARTING_WORKER_QUADS - 1].origin ==
-                  at_bound.quads[MAX_DEPARTING_WORKER_QUADS - 1].origin);
+                  atBound.quads[MAX_DEPARTING_WORKER_QUADS - 1].origin);
 
         const auto rejected = std::make_unique<CloseSite>();
         CHECK(rejected->start(body, capture, std::nullopt, 19, 1.0));
         ConstructionBatch overflowed;
         overflowed.overflow = true;
         CHECK(!rejected->depart(overflowed));
-        CHECK(!rejected->depart(worker_batch(MAX_DEPARTING_WORKER_QUADS + 1)));
+        CHECK(!rejected->depart(workerBatch(MAX_DEPARTING_WORKER_QUADS + 1)));
         CHECK(rejected->advance(step()).running);
         CHECK(rejected->emit(crop, *frame, effects));
         CHECK(
             effects.count > 0 && effects.count <= MAX_DEPARTING_WORKER_QUADS && !effects.overflow);
         // Rejection retained nothing: a valid handoff still fits exactly.
-        const ConstructionBatch one = worker_batch(1);
+        const ConstructionBatch one = workerBatch(1);
         CHECK(rejected->depart(one));
         CHECK(rejected->emit(crop, *frame, effects));
         CHECK(effects.count == 1 && effects.quads[0].origin == one.quads[0].origin);

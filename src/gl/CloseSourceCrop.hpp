@@ -38,7 +38,7 @@ namespace hyprimate::gl {
     // intersection, or a crop beyond GLint texel range all yield no plan.
     [[nodiscard]] inline std::optional<CloseCropPlan> plan_close_crop(
         const CloseCropRect &source, const CloseCropRect &backing) noexcept {
-        constexpr double MAX_COORD = static_cast<double>(std::numeric_limits<GLint>::max());
+        constexpr double maxCoord = static_cast<double>(std::numeric_limits<GLint>::max());
         if (!std::isfinite(source.x) || !std::isfinite(source.y) || !std::isfinite(source.w) ||
             !std::isfinite(source.h) || !(source.w > 0) || !(source.h > 0)) {
             return std::nullopt;
@@ -46,36 +46,36 @@ namespace hyprimate::gl {
         if (!std::isfinite(backing.x) || !std::isfinite(backing.y) || !std::isfinite(backing.w) ||
             !std::isfinite(backing.h) || backing.x != 0 || backing.y != 0 || !(backing.w > 0) ||
             !(backing.h > 0) || std::floor(backing.w) != backing.w ||
-            std::floor(backing.h) != backing.h || backing.w > MAX_COORD || backing.h > MAX_COORD) {
+            std::floor(backing.h) != backing.h || backing.w > maxCoord || backing.h > maxCoord) {
             return std::nullopt;
         }
-        const double crop_x = std::floor(source.x), crop_y = std::floor(source.y);
-        const double crop_right = std::ceil(source.x + source.w),
-                     crop_bottom = std::ceil(source.y + source.h);
-        const double crop_w = crop_right - crop_x, crop_h = crop_bottom - crop_y;
-        if (!(crop_w >= 1) || !(crop_h >= 1) || crop_w > MAX_COORD || crop_h > MAX_COORD ||
-            std::fabs(crop_x) > MAX_COORD || std::fabs(crop_y) > MAX_COORD ||
-            crop_right > MAX_COORD || crop_bottom > MAX_COORD) {
+        const double cropX = std::floor(source.x), cropY = std::floor(source.y);
+        const double cropRight = std::ceil(source.x + source.w),
+                     cropBottom = std::ceil(source.y + source.h);
+        const double cropW = cropRight - cropX, cropH = cropBottom - cropY;
+        if (!(cropW >= 1) || !(cropH >= 1) || cropW > maxCoord || cropH > maxCoord ||
+            std::fabs(cropX) > maxCoord || std::fabs(cropY) > maxCoord || cropRight > maxCoord ||
+            cropBottom > maxCoord) {
             return std::nullopt;
         }
-        const double left = std::max(crop_x, backing.x), top = std::max(crop_y, backing.y);
-        const double right = std::min(crop_right, backing.w),
-                     bottom = std::min(crop_bottom, backing.h);
+        const double left = std::max(cropX, backing.x), top = std::max(cropY, backing.y);
+        const double right = std::min(cropRight, backing.w),
+                     bottom = std::min(cropBottom, backing.h);
         if (!(right > left && bottom > top)) return std::nullopt;
         CloseCropPlan plan;
-        plan.crop = {crop_x, crop_y, crop_w, crop_h};
-        plan.width = static_cast<GLint>(crop_w);
-        plan.height = static_cast<GLint>(crop_h);
+        plan.crop = {cropX, cropY, cropW, cropH};
+        plan.width = static_cast<GLint>(cropW);
+        plan.height = static_cast<GLint>(cropH);
         plan.source_left = static_cast<GLint>(left);
         plan.source_top = static_cast<GLint>(top);
         plan.source_right = static_cast<GLint>(right);
         plan.source_bottom = static_cast<GLint>(bottom);
-        plan.destination_left = static_cast<GLint>(left - crop_x);
-        plan.destination_top = static_cast<GLint>(top - crop_y);
-        plan.destination_right = static_cast<GLint>(right - crop_x);
-        plan.destination_bottom = static_cast<GLint>(bottom - crop_y);
-        plan.clear_first = crop_x < backing.x || crop_y < backing.y || crop_right > backing.w ||
-                           crop_bottom > backing.h;
+        plan.destination_left = static_cast<GLint>(left - cropX);
+        plan.destination_top = static_cast<GLint>(top - cropY);
+        plan.destination_right = static_cast<GLint>(right - cropX);
+        plan.destination_bottom = static_cast<GLint>(bottom - cropY);
+        plan.clear_first = cropX < backing.x || cropY < backing.y || cropRight > backing.w ||
+                           cropBottom > backing.h;
         return plan;
     }
 
@@ -94,14 +94,14 @@ namespace hyprimate::gl {
     [[nodiscard]] inline bool blit_close_crop(
         GLuint source_fbo, GLuint draw_fbo, const CloseCropPlan &plan) {
         if (!clear_preexisting_gl_errors()) return false;
-        const GLint source_width = plan.source_right - plan.source_left;
-        const GLint source_height = plan.source_bottom - plan.source_top;
+        const GLint sourceWidth = plan.source_right - plan.source_left;
+        const GLint sourceHeight = plan.source_bottom - plan.source_top;
         if (source_fbo == 0 || draw_fbo == 0 || plan.width <= 0 || plan.height <= 0 ||
-            source_width <= 0 || source_height <= 0 || plan.source_left < 0 ||
-            plan.source_top < 0 || plan.destination_left < 0 || plan.destination_top < 0 ||
+            sourceWidth <= 0 || sourceHeight <= 0 || plan.source_left < 0 || plan.source_top < 0 ||
+            plan.destination_left < 0 || plan.destination_top < 0 ||
             plan.destination_right > plan.width || plan.destination_bottom > plan.height ||
-            plan.destination_right - plan.destination_left != source_width ||
-            plan.destination_bottom - plan.destination_top != source_height) {
+            plan.destination_right - plan.destination_left != sourceWidth ||
+            plan.destination_bottom - plan.destination_top != sourceHeight) {
             return false;
         }
         detail::SNoShadow shadow;
@@ -113,9 +113,9 @@ namespace hyprimate::gl {
         bool success = true;
         if (plan.clear_first) {
             {
-                const RasterizerDiscardDisabledScope rasterizer_discard_scope;
-                const ColorMaskScope mask_scope;
-                if (!mask_scope) return false;
+                const RasterizerDiscardDisabledScope rasterizerDiscardScope;
+                const ColorMaskScope maskScope;
+                if (!maskScope) return false;
                 constexpr GLfloat transparent[4]{};
                 glClearBufferfv(GL_COLOR, 0, transparent);
             }

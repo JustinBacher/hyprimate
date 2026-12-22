@@ -55,7 +55,7 @@ namespace {
     }
     int source_width = W, source_height = H, CW = W + 2 * PAD, CH = H + 2 * PAD;
     Box CAPTURE{0, 0, static_cast<double>(W), static_cast<double>(H)};
-    constexpr std::uint64_t FUEL = w::MaxWorkerFuelPerQuantum;
+    constexpr std::uint64_t FUEL = w::MAX_WORKER_FUEL_PER_QUANTUM;
     constexpr std::array SPECS{w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 386304, 0},
         w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 96, 0},
         w::WorkerOutputSpec{w::WorkerOutputFormat::U16, 24144, 12072}};
@@ -346,10 +346,10 @@ namespace {
 
     bool has_nearby_coverage(const std::vector<unsigned char> &mask, int x, int y, double radius) {
         const int r = static_cast<int>(std::ceil(radius));
-        const double radius_squared = radius * radius;
+        const double radiusSquared = radius * radius;
         for (int dy = -r; dy <= r; ++dy)
             for (int dx = -r; dx <= r; ++dx) {
-                if (double(dx * dx + dy * dy) > radius_squared) continue;
+                if (double(dx * dx + dy * dy) > radiusSquared) continue;
                 const int xx = x + dx, yy = y + dy;
                 if (xx >= 0 && xx < CW && yy >= 0 && yy < CH &&
                     mask[static_cast<std::size_t>(yy) * CW + xx])
@@ -364,13 +364,13 @@ namespace {
         require(native.size() == candidate.size(), "Close visual image dimensions differ");
         CloseVisualMetrics metrics;
         std::vector<unsigned char> native_mask(native.size()), candidate_mask(candidate.size());
-        const auto alpha_cutoff = static_cast<unsigned char>(
+        const auto alphaCutoff = static_cast<unsigned char>(
             std::clamp(std::lround(std::clamp(native_opacity, 0.F, 1.F) * 128.F), 1L, 128L));
         std::size_t min_x = CW, min_y = CH, max_x = 0, max_y = 0;
         double native_x = 0, native_y = 0, candidate_x = 0, candidate_y = 0;
         for (std::size_t i = 0; i < native.size(); ++i) {
-            native_mask[i] = native[i][3] >= alpha_cutoff;
-            candidate_mask[i] = candidate[i][3] >= alpha_cutoff;
+            native_mask[i] = native[i][3] >= alphaCutoff;
+            candidate_mask[i] = candidate[i][3] >= alphaCutoff;
             const auto x = i % CW, y = i / CW;
             metrics.native_coverage += native_mask[i];
             metrics.candidate_coverage += candidate_mask[i];
@@ -414,7 +414,7 @@ namespace {
 
         std::array<std::size_t, 256> color_histogram{};
         std::uint64_t color_total = 0;
-        const auto sample_color = [&](int x, int y, int size, bool full_tile) {
+        const auto sampleColor = [&](int x, int y, int size, bool full_tile) {
             std::array<int, 3> delta{};
             unsigned count = 0;
             for (int dy = 0; dy < size; ++dy)
@@ -431,28 +431,28 @@ namespace {
                     ++count;
                 }
             if (!count) return;
-            const auto max_difference =
+            const auto maxDifference =
                 std::max({std::abs(delta[0]), std::abs(delta[1]), std::abs(delta[2])});
-            const auto difference = (static_cast<unsigned>(max_difference) + count / 2) / count;
+            const auto difference = (static_cast<unsigned>(maxDifference) + count / 2) / count;
             color_total += difference;
             ++color_histogram[difference];
             ++metrics.color_samples;
         };
-        constexpr int TILE = 4;
+        constexpr int tile = 4;
         // Compare visible color regions, not the exact pixel boundary of a crease.
-        for (int y = 0; y + TILE <= CH; y += TILE)
-            for (int x = 0; x + TILE <= CW; x += TILE) sample_color(x, y, TILE, true);
+        for (int y = 0; y + tile <= CH; y += tile)
+            for (int x = 0; x + tile <= CW; x += tile) sampleColor(x, y, tile, true);
         // Tiny remnants can contain no shared tile; still compare what overlaps.
         if (!metrics.color_samples)
             for (int y = 0; y < CH; ++y)
-                for (int x = 0; x < CW; ++x) sample_color(x, y, 1, false);
+                for (int x = 0; x < CW; ++x) sampleColor(x, y, 1, false);
         if (metrics.color_samples) {
             metrics.color_mean = double(color_total) / metrics.color_samples;
-            const auto p95_target = (metrics.color_samples * 95 + 99) / 100;
+            const auto p95Target = (metrics.color_samples * 95 + 99) / 100;
             std::size_t cumulative = 0;
             for (std::size_t value = 0; value < color_histogram.size(); ++value) {
                 cumulative += color_histogram[value];
-                if (cumulative >= p95_target) {
+                if (cumulative >= p95Target) {
                     metrics.color_p95 = static_cast<unsigned>(value);
                     break;
                 }
@@ -599,7 +599,7 @@ namespace {
         auto initialized = guest.initialize_worker(module, std::move(reservation));
         require(bool(initialized), initialized ? "" : initialized.error());
         const auto bank = encode(values);
-        std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+        std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
         w::WorkerPacket packet{};
         HyprimateWindowWorkerJobV1 job{};
         job.serial = 1;
@@ -640,7 +640,7 @@ namespace {
         stalled_exchange.presentation_checkpoints = true;
         stalled_exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
         w::WorkerPacket stalled_packet{};
-        std::vector<std::byte> stalled_storage(w::WorkerMaxPayloadBytes);
+        std::vector<std::byte> stalled_storage(w::WORKER_MAX_PAYLOAD_BYTES);
         bool stalled_failed = false;
         std::uint64_t first_stalled_draw = 0;
         // One guest call consumes at most one native publication slice.
@@ -693,7 +693,7 @@ namespace {
             const bool preparing = native.pending_open_steps().has_value();
             compare_packet(packet, storage, surface, serial, preparing);
             if (!stalled_failed) {
-                const auto stalled_result = run_worker_to_terminal(stalled,
+                const auto stalledResult = run_worker_to_terminal(stalled,
                     job,
                     bank,
                     SPECS,
@@ -702,7 +702,7 @@ namespace {
                     nullptr,
                     FUEL,
                     &stalled_exchange);
-                require(stalled_result && *stalled_result == w::WorkerStatus::Pose,
+                require(stalledResult && *stalledResult == w::WorkerStatus::Pose,
                     "stalled retention faulted while drawing");
                 if (visible >= 20) {
                     auto close = job;
@@ -830,7 +830,7 @@ namespace {
     }
     void motion_handoff_replay() {
         namespace handoff = paper_interaction_handoff;
-        for (const bool source_resize : {false, true}) {
+        for (const bool sourceResize : {false, true}) {
             PaperInteraction uninterrupted;
             PaperSurface original;
             PaperInteractionParams params;
@@ -841,9 +841,9 @@ namespace {
             initial.elapsed = DT;
             require(!uninterrupted.advance(original, params, initial),
                 "motion handoff initial state active");
-            const Box source = source_resize ? Box{100, 100, W + 15, H + 10} : Box{170, 100, W, H};
+            const Box source = sourceResize ? Box{100, 100, W + 15, H + 10} : Box{170, 100, W, H};
             const Box destination =
-                source_resize ? Box{180, 130, W + 15, H + 10} : Box{170, 100, W + 30, H + 20};
+                sourceResize ? Box{180, 130, W + 15, H + 10} : Box{170, 100, W + 30, H + 20};
             const auto advance =
                 [&](PaperInteraction &solver, PaperSurface &surface, Box from, Box to) {
                     animation::Step step{};
@@ -872,7 +872,7 @@ namespace {
                 "decode motion checkpoint");
             PaperInteraction resumed;
             require(resumed.restore(*snapshot), "restore motion checkpoint");
-            const auto same_surface = [](const PaperSurface &left, const PaperSurface &right) {
+            const auto sameSurface = [](const PaperSurface &left, const PaperSurface &right) {
                 if (left.points.size() != right.points.size()) return false;
                 for (std::size_t i = 0; i < left.points.size(); ++i) {
                     const auto &a = left.points[i].position;
@@ -883,16 +883,16 @@ namespace {
                 }
                 return true;
             };
-            require(same_surface(original, transferred), "motion handoff jumped at transition");
+            require(sameSurface(original, transferred), "motion handoff jumped at transition");
             require(advance(uninterrupted, original, source, destination),
                 "uninterrupted next event inactive");
             require(
                 advance(resumed, transferred, source, destination), "restored next event inactive");
-            require(same_surface(original, transferred),
+            require(sameSurface(original, transferred),
                 "restored next event differs from uninterrupted solver");
             std::printf("Cross-event %s→%s handoff=no-jump continuation=exact\n",
-                source_resize ? "Resize" : "Move",
-                source_resize ? "Move" : "Resize");
+                sourceResize ? "Resize" : "Move",
+                sourceResize ? "Move" : "Resize");
         }
     }
 
@@ -929,7 +929,7 @@ namespace {
         auto initialized = guest.initialize_worker(module, std::move(reservation));
         require(bool(initialized), initialized ? "" : initialized.error());
         const auto bank = encode(values);
-        std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+        std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
         w::WorkerPacket packet{};
         w::WorkerExchange exchange{};
         exchange.handoff_bytes = handoff::V3Bytes;
@@ -943,17 +943,17 @@ namespace {
             PaperInteraction model;
             PaperInteractionParams params;
             animation::Step step{};
-            const Box old_capture{0, 0, resize_predecessor ? double(W) : double(W - 16), double(H)};
-            step.body = {100, 100, old_capture.w, old_capture.h};
-            step.capture = old_capture;
+            const Box oldCapture{0, 0, resize_predecessor ? double(W) : double(W - 16), double(H)};
+            step.body = {100, 100, oldCapture.w, oldCapture.h};
+            step.capture = oldCapture;
             step.elapsed = DT;
             model.advance(interaction, params, step);
             animation::Motion motion{};
             motion.from_body = step.body;
-            motion.from_capture = old_capture;
+            motion.from_capture = oldCapture;
             motion.body =
                 resize_predecessor ? Box{100, 100, W + 15, H + 10} : Box{180, 100, W - 16, H};
-            motion.capture = resize_predecessor ? Box{0, 0, W + 15, H + 10} : old_capture;
+            motion.capture = resize_predecessor ? Box{0, 0, W + 15, H + 10} : oldCapture;
             motion.translated = motion.body.x != step.body.x || motion.body.y != step.body.y;
             motion.resized = motion.body.w != step.body.w || motion.body.h != step.body.h;
             motion.capture_changed = motion.resized;
@@ -1143,16 +1143,15 @@ namespace {
         auto print = specimen();
         if (clipped) {
             for (int y = 0; y < source_height; ++y) {
-                const int clear_width =
-                    y < -capture.y ? source_width : static_cast<int>(-capture.x);
+                const int clearWidth = y < -capture.y ? source_width : static_cast<int>(-capture.x);
                 std::fill_n(print.begin() + static_cast<std::size_t>(y) * source_width,
-                    clear_width,
+                    clearWidth,
                     Pixel{});
             }
         }
-        const Image source_image(source_width, source_height, print), reference(CW, CH),
+        const Image sourceImage(source_width, source_height, print), reference(CW, CH),
             candidate(CW, CH);
-        const s::Source source{.texture = source_image.texture,
+        const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
         const s::Target target{.framebuffer = candidate.fbo,
@@ -1164,17 +1163,17 @@ namespace {
                 float(CW) / source_width,
                 float(CH) / source_height},
             .clear_before_render = true};
-        const GLuint native_program =
+        const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
-        require(material.initialize(native_program), "close native material");
+        require(material.initialize(nativeProgram), "close native material");
         const SPaperTarget placement{.canvas = {double(CW), double(CH)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, capture.w * replay_scale, capture.h * replay_scale},
             .texture_size = {double(source_width), double(source_height)},
             .output_top_first = true};
         const bool evidence = visual_evidence_directory != nullptr;
-        const std::string_view quality_label = quality_name(quality);
+        const std::string_view qualityLabel = quality_name(quality);
         bool completed = false, folded = false, visible = !clipped;
         unsigned compared = 0, raw_rgba_deviations = 0, fade_samples = 0;
         std::uint64_t last = 0;
@@ -1237,20 +1236,20 @@ namespace {
                 require(
                     material.draw(trace.poses[serial], placement, source.texture, reference.fbo),
                     "native close draw");
-                const auto native_pixels = reference.pixels();
-                const bool native_fade = trace.poses[serial].opacity < 1.F;
-                if (native_fade) {
+                const auto nativePixels = reference.pixels();
+                const bool nativeFade = trace.poses[serial].opacity < 1.F;
+                if (nativeFade) {
                     ++fade_samples;
                     const auto visual =
-                        close_visual_metrics(native_pixels, actual, trace.poses[serial].opacity);
+                        close_visual_metrics(nativePixels, actual, trace.poses[serial].opacity);
                     require_close_visual(visual, serial);
                     if (evidence) {
-                        const auto diff = pixel_diff(native_pixels, actual);
+                        const auto diff = pixel_diff(nativePixels, actual);
                         write_close_evidence(*visual_evidence_directory,
-                            quality_label,
+                            qualityLabel,
                             bent,
                             serial,
-                            native_pixels,
+                            nativePixels,
                             actual,
                             diff);
                         if (!(diff.mean < .75 && diff.large <= actual.size() / 400)) {
@@ -1259,7 +1258,7 @@ namespace {
                                 "Close evidence raw RGBA deviation %s %s serial=%llu "
                                 "mean=%.6f spatial_gt16=%zu limit_mean=0.75 limit_spatial=%zu "
                                 "(diagnostic only; visual oracle controls pass/fail)\n",
-                                std::string(quality_label).c_str(),
+                                std::string(qualityLabel).c_str(),
                                 bent ? "bent" : "fresh",
                                 static_cast<unsigned long long>(serial),
                                 diff.mean,
@@ -1268,13 +1267,12 @@ namespace {
                         }
                     }
                 } else {
-                    if ((clipped || long_close()) && native_pixels != actual)
+                    if ((clipped || long_close()) && nativePixels != actual)
                         require_close_visual(
-                            close_visual_metrics(
-                                native_pixels, actual, trace.poses[serial].opacity),
+                            close_visual_metrics(nativePixels, actual, trace.poses[serial].opacity),
                             serial);
                     else
-                        pixels_equal(native_pixels, actual, serial);
+                        pixels_equal(nativePixels, actual, serial);
                 }
                 for (const auto &p : trace.poses[serial].points)
                     folded |= std::abs(p.position.z) > 1e-4;
@@ -1296,17 +1294,17 @@ namespace {
             std::printf(
                 "Close evidence summary %s %s fade_samples=%u raw_rgba_deviations=%u "
                 "(diagnostic only; the phase-aware visual oracle controls pass/fail)\n",
-                std::string(quality_label).c_str(),
+                std::string(qualityLabel).c_str(),
                 bent ? "bent" : "fresh",
                 fade_samples,
                 raw_rgba_deviations);
         std::printf("Close %s %s compared=%u last_serial=%llu post_completion_draw_denied=1\n",
-            quality_label.data(),
+            qualityLabel.data(),
             bent ? "interaction" : "fresh",
             compared,
             static_cast<unsigned long long>(last));
         material.release();
-        glDeleteProgram(native_program);
+        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
 
@@ -1332,7 +1330,7 @@ namespace {
         w::Instance guest;
         require(bool(guest.initialize_worker(module, std::move(credit))), "reversal initialize");
         const auto bank = encode(values);
-        std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+        std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
         w::WorkerPacket packet{};
         w::WorkerExchange exchange{};
         exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
@@ -1486,9 +1484,9 @@ namespace {
         require(bool(pool), "best-effort Close worker pool unavailable");
 
         const auto print = specimen();
-        const Image source_image(source_width, source_height, print), reference(CW, CH),
+        const Image sourceImage(source_width, source_height, print), reference(CW, CH),
             candidate(CW, CH);
-        const s::Source source{.texture = source_image.texture,
+        const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
         const s::Target target{.framebuffer = candidate.fbo,
@@ -1500,10 +1498,10 @@ namespace {
                 float(CW) / source_width,
                 float(CH) / source_height},
             .clear_before_render = true};
-        const GLuint native_program =
+        const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
-        require(material.initialize(native_program), "best-effort Close native material");
+        require(material.initialize(nativeProgram), "best-effort Close native material");
         const SPaperTarget placement{.canvas = {double(CW), double(CH)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, W * replay_scale, H * replay_scale},
@@ -1559,10 +1557,10 @@ namespace {
                 pixels_equal(reference.pixels(), open_pixels, drawn_serial);
                 open_opacity = trace[drawn_serial].opacity;
                 open_tick = tick;
-                const auto visible_pixels = std::ranges::count_if(
+                const auto visiblePixels = std::ranges::count_if(
                     open_pixels, [](const Pixel &pixel) { return pixel[3] >= 16; });
                 recognizable_open =
-                    visible_pixels > open_pixels.size() / 100 && drawn_serial + 1 < trace.size() &&
+                    visiblePixels > open_pixels.size() / 100 && drawn_serial + 1 < trace.size() &&
                     surface_differs(trace[drawn_serial], trace[drawn_serial + 1], .05);
                 require(instance.window_worker_serial(false) == drawn_serial &&
                             instance.window_pose(s::WindowPoseSelection::Committed),
@@ -1642,36 +1640,36 @@ namespace {
             "native Open checkpoint differs from the drawn numerical reference");
         require(material.draw(open_checkpoint_surface, placement, source.texture, reference.fbo),
             "best-effort native checkpoint Open draw");
-        const auto open_reference_pixels = reference.pixels();
-        pixels_equal(open_reference_pixels, open_pixels, drawn_serial);
+        const auto openReferencePixels = reference.pixels();
+        pixels_equal(openReferencePixels, open_pixels, drawn_serial);
 
-        constexpr std::uint64_t CLOSE_SEED = 71;
-        close_model.begin(Transition::Close, params, CLOSE_SEED, {W, H});
+        constexpr std::uint64_t closeSeed = 71;
+        close_model.begin(Transition::Close, params, closeSeed, {W, H});
         require(close_model.active(),
             "best-effort native Close did not start from the Open checkpoint");
         PaperSurface close_surface;
         close_model.frame(close_surface);
         require(material.draw(close_surface, placement, source.texture, reference.fbo),
             "best-effort native Close start draw");
-        const auto close_start_reference = reference.pixels();
+        const auto closeStartReference = reference.pixels();
         require_close_visual(
-            close_visual_metrics(open_reference_pixels, close_start_reference, open_opacity),
+            close_visual_metrics(openReferencePixels, closeStartReference, open_opacity),
             drawn_serial);
 
-        constexpr double SLICE = 1.0 / 240;
+        constexpr double slice = 1.0 / 240;
         std::uint64_t last_close_serial = future_serial, first_close_serial = 0,
                       native_close_steps = 0;
         std::vector<Pixel> first_close_pixels;
         bool close_started = false, motion = false, completed = false;
-        const auto close_start_tick = future_tick + 1;
-        for (std::uint64_t tick = close_start_tick; tick < 2000; ++tick) {
-            const auto close_steps = tick - close_start_tick;
+        const auto closeStartTick = future_tick + 1;
+        for (std::uint64_t tick = closeStartTick; tick < 2000; ++tick) {
+            const auto closeSteps = tick - closeStartTick;
             auto o = close_observation(tick);
-            o.event_seed = CLOSE_SEED;
-            o.delta_s = SLICE;
-            o.event_elapsed_s = close_steps * SLICE;
+            o.event_seed = closeSeed;
+            o.delta_s = slice;
+            o.event_elapsed_s = closeSteps * slice;
             o.flags = HYPRIMATE_WINDOW_DYING |
-                      (close_steps == 0
+                      (closeSteps == 0
                               ? HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY
                               : 0);
             o.previous_event = HYPRIMATE_OPEN;
@@ -1682,7 +1680,7 @@ namespace {
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Close,
                 .elapsed = float(o.event_elapsed_s),
-                .delta = float(SLICE),
+                .delta = float(slice),
                 .duration = .6F,
                 .width = W,
                 .height = H,
@@ -1714,7 +1712,7 @@ namespace {
             }
             // Offer only the reversal until its zero-delta pose is staged. Each
             // following job is then exactly one native integration slice.
-            if (tick != close_start_tick && !close_started &&
+            if (tick != closeStartTick && !close_started &&
                 status != s::WindowProjectStatus::Staged) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 continue;
@@ -1728,13 +1726,13 @@ namespace {
                     staged && staged->frame.event == s::Event::Close && serial > last_close_serial,
                     "best-effort Close staged a stale or non-Close pose");
                 if (!first_close_serial) {
-                    require(staged->frame.tick == close_start_tick,
+                    require(staged->frame.tick == closeStartTick,
                         "first Close raster was not the reversal");
                     first_close_serial = serial;
                 }
-                const auto expected_steps = serial - first_close_serial;
-                require(expected_steps >= native_close_steps, "best-effort Close frame regressed");
-                while (native_close_steps < expected_steps) {
+                const auto expectedSteps = serial - first_close_serial;
+                require(expectedSteps >= native_close_steps, "best-effort Close frame regressed");
+                while (native_close_steps < expectedSteps) {
                     require(close_model.advance(1.0 / 240),
                         "native Close completed before package retirement");
                     ++native_close_steps;
@@ -1775,7 +1773,7 @@ namespace {
             static_cast<unsigned long long>(future_serial),
             static_cast<unsigned long long>(last_close_serial));
         material.release();
-        glDeleteProgram(native_program);
+        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
 
@@ -1801,13 +1799,13 @@ namespace {
         require(owners[0].set_window_handoff(first.handoff, 37), "install first Close handoff");
         require(owners[1].set_window_handoff(second.handoff, 71), "install second Close handoff");
         w::WindowWorkerPool pool{2};
-        const auto first_pixels = specimen();
-        auto second_pixels = first_pixels;
+        const auto firstPixels = specimen();
+        auto second_pixels = firstPixels;
         for (auto &p : second_pixels) {
             p[0] = static_cast<unsigned char>(255 - p[0]);
             p[2] = static_cast<unsigned char>(255 - p[2]);
         }
-        const Image sources[2] = {{source_width, source_height, first_pixels},
+        const Image sources[2] = {{source_width, source_height, firstPixels},
             {source_width, source_height, second_pixels}};
         const Image references[2] = {{CW, CH}, {CW, CH}};
         const Image candidates[2] = {{CW, CH}, {CW, CH}};
@@ -1835,10 +1833,10 @@ namespace {
                     float(CW) / source_width,
                     float(CH) / source_height},
                 .clear_before_render = true}};
-        const GLuint native_program =
+        const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
-        require(material.initialize(native_program), "concurrent Close native material");
+        require(material.initialize(nativeProgram), "concurrent Close native material");
         const SPaperTarget placement{.canvas = {double(CW), double(CH)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, W * replay_scale, H * replay_scale},
@@ -1848,7 +1846,7 @@ namespace {
         std::uint64_t last[2]{};
         unsigned local_tick[2]{}, draws[2]{};
         bool active[2]{true, false}, completed[2]{}, overlap_draw = false, survivor_draw = false;
-        const auto advance_owner = [&](unsigned index) {
+        const auto advanceOwner = [&](unsigned index) {
             auto &owner = owners[index];
             const auto tick = ++local_tick[index];
             auto o = close_observation(tick);
@@ -1913,9 +1911,9 @@ namespace {
             if (completed[0] && index == 1) survivor_draw = true;
         };
         for (unsigned turn = 0; turn < 2000 && (active[0] || active[1]); ++turn) {
-            if (active[0]) advance_owner(0);
+            if (active[0]) advanceOwner(0);
             if (draws[0] >= 20 && !active[1]) active[1] = true;
-            if (active[1]) advance_owner(1);
+            if (active[1]) advanceOwner(1);
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         require(
@@ -1930,7 +1928,7 @@ namespace {
             static_cast<unsigned long long>(last[0]),
             static_cast<unsigned long long>(last[1]));
         material.release();
-        glDeleteProgram(native_program);
+        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
 
@@ -1955,9 +1953,9 @@ namespace {
         auto pool = s::make_window_worker_pool();
         require(bool(pool), "worker pool unavailable");
         const auto print = specimen();
-        const Image source_image(source_width, source_height, print), reference(CW, CH),
+        const Image sourceImage(source_width, source_height, print), reference(CW, CH),
             candidate(CW, CH);
-        const s::Source source{.texture = source_image.texture,
+        const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
         const s::Target target{.framebuffer = candidate.fbo,
@@ -1969,10 +1967,10 @@ namespace {
                 float(CW) / source_width,
                 float(CH) / source_height},
             .clear_before_render = true};
-        const GLuint native_program =
+        const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
-        require(material.initialize(native_program), "native material initialization failed");
+        require(material.initialize(nativeProgram), "native material initialization failed");
         const SPaperTarget placement{.canvas = {double(CW), double(CH)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, W * replay_scale, H * replay_scale},
@@ -2050,7 +2048,7 @@ namespace {
             static_cast<unsigned long long>(last),
             int(completed));
         material.release();
-        glDeleteProgram(native_program);
+        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
     void fresh_close_probe(const char *manifest, int width, int height, unsigned duration_ms) {
@@ -2064,9 +2062,9 @@ namespace {
         const auto values = s::parameter_values(*package, quality_parameters(1, duration_ms));
         require(bool(values), values ? "" : values.error());
         const double duration = static_cast<double>(duration_ms) / 1000;
-        const auto job_limit = static_cast<std::uint64_t>(duration_ms) * 240 * 3 / 1000 + 128;
+        const auto jobLimit = static_cast<std::uint64_t>(duration_ms) * 240 * 3 / 1000 + 128;
         (void)numerical_close_trace(
-            *package, *values, false, 37, false, width, height, duration, job_limit, false, true);
+            *package, *values, false, 37, false, width, height, duration, jobLimit, false, true);
         std::printf("Fresh Close offscreen probe capture=%dx%d duration_ms=%u completed\n",
             width,
             height,
@@ -2097,17 +2095,17 @@ namespace {
         initial.body = initial.capture = {0, 0, 320, 220};
         (void)model.advance(flat, {}, initial);
         paper_interaction_handoff::V3Buffer handoff{};
-        constexpr std::uint64_t HANDOFF_SERIAL = 37;
-        require(paper_interaction_handoff::encode(flat, HANDOFF_SERIAL, model.snapshot(), handoff),
+        constexpr std::uint64_t handoffSerial = 37;
+        require(paper_interaction_handoff::encode(flat, handoffSerial, model.snapshot(), handoff),
             "Close fuel diagnostic handoff encoding failed");
         const auto bank = encode(*values);
-        std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+        std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
         w::WorkerPacket packet{};
         w::WorkerExchange exchange{};
         exchange.handoff = handoff;
         exchange.handoff_bytes = handoff.size();
-        exchange.scene_serial = HANDOFF_SERIAL;
-        exchange.last_drawn_serial = HANDOFF_SERIAL;
+        exchange.scene_serial = handoffSerial;
+        exchange.last_drawn_serial = handoffSerial;
         exchange.presentation_checkpoints =
             bool(package->window_lifecycle->presentation_checkpoints);
         exchange.publish_eligible = true;
@@ -2223,7 +2221,7 @@ int main(int argc, char **argv) try {
         return 0;
     }
     if ((argc == 6 || argc == 7) && std::string_view(argv[2]) == "--fresh-close-probe") {
-        const auto parse_positive = [](const char *text) {
+        const auto parsePositive = [](const char *text) {
             const std::string_view value(text);
             unsigned parsed = 0;
             const auto [end, ec] =
@@ -2239,9 +2237,9 @@ int main(int argc, char **argv) try {
             if (ec != std::errc{} || end != value.data() + value.size())
                 throw std::runtime_error("fresh Close probe seed must be an unsigned integer");
         }
-        const auto width = parse_positive(argv[3]), height = parse_positive(argv[4]);
+        const auto width = parsePositive(argv[3]), height = parsePositive(argv[4]);
         fresh_close_probe(
-            argv[1], static_cast<int>(width), static_cast<int>(height), parse_positive(argv[5]));
+            argv[1], static_cast<int>(width), static_cast<int>(height), parsePositive(argv[5]));
         return 0;
     }
     if (argc == 3 && std::string_view(argv[2]) == "--clipped-close-probe") {

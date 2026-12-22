@@ -17,10 +17,10 @@ namespace hyprimate::gl {
     }  // namespace
 
     CurrentCompositorContext::CurrentCompositorContext() noexcept {
-        const auto CURRENT = compositor_id();
-        if (!CURRENT.current()) return;
+        const auto currentValue = compositor_id();
+        if (!currentValue.current()) return;
         m_backend = WP<Render::GL::CHyprOpenGLImpl>{Render::GL::g_pHyprOpenGL};
-        m_id = CURRENT;
+        m_id = currentValue;
     }
 
     bool CompositorContextOwner::ensure_current() noexcept {
@@ -29,12 +29,12 @@ namespace hyprimate::gl {
             return !m_backend.expired() && m_backend == backend && m_id == compositor_id() &&
                    m_id.current();
         }
-        const auto CURRENT = compositor_id();
-        if (!CURRENT.current()) {
+        const auto currentValue = compositor_id();
+        if (!currentValue.current()) {
             return false;
         }
         m_backend = WP<Render::GL::CHyprOpenGLImpl>{backend};
-        m_id = CURRENT;
+        m_id = currentValue;
         return true;
     }
 

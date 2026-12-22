@@ -219,14 +219,14 @@ namespace hyprimate::shader {
                 const bool update = tick == 0 || disturbed || (last && delta > 0);
                 last = running() ? std::optional{now} : std::nullopt;
                 if (!update) return;
-                const double phase_duration = collector && duration > 0 ? settle : duration;
+                const double phaseDuration = collector && duration > 0 ? settle : duration;
                 shader->advance(Frame{.tick = ++tick,
                     .seed = seed,
                     .event = Event::Wallpaper,
-                    .progress = phase_duration > 0 ? float(elapsed / phase_duration) : 0.F,
+                    .progress = phaseDuration > 0 ? float(elapsed / phaseDuration) : 0.F,
                     .elapsed = float(elapsed),
                     .delta = float(delta),
-                    .duration = float(phase_duration),
+                    .duration = float(phaseDuration),
                     .width = float(geometry->logical.x),
                     .height = float(geometry->logical.y),
                     .scale = geometry->scale});
@@ -241,29 +241,29 @@ namespace hyprimate::shader {
             }
 
             std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
-                const auto OUTPUT = m_output.lock();
-                if (!OUTPUT || OUTPUT->failed ||
+                const auto output = m_output.lock();
+                if (!output || output->failed ||
                     (ctx.m_data.damage.empty() && !undiscardable(ctx)) ||
                     !ctx.m_data.renderModif.modifs.empty()) {
                     return {};
                 }
-                const auto MONITOR = OUTPUT->monitor.lock();
+                const auto monitorValue = output->monitor.lock();
                 if (m_replay) {
-                    if (replay_context(ctx, MONITOR) && OUTPUT->can_replay(MONITOR)) {
+                    if (replay_context(ctx, monitorValue) && output->can_replay(monitorValue)) {
                         // Only the committed procedural image is replayed. The
                         // capture's framebuffer and scene surfaces are not inputs.
                         // Even a failed attempt may have touched the capture.
                         WorkspaceCaptureScope::mark_wallpaper_replay(ctx);
                         try {
                             std::string error;
-                            OUTPUT->shader->draw(ctx, {}, {}, error, false);
+                            output->shader->draw(ctx, {}, {}, error, false);
                         } catch (const std::exception &) {
                             // Keep the native background and live instance on replay failure.
                         }
                     }
                     return {};
                 }
-                if (OUTPUT->drawn || !eligible(ctx, MONITOR)) {
+                if (output->drawn || !eligible(ctx, monitorValue)) {
                     return {};
                 }
 
@@ -271,53 +271,53 @@ namespace hyprimate::shader {
                 const perf::GpuScope gpu{PROFILE};
                 std::string error;
                 try {
-                    const auto &request = scene_environment(*OUTPUT->program);
-                    if (request.used()) OUTPUT->redraw_next |= OUTPUT->update_scope(MONITOR);
-                    const auto original =
-                        request.original ? original_wallpaper(MONITOR, OUTPUT->source_namespace)
-                                         : OriginalWallpaper{};
+                    const auto &request = scene_environment(*output->program);
+                    if (request.used()) output->redraw_next |= output->update_scope(monitorValue);
+                    const auto original = request.original ? original_wallpaper(monitorValue,
+                                                                 output->source_namespace)
+                                                           : OriginalWallpaper{};
                     if (request.original) {
-                        OUTPUT->redraw_next |= OUTPUT->source_changed(original);
+                        output->redraw_next |= output->source_changed(original);
                         if (!original) return {};
                     }
                     std::optional<HyprEnvironmentInteractions::Batch> batch;
-                    auto inputs =
-                        request.used() ? environment_coordinates(MONITOR) : EnvironmentInputs{};
+                    auto inputs = request.used() ? environment_coordinates(monitorValue)
+                                                 : EnvironmentInputs{};
                     if (original) {
                         inputs.original = original.texture->m_texID;
                         inputs.original_uv = original.uv;
                     }
-                    if (OUTPUT->collector) {
-                        batch.emplace(OUTPUT->collector->collect(MONITOR));
+                    if (output->collector) {
+                        batch.emplace(output->collector->collect(monitorValue));
                         if (batch->reset) {
-                            OUTPUT->reset_environment();
-                            OUTPUT->redraw_next = true;
+                            output->reset_environment();
+                            output->redraw_next = true;
                         }
                         inputs.interactions = std::span{batch->records}.first(batch->count);
-                        if (OUTPUT->atlas) {
-                            inputs.disturbances = OUTPUT->atlas->gather(
-                                OUTPUT->epoch, std::span{batch->windows}.first(batch->count));
+                        if (output->atlas) {
+                            inputs.disturbances = output->atlas->gather(
+                                output->epoch, std::span{batch->windows}.first(batch->count));
                         }
                     }
-                    if (!OUTPUT->shader) {
-                        OUTPUT->shader.emplace(OUTPUT->program);
+                    if (!output->shader) {
+                        output->shader.emplace(output->program);
                     }
-                    OUTPUT->advance(batch && batch->count != 0);
-                    if (OUTPUT->shader->draw(ctx, {}, {}, error, true, inputs)) {
-                        if (perf::enabled()) perf::touch(PROFILE, OUTPUT->profile_id);
-                        OUTPUT->drawn = true;
-                        OUTPUT->redraw_next |= OUTPUT->running();
+                    output->advance(batch && batch->count != 0);
+                    if (output->shader->draw(ctx, {}, {}, error, true, inputs)) {
+                        if (perf::enabled()) perf::touch(PROFILE, output->profile_id);
+                        output->drawn = true;
+                        output->redraw_next |= output->running();
                         return {};
                     }
-                    log_fallback(MONITOR->m_name, error);
+                    log_fallback(monitorValue->m_name, error);
                 } catch (const std::exception &exception) {
-                    log_fallback(MONITOR->m_name, exception.what());
+                    log_fallback(monitorValue->m_name, exception.what());
                 }
-                OUTPUT->failed = true;
-                OUTPUT->shader.reset();
+                output->failed = true;
+                output->shader.reset();
                 // A failure under partial damage may leave older wallpaper in
                 // undamaged tiles. One native redraw freshens the entire output.
-                OUTPUT->redraw_next = true;
+                output->redraw_next = true;
                 return {};
             }
 
@@ -342,8 +342,8 @@ namespace hyprimate::shader {
             // Do not mark any pixels opaque: the shader may have alpha, be culled,
             // or fail. Native background elements must remain available below it.
             std::optional<CBox> boundingBox(Render::CRenderContext &ctx) override {
-                const auto MONITOR = ctx.m_data.pMonitor.lock();
-                return MONITOR ? std::optional<CBox>{CBox{{}, MONITOR->m_size}} : std::nullopt;
+                const auto monitor = ctx.m_data.pMonitor.lock();
+                return monitor ? std::optional<CBox>{CBox{{}, monitor->m_size}} : std::nullopt;
             }
 
           private:
@@ -454,8 +454,8 @@ namespace hyprimate::shader {
             const std::string &parameters,
             int duration_ms,
             const std::string &namespace_name) {
-            const bool source_changed = m_namespace != namespace_name;
-            if (source_changed) {
+            const bool sourceChanged = m_namespace != namespace_name;
+            if (sourceChanged) {
                 m_namespace = namespace_name;
                 for (const auto &out : m_outputs) {
                     out->source_namespace = m_namespace;
@@ -485,8 +485,8 @@ namespace hyprimate::shader {
                 return;
             }
 
-            const double SECONDS = duration_ms / 1000.0;
-            if (m_program == program && m_duration == SECONDS) {
+            const double seconds = duration_ms / 1000.0;
+            if (m_program == program && m_duration == seconds) {
                 return;
             }
 
@@ -500,7 +500,7 @@ namespace hyprimate::shader {
                 m_interactions.emplace(m_port);
             }
             m_program = std::move(program);
-            m_duration = SECONDS;
+            m_duration = seconds;
             if (State::monitorState()) {
                 for (const auto &monitor : State::monitorState()->monitors()) {
                     attach(monitor);
@@ -532,12 +532,12 @@ namespace hyprimate::shader {
                 perf::monitor_identity(m_port, monitor));
             output->dpms =
                 monitor->m_events.dpmsChanged.listen([weak = std::weak_ptr<Output>{output}] {
-                    if (const auto OUTPUT = weak.lock()) {
-                        if (OUTPUT->collector)
-                            OUTPUT->reset_environment();
+                    if (const auto outputValue = weak.lock()) {
+                        if (outputValue->collector)
+                            outputValue->reset_environment();
                         else
-                            OUTPUT->last.reset();
-                        redraw(OUTPUT->monitor.lock());
+                            outputValue->last.reset();
+                        redraw(outputValue->monitor.lock());
                     }
                 });
             m_outputs.push_back(std::move(output));
@@ -549,11 +549,11 @@ namespace hyprimate::shader {
                     event.stage != RENDER_POST)) {
                 return;
             }
-            const auto ENTRY = find(event.monitor);
-            if (ENTRY == m_outputs.end()) {
+            const auto entry = find(event.monitor);
+            if (entry == m_outputs.end()) {
                 return;
             }
-            const auto &out = *ENTRY;
+            const auto &out = *entry;
 
             if (event.stage == RENDER_POST) {
                 if (!out->drawn) {
@@ -629,12 +629,12 @@ namespace hyprimate::shader {
                     g_pHyprRenderer->context().m_data.pMonitor.lock() == monitor) {
                     remove_queued();
                 }
-                if (const auto ENTRY = find(monitor); ENTRY != m_outputs.end()) {
-                    m_outputs.erase(ENTRY);
+                if (const auto entry = find(monitor); entry != m_outputs.end()) {
+                    m_outputs.erase(entry);
                 }
             });
             if (g_pSessionLockManager) {
-                const auto CHANGE = [this] {
+                const auto change = [this] {
                     for (const auto &out : m_outputs) {
                         if (scene_environment(*out->program).used())
                             out->reset_environment();
@@ -644,8 +644,8 @@ namespace hyprimate::shader {
                     if (m_interactions) m_interactions->clear();
                     redraw_outputs();
                 };
-                m_lock = g_pSessionLockManager->m_events.lock.listen(CHANGE);
-                m_unlock = g_pSessionLockManager->m_events.unlock.listen(CHANGE);
+                m_lock = g_pSessionLockManager->m_events.lock.listen(change);
+                m_unlock = g_pSessionLockManager->m_events.unlock.listen(change);
             }
         }
 

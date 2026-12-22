@@ -168,7 +168,7 @@ namespace hyprimate::shader {
         if (variant_counts.size() != passes.size())
             return std::unexpected("variant counts must cover every authored pass exactly once");
 
-        const bool npot_full = capabilities.texture_npot.available;
+        const bool npotFull = capabilities.texture_npot.available;
 
         struct TexturePlan {
             Extent extent{};
@@ -180,8 +180,8 @@ namespace hyprimate::shader {
 
         // Plans the storage of one render-target texture the first time any
         // pass references it. Returns the decline reason, if any.
-        const auto plan_texture = [&](const std::string &pass_name,
-                                      std::size_t index) -> std::optional<std::string> {
+        const auto planTexture = [&](const std::string &pass_name,
+                                     std::size_t index) -> std::optional<std::string> {
             auto &plan = plans[index];
             if (plan.allocated) return std::nullopt;
             const auto &texture = package.textures[index];
@@ -225,7 +225,7 @@ namespace hyprimate::shader {
             }
             if (texture.repeat &&
                 (!power_of_two(plan.extent.width) || !power_of_two(plan.extent.height)) &&
-                !npot_full)
+                !npotFull)
                 return std::optional<std::string>(
                     pass_name +
                     ": non-power-of-two GL_REPEAT storage cannot be proven on this "
@@ -236,7 +236,7 @@ namespace hyprimate::shader {
             return std::nullopt;
         };
 
-        const std::size_t final_index = passes.size() - 1;
+        const std::size_t finalIndex = passes.size() - 1;
         for (std::size_t i = 0; i < passes.size(); ++i) {
             const auto &pass = passes[i];
             if (package.window_lifecycle && i < package.window_lifecycle->raster_begin() &&
@@ -249,7 +249,7 @@ namespace hyprimate::shader {
             const std::size_t count = variant_counts[i];
             if (count == 0)
                 return std::unexpected(pass.name + ": authored pass has no raster variant");
-            if (i == final_index) {
+            if (i == finalIndex) {
                 if (pass.outputs.size() != 1 || pass.outputs.front().kind != ResourceKind::Output)
                     return std::unexpected(
                         pass.name + ": the final GLES 2.0 pass must write the final output");
@@ -280,7 +280,7 @@ namespace hyprimate::shader {
                         pass.name +
                         ": intermediate GLES 2.0 outputs must be textures written on their "
                         "declared side");
-                if (const auto declined = plan_texture(pass.name, output.index))
+                if (const auto declined = planTexture(pass.name, output.index))
                     return std::unexpected(*declined);
                 auto &plan = plans[output.index];
                 if (count == 1 && outputs > 1) {
@@ -300,7 +300,7 @@ namespace hyprimate::shader {
                 if (binding.resource.kind != ResourceKind::Texture ||
                     package.textures[binding.resource.index].image_depth)
                     continue;
-                if (const auto declined = plan_texture(pass.name, binding.resource.index))
+                if (const auto declined = planTexture(pass.name, binding.resource.index))
                     return std::unexpected(*declined);
             }
         // Depth renderbuffer planning: one GL_DEPTH_COMPONENT16 buffer per
@@ -317,11 +317,11 @@ namespace hyprimate::shader {
         };
         std::vector<DepthPlan> depth_plans;
         GLint max_renderbuffer = 0;
-        const auto plan_depth = [&](const std::string &pass_name,
-                                    std::size_t pass_index,
-                                    Extent extent,
-                                    const std::string &group,
-                                    bool named) -> std::optional<std::string> {
+        const auto planDepth = [&](const std::string &pass_name,
+                                   std::size_t pass_index,
+                                   Extent extent,
+                                   const std::string &group,
+                                   bool named) -> std::optional<std::string> {
             if (max_renderbuffer == 0)
                 max_renderbuffer = gles_detail::integer(GL_MAX_RENDERBUFFER_SIZE);
             if (max_renderbuffer <= 0 || extent.width > static_cast<unsigned>(max_renderbuffer) ||
@@ -345,7 +345,7 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < passes.size(); ++i) {
             const auto &pass = passes[i];
             if (pass.depth_test == DepthTest::Disabled) continue;
-            const bool final = (i == final_index);
+            const bool final = (i == finalIndex);
             Extent extent{};
             if (final) {
                 extent = capture;
@@ -355,7 +355,7 @@ namespace hyprimate::shader {
             }
             const bool named = pass.depth_attachment.has_value();
             const std::string group = named ? pass.depth_attachment->name : std::string{};
-            if (const auto declined = plan_depth(pass.name, i, extent, group, named))
+            if (const auto declined = planDepth(pass.name, i, extent, group, named))
                 return std::unexpected(*declined);
         }
         for (auto &plan : depth_plans)
@@ -449,7 +449,7 @@ namespace hyprimate::shader {
             for (std::size_t i = 0; i < passes.size(); ++i) {
                 const auto &pass = passes[i];
                 if (pass.depth_test == DepthTest::Disabled) continue;
-                const bool final = (i == final_index);
+                const bool final = (i == finalIndex);
                 Extent extent{};
                 if (final) {
                     extent = capture;
@@ -499,7 +499,7 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < passes.size(); ++i) {
             result.pass_offsets_[i] = result.targets_.size();
             const auto &pass = passes[i];
-            if (i == final_index) {
+            if (i == finalIndex) {
                 // The final pass draws into the caller's window framebuffer.
                 result.targets_.push_back({});
                 result.attachments_.emplace_back();
@@ -538,10 +538,10 @@ namespace hyprimate::shader {
                         static_cast<GLsizei>(outputs), buffers.data());
                 }
                 if (pass.depth_test != DepthTest::Disabled) {
-                    const GLuint depth_rb = result.depth_names_[i];
-                    if (depth_rb)
+                    const GLuint depthRb = result.depth_names_[i];
+                    if (depthRb)
                         glFramebufferRenderbuffer(
-                            GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth_rb);
+                            GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthRb);
                 }
                 if (!gles_detail::gl_ok(
                         error, "configuring the GLES 2.0 framebuffer of '" + pass.name + "'") ||

@@ -106,31 +106,31 @@ namespace hyprimate::workspace {
                    after.identity != m_destination.identity) {
             from = m_transition.target_destination() ? &m_destination : &m_source;
         }
-        const bool RETARGET =
+        const bool retargetValue =
             m_active && m_presented &&
             (after.identity == m_source.identity || after.identity == m_destination.identity);
         // A reversal traverses the original pair, not the last (possibly queued) native
         // workspace.
-        const double DURATION =
-            RETARGET
+        const double durationValue =
+            retargetValue
                 ? m_port->duration(m_source.endpoint(), m_destination.endpoint(), base_duration)
                 : m_port->duration(from->endpoint(), after.endpoint(), base_duration);
         if (m_revision != revision) {
             return std::nullopt;
         }
-        if (!std::isfinite(DURATION) || DURATION <= 0.0) {
+        if (!std::isfinite(durationValue) || durationValue <= 0.0) {
             cancel("invalid-duration");
             return std::nullopt;
         }
-        const auto DIRECTION = native_direction.value_or(
+        const auto direction = native_direction.value_or(
             direction_between(from->numbered, after.numbered, from->special, after.special));
-        m_duration = DURATION;
+        m_duration = durationValue;
         m_curve = std::move(curve);
         if (!m_active) {
             m_source = before;
             m_destination = after;
-            m_active = m_transition.begin(DIRECTION, DURATION, m_curve);
-            start_presentation_clock(DURATION);
+            m_active = m_transition.begin(direction, durationValue, m_curve);
+            start_presentation_clock(durationValue);
             m_destination_ready = false;
         } else if (!m_presented) {
             if (after.identity == m_source.identity) {
@@ -139,28 +139,29 @@ namespace hyprimate::workspace {
             }
             m_destination = after;
             m_pending.reset();
-            m_transition.begin(DIRECTION, DURATION, m_curve);
-            start_presentation_clock(DURATION);
+            m_transition.begin(direction, durationValue, m_curve);
+            start_presentation_clock(durationValue);
             m_destination_ready = false;
         } else if (after.identity == m_source.identity ||
                    after.identity == m_destination.identity) {
             m_pending.reset();
-            const bool DESTINATION = after.identity == m_destination.identity;
-            if (DESTINATION != m_transition.target_destination()) {
-                const double STARTED = m_port->now();
+            const bool destination = after.identity == m_destination.identity;
+            if (destination != m_transition.target_destination()) {
+                const double started = m_port->now();
                 if (!sample_transition(revision, [&](Transition &next) {
-                        next.retarget(DESTINATION, DURATION, m_last_presented, m_port->travel());
+                        next.retarget(
+                            destination, durationValue, m_last_presented, m_port->travel());
                     })) {
                     if (m_revision == revision) {
                         cancel("curve-sample");
                     }
                     return std::nullopt;
                 }
-                m_retarget_time = STARTED;
+                m_retarget_time = started;
             }
         } else {
             m_pending = after;
-            m_pending_direction = DIRECTION;
+            m_pending_direction = direction;
         }
         m_staged = false;
         m_port->damage();
@@ -170,71 +171,71 @@ namespace hyprimate::workspace {
     WorkspaceTurn::FrameOutcome WorkspaceTurn::frame(
         const Composition &current, double elapsed, double completed_render) {
         invalidate_frame();
-        const auto REVISION = m_revision;
-        const auto FINISH = [&](std::string_view reason = {}) {
+        const auto revision = m_revision;
+        const auto finish = [&](std::string_view reason = {}) {
             cancel_impl(reason, false);
-            return m_revision == REVISION ? FrameOutcome::Finished : FrameOutcome::Superseded;
+            return m_revision == revision ? FrameOutcome::Finished : FrameOutcome::Superseded;
         };
         if (!m_active) {
             return FrameOutcome::Continued;
         }
         if (!m_port->scene_safe()) {
-            return FINISH("scene-unsafe");
+            return finish("scene-unsafe");
         }
         if (m_port->native_hud() && !m_port->hud_safe()) {
-            return FINISH("hud-unsafe");
+            return finish("hud-unsafe");
         }
-        const bool BUFFERED = m_port->buffers(true);
-        if (m_revision != REVISION) {
+        const bool buffered = m_port->buffers(true);
+        if (m_revision != revision) {
             return FrameOutcome::Superseded;
         }
-        if (!BUFFERED) {
-            return FINISH("frame-buffers");
+        if (!buffered) {
+            return finish("frame-buffers");
         }
         if (m_presented) {
             if (!std::isfinite(elapsed) || elapsed < 0.0) {
-                return FINISH("clock-stall");
+                return finish("clock-stall");
             }
-            const double GAP = m_port->max_frame_gap();
+            const double gap = m_port->max_frame_gap();
             // Keep normal cadence; if a render ran long, only the idle portion
             // may trip the stall guard.
-            if (elapsed > GAP) elapsed -= std::clamp(completed_render, 0.0, elapsed);
-            const double STEP = m_retarget_time
+            if (elapsed > gap) elapsed -= std::clamp(completed_render, 0.0, elapsed);
+            const double step = m_retarget_time
                                     ? std::clamp(m_port->now() - *m_retarget_time, 0.0, elapsed)
                                     : elapsed;
             m_retarget_time.reset();
-            if (STEP > GAP) {
-                return FINISH("clock-stall");
+            if (step > gap) {
+                return finish("clock-stall");
             }
-            if (!sample_transition(REVISION, [&](Transition &next) { next.advance(STEP); })) {
-                if (m_revision != REVISION) {
+            if (!sample_transition(revision, [&](Transition &next) { next.advance(step); })) {
+                if (m_revision != revision) {
                     return FrameOutcome::Superseded;
                 }
-                return FINISH("curve-sample");
+                return finish("curve-sample");
             }
-            m_elapsed += STEP;
+            m_elapsed += step;
             // Sampled completion is provisional until the endpoint was actually
             // drawn. A request between pre-render and draw still uses the last visible frame.
             if (!m_transition.active() && m_last_presented.position == m_transition.progress() &&
                 m_last_presented.velocity == 0.0) {
                 m_port->landed();
-                if (m_revision != REVISION) {
+                if (m_revision != revision) {
                     return FrameOutcome::Superseded;
                 }
                 if (!m_pending) {
-                    return FINISH({});
+                    return finish({});
                 }
                 {
                     const auto &landed =
                         m_transition.target_destination() ? m_destination : m_source;
                     auto next = m_port->next_pair(landed.endpoint(), m_pending->endpoint());
-                    if (m_revision != REVISION) {
+                    if (m_revision != revision) {
                         return FrameOutcome::Superseded;
                     }
                     if (next) {
                         auto &[duration, curve] = *next;
                         if (!std::isfinite(duration) || duration <= 0.0 || !curve) {
-                            return FINISH({});
+                            return finish({});
                         }
                         m_duration = duration;
                         m_curve = std::move(curve);
@@ -256,33 +257,33 @@ namespace hyprimate::workspace {
             }
         }
         bool captured = true;
-        const bool LIVE_SOURCE = should_refresh(CaptureKind::SourceIsolated);
-        if (current.identity == m_source.identity && LIVE_SOURCE) {
+        const bool liveSource = should_refresh(CaptureKind::SourceIsolated);
+        if (current.identity == m_source.identity && liveSource) {
             captured = capture(CaptureKind::SourceIsolated, current);
-            if (m_revision != REVISION) {
+            if (m_revision != revision) {
                 return FrameOutcome::Superseded;
             }
         } else if (current.identity == m_destination.identity) {
-            if (m_presented && LIVE_SOURCE) {
+            if (m_presented && liveSource) {
                 captured = refresh_inactive_source();
-                if (m_revision != REVISION) {
+                if (m_revision != revision) {
                     return FrameOutcome::Superseded;
                 }
             }
             if (captured &&
                 (!m_destination_ready || should_refresh(CaptureKind::DestinationLive))) {
                 captured = capture(CaptureKind::DestinationLive, current);
-                if (m_revision != REVISION) {
+                if (m_revision != revision) {
                     return FrameOutcome::Superseded;
                 }
                 m_destination_ready = captured;
             }
         }
         if (!captured || !m_destination_ready) {
-            return FINISH(captured ? "destination-not-ready" : "frame-capture");
+            return finish(captured ? "destination-not-ready" : "frame-capture");
         }
         m_port->damage();
-        return m_revision == REVISION ? FrameOutcome::Continued : FrameOutcome::Superseded;
+        return m_revision == revision ? FrameOutcome::Continued : FrameOutcome::Superseded;
     }
 
     WorkspaceTurn::PresentationSample WorkspaceTurn::presentation_sample() const {
@@ -317,24 +318,24 @@ namespace hyprimate::workspace {
         turn->m_queued = 0;
         turn->m_drawing = ticket->ticket;
         auto result = Presentation::Skipped;
-        const auto CURRENT = [&]() -> WorkspaceTurn * {
+        const auto currentValue = [&]() -> WorkspaceTurn * {
             WorkspaceTurn *current = resolve();
             return current && current->m_drawing == ticket->ticket &&
                            current->m_revision == ticket->revision && current->drawable()
                        ? current
                        : nullptr;
         };
-        const auto ALLOWED = [&](WorkspaceTurn *current) -> WorkspaceTurn * {
+        const auto allowed = [&](WorkspaceTurn *current) -> WorkspaceTurn * {
             if (!current) {
                 return nullptr;
             }
             bool safe = current->m_port->scene_safe();
-            if (!(current = CURRENT())) {
+            if (!(current = currentValue())) {
                 return nullptr;
             }
             if (safe && current->m_port->native_hud()) {
                 safe = current->m_port->hud_safe();
-                if (!(current = CURRENT())) {
+                if (!(current = currentValue())) {
                     return nullptr;
                 }
             }
@@ -345,30 +346,30 @@ namespace hyprimate::workspace {
             }
             return current;
         };
-        const auto MAY_PRESENT = [&]() -> bool { return ALLOWED(CURRENT()) != nullptr; };
-        turn = ALLOWED(turn);
+        const auto mayPresent = [&]() -> bool { return allowed(currentValue()) != nullptr; };
+        turn = allowed(turn);
         if (!turn) {
             return result;
         }
         bool displayed;
         try {
-            displayed = draw(turn->presentation_sample(), MAY_PRESENT);
+            displayed = draw(turn->presentation_sample(), mayPresent);
         } catch (...) {
             // A failed callback may already have submitted output. Never replay it.
-            if (WorkspaceTurn *current = CURRENT()) {
+            if (WorkspaceTurn *current = currentValue()) {
                 current->cancel("workspace-display");
                 return Presentation::Cancelled;
             }
             return result;
         }
         if (!displayed) {
-            if (WorkspaceTurn *current = ALLOWED(CURRENT())) {
+            if (WorkspaceTurn *current = allowed(currentValue())) {
                 current->presented(false);
                 return Presentation::Cancelled;
             }
             return result;
         }
-        if ((turn = ALLOWED(CURRENT()))) {
+        if ((turn = allowed(currentValue()))) {
             turn->m_drawing = 0;
             result = turn->presented_once() ? Presentation::Displayed : Presentation::FirstDisplay;
             turn->presented(true);
@@ -436,13 +437,13 @@ namespace hyprimate::workspace {
             return;
         }
         const auto revision = m_revision;
-        for (const auto STEP : {HudReplay::Bottom,
+        for (const auto step : {HudReplay::Bottom,
                  HudReplay::Blur,
                  HudReplay::Top,
                  HudReplay::Overlay,
                  HudReplay::Popups,
                  HudReplay::RestoreBlur}) {
-            replay(STEP);
+            replay(step);
             if (m_revision != revision) {
                 return;
             }
@@ -460,10 +461,10 @@ namespace hyprimate::workspace {
         if (!blend.active) {
             return 1.0;
         }
-        const double TIME = (m_port->now() - blend.started) / .08;
-        const double DISTANCE = std::max(0.0, std::min(progress(), 1.0 - progress()));
+        const double time = (m_port->now() - blend.started) / .08;
+        const double distance = std::max(0.0, std::min(progress(), 1.0 - progress()));
         blend.mix = std::clamp(
-            std::max({blend.mix, TIME, 1.0 - (DISTANCE / blend.start_distance)}), 0.0, 1.0);
+            std::max({blend.mix, time, 1.0 - (distance / blend.start_distance)}), 0.0, 1.0);
         if (blend.mix >= 1.0) {
             m_port->release_blend(kind);
             blend.active = false;
@@ -481,23 +482,23 @@ namespace hyprimate::workspace {
             std::ranges::fill(blend.matched, 0);
             for (std::size_t index = 0; index < port.live_count(); ++index) {
                 auto facts = port.live_window(index);
-                const auto FOUND = std::ranges::lower_bound(
+                const auto found = std::ranges::lower_bound(
                     blend.old_order, facts.identity, {}, [](const auto &item) {
                         return item.first;
                     });
                 FloatingPresentation command{.index = index, .facts = facts};
-                if (FOUND == blend.old_order.end() || FOUND->first != facts.identity) {
+                if (found == blend.old_order.end() || found->first != facts.identity) {
                     command.facts.opacity *= static_cast<float>(mix);
                 } else {
-                    const auto PREVIOUS = FOUND->second;
-                    blend.matched[PREVIOUS] = 1;
-                    const auto OLD = port.old_window(PREVIOUS);
-                    command.previous = PREVIOUS;
+                    const auto previousValue = found->second;
+                    blend.matched[previousValue] = 1;
+                    const auto old = port.old_window(previousValue);
+                    command.previous = previousValue;
                     command.live_mix = static_cast<float>(mix);
                     for (std::size_t axis = 0; axis < facts.rect.size(); ++axis) {
-                        command.facts.rect[axis] = std::lerp(OLD.rect[axis], facts.rect[axis], mix);
+                        command.facts.rect[axis] = std::lerp(old.rect[axis], facts.rect[axis], mix);
                     }
-                    command.facts.order = std::lerp(OLD.order, facts.order, mix);
+                    command.facts.order = std::lerp(old.order, facts.order, mix);
                 }
                 blend.commands.push_back(command);
             }
@@ -539,27 +540,27 @@ namespace hyprimate::workspace {
         if (invalidate) {
             invalidate_frame();
         }
-        const auto REVISION = m_revision;
-        const bool WAS_ACTIVE = m_active;
+        const auto revision = m_revision;
+        const bool wasActive = m_active;
         m_active = m_presented = m_destination_ready = m_staged = false;
         m_pending.reset();
         m_transition.cancel();
         m_retarget_time.reset();
         reset_blend(CaptureKind::SourceIsolated);
-        if (m_revision != REVISION) {
+        if (m_revision != revision) {
             return;
         }
         reset_blend(CaptureKind::DestinationLive);
-        if (m_revision != REVISION) {
+        if (m_revision != revision) {
             return;
         }
         if (!reason.empty()) {
             m_port->diagnostic(reason);
         }
-        if (m_revision != REVISION) {
+        if (m_revision != revision) {
             return;
         }
-        if (WAS_ACTIVE) {
+        if (wasActive) {
             m_port->damage();
         }
     }
@@ -642,13 +643,13 @@ namespace hyprimate::workspace {
         if (m_port->reuse_captures()) {
             return false;
         }
-        const double BOUNDARY = std::clamp(m_port->live_boundary(), 0.0, 1.0);
-        const bool REFRESH = progress() <= BOUNDARY ||
-                             (kind == CaptureKind::DestinationLive && progress() >= 1.0 - BOUNDARY);
-        if (!REFRESH) {
+        const double boundary = std::clamp(m_port->live_boundary(), 0.0, 1.0);
+        const bool refresh = progress() <= boundary ||
+                             (kind == CaptureKind::DestinationLive && progress() >= 1.0 - boundary);
+        if (!refresh) {
             blend_state(kind).cached = true;
         }
-        return REFRESH;
+        return refresh;
     }
 
     bool WorkspaceTurn::begin_refresh(CaptureKind kind) {
@@ -698,13 +699,13 @@ namespace hyprimate::workspace {
         if (!m_port->layered()) {
             return true;
         }
-        const auto FACTS = m_port->inactive_source_facts(m_source);
+        const auto facts = m_port->inactive_source_facts(m_source);
         const auto revision = m_revision;
-        if (!FACTS.monitor || !m_port->scene_safe()) {
+        if (!facts.monitor || !m_port->scene_safe()) {
             return false;
         }
-        if (!FACTS.source || m_source.special || FACTS.active_special ||
-            (!m_port->native_hud() && FACTS.popup) || !FACTS.shell_matches) {
+        if (!facts.source || m_source.special || facts.active_special ||
+            (!m_port->native_hud() && facts.popup) || !facts.shell_matches) {
             return true;
         }
         const auto source = m_source;
@@ -728,8 +729,8 @@ namespace hyprimate::workspace {
     }
 
     WorkspaceTurn *WorkspaceTurns::find(std::uint64_t monitor) {
-        const auto FOUND = m_turns.find(monitor);
-        return FOUND == m_turns.end() ? nullptr : FOUND->second.get();
+        const auto found = m_turns.find(monitor);
+        return found == m_turns.end() ? nullptr : found->second.get();
     }
 
     std::shared_ptr<WorkspaceTurn> WorkspaceTurns::pin(std::uint64_t monitor) const {
@@ -761,28 +762,28 @@ namespace hyprimate::workspace {
         bool settings_changed,
         std::function_ref<std::optional<Transition::Curve>(std::string_view)> resolve) {
         const auto revision = ++m_configuration_revision;
-        const bool HAS_DURATION = std::isfinite(duration) && duration > 0.0;
-        const bool VALID = enabled && HAS_DURATION;
-        if (m_enabled && (!VALID || style != m_style)) {
+        const bool hasDuration = std::isfinite(duration) && duration > 0.0;
+        const bool valid = enabled && hasDuration;
+        if (m_enabled && (!valid || style != m_style)) {
             clear();
             if (m_configuration_revision != revision) {
                 return;
             }
         }
-        if (settings_changed || m_enabled != VALID || m_style != style || m_duration != duration ||
+        if (settings_changed || m_enabled != valid || m_style != style || m_duration != duration ||
             m_curve_name != curve_name) {
             m_curve_dirty = true;
         }
         if (style != m_style) {
             m_curve = {};
         }
-        m_enabled = VALID;
+        m_enabled = valid;
         m_style = style;
         m_duration = duration;
         if (m_curve_name != curve_name) {
             m_curve_name = curve_name;
         }
-        if (HAS_DURATION && (m_curve_dirty || !m_curve)) {
+        if (hasDuration && (m_curve_dirty || !m_curve)) {
             const auto name = m_curve_name;
             auto curve = resolve(name);
             if (m_configuration_revision != revision) {
@@ -809,12 +810,12 @@ namespace hyprimate::workspace {
     void WorkspaceInventory::prepare(IWorkspaceInventoryPort &port,
         const JourneyEndpoint &source,
         const JourneyEndpoint &destination) {
-        const auto ALLOWED = [&]() {
-            const bool OWNERS_MATCH =
+        const auto allowedValue = [&]() {
+            const bool ownersMatch =
                 owners_current([&](WorkspaceAssociation workspace, std::uint64_t owner) {
                     return port.owns(workspace, owner);
                 });
-            if (port.allowed() && OWNERS_MATCH) {
+            if (port.allowed() && ownersMatch) {
                 return true;
             }
             // Published vectors may still be retained by a style. Revoke every
@@ -828,48 +829,48 @@ namespace hyprimate::workspace {
             m_next = m_blending = 0;
             return false;
         };
-        if (!ALLOWED()) {
+        if (!allowedValue()) {
             return;
         }
-        const auto REVISION = port.revision();
+        const auto revisionValue = port.revision();
         if (!m_previews || m_source != source.identity || m_destination != destination.identity ||
-            m_revision != REVISION) {
+            m_revision != revisionValue) {
             index(port, source, destination);
-            if (!ALLOWED()) {
+            if (!allowedValue()) {
                 return;
             }
             m_source = source.identity;
             m_destination = destination.identity;
-            m_revision = REVISION;
+            m_revision = revisionValue;
         }
-        const double NOW = port.now();
+        const double nowValue = port.now();
         if (m_next < m_jobs.size()) {
-            const auto SELECTED = m_next++;
-            const auto &job = m_jobs[SELECTED];
-            const auto FACTS = port.capture_facts(job.workspace);
-            if (!ALLOWED()) {
+            const auto selected = m_next++;
+            const auto &job = m_jobs[selected];
+            const auto facts = port.capture_facts(job.workspace);
+            if (!allowedValue()) {
                 return;
             }
             // Remote full-size scratch allocations have the same hard ceiling as before.
-            if (FACTS.ready && (FACTS.local || FACTS.pixels <= 16'777'216.0)) {
-                const auto IMAGE = port.capture(job.workspace,
+            if (facts.ready && (facts.local || facts.pixels <= 16'777'216.0)) {
+                const auto imageValue = port.capture(job.workspace,
                     job.wallpaper,
                     PreviewCapturePlan{.side = m_side,
-                        .remote = !FACTS.local,
+                        .remote = !facts.local,
                         .native_background = !job.wallpaper});
-                if (!ALLOWED()) {
+                if (!allowedValue()) {
                     return;
                 }
-                if (IMAGE) {
+                if (imageValue) {
                     auto &preview = (*m_previews)[job.index];
                     preview.previous_image = std::move(preview.image);
-                    preview.image = IMAGE;
+                    preview.image = imageValue;
                     preview.live_mix = 0.F;
-                    m_jobs[SELECTED].started = NOW;
+                    m_jobs[selected].started = nowValue;
                 }
             }
         }
-        blend(NOW);
+        blend(nowValue);
         port.publish(m_previews);
     }
 
@@ -890,10 +891,10 @@ namespace hyprimate::workspace {
         if (!candidate.numbered || !source.numbered || !destination.numbered) {
             return 1e12;
         }
-        const auto LIMITS = std::minmax(*source.numbered, *destination.numbered);
-        const double DISTANCE =
+        const auto limits = std::minmax(*source.numbered, *destination.numbered);
+        const double distance =
             std::abs(static_cast<double>(*candidate.numbered) - *source.numbered);
-        return DISTANCE + (*candidate.numbered < LIMITS.first || *candidate.numbered > LIMITS.second
+        return distance + (*candidate.numbered < limits.first || *candidate.numbered > limits.second
                                   ? 1e10
                                   : 0.0);
     }
@@ -915,9 +916,9 @@ namespace hyprimate::workspace {
         m_next = 0;
         m_blending = 0;
         // 2M texels including mip levels and one local wallpaper fallback.
-        constexpr double BASE_TEXELS = (2'097'152 * .75) - (256 * 256);
+        constexpr double baseTexels = (2'097'152 * .75) - (256 * 256);
         m_side = std::clamp(static_cast<int>(std::sqrt(
-                                BASE_TEXELS / std::max<std::size_t>(1, port.workspace_count()))),
+                                baseTexels / std::max<std::size_t>(1, port.workspace_count()))),
             1,
             384);
         std::shared_ptr<void> shared_wallpaper{};
@@ -973,10 +974,10 @@ namespace hyprimate::workspace {
     void WorkspaceInventory::blend(double now) {
         for (auto index = m_blending; index < m_next; ++index) {
             auto &preview = (*m_previews)[m_jobs[index].index];
-            const float FRACTION =
+            const float fraction =
                 std::clamp(static_cast<float>(now - m_jobs[index].started) / .08F, 0.F, 1.F);
-            preview.live_mix = (FRACTION * FRACTION) * (3.F - (2.F * FRACTION));
-            if (FRACTION == 1.F) {
+            preview.live_mix = (fraction * fraction) * (3.F - (2.F * fraction));
+            if (fraction == 1.F) {
                 preview.previous_image.reset();
                 if (m_blending == index) {
                     ++m_blending;

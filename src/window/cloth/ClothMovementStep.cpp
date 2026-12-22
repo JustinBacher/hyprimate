@@ -24,10 +24,10 @@ namespace hyprimate::cloth_detail {
           m_previous{.time = 0, .box = window},
           m_box(window) {
         for (std::size_t i = 0; i < GRID; ++i) {
-            const double U = static_cast<double>(i) / SHEET_CELLS;
-            m_pleats[i] = static_cast<float>(std::sin(8 * std::numbers::pi * U + phase));
-            m_weft[i] = static_cast<float>(.37 * std::sin(10.7 * U + phase));
-            m_bias[i] = static_cast<float>(std::cos(6.3 * U - phase));
+            const double u = static_cast<double>(i) / SHEET_CELLS;
+            m_pleats[i] = static_cast<float>(std::sin(8 * std::numbers::pi * u + phase));
+            m_weft[i] = static_cast<float>(.37 * std::sin(10.7 * u + phase));
+            m_bias[i] = static_cast<float>(std::cos(6.3 * u - phase));
         }
         if (movement.springiness > 0) {
             ClothPocket::Samples x, vx;
@@ -45,28 +45,28 @@ namespace hyprimate::cloth_detail {
         const auto positions = m_solver.positions();
         auto velocities = m_solver.velocities();
         for (int row = 1; row < GRID; ++row) {
-            const float DOWN = static_cast<float>(row) / SHEET_CELLS;
-            const float RESPONSE = cloth_inverse_mass(row) / CLOTH_INV_MASS;
-            const float BIAS = m_bias[static_cast<std::size_t>(row)];
-            const float WEFT = m_weft[static_cast<std::size_t>(row)];
+            const float down = static_cast<float>(row) / SHEET_CELLS;
+            const float response = cloth_inverse_mass(row) / CLOTH_INV_MASS;
+            const float bias = m_bias[static_cast<std::size_t>(row)];
+            const float weft = m_weft[static_cast<std::size_t>(row)];
             for (int col = 0; col < GRID; ++col) {
-                const auto ALONG = positions[index(std::min(col + 1, SHEET_CELLS), row)] -
+                const auto along = positions[index(std::min(col + 1, SHEET_CELLS), row)] -
                                    positions[index(std::max(col - 1, 0), row)];
-                const auto ACROSS = positions[index(col, std::min(row + 1, SHEET_CELLS))] -
+                const auto across = positions[index(col, std::min(row + 1, SHEET_CELLS))] -
                                     positions[index(col, row - 1)];
-                auto normal = cloth::cross(ACROSS, ALONG);
-                const float SEED = m_pleats[static_cast<std::size_t>(col)] * (.15F + 1.15F * DOWN) +
-                                   WEFT + .42F * BIAS * (2.F * col / SHEET_CELLS - 1.F);
-                normal.x += ripple * normal.z * SEED;
-                normal.y += ripple * normal.z * (.6F * BIAS - .85F * SEED);
-                const float SQUARE = cloth::lengthSquared(normal);
-                if (SQUARE < 1e-18F) continue;
-                normal *= 1.F / std::sqrt(SQUARE);
+                auto normal = cloth::cross(across, along);
+                const float seed = m_pleats[static_cast<std::size_t>(col)] * (.15F + 1.15F * down) +
+                                   weft + .42F * bias * (2.F * col / SHEET_CELLS - 1.F);
+                normal.x += ripple * normal.z * seed;
+                normal.y += ripple * normal.z * (.6F * bias - .85F * seed);
+                const float square = cloth::lengthSquared(normal);
+                if (square < 1e-18F) continue;
+                normal *= 1.F / std::sqrt(square);
                 auto &velocity = velocities[index(col, row)];
-                const float INCIDENCE = cloth::dot(velocity + flow, normal);
-                const float DRAG = RESPONSE * (3.F + 7.F * std::min(std::abs(INCIDENCE), 3.F)) *
+                const float incidence = cloth::dot(velocity + flow, normal);
+                const float drag = response * (3.F + 7.F * std::min(std::abs(incidence), 3.F)) *
                                    cloth::Solver::kTick;
-                velocity -= normal * (INCIDENCE * DRAG / (1.F + DRAG));
+                velocity -= normal * (incidence * drag / (1.F + drag));
             }
         }
     }

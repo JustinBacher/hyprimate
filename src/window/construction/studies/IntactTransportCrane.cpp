@@ -87,9 +87,9 @@ namespace hyprimate::construction::studies {
             pose.ram_base = p(-28, -35);
             pose.sheave = tip;
             const Vec2 delta = tip - pose.heel;
-            const double span = length(delta), heel_length = std::min(222.0, span * .88);
+            const double span = length(delta), heelLength = std::min(222.0, span * .88);
             const Vec2 unit = span > 0 ? delta * (1 / span) : Vec2{double(side), 0};
-            pose.collar = pose.heel + unit * heel_length;
+            pose.collar = pose.heel + unit * heelLength;
             pose.nose = pose.collar + (tip - pose.collar) * .57;
             pose.ram_tip = pose.heel + unit * std::min(67.0, span);
             for (std::size_t i = 0; i < pose.wheels.size(); ++i)
@@ -105,10 +105,10 @@ namespace hyprimate::construction::studies {
             double floor, int side, std::span<const Box> outputs) noexcept {
             const double top =
                 floor + std::min(CHASSIS.y, STOWED_PIN.y - BOOM_FRINGE) - RASTER_FRINGE;
-            const double last_y = floor + bottom(TRACK_SHADOW) + RASTER_FRINGE;
+            const double lastY = floor + bottom(TRACK_SHADOW) + RASTER_FRINGE;
             std::optional<double> edge;
             for (const Box out : outputs) {
-                if (!usable(out) || out.y >= last_y || bottom(out) <= top) continue;
+                if (!usable(out) || out.y >= lastY || bottom(out) <= top) continue;
                 const double candidate = side == 1 ? out.x : right(out);
                 edge = !edge       ? candidate
                        : side == 1 ? std::min(*edge, candidate)
@@ -126,9 +126,9 @@ namespace hyprimate::construction::studies {
             std::span<const Box> outputs) noexcept {
             const double top = std::min(old_floor, floor) +
                                std::min(CHASSIS.y, STOWED_PIN.y - BOOM_FRINGE) - RASTER_FRINGE;
-            const double last_y = std::max(old_floor, floor) + bottom(TRACK_SHADOW) + RASTER_FRINGE;
+            const double lastY = std::max(old_floor, floor) + bottom(TRACK_SHADOW) + RASTER_FRINGE;
             return std::ranges::none_of(outputs, [&](Box out) {
-                return usable(out) && out.y < last_y && bottom(out) > top &&
+                return usable(out) && out.y < lastY && bottom(out) > top &&
                        (side == 1 ? out.x < owner.x : right(out) > right(owner));
             });
         }
@@ -159,8 +159,8 @@ namespace hyprimate::construction::studies {
         const Box body = m_face.source;
         auto &crane = state.rig;
         if (fresh) crane.home_bottom = bottom(body);
-        const auto rail_outputs = mapped ? std::span<const Box>{&apron, 1} : outputs;
-        const Rail rail = rail_for(body, crane.home_bottom, apron, rail_outputs);
+        const auto railOutputs = mapped ? std::span<const Box>{&apron, 1} : outputs;
+        const Rail rail = rail_for(body, crane.home_bottom, apron, railOutputs);
         const auto allowed = [&](int side) {
             return !mapped ||
                    exposed_exit(
@@ -169,18 +169,18 @@ namespace hyprimate::construction::studies {
         if (fresh) {
             const auto option = [&](int side, double room) {
                 const double station = crane_station(rail, body, side).x;
-                const double exit = exit_base(rail.floor, side, rail_outputs).value_or(station);
+                const double exit = exit_base(rail.floor, side, railOutputs).value_or(station);
                 return std::pair{std::min(room, 145.0), -std::abs(station - exit)};
             };
-            const bool left = allowed(1), right_side = allowed(-1);
-            if (!left && !right_side) return false;
-            const auto left_score = option(1, body.x - rail.left);
-            const auto right_score = option(-1, rail.right - right(body));
-            const bool prefer_right = mapped && outputs.size() > 1
-                                          ? right_score.second > left_score.second
-                                          : right_score > left_score;
-            crane.side = right_side && (!left || prefer_right) ? -1 : 1;
-            crane.base = {exit_base(rail.floor, crane.side, rail_outputs)
+            const bool left = allowed(1), rightSide = allowed(-1);
+            if (!left && !rightSide) return false;
+            const auto leftScore = option(1, body.x - rail.left);
+            const auto rightScore = option(-1, rail.right - right(body));
+            const bool preferRight = mapped && outputs.size() > 1
+                                         ? rightScore.second > leftScore.second
+                                         : rightScore > leftScore;
+            crane.side = rightSide && (!left || preferRight) ? -1 : 1;
+            crane.base = {exit_base(rail.floor, crane.side, railOutputs)
                               .value_or(crane_station(rail, body, crane.side).x),
                 rail.floor};
             crane.pin = stowed_pin(crane.base, crane.side);
@@ -199,7 +199,7 @@ namespace hyprimate::construction::studies {
         bool departing = false;
         const bool reeling =
             !work && crane.lift == 0 && crane.payout > 0 && (!crane.attached || crane.slack == 1);
-        const double previous_payout = crane.payout;
+        const double previousPayout = crane.payout;
         if (work) {
             if (crane.extend < 1) {
                 const Vec2 gap = crane.base - station;
@@ -236,7 +236,7 @@ namespace hyprimate::construction::studies {
         } else {
             departing = true;
             crane.base_v.y = 0;
-            const auto exit = exit_base(crane.base.y, side, rail_outputs);
+            const auto exit = exit_base(crane.base.y, side, railOutputs);
             if (!exit || side * (crane.base.x - *exit) <= 0) {
                 m_active = false;
                 pose_face(0, 0);
@@ -267,7 +267,7 @@ namespace hyprimate::construction::studies {
                 body.w * 1.06,
                 17 + std::max(0.0, crane.home_bottom - bottom(body)) * .19};
 
-        const double previous_aim_y = crane.aim.y;
+        const double previousAimY = crane.aim.y;
         follow(crane.base.x, crane.base_v.x, station.x, dt, 14, departing ? 540 : 640);
         if (!departing) follow(crane.base.y, crane.base_v.y, station.y, dt, 16, 420);
         if (reeling) {
@@ -296,10 +296,10 @@ namespace hyprimate::construction::studies {
             // clearance line. A settled drag (payout already complete and unchanged on this
             // step) that the aim already clears is normal following and must keep pace with
             // the load at any speed.
-            const bool recovering = previous_payout < 1 || crane.payout != previous_payout ||
-                                    previous_aim_y > clearance || crane.aim.y > clearance;
+            const bool recovering = previousPayout < 1 || crane.payout != previousPayout ||
+                                    previousAimY > clearance || crane.aim.y > clearance;
             if (recovering) {
-                crane.aim.y = std::max(previous_aim_y - 180 * dt, std::min(crane.aim.y, clearance));
+                crane.aim.y = std::max(previousAimY - 180 * dt, std::min(crane.aim.y, clearance));
                 crane.aim_v.y = std::max(-180.0, crane.aim_v.y);
             }
         }

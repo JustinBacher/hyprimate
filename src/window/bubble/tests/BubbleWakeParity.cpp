@@ -819,7 +819,7 @@ namespace {
             glFinish();
             const auto n2 = Clock::now();
 
-            const unsigned after_last = n > sc.frames.size() ? n - unsigned(sc.frames.size()) : 0;
+            const unsigned afterLast = n > sc.frames.size() ? n - unsigned(sc.frames.size()) : 0;
             if (tick && n >= 8) {
                 result.package_ms.push_back(ms(p2 - p0));
                 result.package_cpu_ms.push_back(ms(p1 - p0));
@@ -828,7 +828,7 @@ namespace {
                 result.begin_ms.push_back(begin_time);
                 result.draw_ms.push_back(draw_time);
             }
-            if (std::find(sc.compare_at.begin(), sc.compare_at.end(), after_last) !=
+            if (std::find(sc.compare_at.begin(), sc.compare_at.end(), afterLast) !=
                     sc.compare_at.end() &&
                 tick) {
                 const auto a1 = native_output.pixels(), b1 = host.output.pixels();
@@ -836,7 +836,7 @@ namespace {
                 auto st = compare(a1, b1, &heat);
                 result.stats.push_back(st);
                 if (!capture.empty()) {
-                    const auto stem = sc.name + "_f" + std::to_string(after_last);
+                    const auto stem = sc.name + "_f" + std::to_string(afterLast);
                     write_ppm(capture / (stem + "_native.ppm"),
                         host.output.width,
                         host.output.height,
@@ -966,14 +966,14 @@ int main(int argc, char **argv) try {
             (unsigned long long)result.package_footprint_peak,
             (unsigned long long)result.package_peak,
             (unsigned long long)result.package_draws);
-        const bool timing_ok =
+        const bool timingOk =
             skip_timing || (pkg50 <= nat50 + MEDIAN_FLOOR_MS && pkg95 <= nat95 + MEDIAN_FLOOR_MS);
         std::printf("  visual=%s timing=%s\n",
             visual_ok ? "PASS" : "FAIL",
             skip_timing ? "SKIPPED"
-            : timing_ok ? "PASS"
+            : timingOk  ? "PASS"
                         : "FAIL");
-        failed = failed || !visual_ok || !timing_ok;
+        failed = failed || !visual_ok || !timingOk;
         json += std::string(first ? "" : ",") + "{\"name\":\"" + sc.name +
                 "\",\"native_p50\":" + std::to_string(nat50) +
                 ",\"native_p95\":" + std::to_string(nat95) +

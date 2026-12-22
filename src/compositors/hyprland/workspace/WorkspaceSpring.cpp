@@ -22,10 +22,10 @@ namespace hyprimate::workspace {
                 spring.stiffness = std::max(spring.stiffness, .0001F);
                 spring.damping = std::max(spring.damping, 0.F);
                 const double MASS = spring.mass;
-                const double OMEGA_SQUARED = spring.stiffness / MASS;
-                omega = std::sqrt(OMEGA_SQUARED);
+                const double omegaSquared = spring.stiffness / MASS;
+                omega = std::sqrt(omegaSquared);
                 decay = spring.damping / (2.0 * MASS);
-                frequency_squared = OMEGA_SQUARED - decay * decay;
+                frequency_squared = omegaSquared - decay * decay;
             }
 
             double first_turn() const {
@@ -44,28 +44,28 @@ namespace hyprimate::workspace {
     }  // namespace
 
     double spring_travel_seconds(const Hyprutils::Animation::SSpringCurve &spring) {
-        const SpringResponse RESPONSE{spring};
-        const double LIMIT = RESPONSE.frequency_squared > 0 ? RESPONSE.first_turn() : 86400.0;
-        const auto SETTLED = [&](double seconds) {
-            const auto [value, velocity] = sample_spring(RESPONSE.spring, seconds);
+        const SpringResponse response{spring};
+        const double limit = response.frequency_squared > 0 ? response.first_turn() : 86400.0;
+        const auto settled = [&](double seconds) {
+            const auto [value, velocity] = sample_spring(response.spring, seconds);
             return std::abs(1.F - value) <= spring.valueEpsilon &&
                    std::abs(velocity) <= spring.velocityEpsilon;
         };
         double lower = 0;
-        double upper = std::min(.125, LIMIT);
-        while (!SETTLED(upper)) {
-            if (upper >= LIMIT) {
-                return LIMIT;
+        double upper = std::min(.125, limit);
+        while (!settled(upper)) {
+            if (upper >= limit) {
+                return limit;
             }
             lower = upper;
-            upper = std::min(2 * upper, LIMIT);
+            upper = std::min(2 * upper, limit);
         }
         for (int step = 0; step < 24; ++step) {
-            const double MID = (lower + upper) * .5;
-            if (SETTLED(MID)) {
-                upper = MID;
+            const double mid = (lower + upper) * .5;
+            if (settled(mid)) {
+                upper = mid;
             } else {
-                lower = MID;
+                lower = mid;
             }
         }
         return upper;
@@ -75,50 +75,50 @@ namespace hyprimate::workspace {
         if (!std::isfinite(seconds) || seconds <= 0.0) {
             return {};
         }
-        const SpringResponse RESPONSE{spring};
-        double span = std::min(seconds, RESPONSE.first_turn());
-        if (std::max(RESPONSE.omega, RESPONSE.decay) * span < 1e-3) {
+        const SpringResponse response{spring};
+        double span = std::min(seconds, response.first_turn());
+        if (std::max(response.omega, response.decay) * span < 1e-3) {
             // Normalize the short-time expansion before float cancellation erases takeoff.
-            const double CUBIC = (2.0 / 3.0) * RESPONSE.decay * span;
+            const double cubic = (2.0 / 3.0) * response.decay * span;
             return
-                [CUBIC](double time) { return time * time * (1.0 - CUBIC * time) / (1.0 - CUBIC); };
+                [cubic](double time) { return time * time * (1.0 - cubic * time) / (1.0 - cubic); };
         }
-        const auto POSITION = [spring = RESPONSE.spring](double elapsed) {
+        const auto position = [spring = response.spring](double elapsed) {
             return static_cast<double>(sample_spring(spring, elapsed).first);
         };
         double end;
-        if (RESPONSE.frequency_squared <= 0) {
+        if (response.frequency_squared <= 0) {
             // Stretch the approach, not the stationary tail. Bracket on the spring's
             // timescale even if the configured duration is orders of magnitude longer.
-            const double SETTLED = 1.0 - spring.valueEpsilon;
-            const double DEADLINE = span;
+            const double settled = 1.0 - spring.valueEpsilon;
+            const double deadline = span;
             double lower = 0;
-            span = std::min(DEADLINE, 1.0 / RESPONSE.omega);
-            end = POSITION(span);
-            while (span < DEADLINE && end < SETTLED) {
+            span = std::min(deadline, 1.0 / response.omega);
+            end = position(span);
+            while (span < deadline && end < settled) {
                 lower = span;
-                span = std::min(DEADLINE, 2.0 * span);
-                end = POSITION(span);
+                span = std::min(deadline, 2.0 * span);
+                end = position(span);
             }
-            if (end >= SETTLED) {
+            if (end >= settled) {
                 for (int step = 0; step < 32; ++step) {
-                    const double MID = (lower + span) * .5;
-                    const double VALUE = POSITION(MID);
-                    if (VALUE < SETTLED) {
-                        lower = MID;
+                    const double mid = (lower + span) * .5;
+                    const double value = position(mid);
+                    if (value < settled) {
+                        lower = mid;
                     } else {
-                        span = MID;
-                        end = VALUE;
+                        span = mid;
+                        end = value;
                     }
                 }
             }
         } else {
-            end = POSITION(span);
+            end = position(span);
         }
         if (!std::isfinite(end) || end <= 0) {
             return {};
         }
-        return [POSITION, span, end](
-                   double time) { return std::clamp(POSITION(span * time) / end, 0.0, 1.0); };
+        return [position, span, end](
+                   double time) { return std::clamp(position(span * time) / end, 0.0, 1.0); };
     }
 }  // namespace hyprimate::workspace

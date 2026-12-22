@@ -209,18 +209,18 @@ bool CHyprStockContinuationOutput::save_mirror_hook(
             frame.stamp.frame == foot->repair_frame)
             latest = true;
     const auto size = monitor->m_transformedSize;
-    const bool positive_size = size.x > 0 && size.y > 0;
-    const bool hook_route = ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
-                            ctx.m_swapchainAcquired && !ctx.readOnlyEffects() &&
-                            !ctx.m_renderingCapture && !ctx.m_renderingSnapshot &&
-                            !ctx.m_gl.fakeFrame && positive_size;
+    const bool positiveSize = size.x > 0 && size.y > 0;
+    const bool hookRoute = ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
+                           ctx.m_swapchainAcquired && !ctx.readOnlyEffects() &&
+                           !ctx.m_renderingCapture && !ctx.m_renderingSnapshot &&
+                           !ctx.m_gl.fakeFrame && positiveSize;
     CRegion missing;
-    if (hook_route) {
+    if (hookRoute) {
         missing = CRegion{0, 0, size.x, size.y};
         missing.subtract(ctx.m_data.finalDamage);
     }
     const bool repair =
-        latest && foot->native_monitor.lock() == monitor && hook_route && missing.empty();
+        latest && foot->native_monitor.lock() == monitor && hookRoute && missing.empty();
     if (repair && original(gl, ctx, box)) {
         foot->capture_dirty = false;
         if (mirrored(monitor)) foot->mirror_dirty = false;
@@ -542,11 +542,11 @@ void CHyprStockContinuationOutput::frame(
     const double width = monitor->m_transformedSize.x, height = monitor->m_transformedSize.y;
     double area = 0;
     if (foot && foot->valid) {
-        constexpr double MARGIN = 96;
-        const double x0 = std::max(0.0, foot->last.x - MARGIN),
-                     y0 = std::max(0.0, foot->last.y - MARGIN);
-        const double x1 = std::min(width, foot->last.x + foot->last.w + MARGIN);
-        const double y1 = std::min(height, foot->last.y + foot->last.h + MARGIN);
+        constexpr double margin = 96;
+        const double x0 = std::max(0.0, foot->last.x - margin),
+                     y0 = std::max(0.0, foot->last.y - margin);
+        const double x1 = std::min(width, foot->last.x + foot->last.w + margin);
+        const double y1 = std::min(height, foot->last.y + foot->last.h + margin);
         if (x1 > x0 && y1 > y0) {
             monitor->addDamage(CBox{x0, y0, x1 - x0, y1 - y0});
             area = (x1 - x0) * (y1 - y0);
@@ -1296,18 +1296,18 @@ bool CHyprStockContinuationOutput::with_original_wallpaper(const SubmissionWitne
     auto *out = find(w);
     auto *ctx = out && m_draw_output == out ? m_draw_context : nullptr;
     const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
-    const auto exact_crop =
+    const auto exactCrop =
         request.logical_crop.x == w.logical_x && request.logical_crop.y == w.logical_y &&
         request.logical_crop.w == w.logical_width && request.logical_crop.h == w.logical_height;
-    const auto egl_context = eglGetCurrentContext();
-    const auto egl_display = eglGetCurrentDisplay();
+    const auto eglContext = eglGetCurrentContext();
+    const auto eglDisplay = eglGetCurrentDisplay();
     const auto authorized = [&]() -> std::optional<OriginalWallpaper> {
         if (!m->installed || !m_capture_hooks_active || !out || !out->active || out->witness != w ||
-            !ctx || !render || !exact_crop || request.max_bilinear_taps || !monitor ||
+            !ctx || !render || !exactCrop || request.max_bilinear_taps || !monitor ||
             mirrored(monitor) || !m->port.session_unlocked() || !live_route(*out, *ctx) ||
             !m->validate_observations(w) || !m_draw_token || m_draw_token != out->wallpaper_token ||
-            egl_context == EGL_NO_CONTEXT || egl_display == EGL_NO_DISPLAY ||
-            eglGetCurrentContext() != egl_context || eglGetCurrentDisplay() != egl_display)
+            eglContext == EGL_NO_CONTEXT || eglDisplay == EGL_NO_DISPLAY ||
+            eglGetCurrentContext() != eglContext || eglGetCurrentDisplay() != eglDisplay)
             return std::nullopt;
         auto source = m_wallpaper.original_wallpaper(monitor);
         if (!source || !source.texture->m_texID || !source.texture->ok()) return std::nullopt;
@@ -1321,8 +1321,8 @@ bool CHyprStockContinuationOutput::with_original_wallpaper(const SubmissionWitne
         .owner_identity = reinterpret_cast<std::uintptr_t>(owner.get()),
         .content_revision = 0,
         .context_owner = reinterpret_cast<std::uintptr_t>(ctx),
-        .egl_owner = reinterpret_cast<std::uintptr_t>(egl_context),
-        .egl_display_owner = reinterpret_cast<std::uintptr_t>(egl_display),
+        .egl_owner = reinterpret_cast<std::uintptr_t>(eglContext),
+        .egl_display_owner = reinterpret_cast<std::uintptr_t>(eglDisplay),
         .privacy_epoch = 0,
         .uv = source->uv,
         .width = static_cast<std::uint32_t>(source->texture->m_size.x),

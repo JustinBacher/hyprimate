@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
     for (unsigned op = 1; op <= 8; ++op) {
         std::uint64_t rounds = 0;
         const unsigned arity = op <= 4 ? 1 : op == 7 ? 3 : 2;
-        const auto packing_start = Clock::now();
+        const auto packingStart = Clock::now();
         do {
             for (unsigned i = 0; i < 512; ++i) {
                 packed[i * arity] = 0.25 + double(i % 17) * 0.01;
@@ -90,12 +90,12 @@ int main(int argc, char **argv) {
             }
             sink = packed[511 * arity];
             ++rounds;
-        } while (Clock::now() - packing_start < duration);
-        const auto packing_ns =
-            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - packing_start)
+        } while (Clock::now() - packingStart < duration);
+        const auto packingNs =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - packingStart)
                 .count();
         std::cout << op << ",native_packing_only,0," << rounds << ',' << rounds * 512 << ",0,"
-                  << double(packing_ns) / double(rounds * 512) << '\n';
+                  << double(packingNs) / double(rounds * 512) << '\n';
         rounds = 0;
         const auto start = Clock::now();
         do {

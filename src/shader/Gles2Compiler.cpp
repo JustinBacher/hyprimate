@@ -79,8 +79,8 @@ namespace hyprimate::shader {
                 if (compiler.has_decoration(resource.id, spv::DecorationBuiltIn)) continue;
                 const auto &type = compiler.get_type(resource.base_type_id);
                 const auto &declared_type = compiler.get_type(resource.type_id);
-                const std::uint32_t array_size = reflected_array_size(compiler, declared_type);
-                const std::uint32_t slots = type.columns * array_size;
+                const std::uint32_t arraySize = reflected_array_size(compiler, declared_type);
+                const std::uint32_t slots = type.columns * arraySize;
                 std::uint32_t location = 0;
                 if (compiler.has_decoration(resource.id, spv::DecorationLocation)) {
                     location = compiler.get_decoration(resource.id, spv::DecorationLocation);
@@ -107,7 +107,7 @@ namespace hyprimate::shader {
                     scalar_type(type.basetype),
                     type.vecsize,
                     type.columns,
-                    array_size});
+                    arraySize});
             }
         }
 
@@ -117,11 +117,11 @@ namespace hyprimate::shader {
             for (const auto &resource : resources.gl_plain_uniforms) {
                 const auto &type = compiler.get_type(resource.base_type_id);
                 const auto &declared_type = compiler.get_type(resource.type_id);
-                const std::uint32_t array_size = reflected_array_size(compiler, declared_type);
+                const std::uint32_t arraySize = reflected_array_size(compiler, declared_type);
                 reflection.uniforms.push_back({resource_name(compiler, resource),
                     scalar_type(type.basetype),
                     static_cast<std::uint32_t>(type.vecsize),
-                    array_size,
+                    arraySize,
                     Gles2UniformRole::Plain,
                     {},
                     static_cast<std::uint32_t>(type.columns)});
@@ -133,7 +133,7 @@ namespace hyprimate::shader {
             Gles2Reflection &reflection) {
             reflection.samplers.reserve(resources.sampled_images.size());
             for (const auto &resource : resources.sampled_images) {
-                const std::uint32_t descriptor_set =
+                const std::uint32_t descriptorSet =
                     compiler.has_decoration(resource.id, spv::DecorationDescriptorSet)
                         ? compiler.get_decoration(resource.id, spv::DecorationDescriptorSet)
                         : 0;
@@ -142,7 +142,7 @@ namespace hyprimate::shader {
                         ? compiler.get_decoration(resource.id, spv::DecorationBinding)
                         : 0;
                 reflection.samplers.push_back(
-                    {resource_name(compiler, resource), descriptor_set, binding});
+                    {resource_name(compiler, resource), descriptorSet, binding});
             }
         }
 
@@ -213,14 +213,14 @@ namespace hyprimate::shader {
                     scan = pos + 6;
                     continue;
                 }
-                const std::size_t size_digits_end = size_end;
+                const std::size_t sizeDigitsEnd = size_end;
                 ++size_end;
                 if (source.compare(size_end, 3, " = ") != 0) {
                     scan = pos + 6;
                     continue;
                 }
-                const std::size_t init_start = size_end + 3;
-                std::size_t end = init_start;
+                const std::size_t initStart = size_end + 3;
+                std::size_t end = initStart;
                 std::size_t depth = 0;
                 while (end < source.size()) {
                     const char character = source[end];
@@ -237,15 +237,15 @@ namespace hyprimate::shader {
                     continue;
                 }
                 ++end;
-                const std::string init = source.substr(init_start, end - 1 - init_start);
-                const std::size_t paren_open = init.find('(');
-                if (paren_open == std::string::npos) {
+                const std::string init = source.substr(initStart, end - 1 - initStart);
+                const std::size_t parenOpen = init.find('(');
+                if (parenOpen == std::string::npos) {
                     scan = pos + 6;
                     continue;
                 }
                 std::size_t paren_depth = 0;
                 std::size_t paren_close = std::string::npos;
-                for (std::size_t index = paren_open; index < init.size(); ++index) {
+                for (std::size_t index = parenOpen; index < init.size(); ++index) {
                     if (init[index] == '(')
                         ++paren_depth;
                     else if (init[index] == ')') {
@@ -261,9 +261,9 @@ namespace hyprimate::shader {
                     continue;
                 }
                 const auto elements = split_top_level_commas(
-                    std::string_view{init}.substr(paren_open + 1, paren_close - paren_open - 1));
+                    std::string_view{init}.substr(parenOpen + 1, paren_close - parenOpen - 1));
                 const std::uint32_t size = static_cast<std::uint32_t>(
-                    std::stoul(source.substr(size_start, size_digits_end - size_start)));
+                    std::stoul(source.substr(size_start, sizeDigitsEnd - size_start)));
                 if (elements.size() != size) {
                     scan = pos + 6;
                     continue;
@@ -280,9 +280,9 @@ namespace hyprimate::shader {
             if (rewrites.empty()) return;
             for (auto it = rewrites.rbegin(); it != rewrites.rend(); ++it)
                 source.replace(it->start, it->end - it->start, it->replacement);
-            const std::size_t main_position = source.find("void main()");
-            if (main_position == std::string::npos) return;
-            const std::size_t brace = source.find('{', main_position);
+            const std::size_t mainPosition = source.find("void main()");
+            if (mainPosition == std::string::npos) return;
+            const std::size_t brace = source.find('{', mainPosition);
             if (brace == std::string::npos) return;
             std::string prologue;
             for (const auto &rewrite : rewrites)
@@ -330,12 +330,12 @@ namespace hyprimate::shader {
         }
         if (*feature) return;
 
-        const auto uint_lowering = lower_gles2_uint_instruction(*this, instr);
-        if (!uint_lowering) {
-            record_diagnostic(uint_lowering.error());
+        const auto uintLowering = lower_gles2_uint_instruction(*this, instr);
+        if (!uintLowering) {
+            record_diagnostic(uintLowering.error());
             return;
         }
-        if (*uint_lowering) return;
+        if (*uintLowering) return;
         spirv_cross::CompilerGLSL::emit_instruction(instr);
     }
 
@@ -431,9 +431,9 @@ namespace hyprimate::shader {
         try {
             compiler_storage.emplace(spirv, stage);
             auto &compiler = *compiler_storage;
-            const auto expected_model = stage == Gles2Stage::Vertex ? spv::ExecutionModelVertex
-                                                                    : spv::ExecutionModelFragment;
-            if (compiler.get_execution_model() != expected_model)
+            const auto expectedModel = stage == Gles2Stage::Vertex ? spv::ExecutionModelVertex
+                                                                   : spv::ExecutionModelFragment;
+            if (compiler.get_execution_model() != expectedModel)
                 return std::unexpected(
                     prefix + "SPIR-V execution model does not match requested stage");
 

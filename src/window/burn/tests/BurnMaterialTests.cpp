@@ -101,8 +101,8 @@ namespace {
         using hyprimate::gl::EglContextId;
         const EGLDisplay display = eglGetCurrentDisplay();
         const EGLContext original = eglGetCurrentContext();
-        const EGLSurface draw_surface = eglGetCurrentSurface(EGL_DRAW);
-        const EGLSurface read_surface = eglGetCurrentSurface(EGL_READ);
+        const EGLSurface drawSurface = eglGetCurrentSurface(EGL_DRAW);
+        const EGLSurface readSurface = eglGetCurrentSurface(EGL_READ);
         const EglContextId owner{display, original};
         EGLint config_id = 0, count = 0;
         EGLConfig config{};
@@ -150,8 +150,8 @@ namespace {
             CHECK(resources.program() == 0);
         }
         CHECK(resources.initialize());
-        const GLuint first_program = resources.program();
-        CHECK(first_program != 0);
+        const GLuint firstProgram = resources.program();
+        CHECK(firstProgram != 0);
         CHECK(resources.supports({WIDTH, HEIGHT}));
         draw(target, texture);
         CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
@@ -160,22 +160,22 @@ namespace {
         CHECK(!resources.accept(hyprimate::gl::detail::classify_context_owner(owner, {}, false)));
         observing_program_deletion = false;
         CHECK(observed_program_deletions == 0);
-        CHECK(resources.program() == first_program);
-        if (!eglMakeCurrent(display, draw_surface, read_surface, original)) {
+        CHECK(resources.program() == firstProgram);
+        if (!eglMakeCurrent(display, drawSurface, readSurface, original)) {
             CHECK(false);
             eglDestroyContext(display, alternate);
             return;
         }
         CHECK(resources.accept(hyprimate::gl::detail::classify_context_owner(owner, owner, true)));
         CHECK(resources.initialize());
-        CHECK(resources.program() == first_program);
-        CHECK(glIsProgram(first_program) == GL_TRUE);
+        CHECK(resources.program() == firstProgram);
+        CHECK(glIsProgram(firstProgram) == GL_TRUE);
         draw(target, texture);
 
         if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate)) {
             CHECK(false);
             resources.release();
-            eglMakeCurrent(display, draw_surface, read_surface, original);
+            eglMakeCurrent(display, drawSurface, readSurface, original);
             eglDestroyContext(display, alternate);
             return;
         }
@@ -191,9 +191,9 @@ namespace {
             CHECK(observed_program_deletions == 0);
             CHECK(resources.program() == 0);
             if (sentinel) CHECK(glIsProgram(sentinel) == GL_TRUE);
-            const Target alternate_target;
-            const GLuint alternate_texture = upload(source);
-            CHECK(alternate_target.valid && alternate_texture != 0);
+            const Target alternateTarget;
+            const GLuint alternateTexture = upload(source);
+            CHECK(alternateTarget.valid && alternateTexture != 0);
             {
                 const gl_harness::FailAllocation fail(gl_harness::Allocation::buffer, 1);
                 CHECK(!resources.initialize());
@@ -201,38 +201,38 @@ namespace {
                 if (sentinel) CHECK(glIsProgram(sentinel) == GL_TRUE);
             }
             CHECK(resources.initialize());
-            const GLuint second_program = resources.program();
-            CHECK(second_program != 0);
-            draw(alternate_target, alternate_texture);
+            const GLuint secondProgram = resources.program();
+            CHECK(secondProgram != 0);
+            draw(alternateTarget, alternateTexture);
             CHECK(resources.initialize());
-            CHECK(resources.program() == second_program);
-            draw(alternate_target, alternate_texture);
+            CHECK(resources.program() == secondProgram);
+            draw(alternateTarget, alternateTexture);
             glUseProgram(0);
             resources.release();
-            CHECK(glIsProgram(second_program) == GL_FALSE);
+            CHECK(glIsProgram(secondProgram) == GL_FALSE);
             if (sentinel) CHECK(glIsProgram(sentinel) == GL_TRUE);
-            glDeleteTextures(1, &alternate_texture);
+            glDeleteTextures(1, &alternateTexture);
             if (sentinel) glDeleteProgram(sentinel);
         }
-        CHECK(eglMakeCurrent(display, draw_surface, read_surface, original));
+        CHECK(eglMakeCurrent(display, drawSurface, readSurface, original));
         CHECK(eglDestroyContext(display, alternate));
     }
 
     GLuint production_program() {
         const auto vertex = burn_shader::vertex();
         const auto fragment = burn_shader::fragment();
-        constexpr const char *INVALID = "#version 300 es\nthis is not GLSL\n";
-        constexpr const char *MISMATCH = R"GLSL(#version 300 es
+        constexpr const char *invalid = "#version 300 es\nthis is not GLSL\n";
+        constexpr const char *mismatch = R"GLSL(#version 300 es
 precision highp float;
 in vec3 materialUV;
 out vec4 color;
 void main() { color = vec4(materialUV, 1.0); }
 )GLSL";
-        CHECK(hyprimate::gl::build_program(INVALID, fragment.c_str(), "Burn", capture_diagnostic) ==
+        CHECK(hyprimate::gl::build_program(invalid, fragment.c_str(), "Burn", capture_diagnostic) ==
               0);
         CHECK(
-            hyprimate::gl::build_program(vertex.c_str(), INVALID, "Burn", capture_diagnostic) == 0);
-        CHECK(hyprimate::gl::build_program(vertex.c_str(), MISMATCH, "Burn", capture_diagnostic) ==
+            hyprimate::gl::build_program(vertex.c_str(), invalid, "Burn", capture_diagnostic) == 0);
+        CHECK(hyprimate::gl::build_program(vertex.c_str(), mismatch, "Burn", capture_diagnostic) ==
               0);
         CHECK(diagnostic_counts[0] == 1 && diagnostic_counts[1] == 1 && diagnostic_counts[2] == 1);
         const GLuint program = hyprimate::gl::build_program(
@@ -258,14 +258,14 @@ void main() { color = vec4(materialUV, 1.0); }
         advance(simulation, 150);
         CHECK(simulation.front().progress == 1);
         if (simulation.front().progress != 1) return false;
-        const auto DRAW =
+        const auto drawValue =
             [&](CBurnMaterial &material, const SBurnTarget &placement, const Target &output) {
-                const bool OK = material.draw(simulation, placement, texture, output.framebuffer);
-                CHECK(OK);
-                if (!OK) return false;
-                const auto IMAGE = read(output);
+                const bool ok = material.draw(simulation, placement, texture, output.framebuffer);
+                CHECK(ok);
+                if (!ok) return false;
+                const auto image = read(output);
                 for (std::size_t index = 0; index < source.size(); ++index)
-                    near(IMAGE[index], source[index]);
+                    near(image[index], source[index]);
                 return true;
             };
         for (const unsigned occurrence : {1U, 2U}) {
@@ -283,9 +283,9 @@ void main() { color = vec4(materialUV, 1.0); }
             const bool INITIALIZED = material.initialize(program);
             CHECK(INITIALIZED);
             if (!INITIALIZED) return false;
-            const bool DRAWN = DRAW(material, placement(), target);
+            const bool drawn = drawValue(material, placement(), target);
             material.release();
-            if (!DRAWN) return false;
+            if (!drawn) return false;
         }
         const Target larger{384, HEIGHT};
         if (!larger.valid) return false;
@@ -301,7 +301,7 @@ void main() { color = vec4(materialUV, 1.0); }
                 const gl_harness::FailAllocation FAIL(allocation);
                 CHECK(!material.draw(simulation, placement(), texture, target.framebuffer));
             }
-            if (!DRAW(material, placement(), target)) {
+            if (!drawValue(material, placement(), target)) {
                 material.release();
                 return false;
             }
@@ -310,7 +310,7 @@ void main() { color = vec4(materialUV, 1.0); }
                 CHECK(!material.draw(simulation, growth, texture, larger.framebuffer));
             }
             // Failed growth must preserve both the old FBO and its capacity.
-            if (!DRAW(material, placement(), target) || !DRAW(material, growth, larger)) {
+            if (!drawValue(material, placement(), target) || !drawValue(material, growth, larger)) {
                 material.release();
                 return false;
             }
@@ -330,22 +330,22 @@ void main() { color = vec4(materialUV, 1.0); }
         CHECK(material.draw(simulation, placement(), texture, target.framebuffer));
         for (const auto &pixel : read(target)) CHECK(pixel[3] == 0);
         advance(simulation, 40);
-        const double THRESHOLD = simulation.front().progress;
-        CHECK(THRESHOLD > 0 && THRESHOLD < 1);
+        const double threshold = simulation.front().progress;
+        CHECK(threshold > 0 && threshold < 1);
         CHECK(material.draw(simulation, placement(), texture, target.framebuffer));
-        const auto REVEAL = read(target);
+        const auto reveal = read(target);
         unsigned retained = 0, removed = 0;
         for (int row = 0; row < HEIGHT; ++row) {
             for (int column = 0; column < WIDTH; ++column) {
-                const double ARRIVAL = hyprimate::burn_arrival(
+                const double arrival = hyprimate::burn_arrival(
                     {(column + .5) / WIDTH, (row + .5) / HEIGHT}, 29, params.variation);
-                if (std::abs(ARRIVAL - THRESHOLD) < .008) continue;
-                const auto INDEX = static_cast<std::size_t>(row * WIDTH + column);
-                if (ARRIVAL < THRESHOLD) {
-                    near(REVEAL[INDEX], source[INDEX]);
+                if (std::abs(arrival - threshold) < .008) continue;
+                const auto indexValue = static_cast<std::size_t>(row * WIDTH + column);
+                if (arrival < threshold) {
+                    near(reveal[indexValue], source[indexValue]);
                     ++retained;
                 } else {
-                    CHECK(REVEAL[INDEX][3] == 0);
+                    CHECK(reveal[indexValue][3] == 0);
                     ++removed;
                 }
             }
@@ -354,9 +354,9 @@ void main() { color = vec4(materialUV, 1.0); }
         advance(simulation, 100);
         CHECK(simulation.front().progress == 1);
         CHECK(material.draw(simulation, placement(), texture, target.framebuffer));
-        const auto COMPLETE = read(target);
+        const auto complete = read(target);
         for (std::size_t index = 0; index < source.size(); ++index)
-            near(COMPLETE[index], source[index]);
+            near(complete[index], source[index]);
         simulation.close(CAPTURE, params, 29);
         advance(simulation, 40);
         glDepthFunc(GL_GREATER);
@@ -371,13 +371,13 @@ void main() { color = vec4(materialUV, 1.0); }
         glGetFloatv(GL_COLOR_CLEAR_VALUE, clear.data());
         CHECK(depth_function == GL_GREATER && depth_mask == GL_FALSE);
         CHECK(std::abs(clear[0] - .13F) < .0001F && std::abs(clear[3] - .41F) < .0001F);
-        const auto CLOSING = read(target);
+        const auto closing = read(target);
         // Consume does not globally dim, curl, or filter the untouched content.
         for (int row = 42; row < 54; ++row)
             for (int column = 42; column < 54; ++column)
-                near(CLOSING[static_cast<std::size_t>(row * WIDTH + column)],
+                near(closing[static_cast<std::size_t>(row * WIDTH + column)],
                     source[static_cast<std::size_t>(row * WIDTH + column)]);
-        CHECK(CLOSING.front()[3] == 0 && CLOSING.back()[3] == 0);
+        CHECK(closing.front()[3] == 0 && closing.back()[3] == 0);
         // A folded sheet loses edge pixels through contraction while printed
         // pixels well inside the cold part remain at their native positions.
         hyprimate::BurnSimulation folded;
@@ -386,16 +386,16 @@ void main() { color = vec4(materialUV, 1.0); }
         folded.close(CAPTURE, params, 29);
         advance(folded, 40);
         CHECK(material.draw(folded, placement(), texture, target.framebuffer));
-        const auto CURL = read(target);
+        const auto curlValue = read(target);
         unsigned contracted = 0;
-        for (std::size_t i = 0; i < CURL.size(); ++i) {
-            if (CLOSING[i][3] > 240 && CURL[i][3] < 16) ++contracted;
+        for (std::size_t i = 0; i < curlValue.size(); ++i) {
+            if (closing[i][3] > 240 && curlValue[i][3] < 16) ++contracted;
         }
         CHECK(contracted > 15);
         for (int row = 44; row < 52; ++row)
             for (int column = 44; column < 52; ++column) {
                 const auto index = static_cast<std::size_t>(row * WIDTH + column);
-                near(CURL[index], source[index]);
+                near(curlValue[index], source[index]);
             }
         advance(simulation, 150);
         CHECK(material.draw(simulation, placement(), texture, target.framebuffer));
@@ -404,7 +404,7 @@ void main() { color = vec4(materialUV, 1.0); }
     void flake_carries_birth_print(const Target &target) {
         CBurnGroundDebris debris;
         {
-            const gl_harness::FailAllocation FAIL(gl_harness::Allocation::buffer);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::buffer);
             CHECK(!debris.initialize());
         }
         CHECK(debris.initialize());
@@ -412,10 +412,10 @@ void main() { color = vec4(materialUV, 1.0); }
         for (std::size_t i = 0; i < paper.size(); ++i)
             if (i % WIDTH < WIDTH / 2) paper[i] = {230, 140, 80, 255};
         glActiveTexture(GL_TEXTURE0);
-        const GLuint WALL = upload(paper);
+        const GLuint wall = upload(paper);
         // A cropped viewport on the right of an offset output. Both flakes are over
         // the dark half; only the first was torn from the light half.
-        constexpr hyprimate::Box SCREEN{100, -100, 192, 96}, VIEW{196, -100, 96, 96};
+        constexpr hyprimate::Box screen{100, -100, 192, 96}, view{196, -100, 96, 96};
         CBurnGround::Particle flake{.position = {220, -62},
             .source = {120, -50},
             .age = .15,
@@ -427,36 +427,36 @@ void main() { color = vec4(materialUV, 1.0); }
             .shape = .35,
             .velocity = {},
             .terminal = {}};
-        const auto LIGHT = CBurnGroundDebris::pack(flake, SCREEN);
+        const auto light = CBurnGroundDebris::pack(flake, screen);
         flake.position.x += 44;
         flake.source.x += 120;
-        const std::array INSTANCES{LIGHT, CBurnGroundDebris::pack(flake, SCREEN)};
+        const std::array instances{light, CBurnGroundDebris::pack(flake, screen)};
         glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
         glViewport(0, 0, WIDTH, HEIGHT);
-        constexpr std::array<float, 4> CLEAR{};
-        glClearBufferfv(GL_COLOR, 0, CLEAR.data());
-        debris.draw(INSTANCES, VIEW, SCREEN, {0, 0}, {1, 0}, {0, 1});
-        const auto PIXELS = read(target);
-        const auto LEFT = PIXELS[38 * WIDTH + 24], RIGHT = PIXELS[38 * WIDTH + 68];
-        CHECK(LEFT[3] == 255 && RIGHT[3] == 255);
-        CHECK(LEFT[0] > RIGHT[0] + 80);
-        CHECK(PIXELS[38 * WIDTH + 46][3] == 0);
+        constexpr std::array<float, 4> clear{};
+        glClearBufferfv(GL_COLOR, 0, clear.data());
+        debris.draw(instances, view, screen, {0, 0}, {1, 0}, {0, 1});
+        const auto pixels = read(target);
+        const auto left = pixels[38 * WIDTH + 24], right = pixels[38 * WIDTH + 68];
+        CHECK(left[3] == 255 && right[3] == 255);
+        CHECK(left[0] > right[0] + 80);
+        CHECK(pixels[38 * WIDTH + 46][3] == 0);
         debris.release();
-        glDeleteTextures(1, &WALL);
+        glDeleteTextures(1, &wall);
     }
     // An opaque mask could look convincing on one wallpaper. Change the print under
     // the same cold damage: surviving paper must respond, the exposed backing must not.
     void missing_paper_and_surviving_print(const Target &target) {
-        const GLuint PROGRAM =
+        const GLuint program =
             gl_harness::build_program(burn_ground_shader::VERTEX, burn_ground_shader::fragment());
-        CHECK(PROGRAM != 0);
-        if (!PROGRAM) return;
-        glUseProgram(PROGRAM);
-        glUniform4f(glGetUniformLocation(PROGRAM, "viewUV"), 0, 0, 1, 1);
-        glUniform2f(glGetUniformLocation(PROGRAM, "axisX"), 1, 0);
-        glUniform2f(glGetUniformLocation(PROGRAM, "axisY"), 0, 1);
-        glUniform4f(glGetUniformLocation(PROGRAM, "logicalScreen"), 0, 0, 480, 480);
-        glUniform1i(glGetUniformLocation(PROGRAM, "field"), 1);
+        CHECK(program != 0);
+        if (!program) return;
+        glUseProgram(program);
+        glUniform4f(glGetUniformLocation(program, "viewUV"), 0, 0, 1, 1);
+        glUniform2f(glGetUniformLocation(program, "axisX"), 1, 0);
+        glUniform2f(glGetUniformLocation(program, "axisY"), 0, 1);
+        glUniform4f(glGetUniformLocation(program, "logicalScreen"), 0, 0, 480, 480);
+        glUniform1i(glGetUniformLocation(program, "field"), 1);
         glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
         glViewport(0, 0, WIDTH, HEIGHT);
         glDisable(GL_BLEND);
@@ -470,32 +470,32 @@ void main() { color = vec4(materialUV, 1.0); }
             field[i][2] = col < WIDTH / 3 ? 0 : col < WIDTH * 2 / 3 ? 140 : 244;
         }
         glActiveTexture(GL_TEXTURE1);
-        const GLuint FIELD = upload(field);
+        const GLuint fieldValue = upload(field);
         glActiveTexture(GL_TEXTURE0);
-        const auto RENDER = [&](Pixel ink) {
-            const GLuint WALL = upload(Image(WIDTH * HEIGHT, ink));
-            constexpr std::array<float, 4> CLEAR{};
-            glClearBufferfv(GL_COLOR, 0, CLEAR.data());
+        const auto render = [&](Pixel ink) {
+            const GLuint wall = upload(Image(WIDTH * HEIGHT, ink));
+            constexpr std::array<float, 4> clear{};
+            glClearBufferfv(GL_COLOR, 0, clear.data());
             glDrawArrays(GL_TRIANGLES, 0, 3);
             auto image = read(target);
-            glDeleteTextures(1, &WALL);
+            glDeleteTextures(1, &wall);
             return image;
         };
-        const auto DARK = RENDER({12, 24, 30, 255});
-        const auto LIGHT = RENDER({230, 210, 178, 255});
+        const auto dark = render({12, 24, 30, 255});
+        const auto light = render({230, 210, 178, 255});
         int holes = 0, printed = 0;
-        for (std::size_t i = 0; i < LIGHT.size(); ++i) {
+        for (std::size_t i = 0; i < light.size(); ++i) {
             const auto col = i % WIDTH;
-            if (col < WIDTH / 3 - 1) CHECK(LIGHT[i][3] == 0);
-            if (col > WIDTH / 3 && col < WIDTH * 2 / 3 - 1 && LIGHT[i][0] > DARK[i][0] + 32)
+            if (col < WIDTH / 3 - 1) CHECK(light[i][3] == 0);
+            if (col > WIDTH / 3 && col < WIDTH * 2 / 3 - 1 && light[i][0] > dark[i][0] + 32)
                 ++printed;
-            if (col > WIDTH * 2 / 3 && LIGHT[i][3] == 255 && LIGHT[i] == DARK[i]) ++holes;
+            if (col > WIDTH * 2 / 3 && light[i][3] == 255 && light[i] == dark[i]) ++holes;
         }
         CHECK(printed > WIDTH * HEIGHT / 6);
         CHECK(holes > WIDTH * HEIGHT / 100);
-        glDeleteTextures(1, &FIELD);
+        glDeleteTextures(1, &fieldValue);
         glDeleteVertexArrays(1, &vao);
-        glDeleteProgram(PROGRAM);
+        glDeleteProgram(program);
     }
     void opening_over_saturated_scorch(const Target &target) {
         const GLuint program =
@@ -529,8 +529,8 @@ void main() { color = vec4(materialUV, 1.0); }
             return read(target);
         };
         const auto scorch = render(0);
-        const auto with_opening = render(1);
-        CHECK(scorch != with_opening);
+        const auto withOpening = render(1);
+        CHECK(scorch != withOpening);
         glDeleteTextures(1, &wall);
         glDeleteTextures(1, &field);
         glDeleteVertexArrays(1, &vao);
@@ -538,14 +538,14 @@ void main() { color = vec4(materialUV, 1.0); }
     }
 
     void common_front_and_cold_ink(const Target &target) {
-        constexpr std::string_view VERTEX = R"GLSL(#version 300 es
+        constexpr std::string_view vertex = R"GLSL(#version 300 es
 precision highp float;
 void main() {
     vec2 p=gl_VertexID==0 ? vec2(-1,-1) : (gl_VertexID==1 ? vec2(3,-1) : vec2(-1,3));
     gl_Position=vec4(p,0,1);
 }
 )GLSL";
-        const std::string FRAGMENT = std::string{R"GLSL(#version 300 es
+        const std::string fragment = std::string{R"GLSL(#version 300 es
 precision highp float;
 uniform float seedPhase, variation, heat;
 uniform int mode;
@@ -558,9 +558,9 @@ void main() {
     else color=vec4(burnChar(vec3(uv.x<0.5 ? 0.1 : 0.9),0.0,0.055,vec2(0.25),heat),1);
 }
 )GLSL";
-        const GLuint PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
-        CHECK(PROGRAM != 0);
-        if (!PROGRAM) return;
+        const GLuint program = gl_harness::build_program(vertex, fragment);
+        CHECK(program != 0);
+        if (!program) return;
         GLuint vao = 0;
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
@@ -568,36 +568,36 @@ void main() {
         glViewport(0, 0, WIDTH, HEIGHT);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
-        glUseProgram(PROGRAM);
+        glUseProgram(program);
         for (const unsigned seed : {0U, 29U, 4095U}) {
             for (const float variation : {0.F, .7F, 1.F}) {
-                glUniform1i(glGetUniformLocation(PROGRAM, "mode"), 0);
+                glUniform1i(glGetUniformLocation(program, "mode"), 0);
                 glUniform1f(
-                    glGetUniformLocation(PROGRAM, "seedPhase"), hyprimate::burn_phase(seed));
-                glUniform1f(glGetUniformLocation(PROGRAM, "variation"), variation);
+                    glGetUniformLocation(program, "seedPhase"), hyprimate::burn_phase(seed));
+                glUniform1f(glGetUniformLocation(program, "variation"), variation);
                 glDrawArrays(GL_TRIANGLES, 0, 3);
-                const auto IMAGE = read(target);
+                const auto image = read(target);
                 for (int row = 0; row < HEIGHT; ++row) {
                     for (int column = 0; column < WIDTH; ++column) {
-                        const double EXPECTED = hyprimate::burn_arrival(
+                        const double expected = hyprimate::burn_arrival(
                             {(column + .5) / WIDTH, (row + .5) / HEIGHT}, seed, variation);
                         CHECK(std::abs(
-                                  IMAGE[static_cast<std::size_t>(row * WIDTH + column)][0] / 255. -
-                                  EXPECTED) < .0041);
+                                  image[static_cast<std::size_t>(row * WIDTH + column)][0] / 255. -
+                                  expected) < .0041);
                     }
                 }
             }
         }
-        glUniform1i(glGetUniformLocation(PROGRAM, "mode"), 1);
-        glUniform1f(glGetUniformLocation(PROGRAM, "heat"), 0);
+        glUniform1i(glGetUniformLocation(program, "mode"), 1);
+        glUniform1f(glGetUniformLocation(program, "heat"), 0);
         glDrawArrays(GL_TRIANGLES, 0, 3);
-        const auto COLD = read(target);
-        const auto DARK = COLD[static_cast<std::size_t>(48 * WIDTH + 20)];
-        const auto LIGHT = COLD[static_cast<std::size_t>(48 * WIDTH + 76)];
-        CHECK(LIGHT[0] > DARK[0] + 55);  // legible gray ink even at complete carbonization
-        CHECK(std::abs(static_cast<int>(LIGHT[0]) - LIGHT[2]) < 5);
+        const auto cold = read(target);
+        const auto dark = cold[static_cast<std::size_t>(48 * WIDTH + 20)];
+        const auto light = cold[static_cast<std::size_t>(48 * WIDTH + 76)];
+        CHECK(light[0] > dark[0] + 55);  // legible gray ink even at complete carbonization
+        CHECK(std::abs(static_cast<int>(light[0]) - light[2]) < 5);
         glDeleteVertexArrays(1, &vao);
-        glDeleteProgram(PROGRAM);
+        glDeleteProgram(program);
     }
 }  // namespace
 
@@ -609,14 +609,14 @@ int main() {
     }
     const Target target;
     if (!target.valid) return 1;
-    const GLuint PROGRAM = production_program();
-    CHECK(PROGRAM != 0);
-    if (!PROGRAM) return 1;
+    const GLuint program = production_program();
+    CHECK(program != 0);
+    if (!program) return 1;
     CBurnMaterial material;
-    CHECK(material.initialize(PROGRAM));
+    CHECK(material.initialize(program));
     if (g_failures != 0) {
         material.release();
-        glDeleteProgram(PROGRAM);
+        glDeleteProgram(program);
         return 1;
     }
     Image source(WIDTH * HEIGHT);
@@ -624,24 +624,24 @@ int main() {
         for (int column = 0; column < WIDTH; ++column)
             source[static_cast<std::size_t>(row * WIDTH + column)] =
                 row % 9 < 2 || column % 7 < 2 ? Pixel{15, 19, 23, 255} : Pixel{210, 225, 240, 255};
-    const GLuint TEXTURE = upload(source);
-    CHECK(TEXTURE != 0);
-    if (TEXTURE) resource_context_replacement(target, TEXTURE, source);
-    if (!TEXTURE || glGetError() != GL_NO_ERROR ||
-        !allocation_failure_retry(PROGRAM, target, TEXTURE, source)) {
+    const GLuint texture = upload(source);
+    CHECK(texture != 0);
+    if (texture) resource_context_replacement(target, texture, source);
+    if (!texture || glGetError() != GL_NO_ERROR ||
+        !allocation_failure_retry(program, target, texture, source)) {
         material.release();
-        glDeleteTextures(1, &TEXTURE);
-        glDeleteProgram(PROGRAM);
+        glDeleteTextures(1, &texture);
+        glDeleteProgram(program);
         return 1;
     }
-    opening_and_consume(material, target, TEXTURE, source);
+    opening_and_consume(material, target, texture, source);
     common_front_and_cold_ink(target);
     missing_paper_and_surviving_print(target);
     opening_over_saturated_scorch(target);
     flake_carries_birth_print(target);
     CHECK(glGetError() == GL_NO_ERROR);
     material.release();
-    glDeleteTextures(1, &TEXTURE);
-    glDeleteProgram(PROGRAM);
+    glDeleteTextures(1, &texture);
+    glDeleteProgram(program);
     return g_failures == 0 ? 0 : 1;
 }

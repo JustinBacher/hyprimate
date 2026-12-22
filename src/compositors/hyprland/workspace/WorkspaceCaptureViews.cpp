@@ -40,15 +40,15 @@ namespace hyprimate::workspace {
         const auto output = presentation->getTexture();
         const auto format = Hyprgraphics::Egl::getPixelFormatFromDRM(presentation->m_drmFormat);
         if (!encoding || !output || !output->m_texID || !format || !format->withAlpha) return {};
-        const auto output_texture = [](const SP<Render::IFramebuffer> &fb) -> GLuint {
+        const auto outputTexture = [](const SP<Render::IFramebuffer> &fb) -> GLuint {
             const auto texture = fb ? fb->getTexture() : nullptr;
             return texture ? texture->m_texID : 0;
         };
-        const auto live_output_name = output_texture(live_output);
-        const auto live_current_name = output_texture(live_current);
+        const auto liveOutputName = outputTexture(live_output);
+        const auto liveCurrentName = outputTexture(live_current);
         if (presentation == live_output || presentation == live_current ||
-            (live_output_name && output->m_texID == live_output_name) ||
-            (live_current_name && output->m_texID == live_current_name))
+            (liveOutputName && output->m_texID == liveOutputName) ||
+            (liveCurrentName && output->m_texID == liveCurrentName))
             return {};
         WorkspaceViewNames names{};
         const auto add = [&](bool target,
@@ -66,15 +66,15 @@ namespace hyprimate::workspace {
                 texture->m_drmFormat != image->m_drmFormat ||
                 texture->m_transform != HYPRUTILS_TRANSFORM_NORMAL || !texture->m_texID ||
                 texture->m_texID == output->m_texID ||
-                (live_output_name && texture->m_texID == live_output_name) ||
-                (live_current_name && texture->m_texID == live_current_name))
+                (liveOutputName && texture->m_texID == liveOutputName) ||
+                (liveCurrentName && texture->m_texID == liveCurrentName))
                 return false;
             for (const auto existing : names)
                 if (existing == texture->m_texID) return false;
             names[shader::workspace_view_index(target, view, previous)] = texture->m_texID;
             return true;
         };
-        const auto lease_generation =
+        const auto leaseGeneration =
             [&](bool target, bool previous, const WorkspaceCapture &capture) {
                 if (stack || coverage) {
                     return aggregate_endpoint_layout(capture, stack, stack && individual) &&
@@ -97,7 +97,7 @@ namespace hyprimate::workspace {
                        add(target, previous, WorkspaceView::Composite, capture.composite);
             };
         const auto lease = [&](bool target, const WorkspaceCapture &capture) {
-            if (!lease_generation(target, false, capture)) return false;
+            if (!leaseGeneration(target, false, capture)) return false;
             if (!stack) return !capture.previous && capture.live_mix == 1.0;
             if (!std::isfinite(capture.live_mix) || capture.live_mix < 0.0 ||
                 capture.live_mix > 1.0)
@@ -108,7 +108,7 @@ namespace hyprimate::workspace {
                    old.identity == capture.identity &&
                    old.endpoint.identity == capture.endpoint.identity &&
                    old.endpoint.owner == capture.endpoint.owner && !old.previous &&
-                   old.live_mix == 1.0 && lease_generation(target, true, old);
+                   old.live_mix == 1.0 && leaseGeneration(target, true, old);
         };
         if (source.previous && destination.previous &&
             source.previous->shader_receipt == destination.previous->shader_receipt)

@@ -56,27 +56,27 @@ namespace hyprimate::paper {
         // before a failed or reentrant rebuild never matches afterwards.
         // Rebuild before using adjacency after editing public nodes/faces/hinges.
         [[nodiscard]] std::uint64_t adjacency_generation() const noexcept {
-            return adjacency_generation_;
+            return m_adjacency_generation;
         }
         [[nodiscard]] bool adjacency_valid() const noexcept {
-            return adjacency_valid_ && adjacency_nodes_ == nodes.size() &&
-                   face_edges_.size() == faces.size() && edge_faces_.size() == hinges.size();
+            return m_adjacency_valid && m_adjacency_nodes == nodes.size() &&
+                   m_face_edges.size() == faces.size() && m_edge_faces.size() == hinges.size();
         }
         [[nodiscard]] std::span<const std::size_t> face_edges(std::size_t face) const noexcept {
-            return adjacency_valid() && face < face_edges_.size()
-                       ? std::span<const std::size_t>{face_edges_[face].data(),
-                             face_edges_[face].size()}
+            return adjacency_valid() && face < m_face_edges.size()
+                       ? std::span<const std::size_t>{m_face_edges[face].data(),
+                             m_face_edges[face].size()}
                        : std::span<const std::size_t>{};
         }
         [[nodiscard]] std::span<const std::size_t> face_edges(
             std::size_t face, std::uint64_t generation) const noexcept {
-            return generation == adjacency_generation_ ? face_edges(face)
-                                                       : std::span<const std::size_t>{};
+            return generation == m_adjacency_generation ? face_edges(face)
+                                                        : std::span<const std::size_t>{};
         }
         [[nodiscard]] std::size_t face_edge(std::size_t face, unsigned side) const noexcept {
-            return side >= 3 || !adjacency_valid() || face >= face_edges_.size()
+            return side >= 3 || !adjacency_valid() || face >= m_face_edges.size()
                        ? SIZE_MAX
-                       : face_edges_[face][side];
+                       : m_face_edges[face][side];
         }
 
         // Hinge indices in an order that gives the same result as 0..n-1 for any
@@ -86,13 +86,13 @@ namespace hyprimate::paper {
         // hinges were edited since the last rebuild; callers then use natural order.
         // bend_schedule() omits boundary hinges, which have no bend to relax.
         [[nodiscard]] std::span<const std::uint32_t> strain_schedule() const noexcept {
-            return scheduled_hinges_ == hinges.size()
-                       ? std::span<const std::uint32_t>{strain_schedule_}
+            return m_scheduled_hinges == hinges.size()
+                       ? std::span<const std::uint32_t>{m_strain_schedule}
                        : std::span<const std::uint32_t>{};
         }
         [[nodiscard]] std::span<const std::uint32_t> bend_schedule() const noexcept {
-            return scheduled_hinges_ == hinges.size()
-                       ? std::span<const std::uint32_t>{bend_schedule_}
+            return m_scheduled_hinges == hinges.size()
+                       ? std::span<const std::uint32_t>{m_bend_schedule}
                        : std::span<const std::uint32_t>{};
         }
 
@@ -118,43 +118,43 @@ namespace hyprimate::paper {
             std::uint64_t a = 0, b = 0, midpoint = 0, tick = 0;
             std::vector<std::array<std::uint64_t, 3>> parents, children;
         };
-        std::vector<Split> splits_;
-        std::uint64_t next_id_ = 1;
-        double base_length_ = 0;
-        bool adjacency_valid_ = true;
-        std::uint64_t adjacency_generation_ = 0;
-        std::vector<std::pair<std::uint64_t, std::uint32_t>> ids_;
-        std::vector<std::size_t> face_offsets_, hinge_offsets_, vertex_faces_, vertex_hinges_;
-        std::vector<std::size_t> incidence_cursor_;
+        std::vector<Split> m_splits;
+        std::uint64_t m_next_id = 1;
+        double m_base_length = 0;
+        bool m_adjacency_valid = true;
+        std::uint64_t m_adjacency_generation = 0;
+        std::vector<std::pair<std::uint64_t, std::uint32_t>> m_ids;
+        std::vector<std::size_t> m_face_offsets, m_hinge_offsets, m_vertex_faces, m_vertex_hinges;
+        std::vector<std::size_t> m_incidence_cursor;
         // Canonical (a,b,face) incidence of the last published topology. Internal
         // edits compact survivors in place and merge regenerated records into it.
-        std::vector<EdgeRecord> edge_scratch_;
-        std::vector<CreaseState> crease_scratch_;
-        std::vector<double> area_scratch_;
-        std::vector<std::array<std::size_t, 2>> edge_faces_;
-        std::vector<std::array<std::size_t, 3>> face_edges_;
-        std::size_t adjacency_nodes_ = 0;
+        std::vector<EdgeRecord> m_edge_scratch;
+        std::vector<CreaseState> m_crease_scratch;
+        std::vector<double> m_area_scratch;
+        std::vector<std::array<std::size_t, 2>> m_edge_faces;
+        std::vector<std::array<std::size_t, 3>> m_face_edges;
+        std::size_t m_adjacency_nodes = 0;
         struct Candidate {
             double score = 0;
             std::size_t target = 0, order = 0;
         };
-        std::vector<std::uint32_t> strain_schedule_, bend_schedule_, schedule_level_,
-            schedule_node_level_, schedule_start_;
-        std::size_t scheduled_hinges_ = SIZE_MAX;
+        std::vector<std::uint32_t> m_strain_schedule, m_bend_schedule, m_schedule_level,
+            m_schedule_node_level, m_schedule_start;
+        std::size_t m_scheduled_hinges = SIZE_MAX;
         void schedule_hinges();
-        std::vector<unsigned> distance_scratch_;
-        std::vector<double> strain_scratch_;
-        std::vector<double> angle_scratch_, angle_input_scratch_;
-        std::vector<Candidate> candidate_scratch_;
+        std::vector<unsigned> m_distance_scratch;
+        std::vector<double> m_strain_scratch;
+        std::vector<double> m_angle_scratch, m_angle_input_scratch;
+        std::vector<Candidate> m_candidate_scratch;
 
         [[nodiscard]] std::uint32_t node_index(std::uint64_t id) const;
         [[nodiscard]] std::span<const std::size_t> incident_faces(std::uint32_t vertex) const {
-            return {vertex_faces_.data() + face_offsets_[vertex],
-                face_offsets_[vertex + 1] - face_offsets_[vertex]};
+            return {m_vertex_faces.data() + m_face_offsets[vertex],
+                m_face_offsets[vertex + 1] - m_face_offsets[vertex]};
         }
         [[nodiscard]] std::span<const std::size_t> incident_hinges(std::uint32_t vertex) const {
-            return {vertex_hinges_.data() + hinge_offsets_[vertex],
-                hinge_offsets_[vertex + 1] - hinge_offsets_[vertex]};
+            return {m_vertex_hinges.data() + m_hinge_offsets[vertex],
+                m_hinge_offsets[vertex + 1] - m_hinge_offsets[vertex]};
         }
         [[nodiscard]] double rest_length(std::uint32_t a, std::uint32_t b) const;
         void rebuild(double total_mass);
@@ -173,7 +173,7 @@ namespace hyprimate::paper {
         // Snapshot prior hinge creases in canonical compact order, remapped
         // around removed (UINT32_MAX drops nothing and maps nothing).
         void snapshot_creases(std::uint32_t removed);
-        // Phase 2 entry for internal edits: incidence and ids_ are already
+        // Phase 2 entry for internal edits: incidence and m_ids are already
         // canonical and maintained, and creases stream from the snapshot.
         void publish_cached_edges(
             double total_mass, std::uint64_t generation, const CreaseStream &creases);

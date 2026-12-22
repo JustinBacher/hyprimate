@@ -149,9 +149,9 @@ namespace {
             }};
         model.resume_open(1, stop);
         CHECK(!model.pending_open_steps() && !model.active() && !model.closed());
-        const auto cancelled_frame = frame(model);
-        CHECK(cancelled_frame.opacity == 1);
-        for (const auto &p : cancelled_frame.points) CHECK(p.position.z == 0);
+        const auto cancelledFrame = frame(model);
+        CHECK(cancelledFrame.opacity == 1);
+        for (const auto &p : cancelledFrame.points) CHECK(p.position.z == 0);
 
         CHECK(model.setup_open(params, SEED, SIZE, CURSOR));
         model.resume_open(27);

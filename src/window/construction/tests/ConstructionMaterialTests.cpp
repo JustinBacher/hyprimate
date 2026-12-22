@@ -46,9 +46,9 @@ namespace {
         bool top_first) {
         // The borrowed image starts two pixels to the right and one above the authorized rectangle.
         // Pixels outside it must remain transparent rather than extruding its nearest texel.
-        const double origin_shift = scale == 1 ? 0 : 0.2;
+        const double originShift = scale == 1 ? 0 : 0.2;
         const SConstructionTarget placement{.canvas = {10, 13, WIDTH, HEIGHT},
-            .source = {10 + origin_shift, 13 + origin_shift, WIDTH, HEIGHT},
+            .source = {10 + originShift, 13 + originShift, WIDTH, HEIGHT},
             .body = {220.2, 95.4, WIDTH / scale, HEIGHT / scale},
             .capture = {220.2, 95.4, WIDTH / scale, HEIGHT / scale},
             .image_origin = {12, 12},
@@ -88,12 +88,12 @@ namespace {
                                                      .framebuffer = framebuffer},
                     shadow);
                 if (generation == 0) {
-                    const GLenum NONE = GL_NONE;
-                    glDrawBuffers(1, &NONE);
+                    const GLenum none = GL_NONE;
+                    glDrawBuffers(1, &none);
                     CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
                     CHECK(!material.draw(batch, *view, image, target));
-                    const GLenum COLOR = GL_COLOR_ATTACHMENT0;
-                    glDrawBuffers(1, &COLOR);
+                    const GLenum color = GL_COLOR_ATTACHMENT0;
+                    glDrawBuffers(1, &color);
                 }
                 CHECK(material.draw(batch, *view, image, target));
                 glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
@@ -139,18 +139,18 @@ namespace {
             .capture = {0, 0, 24, 16},
             .image_origin = {0, 0},
             .image_size = {WIDTH, HEIGHT}};
-        const auto normal_view = CConstructionMaterial::prepare_view(placement);
+        const auto normalView = CConstructionMaterial::prepare_view(placement);
         placement.mask_mode = ConstructionMaskMode::Image;
-        const auto mask_view = CConstructionMaterial::prepare_view(placement);
-        CHECK(normal_view && mask_view);
-        if (!normal_view || !mask_view) return;
+        const auto maskView = CConstructionMaterial::prepare_view(placement);
+        CHECK(normalView && maskView);
+        if (!normalView || !maskView) return;
 
-        constexpr Pixel BLACK{0, 0, 0, 255}, WHITE{255, 255, 255, 255}, RED{255, 0, 0, 255};
-        constexpr Pixel SHADE{0, 0, 0, 128};
+        constexpr Pixel black{0, 0, 0, 255}, white{255, 255, 255, 255}, red{255, 0, 0, 255};
+        constexpr Pixel shade{0, 0, 0, 128};
         Pixels source;
-        source.fill(BLACK);
+        source.fill(black);
         for (int y = 2; y < 12; ++y)
-            for (int x = 0; x < 12; ++x) source[y * WIDTH + x] = WHITE;
+            for (int x = 0; x < 12; ++x) source[y * WIDTH + x] = white;
         glBindTexture(GL_TEXTURE_2D, image);
         glTexSubImage2D(
             GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, source.data());
@@ -164,13 +164,13 @@ namespace {
             .u = {8, 0, 0},
             .v = {0, 4, 0},
             .uv = {0, 0, 1, 1},
-            .tint = RED,
+            .tint = red,
             .surface = ConstructionSurface::Solid});
         batch.add({.origin = {5, 15, 0},
             .u = {6, 0, 0},
             .v = {0, 6, 0},
             .uv = {0, 0, 1, 1},
-            .tint = SHADE,
+            .tint = shade,
             .surface = ConstructionSurface::Shadow});
 
         Shadow shadow;
@@ -183,22 +183,22 @@ namespace {
         };
 
         Pixels normal_before{}, mask{}, normal_after{};
-        readback(*normal_view, normal_before);
-        readback(*mask_view, mask);
-        readback(*normal_view, normal_after);
+        readback(*normalView, normal_before);
+        readback(*maskView, mask);
+        readback(*normalView, normal_after);
 
         Pixels expected{};
         for (int y = 6; y < 16; ++y) {
-            for (int x = 8; x < 20; ++x) expected[y * WIDTH + x] = WHITE;
+            for (int x = 8; x < 20; ++x) expected[y * WIDTH + x] = white;
             // At column 20, 1/4 of the linear sample is white. Allow UNORM rounding.
             const GLubyte coverage = mask[y * WIDTH + 20][0];
             CHECK(coverage >= 63 && coverage <= 65);
             expected[y * WIDTH + 20] = {coverage, coverage, coverage, coverage};
         }
         CHECK(mask == expected);
-        CHECK(normal_before[8 * WIDTH + 20] == RED);
-        CHECK(normal_before[12 * WIDTH + 21] == BLACK);
-        CHECK(normal_before[18 * WIDTH + 4] == SHADE);
+        CHECK(normal_before[8 * WIDTH + 20] == red);
+        CHECK(normal_before[12 * WIDTH + 21] == black);
+        CHECK(normal_before[18 * WIDTH + 4] == shade);
         CHECK(normal_after == normal_before);
     }
 
@@ -383,7 +383,7 @@ namespace {
 
         // The native-sized synthetic consumer uses real normalized texture sampling,
         // not a blit or texelFetch. Both inputs land on the same device-pixel centers.
-        constexpr auto *VERTEX = R"GLSL(#version 300 es
+        constexpr auto *vertex = R"GLSL(#version 300 es
 precision highp float;
 uniform vec4 u_rect;
 uniform vec2 u_viewport;
@@ -395,7 +395,7 @@ void main() {
     gl_Position = vec4(ndc.x, -ndc.y, 0, 1);
 }
 )GLSL";
-        constexpr auto *FRAGMENT = R"GLSL(#version 300 es
+        constexpr auto *fragment = R"GLSL(#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D u_image;
@@ -404,7 +404,7 @@ out vec4 color;
 void main() { color = texture(u_image, uv); }
 )GLSL";
         IdentityObjects gpu;
-        gpu.program = gl_harness::build_program(VERTEX, FRAGMENT);
+        gpu.program = gl_harness::build_program(vertex, fragment);
         if (!gpu.program) {
             CHECK(gpu.program != 0);
             return;
@@ -434,7 +434,7 @@ void main() { color = texture(u_image, uv); }
                 source[(B.y - C.y + y) * C.w + (B.x - C.x + x)] = pixel;
             }
         }
-        const auto source_at = [&](int x, int y) {
+        const auto sourceAt = [&](int x, int y) {
             return authorized(x, y) ? source[(y - C.y) * C.w + x - C.x] : Pixel{};
         };
 
@@ -442,7 +442,7 @@ void main() { color = texture(u_image, uv); }
         gl::CRawGlState<2, Shadow> state(
             {.viewport_width = C.w, .viewport_height = C.h, .framebuffer = work_fbo}, shadow);
         const gl::ClientPixelUnpack unpack;
-        const IdentityReadbackState readback_state;
+        const IdentityReadbackState readbackState;
         const auto allocate = [](GLuint texture, PixelRect size, const Pixel *pixels = nullptr) {
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, size.w, size.h);
@@ -467,7 +467,7 @@ void main() { color = texture(u_image, uv); }
         }
         std::vector<Pixel> work(C.w * C.h);
         glReadPixels(0, 0, C.w, C.h, GL_RGBA, GL_UNSIGNED_BYTE, work.data());
-        compare_identity("work-layer", "authorized-source", work, C, true, source_at);
+        compare_identity("work-layer", "authorized-source", work, C, true, sourceAt);
 
         glBindFramebuffer(GL_FRAMEBUFFER, output_fbo);
         glFramebufferTexture2D(
@@ -489,20 +489,20 @@ void main() { color = texture(u_image, uv); }
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         const auto present = [&](GLuint texture, PixelRect dst, std::vector<Pixel> &pixels) {
-            constexpr std::array<GLfloat, 4> CLEAR{};
-            glClearBufferfv(GL_COLOR, 0, CLEAR.data());
+            constexpr std::array<GLfloat, 4> clear{};
+            glClearBufferfv(GL_COLOR, 0, clear.data());
             glBindTexture(GL_TEXTURE_2D, texture);
             glUniform4f(rect, dst.x, dst.y, dst.w, dst.h);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
             glReadPixels(0, 0, O.w, O.h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         };
         std::vector<Pixel> direct(O.w * O.h), presented(O.w * O.h);
-        const auto work_at = [&work](int x, int y) {
+        const auto workAt = [&work](int x, int y) {
             return x >= C.x && x < C.x + C.w && y >= C.y && y < C.y + C.h
                        ? work[(y - C.y) * C.w + x - C.x]
                        : Pixel{};
         };
-        const auto direct_at = [&direct](int x, int y) { return direct[(O.h - 1 - y) * O.w + x]; };
+        const auto directAt = [&direct](int x, int y) { return direct[(O.h - 1 - y) * O.w + x]; };
         for (const auto filter : {GL_NEAREST, GL_LINEAR}) {
             glSamplerParameteri(gpu.sampler, GL_TEXTURE_MIN_FILTER, filter);
             glSamplerParameteri(gpu.sampler, GL_TEXTURE_MAG_FILTER, filter);
@@ -511,10 +511,10 @@ void main() { color = texture(u_image, uv); }
             const bool nearest = filter == GL_NEAREST;
             const auto *baseline = nearest ? "direct/GL_NEAREST" : "direct/GL_LINEAR";
             const auto *transfer = nearest ? "presented/GL_NEAREST" : "presented/GL_LINEAR";
-            compare_identity(baseline, "authorized-source", direct, O, false, source_at);
-            compare_identity(transfer, "authorized-source", presented, O, false, source_at);
-            compare_identity(transfer, baseline, presented, O, false, direct_at);
-            compare_identity(transfer, "work-layer", presented, O, false, work_at);
+            compare_identity(baseline, "authorized-source", direct, O, false, sourceAt);
+            compare_identity(transfer, "authorized-source", presented, O, false, sourceAt);
+            compare_identity(transfer, baseline, presented, O, false, directAt);
+            compare_identity(transfer, "work-layer", presented, O, false, workAt);
         }
         CHECK(glGetError() == GL_NO_ERROR);
     }
@@ -538,9 +538,9 @@ void main() { color = texture(u_image, uv); }
         // Like the monitor snapshot's RPT_EXPORT target, logical top lives at low GL rows.
         // Rasterize a colored print into a whole-output texture, with distinct off-crop
         // poison pixels to detect leaks and an upper-left marker to detect either axis flip.
-        constexpr Pixel POISON{255, 0, 255, 255};
-        constexpr Pixel UPPER{48, 12, 3, 128}, LOWER{5, 19, 85, 128}, MARKER{0, 96, 7, 128};
-        constexpr Pixel EFFECT{242, 220, 32, 255}, CLEAR{};
+        constexpr Pixel poison{255, 0, 255, 255};
+        constexpr Pixel upper{48, 12, 3, 128}, lower{5, 19, 85, 128}, marker{0, 96, 7, 128};
+        constexpr Pixel effect{242, 220, 32, 255}, clear{};
         GLuint snapshot_fbo = 0, ambient_vao = 0, ambient_ebo = 0;
         glGenFramebuffers(1, &snapshot_fbo);
         glGenVertexArrays(1, &ambient_vao);
@@ -557,14 +557,14 @@ void main() { color = texture(u_image, uv); }
                     pixel[0] / 255.F, pixel[1] / 255.F, pixel[2] / 255.F, pixel[3] / 255.F};
                 glClearBufferfv(GL_COLOR, 0, rgba.data());
             };
-            paint(POISON);
+            paint(poison);
             glEnable(GL_SCISSOR_TEST);
             glScissor(0, 2, 15, 14);
-            paint(LOWER);
+            paint(lower);
             glScissor(0, 2, 15, 5);
-            paint(UPPER);
+            paint(upper);
             glScissor(0, 2, 4, 3);
-            paint(MARKER);
+            paint(marker);
         }
         glDeleteFramebuffers(1, &snapshot_fbo);
 
@@ -580,7 +580,7 @@ void main() { color = texture(u_image, uv); }
             .u = {2, 0, 0},
             .v = {0, 2, 0},
             .uv = {},
-            .tint = EFFECT,
+            .tint = effect,
             .surface = ConstructionSurface::Solid});
 
         glBindVertexArray(ambient_vao);
@@ -612,12 +612,12 @@ void main() { color = texture(u_image, uv); }
         const auto initial = draw(effects);
         for (int row = 0; row < HEIGHT; ++row) {
             for (int x = 0; x < WIDTH; ++x) {
-                const int snapshot_y = row + 1;
-                Pixel expected = CLEAR;
-                if (x < 15 && snapshot_y >= 2 && snapshot_y < 16) {
-                    expected = snapshot_y < 7 ? UPPER : LOWER;
-                    if (x < 4 && snapshot_y < 5) expected = MARKER;
-                    if (x >= 7 && x < 9 && snapshot_y >= 7 && snapshot_y < 10) expected = EFFECT;
+                const int snapshotY = row + 1;
+                Pixel expected = clear;
+                if (x < 15 && snapshotY >= 2 && snapshotY < 16) {
+                    expected = snapshotY < 7 ? upper : lower;
+                    if (x < 4 && snapshotY < 5) expected = marker;
+                    if (x >= 7 && x < 9 && snapshotY >= 7 && snapshotY < 10) expected = effect;
                 }
                 CHECK(initial[row * WIDTH + x] == expected);
             }
@@ -642,9 +642,9 @@ void main() { color = texture(u_image, uv); }
         CHECK(translated.start(local, shifted, 42, 1));
         translated.emit({*view->authorized_local_crop, true}, *frame);
         effects.count = 0;
-        const auto filtered_edge = draw(effects);
-        CHECK(filtered_edge[5 * WIDTH + 14] == UPPER);
-        CHECK(filtered_edge[5 * WIDTH + 15] == CLEAR);
+        const auto filteredEdge = draw(effects);
+        CHECK(filteredEdge[5 * WIDTH + 14] == upper);
+        CHECK(filteredEdge[5 * WIDTH + 15] == clear);
 
         // Two disjoint source rectangles with coincident poses. The later, lower print
         // must still show the earlier print through its alpha, in publication order.
@@ -655,9 +655,9 @@ void main() { color = texture(u_image, uv); }
         CHECK(overlapping.start(local, folded, 42, 1));
         overlapping.emit({*view->authorized_local_crop, true}, *frame);
         const auto overlap = draw(effects)[3 * WIDTH + 5];
-        constexpr Pixel EXPECTED_OVERLAP{29, 25, 86, 192};  // LOWER over UPPER.
+        constexpr Pixel expectedOverlap{29, 25, 86, 192};  // LOWER over UPPER.
         for (std::size_t i = 0; i < overlap.size(); ++i)
-            CHECK(std::abs(int(overlap[i]) - int(EXPECTED_OVERLAP[i])) <= 1);
+            CHECK(std::abs(int(overlap[i]) - int(expectedOverlap[i])) <= 1);
 
         model.advance(.21);
         model.advance(.21);
@@ -669,16 +669,16 @@ void main() { color = texture(u_image, uv); }
         CHECK(std::ranges::all_of(bent, [&](Pixel pixel) {
             // Source-over can raise alpha at a fold, but cannot raise the straight red
             // ratio beyond the known print palette. An off-crop magenta tap would.
-            return int(pixel[0]) * 128 <= (int(UPPER[0]) + 1) * int(pixel[3]);
+            return int(pixel[0]) * 128 <= (int(upper[0]) + 1) * int(pixel[3]);
         }));
 
         model.cancel();
         model.emit({*view->authorized_local_crop, true}, *frame);
-        CHECK(std::ranges::all_of(draw(effects), [&](Pixel pixel) { return pixel == CLEAR; }));
+        CHECK(std::ranges::all_of(draw(effects), [&](Pixel pixel) { return pixel == clear; }));
         auto offscreen = placement;
         offscreen.source.x = -18.25;
-        const auto offscreen_view = CConstructionMaterial::prepare_view(offscreen);
-        CHECK(offscreen_view && !offscreen_view->authorized_local_crop);
+        const auto offscreenView = CConstructionMaterial::prepare_view(offscreen);
+        CHECK(offscreenView && !offscreenView->authorized_local_crop);
         glDisable(GL_DEPTH_TEST);
         glBindVertexArray(0);
         glDeleteBuffers(1, &ambient_ebo);
@@ -701,15 +701,15 @@ void main() { color = texture(u_image, uv); }
         if (!view || !view->authorized_local_crop) return;
         auto squared_placement = placement;
         squared_placement.mask_rounding_power = 4;
-        const auto squared_view = CConstructionMaterial::prepare_view(squared_placement);
-        CHECK(squared_view);
-        if (!squared_view) return;
+        const auto squaredView = CConstructionMaterial::prepare_view(squared_placement);
+        CHECK(squaredView);
+        if (!squaredView) return;
 
-        constexpr Pixel GREEN{0, 255, 0, 255}, RED{255, 0, 0, 255}, WHITE{255, 255, 255, 255},
-            CLEAR{};
+        constexpr Pixel green{0, 255, 0, 255}, red{255, 0, 0, 255}, white{255, 255, 255, 255},
+            clear{};
         Pixels source;
         for (int y = 0; y < HEIGHT; ++y)
-            for (int x = 0; x < WIDTH; ++x) source[y * WIDTH + x] = x < 11 ? GREEN : RED;
+            for (int x = 0; x < WIDTH; ++x) source[y * WIDTH + x] = x < 11 ? green : red;
         glBindTexture(GL_TEXTURE_2D, image);
         glTexSubImage2D(
             GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, source.data());
@@ -728,7 +728,7 @@ void main() { color = texture(u_image, uv); }
             .u = {4, 0, 0},
             .v = {0, 4, 0},
             .uv = {},
-            .tint = RED,
+            .tint = red,
             .surface = ConstructionSurface::Solid});
 
         Shadow shadow;
@@ -742,48 +742,48 @@ void main() { color = texture(u_image, uv); }
             return pixels;
         };
         const auto pixels = readback(*view);
-        const auto squared_pixels = readback(*squared_view);
+        const auto squaredPixels = readback(*squaredView);
 
         // The body translates to [7,19) x [5,13), but the source crop removes column 7.
-        CHECK(pixels[8 * WIDTH + 7] == CLEAR);
-        CHECK(pixels[8 * WIDTH + 8] == WHITE);  // Source green (red = 0) still covers.
-        CHECK(pixels[8 * WIDTH + 20] == CLEAR);  // Source red outside the body never covers.
-        CHECK(pixels[5 * WIDTH + 18] == CLEAR);  // Inside the box, outside the rounded corner.
+        CHECK(pixels[8 * WIDTH + 7] == clear);
+        CHECK(pixels[8 * WIDTH + 8] == white);  // Source green (red = 0) still covers.
+        CHECK(pixels[8 * WIDTH + 20] == clear);  // Source red outside the body never covers.
+        CHECK(pixels[5 * WIDTH + 18] == clear);  // Inside the box, outside the rounded corner.
         const auto &edge = pixels[6 * WIDTH + 18];
         CHECK(edge[0] > 0 && edge[0] < 255);
         CHECK((edge == Pixel{edge[0], edge[0], edge[0], edge[0]}));
-        CHECK(pixels[5 * WIDTH + 22] == CLEAR);  // Close effect overlay never covers.
+        CHECK(pixels[5 * WIDTH + 22] == clear);  // Close effect overlay never covers.
         // A fourth-power corner includes more of the same diagonal than a circle.
-        const auto &squared_edge = squared_pixels[5 * WIDTH + 18];
+        const auto &squared_edge = squaredPixels[5 * WIDTH + 18];
         CHECK(squared_edge[0] > 0 && squared_edge[0] < 255);
         CHECK((squared_edge ==
                Pixel{squared_edge[0], squared_edge[0], squared_edge[0], squared_edge[0]}));
-        CHECK(squared_pixels[8 * WIDTH + 7] == CLEAR);
-        CHECK(squared_pixels[8 * WIDTH + 8] == WHITE);
+        CHECK(squaredPixels[8 * WIDTH + 7] == clear);
+        CHECK(squaredPixels[8 * WIDTH + 8] == white);
     }
 
     GLuint check_program_retry() {
         using namespace construction_shader;
-        constexpr const char *INVALID = "#version 300 es\nthis is not GLSL\n";
+        constexpr const char *invalid = "#version 300 es\nthis is not GLSL\n";
         // Both shaders compile on their own, but Construction exports v_uv as vec2.
-        constexpr const char *MISMATCHED_FRAGMENT = R"GLSL(#version 300 es
+        constexpr const char *mismatchedFragment = R"GLSL(#version 300 es
 precision highp float;
 in vec3 v_uv;
 out vec4 color;
 void main() { color = vec4(v_uv, 1.0); }
 )GLSL";
-        CHECK(gl::build_program(INVALID, FRAGMENT.data(), "Construction") == 0);
-        CHECK(gl::build_program(VERTEX.data(), INVALID, "Construction") == 0);
-        CHECK(gl::build_program(VERTEX.data(), MISMATCHED_FRAGMENT, "Construction") == 0);
+        CHECK(gl::build_program(invalid, FRAGMENT.data(), "Construction") == 0);
+        CHECK(gl::build_program(VERTEX.data(), invalid, "Construction") == 0);
+        CHECK(gl::build_program(VERTEX.data(), mismatchedFragment, "Construction") == 0);
         CHECK(glGetError() == GL_NO_ERROR);
 
-        const GLuint PROGRAM = gl::build_program(VERTEX.data(), FRAGMENT.data(), "Construction");
-        if (PROGRAM != 0) {
+        const GLuint program = gl::build_program(VERTEX.data(), FRAGMENT.data(), "Construction");
+        if (program != 0) {
             GLint attached = -1;
-            glGetProgramiv(PROGRAM, GL_ATTACHED_SHADERS, &attached);
+            glGetProgramiv(program, GL_ATTACHED_SHADERS, &attached);
             CHECK(attached == 0);
         }
-        return PROGRAM;
+        return program;
     }
 }  // namespace
 

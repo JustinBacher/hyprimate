@@ -254,13 +254,13 @@ namespace {
             if (rig.departing) {
                 CHECK(detached && rig.extension == 0 && rig.wire_count == 0);
                 retracted = true;
-                const bool in_any = std::ranges::any_of(
+                const bool inAny = std::ranges::any_of(
                     outputs, [&](Box rect) { return intersects(rig.bounds, rect); });
-                if (!in_any && facing == 1 && rig.bounds.x + rig.bounds.w < SCREEN.x)
+                if (!inAny && facing == 1 && rig.bounds.x + rig.bounds.w < SCREEN.x)
                     left_gap = true;
                 if (cross_gap && left_gap && intersects(rig.bounds, outputs.front()))
                     visited_secondary_after_gap = true;
-                cleared = !in_any;
+                cleared = !inAny;
             }
         }
         CHECK(retracted && lifted && lowering && slack && detached && !model.active());
@@ -280,14 +280,14 @@ namespace {
             if (during_departure ? !rig.departing : rig.wire_count != 2 || rig.wires[0].attached)
                 continue;
             caught = true;
-            const Vec2 track = rig.track, sheave = rig.sheave, wire_tip = rig.wires[0].end;
+            const Vec2 track = rig.track, sheave = rig.sheave, wireTip = rig.wires[0].end;
             const std::size_t wire_count = rig.wire_count;
             model.step(input(START, true, 0));
             CHECK(model.crane().has_value());
             if (!model.crane()) break;
             CHECK(near(model.crane()->track, track) && near(model.crane()->sheave, sheave));
             CHECK(model.crane()->wire_count == wire_count);
-            if (wire_count) CHECK(near(model.crane()->wires[0].end, wire_tip));
+            if (wire_count) CHECK(near(model.crane()->wires[0].end, wireTip));
             const Box regrab{START.x - 35, START.y - 18, START.w, START.h};
             for (int j = 0; j < 210; ++j) model.step(input(regrab, true));
             check_face(model.face(), regrab);
@@ -377,8 +377,8 @@ namespace {
         check_identity(model, corner);
         if (model.bearers().size() != 1) return;
 
-        const double initial_height = model.bearers().front().height;
-        const int initial_facing = model.bearers().front().facing;
+        const double initialHeight = model.bearers().front().height;
+        const int initialFacing = model.bearers().front().facing;
         Vec3 previous_head = model.bearers().front().head;
         bool joined = false, lifted = false;
         for (int k = 1; k <= 220; ++k) {
@@ -389,7 +389,7 @@ namespace {
             CHECK(!model.bearers().empty());
             if (model.bearers().empty()) break;
             const auto &original = model.bearers().front();
-            CHECK(original.height == initial_height && original.facing == initial_facing &&
+            CHECK(original.height == initialHeight && original.facing == initialFacing &&
                   original.opacity == 1);
             CHECK(distance(original.head, previous_head) < 18);
             previous_head = original.head;
@@ -404,9 +404,9 @@ namespace {
     void native_authority_at_acquisition_and_interruption(IntactTransportKind kind) {
         IntactTransport model{kind, 40};
         auto wallpaper = input(START, false, 0);
-        const Box shifted_from{20, 20, START.w, START.h};
-        wallpaper.motion = animation::Motion{.from_body = shifted_from,
-            .from_capture = shifted_from,
+        const Box shiftedFrom{20, 20, START.w, START.h};
+        wallpaper.motion = animation::Motion{.from_body = shiftedFrom,
+            .from_capture = shiftedFrom,
             .body = START,
             .capture = START,
             .translated = true,
@@ -541,15 +541,15 @@ namespace {
         result.settled = settled_rig.wires[0].attached && settled_rig.wires[0].taut;
         CHECK(result.settled);
         if (!result.settled) return result;
-        const double start_sheave_y = settled_rig.sheave.y;
-        const double start_clearance =
+        const double startSheaveY = settled_rig.sheave.y;
+        const double startClearance =
             std::min(settled_rig.wires[0].end.y, settled_rig.wires[1].end.y) - settled_rig.sheave.y;
         // Precondition for isolating #35: the sheave starts already clear of the 38 px
         // clearance line in advance_crane, so the 180 px/s recovery cap should not engage.
-        CHECK(start_clearance >= 38);
-        result.min_clearance = start_clearance;
-        const double body_rise = upward_speed * ticks * TICK;
-        double end_sheave_y = start_sheave_y;
+        CHECK(startClearance >= 38);
+        result.min_clearance = startClearance;
+        const double bodyRise = upward_speed * ticks * TICK;
+        double end_sheave_y = startSheaveY;
         for (int k = 0; k < ticks; ++k) {
             const Box body{START.x, START.y - upward_speed * (k + 1) * TICK, START.w, START.h};
             model.step(input(body, true));
@@ -565,7 +565,7 @@ namespace {
             result.min_clearance = std::min(result.min_clearance, clearance);
             end_sheave_y = rig.sheave.y;
         }
-        result.sheave_ratio = body_rise > 0 ? (start_sheave_y - end_sheave_y) / body_rise : 0;
+        result.sheave_ratio = bodyRise > 0 ? (startSheaveY - end_sheave_y) / bodyRise : 0;
         return result;
     }
 

@@ -29,18 +29,18 @@ namespace {
     using namespace hyprimate;
     using namespace hyprimate::wasm;
 
-    constexpr std::size_t Side = 25;
-    constexpr std::size_t PointCount = Side * Side;
-    constexpr std::size_t FaceCount = 24 * 24 * 2;
-    constexpr std::size_t VertexBytes = PointCount * 6 * sizeof(float);
-    constexpr std::size_t MaterialBytes = 24 * sizeof(float);
-    constexpr double AdvanceSeconds = 1.0 / 60.0;
-    constexpr double PositionTolerance = 2.0e-5;
-    constexpr double MaterialTolerance = 2.0e-6;
-    constexpr double BoundsTolerance = 2.0e-4;
-    constexpr std::array OutputSpecs{
-        WorkerOutputSpec{.bytes = VertexBytes}, WorkerOutputSpec{.bytes = MaterialBytes}};
-    constexpr std::array<std::string_view, 1> Exports{"simulate"};
+    constexpr std::size_t SIDE = 25;
+    constexpr std::size_t POINT_COUNT = SIDE * SIDE;
+    constexpr std::size_t FACE_COUNT = 24 * 24 * 2;
+    constexpr std::size_t VERTEX_BYTES = POINT_COUNT * 6 * sizeof(float);
+    constexpr std::size_t MATERIAL_BYTES = 24 * sizeof(float);
+    constexpr double ADVANCE_SECONDS = 1.0 / 60.0;
+    constexpr double POSITION_TOLERANCE = 2.0e-5;
+    constexpr double MATERIAL_TOLERANCE = 2.0e-6;
+    constexpr double BOUNDS_TOLERANCE = 2.0e-4;
+    constexpr std::array OUTPUT_SPECS{
+        WorkerOutputSpec{.bytes = VERTEX_BYTES}, WorkerOutputSpec{.bytes = MATERIAL_BYTES}};
+    constexpr std::array<std::string_view, 1> EXPORTS{"simulate"};
     int failures = 0;
     void require(bool condition, const char *message) {
         if (!condition) {
@@ -81,7 +81,7 @@ namespace {
         HyprimateWindowWorkerJobV1 job{};
         job.op = begin ? HYPRIMATE_WINDOW_WORKER_BEGIN : HYPRIMATE_WINDOW_WORKER_ADVANCE;
         job.serial = sample.serial;
-        job.advance_s = begin ? 0.0 : AdvanceSeconds;
+        job.advance_s = begin ? 0.0 : ADVANCE_SECONDS;
         auto &observation = job.observation;
         observation.tick = sample.serial;
         observation.acquisition_seed = 37;
@@ -98,7 +98,7 @@ namespace {
         set_box(observation.work_area, {0, 0, 1920, 1080});
         if (sample.has_motion) {
             observation.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
-            observation.sample_s = AdvanceSeconds;
+            observation.sample_s = ADVANCE_SECONDS;
             set_box(observation.motion_from_body, sample.from_body);
             set_box(observation.motion_from_capture, capture);
             set_box(observation.motion_body, sample.body);
@@ -134,7 +134,7 @@ namespace {
     }
 
     struct Projection {
-        std::array<float, PointCount * 6> vertices{};
+        std::array<float, POINT_COUNT * 6> vertices{};
         std::array<float, 24> material{};
         Box bounds{};
     };
@@ -145,12 +145,12 @@ namespace {
             require(false, "native paper render mesh builds for the material witness");
             return projection;
         }
-        std::array<bool, PointCount> seen{};
-        const auto native_vertices = mesh.vertices();
+        std::array<bool, POINT_COUNT> seen{};
+        const auto nativeVertices = mesh.vertices();
         for (std::size_t face = 0; face < surface.faces.size(); ++face)
             for (std::size_t corner = 0; corner < 3; ++corner) {
                 const auto index = surface.faces[face].vertex[corner];
-                const auto &vertex = native_vertices[face * 3 + corner];
+                const auto &vertex = nativeVertices[face * 3 + corner];
                 if (!seen[index]) {
                     projection.vertices[index * 6] = vertex.x;
                     projection.vertices[index * 6 + 1] = vertex.y;
@@ -178,7 +178,7 @@ namespace {
             std::numeric_limits<double>::infinity(),
             std::numeric_limits<double>::infinity()};
         Vec3 high{-low.x, -low.y, -low.z};
-        for (const auto &vertex : native_vertices) {
+        for (const auto &vertex : nativeVertices) {
             const Vec3 point{vertex.x * shape, vertex.y / shape, vertex.z};
             const Vec3 projected{paper_render_mesh_math::dot(right, point),
                 paper_render_mesh_math::dot(up, point),
@@ -230,18 +230,18 @@ namespace {
         double &maximum_abs_z) {
         require(packet.output_count == 2, "POSE publishes vertices and material outputs");
         if (packet.output_count != 2) return;
-        const auto vertices_end = packet.outputs[0].end;
-        const auto material_end = packet.outputs[1].end;
-        require(vertices_end == VertexBytes, "POSE output is 625 indexed xyz/normal vertices");
-        require(material_end == VertexBytes + MaterialBytes && material_end <= storage.size(),
+        const auto verticesEnd = packet.outputs[0].end;
+        const auto materialEnd = packet.outputs[1].end;
+        require(verticesEnd == VERTEX_BYTES, "POSE output is 625 indexed xyz/normal vertices");
+        require(materialEnd == VERTEX_BYTES + MATERIAL_BYTES && materialEnd <= storage.size(),
             "POSE material output is six std140 vec4s");
-        if (vertices_end != VertexBytes || material_end != VertexBytes + MaterialBytes ||
-            material_end > storage.size())
+        if (verticesEnd != VERTEX_BYTES || materialEnd != VERTEX_BYTES + MATERIAL_BYTES ||
+            materialEnd > storage.size())
             return;
-        std::array<float, PointCount * 6> actual_vertices{};
+        std::array<float, POINT_COUNT * 6> actual_vertices{};
         std::array<float, 24> actual_material{};
-        std::memcpy(actual_vertices.data(), storage.data(), VertexBytes);
-        std::memcpy(actual_material.data(), storage.data() + vertices_end, MaterialBytes);
+        std::memcpy(actual_vertices.data(), storage.data(), VERTEX_BYTES);
+        std::memcpy(actual_material.data(), storage.data() + verticesEnd, MATERIAL_BYTES);
         require(std::all_of(actual_vertices.begin(),
                     actual_vertices.end(),
                     [](float value) { return std::isfinite(value); }),
@@ -250,7 +250,7 @@ namespace {
                     actual_material.end(),
                     [](float value) { return std::isfinite(value); }),
             "worker std140 material values are finite");
-        for (std::size_t vertex = 0; vertex < PointCount; ++vertex) {
+        for (std::size_t vertex = 0; vertex < POINT_COUNT; ++vertex) {
             for (std::size_t lane = 0; lane < 3; ++lane) {
                 const double error =
                     std::abs(static_cast<double>(actual_vertices[vertex * 6 + lane]) -
@@ -267,8 +267,8 @@ namespace {
                 maximum_normal_error = std::max(maximum_normal_error, error);
             }
         }
-        if (maximum_position_error > PositionTolerance ||
-            maximum_normal_error > PositionTolerance) {
+        if (maximum_position_error > POSITION_TOLERANCE ||
+            maximum_normal_error > POSITION_TOLERANCE) {
             std::cerr << "FAIL: step " << step_index
                       << " native mesh xyz/normals exceed tolerance\n";
             ++failures;
@@ -276,7 +276,7 @@ namespace {
         for (std::size_t lane = 0; lane < actual_material.size(); ++lane)
             maximum_material_error = std::max(maximum_material_error,
                 std::abs(static_cast<double>(actual_material[lane]) - expected.material[lane]));
-        if (maximum_material_error > MaterialTolerance) {
+        if (maximum_material_error > MATERIAL_TOLERANCE) {
             std::cerr << "FAIL: step " << step_index
                       << " native six-vec4 material exceeds tolerance\n";
             ++failures;
@@ -286,25 +286,25 @@ namespace {
                     pose.clip[3] == 0,
             "unclipped trace returns no clip rectangle");
         require(pose.progress == 0.0F, "movement pose has canonical zero progress");
-        const std::array actual_bounds{
+        const std::array actualBounds{
             pose.bounds[0], pose.bounds[1], pose.bounds[2], pose.bounds[3]};
-        const std::array expected_bounds{
+        const std::array expectedBounds{
             expected.bounds.x, expected.bounds.y, expected.bounds.w, expected.bounds.h};
-        require(std::all_of(actual_bounds.begin(),
-                    actual_bounds.end(),
+        require(std::all_of(actualBounds.begin(),
+                    actualBounds.end(),
                     [](float value) { return std::isfinite(value); }) &&
                     std::isfinite(expected.bounds.x) && std::isfinite(expected.bounds.y) &&
                     std::isfinite(expected.bounds.w) && std::isfinite(expected.bounds.h),
             "worker pose and native conservative bounds are finite");
         bool bounds_mismatch = false;
-        for (std::size_t lane = 0; lane < actual_bounds.size(); ++lane) {
-            const double error = std::abs(actual_bounds[lane] - expected_bounds[lane]);
+        for (std::size_t lane = 0; lane < actualBounds.size(); ++lane) {
+            const double error = std::abs(actualBounds[lane] - expectedBounds[lane]);
             maximum_bounds_error = std::max(maximum_bounds_error, error);
-            bounds_mismatch |= !(error <= BoundsTolerance);
+            bounds_mismatch |= !(error <= BOUNDS_TOLERANCE);
         }
         if (bounds_mismatch) {
             std::cerr << "FAIL: step " << step_index << " conservative bounds exceed tolerance "
-                      << BoundsTolerance << '\n';
+                      << BOUNDS_TOLERANCE << '\n';
             ++failures;
         }
     }
@@ -337,8 +337,14 @@ namespace {
         }
         WorkerExchange exchange{};
         exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
-        const auto result = instance.run_worker(
-            job, worker_parameters, OutputSpecs, packet, storage, nullptr, FuelPerTick, &exchange);
+        const auto result = instance.run_worker(job,
+            worker_parameters,
+            OUTPUT_SPECS,
+            packet,
+            storage,
+            nullptr,
+            FUEL_PER_TICK,
+            &exchange);
         require(result.has_value(), "worker accepts canonical ordered trace packet");
         if (!result) return native_active;
         require(*result == (native_active ? WorkerStatus::Pose : WorkerStatus::Complete),
@@ -358,9 +364,9 @@ namespace {
                     for (std::size_t i = 0; i < surface.points.size(); ++i) {
                         const auto a = transferred.points[i].position,
                                    b = surface.points[i].position;
-                        require(std::abs(a.x - b.x) <= PositionTolerance &&
-                                    std::abs(a.y - b.y) <= PositionTolerance &&
-                                    std::abs(a.z - b.z) <= PositionTolerance,
+                        require(std::abs(a.x - b.x) <= POSITION_TOLERANCE &&
+                                    std::abs(a.y - b.y) <= POSITION_TOLERANCE &&
+                                    std::abs(a.z - b.z) <= POSITION_TOLERANCE,
                             "handoff preserves interaction position");
                     }
             }
@@ -386,7 +392,7 @@ namespace {
         if (bytes.empty()) return 2;
 
         Module module;
-        const auto prepared = module.prepare(bytes, Exports, ImportProfile::WindowWorkerV3);
+        const auto prepared = module.prepare(bytes, EXPORTS, ImportProfile::WindowWorkerV3);
         require(prepared.has_value(),
             "strict worker admission accepts simulation.wasm without WASI imports");
         if (!prepared) {
@@ -434,7 +440,8 @@ namespace {
             PaperSurface surface, initial;
             PaperInteractionParams params{};
             params.move = {.weight = scenario.weight, .friction = scenario.friction};
-            std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::V3Bytes>
+            std::array<std::byte,
+                VERTEX_BYTES + MATERIAL_BYTES + paper_interaction_handoff::V3Bytes>
                 storage{};
             WorkerPacket packet{};
             double maximum_position_error = 0;
@@ -495,7 +502,7 @@ namespace {
                     maximum_abs_z);
                 if (!completed) ++pose_steps;
             }
-            require(maximum_abs_z > PositionTolerance, "trace exercises a non-flat paper mapping");
+            require(maximum_abs_z > POSITION_TOLERANCE, "trace exercises a non-flat paper mapping");
             require(completed, "released paper settles and returns to native completion");
             require(surface.shadow_strength == 0 && surface.points.size() == initial.points.size(),
                 "settled paper has no desktop shadow and retains its seed mesh");
@@ -508,12 +515,12 @@ namespace {
                 }
             }
             std::cout << scenario.name << ": poses=" << pose_steps
-                      << " vertices-per-pose=" << PointCount
+                      << " vertices-per-pose=" << POINT_COUNT
                       << " max_xyz_error=" << maximum_position_error
                       << " max_normal_error=" << maximum_normal_error
                       << " max_material_error=" << maximum_material_error
                       << " max_bounds_error=" << maximum_bounds_error
-                      << " max_abs_z=" << maximum_abs_z << " bounds_tolerance=" << BoundsTolerance
+                      << " max_abs_z=" << maximum_abs_z << " bounds_tolerance=" << BOUNDS_TOLERANCE
                       << " completion=" << (completed ? "native" : "not-reached") << '\n';
         }
 
@@ -527,33 +534,34 @@ namespace {
                         .has_value(),
                 "invalid-case worker initializes");
             WorkerPacket invalid_packet{};
-            std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::V3Bytes>
+            std::array<std::byte,
+                VERTEX_BYTES + MATERIAL_BYTES + paper_interaction_handoff::V3Bytes>
                 invalid_storage{};
             const std::array worker_parameters{floating(.55F), floating(.7F), floating(.45F)};
             WorkerExchange exchange{};
             exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
             auto begin_job = make_job(trace[0], capture, true);
-            const auto begin_result = invalid_instance.run_worker(begin_job,
+            const auto beginResult = invalid_instance.run_worker(begin_job,
                 worker_parameters,
-                OutputSpecs,
+                OUTPUT_SPECS,
                 invalid_packet,
                 invalid_storage,
                 nullptr,
-                FuelPerTick,
+                FUEL_PER_TICK,
                 &exchange);
-            require(begin_result.has_value() && *begin_result == WorkerStatus::Pose,
+            require(beginResult.has_value() && *beginResult == WorkerStatus::Pose,
                 "invalid-case worker produces initial pose");
             auto resized = make_job(trace[1], capture, false);
             resized.observation.capture[2] += 1.0;
-            const auto invalid_result = invalid_instance.run_worker(resized,
+            const auto invalidResult = invalid_instance.run_worker(resized,
                 worker_parameters,
-                OutputSpecs,
+                OUTPUT_SPECS,
                 invalid_packet,
                 invalid_storage,
                 nullptr,
-                FuelPerTick,
+                FUEL_PER_TICK,
                 &exchange);
-            require(!invalid_result && invalid_packet.output_count == 0,
+            require(!invalidResult && invalid_packet.output_count == 0,
                 "capture resize is rejected and clears the would-be stale packet");
         }
 

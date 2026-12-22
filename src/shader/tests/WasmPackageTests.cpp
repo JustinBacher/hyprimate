@@ -278,8 +278,8 @@ namespace {
             return false;
         }
         CHECK(program.compute_capabilities() == nullptr);
-        constexpr Pixel BASE{35, 54, 73, 255};
-        Images images(BASE);
+        constexpr Pixel base{35, 54, 73, 255};
+        Images images(base);
         if (!images.valid) return false;
         const auto draw = [&](bool live) {
             const bool ok = render(instance, images, live, error);
@@ -287,23 +287,23 @@ namespace {
             CHECK(ok);
         };
         draw(true);
-        CHECK(pixel_is(images.pixel(6, 16), BASE, "zero instances leave source unmodified"));
+        CHECK(pixel_is(images.pixel(6, 16), base, "zero instances leave source unmodified"));
         CHECK(instance.statistics().draws == 1);  // Only the source was submitted.
 
         Frame frame{.tick = 1, .progress = 0.25F};
         instance.advance(frame);
         draw(true);
         CHECK(pixel_is(images.pixel(6, 16), {255, 0, 0, 255}, "one visible indexed instance"));
-        CHECK(pixel_is(images.center(), BASE, "second instance is hidden"));
+        CHECK(pixel_is(images.center(), base, "second instance is hidden"));
 
         frame.tick = 2;
         frame.progress = 0.55F;
         instance.advance(frame);
         draw(false);
-        CHECK(pixel_is(images.center(), BASE, "replay retains the committed instance count"));
+        CHECK(pixel_is(images.center(), base, "replay retains the committed instance count"));
         draw(true);
         CHECK(pixel_is(images.center(), {0, 255, 0, 255}, "second instance after live update"));
-        CHECK(pixel_is(images.pixel(25, 16), BASE, "third instance is hidden"));
+        CHECK(pixel_is(images.pixel(25, 16), base, "third instance is hidden"));
 
         frame.tick = 3;
         frame.progress = 0.85F;
@@ -311,17 +311,16 @@ namespace {
         draw(true);
         CHECK(
             pixel_is(images.pixel(24, 14), {0, 0, 255, 255}, "third instance uses first triangle"));
-        CHECK(pixel_is(images.pixel(27, 18), BASE, "second triangle is outside the index prefix"));
+        CHECK(pixel_is(images.pixel(27, 18), base, "second triangle is outside the index prefix"));
 
         auto direct = *loaded;
         std::erase_if(direct.passes, [](const Pass &pass) { return pass.name == "source"; });
-        const auto zero_indices =
+        const auto zeroIndices =
             parameter_values(direct, R"({"visibleIndices":0,"visibleInstances":3})");
         Program direct_program;
         Instance direct_instance;
-        if (!zero_indices ||
-            !direct_program.initialize(
-                std::move(direct), *zero_indices, error, eglGetProcAddress) ||
+        if (!zeroIndices ||
+            !direct_program.initialize(std::move(direct), *zeroIndices, error, eglGetProcAddress) ||
             !direct_instance.initialize(direct_program, 32, 32, error)) {
             std::fprintf(stderr, "prepare direct mesh package: %s\n", error.c_str());
             return false;
@@ -353,10 +352,10 @@ namespace {
         CHECK(!validate_package(overwritten));
         auto missing_writer = *loaded;
         missing_writer.passes.front().outputs.clear();
-        const auto invalid_producer = validate_package(missing_writer);
-        CHECK(!invalid_producer);
-        if (!invalid_producer)
-            CHECK(invalid_producer.error().find("mesh index stream read before CPU producer") !=
+        const auto invalidProducer = validate_package(missing_writer);
+        CHECK(!invalidProducer);
+        if (!invalidProducer)
+            CHECK(invalidProducer.error().find("mesh index stream read before CPU producer") !=
                   std::string::npos);
         std::string error;
         const auto prepare = [&](const Package &package, Program &program, Instance &instance) {
@@ -366,7 +365,7 @@ namespace {
         };
         Images images({0, 0, 0, 255});
         if (!images.valid) return false;
-        constexpr Pixel INK{235, 61, 184, 255}, EMPTY{0, 0, 0, 0};
+        constexpr Pixel ink{235, 61, 184, 255}, empty{0, 0, 0, 0};
         auto unconsumed = *loaded;
         unconsumed.passes.back().mesh = -1;
         unconsumed.passes.back().vertex = default_vertex();
@@ -378,7 +377,7 @@ namespace {
         }
         CHECK(render(unconsumed_instance, images, true, error));
         CHECK(pixel_is(
-            images.pixel(16, 16), INK, "unused update-only mesh does not block presentation"));
+            images.pixel(16, 16), ink, "unused update-only mesh does not block presentation"));
 
         const auto is = [&](Pixel left, Pixel right) {
             return pixel_is(images.pixel(8, 16), left, "left streamed triangle") &&
@@ -395,17 +394,17 @@ namespace {
         Frame frame{.tick = 1, .progress = .2F};
         instance.advance(frame);
         CHECK(render(instance, images, true, error));
-        CHECK(is(INK, EMPTY));
+        CHECK(is(ink, empty));
         frame = {.tick = 2, .progress = .5F};
         instance.advance(frame);
         CHECK(render(instance, images, false, error));
-        CHECK(is(INK, EMPTY));
+        CHECK(is(ink, empty));
         CHECK(render(instance, images, true, error));
-        CHECK(is(EMPTY, INK));
+        CHECK(is(empty, ink));
         frame = {.tick = 3, .progress = .8F};
         instance.advance(frame);
         CHECK(render(instance, images, true, error));
-        CHECK(is(EMPTY, EMPTY));
+        CHECK(is(empty, empty));
 
         auto wide = *loaded;
         wide.meshes.front().index_stream->format = IndexFormat::U32;
@@ -431,11 +430,11 @@ namespace {
         }
         wide_instance.advance({.tick = 1, .progress = .2F});
         CHECK(render(wide_instance, images, true, error));
-        CHECK(is(INK, EMPTY));
+        CHECK(is(ink, empty));
         wide_instance.advance({.tick = 2, .progress = .5F});
         CHECK(!render(wide_instance, images, true, error));
         CHECK(error.find("mesh index exceeds vertex count") != std::string::npos);
-        CHECK(is(INK, EMPTY));
+        CHECK(is(ink, empty));
 
         // The guest still writes index 5 when picking the right-hand triangle.
         // With only five vertices admitted, the complete triangle publication
@@ -450,14 +449,14 @@ namespace {
         }
         fault.advance({.tick = 1, .progress = .2F});
         CHECK(render(fault, images, true, error));
-        CHECK(is(INK, EMPTY));
+        CHECK(is(ink, empty));
         fault.advance({.tick = 2, .progress = .5F});
         CHECK(!render(fault, images, true, error));
-        CHECK(is(INK, EMPTY));
+        CHECK(is(ink, empty));
         CHECK(!render(fault, images, false, error));
         instance.advance({.tick = 4, .progress = .5F});
         CHECK(render(instance, images, true, error));
-        CHECK(is(EMPTY, INK));
+        CHECK(is(empty, ink));
         CHECK(glGetError() == GL_NO_ERROR);
         return g_failures == 0;
     }
@@ -526,16 +525,16 @@ namespace {
 
 int main(int argc, char **argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "";
-    const bool mesh_only = mode == "--mesh", indices = mode == "--index";
-    const int path_index = mesh_only || indices ? 2 : 1;
-    const bool require_es30 =
-        argc == path_index + 2 && std::string_view(argv[path_index + 1]) == "--require-es30";
-    if (argc != path_index + 1 && !require_es30) {
+    const bool meshOnly = mode == "--mesh", indices = mode == "--index";
+    const int pathIndex = meshOnly || indices ? 2 : 1;
+    const bool requireEs30 =
+        argc == pathIndex + 2 && std::string_view(argv[pathIndex + 1]) == "--require-es30";
+    if (argc != pathIndex + 1 && !requireEs30) {
         std::fprintf(
             stderr, "usage: %s [--mesh|--index] <package-directory> [--require-es30]\n", argv[0]);
         return 2;
     }
-    const std::string package_dir = argv[path_index];
+    const std::string packageDir = argv[pathIndex];
 
     gl_harness::CContext context(32, 32);
     if (!context.valid()) {
@@ -545,19 +544,19 @@ int main(int argc, char **argv) {
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);
     glGetIntegerv(GL_MINOR_VERSION, &minor);
-    if (require_es30 && (major != 3 || minor != 0)) {
+    if (requireEs30 && (major != 3 || minor != 0)) {
         std::fprintf(stderr, "SKIP: test requires an actual GLES 3.0 context\n");
         return 77;
     }
     std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
-    if (mesh_only) return run_mesh(package_dir) ? 0 : 1;
-    if (indices) return run_index(package_dir) ? 0 : 1;
+    if (meshOnly) return run_mesh(packageDir) ? 0 : 1;
+    if (indices) return run_index(packageDir) ? 0 : 1;
 
     EGLContext owner = eglGetCurrentContext();
-    const hyprimate::compute::GlResolver compute_resolver{
+    const hyprimate::compute::GlResolver computeResolver{
         resolve_compute, compute_context_current, &owner};
     hyprimate::compute::Device probe;
-    auto ready = probe.initialize(compute_resolver);
+    auto ready = probe.initialize(computeResolver);
     if (!ready) {
         std::fprintf(stderr, "SKIP: compute unavailable: %s\n", ready.error().c_str());
         return 77;
@@ -582,8 +581,8 @@ int main(int argc, char **argv) {
         std::fprintf(stderr,
             "Checking WASM pipeline on %s\n",
             backend == hyprimate::compute::Backend::Native ? "native" : "SLIBS");
-        passed &= run_package(package_dir, backend, major, minor, compute_resolver);
-        passed &= hostile_instances_retire(package_dir, backend, compute_resolver);
+        passed &= run_package(packageDir, backend, major, minor, computeResolver);
+        passed &= hostile_instances_retire(packageDir, backend, computeResolver);
     }
     return !ran ? 77 : passed && g_failures == 0 ? 0 : 1;
 }

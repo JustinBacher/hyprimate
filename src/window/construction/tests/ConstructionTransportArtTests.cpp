@@ -219,8 +219,8 @@ namespace {
         bool hole = false, tilted = false, hands = false, seated = false;
         for (int i = 0; i < 850 && model.active(); ++i) {
             const Box body = i < 118 ? far : left;
-            const bool large_outset = (i & 1) != 0;
-            const Box capture = decorated(body, large_outset ? 78.5 : 7.5);
+            const bool largeOutset = (i & 1) != 0;
+            const Box capture = decorated(body, largeOutset ? 78.5 : 7.5);
             model.step(body, i == 0 ? 0 : DT, i < 200);
             const Box bounds = emit_piece_batch(batch, body, capture, model);
             if (!model.active()) {
@@ -252,7 +252,7 @@ namespace {
                 CHECK(std::abs(std::min<double>(q.uv[1] + q.uv[3], sy + body.h) -
                                (y + f.source.h)) < EPS);
                 tilted |= f.placement == Placement::Carried && std::abs(q.v[2]) > .1;
-                if (!hole && !large_outset && f.placement == Placement::Carried &&
+                if (!hole && !largeOutset && f.placement == Placement::Carried &&
                     model.faces().front().placement == Placement::Source) {
                     const Vec3 vacated = local(Vec3{HOME.x + f.source.x + f.source.w * .5,
                                                    HOME.y + f.source.y + f.source.h * .5,
@@ -272,7 +272,7 @@ namespace {
                 if (q.surface == ConstructionSurface::Client) {
                     CHECK(q.uv[0] >= 0 && q.uv[1] >= 0 && q.uv[0] + q.uv[2] <= capture.w + EPS &&
                           q.uv[1] + q.uv[3] <= capture.h + EPS);
-                    if (!front(q)) CHECK(large_outset && is_identity(q));
+                    if (!front(q)) CHECK(largeOutset && is_identity(q));
                 } else {
                     CHECK(q.surface == ConstructionSurface::Atlas &&
                           (q.uv[1] * ATLAS_HEIGHT < 64 || is_part(q, FAR_THIGH) ||
@@ -283,12 +283,12 @@ namespace {
             for (const auto &w : model.workers()) {
                 if (!w.gripping || w.visibility < .5) continue;
                 for (const auto &arm : w.arms) {
-                    constexpr Vec2 PALM{46.6,
+                    constexpr Vec2 palm{46.6,
                         33};  // The painted knuckle pad, not the edge of the transparent cell.
                     const auto glove =
                         std::find_if(commands.begin(), commands.end(), [&](const auto &q) {
                             return is_part(q, GLOVE) &&
-                                   near(anchor(q, PALM), local(arm.tip, capture));
+                                   near(anchor(q, palm), local(arm.tip, capture));
                         });
                     CHECK(glove != commands.end());
                     hands |= glove != commands.end();
@@ -342,7 +342,7 @@ namespace {
     }
 
     void opening_crew_contacts_survive_scale_and_job_switch() {
-        const auto painted_anchor = [](const ConstructionBatch &batch, Part part, Vec2 texel) {
+        const auto paintedAnchor = [](const ConstructionBatch &batch, Part part, Vec2 texel) {
             for (const auto &quad : quads(batch)) {
                 if (is_part(quad, part)) return anchor(quad, texel);
             }
@@ -361,8 +361,8 @@ namespace {
         draw_crew(first, cues);
         cues.arrival = .15;
         draw_crew(second, cues);
-        CHECK(near(painted_anchor(first, FAR_BOOT, FAR_BOOT.tip),
-            painted_anchor(second, FAR_BOOT, FAR_BOOT.tip)));
+        CHECK(near(paintedAnchor(first, FAR_BOOT, FAR_BOOT.tip),
+            paintedAnchor(second, FAR_BOOT, FAR_BOOT.tip)));
 
         cues = {.floor = {300, 400, 0},
             .near_contact = {310, 360, 0},
@@ -377,8 +377,8 @@ namespace {
         draw_crew(first, cues);
         cues.job = CrewJob::Fasten;
         draw_crew(second, cues);
-        CHECK(near(painted_anchor(first, NEAR_FOREARM, NEAR_FOREARM.tip),
-            painted_anchor(second, NEAR_FOREARM, NEAR_FOREARM.tip)));
+        CHECK(near(paintedAnchor(first, NEAR_FOREARM, NEAR_FOREARM.tip),
+            paintedAnchor(second, NEAR_FOREARM, NEAR_FOREARM.tip)));
 
         cues = {.floor = {300, 400, 9},
             .near_contact = {302, 396, 5},
@@ -391,7 +391,7 @@ namespace {
             .scale = .125};
         first.count = 0;
         draw_crew(first, cues);
-        CHECK(near(painted_anchor(first, HAMMER, HAMMER.tip), cues.near_contact));
+        CHECK(near(paintedAnchor(first, HAMMER, HAMMER.tip), cues.near_contact));
     }
 
 }  // namespace

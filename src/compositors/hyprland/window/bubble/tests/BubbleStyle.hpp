@@ -91,9 +91,9 @@ inline void deposit_bubble_impacts(SBubbleStyle &state,
             return;
         }
         std::array<hyprimate::BubbleImpact, hyprimate::K_BUBBLE_MAX_IMPACTS> found{};
-        const auto COUNT = hyprimate::bubble_impacts(surface, found);
+        const auto count = hyprimate::bubble_impacts(surface, found);
         // A disabled Vestige declines the beads; they are not retried later.
-        vestige.deposit(monitor, centre, std::span(found).first(COUNT), state.impacts.clock());
+        vestige.deposit(monitor, centre, std::span(found).first(count), state.impacts.clock());
         done = true;
     };
     DEPOSIT(frame.shell, state.shell_impacts_deposited);

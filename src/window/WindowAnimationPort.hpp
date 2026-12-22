@@ -84,9 +84,9 @@ namespace hyprimate::animation {
             !std::isfinite(presentation.y + presentation.h)) {
             return false;
         }
-        const double LEFT = std::floor(source.x), TOP = std::floor(source.y);
-        const double RIGHT = std::ceil(source.x + source.w),
-                     BOTTOM = std::ceil(source.y + source.h);
+        const double left = std::floor(source.x), top = std::floor(source.y);
+        const double right = std::ceil(source.x + source.w),
+                     bottom = std::ceil(source.y + source.h);
         const auto down = [](float value) {
             return std::nextafter(value, -std::numeric_limits<float>::infinity());
         };
@@ -100,11 +100,11 @@ namespace hyprimate::animation {
         }
         // The shader receives floats and computes x + uv*w - 0.5. Outward
         // rounding at each operation also covers the endpoints and fused math.
-        const float MIN_X = down(down(X) - 0.5F), MIN_Y = down(down(Y) - 0.5F);
-        const float MAX_X = up(up(up(X) + up(W)) - 0.5F);
-        const float MAX_Y = up(up(up(Y) + up(H)) - 0.5F);
-        return std::floor(MIN_X) >= LEFT && std::floor(MIN_Y) >= TOP &&
-               std::floor(MAX_X) + 1 < RIGHT && std::floor(MAX_Y) + 1 < BOTTOM;
+        const float minX = down(down(X) - 0.5F), minY = down(down(Y) - 0.5F);
+        const float maxX = up(up(up(X) + up(W)) - 0.5F);
+        const float maxY = up(up(up(Y) + up(H)) - 0.5F);
+        return std::floor(minX) >= left && std::floor(minY) >= top &&
+               std::floor(maxX) + 1 < right && std::floor(maxY) + 1 < bottom;
     }
     struct ClosePreBlur {
         Box box;

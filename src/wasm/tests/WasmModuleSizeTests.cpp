@@ -17,9 +17,9 @@ int main(int argc, char **argv) {
             std::cerr << "cannot size first-party WASM module " << argv[i] << ": "
                       << error.message() << '\n';
             failed = true;
-        } else if (bytes == 0 || bytes > hyprimate::wasm::MaxModuleBytes) {
+        } else if (bytes == 0 || bytes > hyprimate::wasm::MAX_MODULE_BYTES) {
             std::cerr << "first-party WASM module outside the 1.."
-                      << hyprimate::wasm::MaxModuleBytes << "-byte budget: " << argv[i] << " ("
+                      << hyprimate::wasm::MAX_MODULE_BYTES << "-byte budget: " << argv[i] << " ("
                       << bytes << " bytes)\n";
             failed = true;
         }

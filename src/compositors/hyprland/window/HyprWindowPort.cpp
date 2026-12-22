@@ -62,13 +62,13 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
             if (!owner->revoked && owner->window.lock() == window)
                 snapshot.emplace_back(owner->id, owner->handle);
         }
-        for (const auto &[id, handle] : snapshot) {
-            const auto owner = find_privacy_owner(id, handle);
-            if (!owner || owner->revoked || owner->window.lock() != window ||
+        for (const auto &[ID, WINDOW_HANDLE] : snapshot) {
+            const auto ownerValue = find_privacy_owner(ID, WINDOW_HANDLE);
+            if (!ownerValue || ownerValue->revoked || ownerValue->window.lock() != window ||
                 !window->m_ruleApplicator ||
                 !window->m_ruleApplicator->noScreenShare().valueOrDefault())
                 continue;
-            apply_privacy_revocation(*owner, "rule");
+            apply_privacy_revocation(*ownerValue, "rule");
         }
     });
 }
@@ -124,17 +124,19 @@ void CHyprWindowPort::sweep_privacy_owners() {
     // expired window cannot dispatch its listener; a delivered destroy is also
     // safe here. Keep entire ID groups: privacy lookup selects the newest one.
     for (std::size_t i = 0; i < m_privacy_owners.size();) {
-        const auto id = m_privacy_owners[i]->id;
+        const auto idValue = m_privacy_owners[i]->id;
         const bool busy = std::ranges::any_of(m_privacy_owners, [&](const auto &owner) {
-            return owner->id == id && ((!owner->destroy_serial && owner->window.lock()) ||
-                                          (m_module && m_module->active(owner->handle)) ||
-                                          (m_continuation && m_continuation->retained_handle_active(
-                                                                 owner->handle, id)));
+            return owner->id == idValue &&
+                   ((!owner->destroy_serial && owner->window.lock()) ||
+                       (m_module && m_module->active(owner->handle)) ||
+                       (m_continuation &&
+                           m_continuation->retained_handle_active(owner->handle, idValue)));
         });
         if (busy) {
             ++i;
         } else {
-            std::erase_if(m_privacy_owners, [id](const auto &owner) { return owner->id == id; });
+            std::erase_if(
+                m_privacy_owners, [idValue](const auto &owner) { return owner->id == idValue; });
         }
     }
 }
@@ -179,9 +181,9 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
 #endif
     for (const auto &item : m_windows) {
         if (item.id != id) continue;
-        const auto window = item.object.lock();
-        if (!window || !window->m_ruleApplicator || !session_unlocked() ||
-            window->m_ruleApplicator->noScreenShare().valueOrDefault())
+        const auto windowValue = item.object.lock();
+        if (!windowValue || !windowValue->m_ruleApplicator || !session_unlocked() ||
+            windowValue->m_ruleApplicator->noScreenShare().valueOrDefault())
             return false;
         auto owner = std::make_shared<PrivacyOwner>();
         owner->id = id;
@@ -190,14 +192,15 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
         // The destroy signal runs inside the window destructor after the last
         // strong reference is gone, so the emitter is borrowed only during
         // the callback.
-        owner->destroy = window->m_events.destroy.listen(
-            [this, weak_owner = std::weak_ptr<PrivacyOwner>{owner}, emitter = window.get()] {
-                const auto owner = weak_owner.lock();
-                if (!owner) return;
-                owner->destroy_serial = ++m_next_destroy_serial;
-                owner->final_unprotected =
+        owner->destroy = windowValue->m_events.destroy.listen(
+            [this, weak_owner = std::weak_ptr<PrivacyOwner>{owner}, emitter = windowValue.get()] {
+                const auto ownerValue = weak_owner.lock();
+                if (!ownerValue) return;
+                ownerValue->destroy_serial = ++m_next_destroy_serial;
+                ownerValue->final_unprotected =
                     session_unlocked() && emitter->m_ruleApplicator &&
-                    !emitter->m_ruleApplicator->noScreenShare().valueOrDefault() && !owner->revoked;
+                    !emitter->m_ruleApplicator->noScreenShare().valueOrDefault() &&
+                    !ownerValue->revoked;
 #ifdef HYPRIMATE_DIAGNOSTICS
                 std::fprintf(stderr,
                     "[hyprimate] owner privacy final owner=%llu protected=%u\n",
@@ -208,8 +211,8 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
                     m_privacy_owners.size(),
                     static_cast<unsigned long long>(owner->id));
 #endif
-                if (!owner->final_unprotected) {
-                    apply_privacy_revocation(*owner, "destroy_protected");
+                if (!ownerValue->final_unprotected) {
+                    apply_privacy_revocation(*ownerValue, "destroy_protected");
                 }
             });
         m_privacy_owners.push_back(std::move(owner));
@@ -231,10 +234,10 @@ OwnerPrivacy CHyprWindowPort::owner_privacy(WindowId id) const noexcept {
             return {OwnerPrivacyState::Destroyed,
                 !owner->final_unprotected || owner->revoked,
                 owner->destroy_serial};
-        if (const auto window = owner->window.lock())
+        if (const auto windowValue = owner->window.lock())
             return {OwnerPrivacyState::Live,
-                owner->revoked || !window->m_ruleApplicator ||
-                    window->m_ruleApplicator->noScreenShare().valueOrDefault(),
+                owner->revoked || !windowValue->m_ruleApplicator ||
+                    windowValue->m_ruleApplicator->noScreenShare().valueOrDefault(),
                 0};
         return {};
     }
@@ -245,8 +248,8 @@ std::optional<FadeoutFacts> CHyprWindowPort::continuation_close_facts(std::uint6
     auto owned = m_module->continuation_close_facts(fadeout);
     if (!owned) return std::nullopt;
     if (!owned->continuation_owner || !owned->alive || !owned->image_available) return owned;
-    const auto privacy = owner_privacy(owned->continuation_owner->window);
-    if (privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner) {
+    const auto privacyValue = owner_privacy(owned->continuation_owner->window);
+    if (privacyValue.state == OwnerPrivacyState::Unknown || privacyValue.protected_owner) {
 #ifdef HYPRIMATE_DIAGNOSTICS
         std::fprintf(stderr,
             "[hyprimate] owner privacy revoked owner=%llu reason=%s\n",
@@ -335,7 +338,7 @@ void CHyprWindowPort::update_workspace_switch(const PHLMONITOR &monitor, bool pl
     if (!monitor) {
         return;
     }
-    const bool GESTURE =
+    const bool gesture =
         g_pUnifiedWorkspaceSwipe && g_pUnifiedWorkspaceSwipe->isGestureInProgress();
     bool active = plugin_turn;
     for (const auto &workspace : State::Workspace::state()->workspaces()) {
@@ -344,14 +347,14 @@ void CHyprWindowPort::update_workspace_switch(const PHLMONITOR &monitor, bool pl
         }
         const auto &offset = workspace->m_renderOffset;
         const auto &alpha = workspace->m_alpha;
-        const bool PARTICIPATING = GESTURE && (workspace->visible() || workspace->m_forceRendering);
-        const bool DISPLACED = PARTICIPATING && ((offset && offset->value() != Vector2D{}) ||
+        const bool participating = gesture && (workspace->visible() || workspace->m_forceRendering);
+        const bool displaced = participating && ((offset && offset->value() != Vector2D{}) ||
                                                     (alpha && alpha->value() != 1.F));
         if (hyprimate::workspace::native_workspace_switch(offset && offset->isBeingAnimated(),
                 alpha && alpha->isBeingAnimated(),
-                GESTURE,
-                PARTICIPATING,
-                DISPLACED)) {
+                gesture,
+                participating,
+                displaced)) {
             active = true;
             break;
         }
@@ -383,99 +386,100 @@ void CHyprWindowPort::forget_workspace_switch(const PHLMONITOR &monitor) {
 }
 
 std::optional<hyprimate::Box> CHyprWindowPort::drive_restore_goal(const WindowRef &ref) const {
-    const auto WINDOW = ref.lock();
-    if (!WINDOW || !WINDOW->m_ruleApplicator || !WINDOW->m_monitor.lock()) {
+    const auto window = ref.lock();
+    if (!window || !window->m_ruleApplicator || !window->m_monitor.lock()) {
         return std::nullopt;
     }
-    return box_of(WINDOW->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL));
+    return box_of(window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL));
 }
 
 std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const {
     // Hyprutils weak locking retains the control block; the analyzer cannot model its counters.
-    const auto WINDOW = ref.lock();  // NOLINT(clang-analyzer-cplusplus.NewDelete)
-    if (!WINDOW || !WINDOW->m_ruleApplicator) {
+    const auto windowValue = ref.lock();  // NOLINT(clang-analyzer-cplusplus.NewDelete)
+    if (!windowValue || !windowValue->m_ruleApplicator) {
         return std::nullopt;
     }
-    const auto MONITOR = WINDOW->m_monitor.lock();
+    const auto MONITOR = windowValue->m_monitor.lock();
     if (!MONITOR) {
         return std::nullopt;
     }
-    const auto WORKSPACE = WINDOW->m_workspace;
-    const auto PRESENTATION = Render::resolveWindowSnapshotPresentation(
-        WINDOW->presentation().renderPresentation(Render::eSceneMode::MONITOR));
+    const auto workspaceValue = windowValue->m_workspace;
+    const auto presentationValue = Render::resolveWindowSnapshotPresentation(
+        windowValue->presentation().renderPresentation(Render::eSceneMode::MONITOR));
     const auto &drag = g_layoutManager->dragController();
-    const auto TARGET = drag->target();
+    const auto targetValue = drag->target();
     Observation result;
     result.window = identity(ref);
     result.monitor = monitor_identity(MONITOR);
-    result.workspace = workspace_identity(WORKSPACE);
-    result.body = box_of(WINDOW->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT));
-    result.capture = box_of(WINDOW->getFullWindowBoundingBox());
-    result.goal_body = box_of(WINDOW->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL));
+    result.workspace = workspace_identity(workspaceValue);
+    result.body = box_of(windowValue->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT));
+    result.capture = box_of(windowValue->getFullWindowBoundingBox());
+    result.goal_body = box_of(windowValue->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL));
     result.screen = box_of(MONITOR->logicalBox());
     result.work_area = box_of(MONITOR->logicalBoxMinusReserved());
-    result.workspace_offset = vec_of(PRESENTATION.workspaceOffset);
-    result.floating_offset = vec_of(PRESENTATION.floatingOffset);
+    result.workspace_offset = vec_of(presentationValue.workspaceOffset);
+    result.floating_offset = vec_of(presentationValue.floatingOffset);
     result.scale = MONITOR->m_scale;
     result.window_rounding =
-        hyprimate::hyprland::corner_radii(WINDOW->presentation().rounding()) * MONITOR->m_scale;
-    result.window_rounding_power = WINDOW->presentation().roundingPower();
+        hyprimate::hyprland::corner_radii(windowValue->presentation().rounding()) *
+        MONITOR->m_scale;
+    result.window_rounding_power = windowValue->presentation().roundingPower();
     result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
-    result.mapped = WINDOW->mapped();
-    result.fullscreen = Fullscreen::controller()->isFullscreen(WINDOW);
-    result.hidden = WINDOW->isHidden();
-    result.floating = WINDOW->isFloating();
-    result.animating_in = WINDOW->presentation().animatingIn();
-    result.layout_animated = WINDOW->positionAnimation()->isBeingAnimated() ||
-                             WINDOW->sizeAnimation()->isBeingAnimated();
-    if (TARGET && TARGET->window() == WINDOW) {
-        const auto mode = drag->mode();
-        result.held = mode == MBIND_MOVE;
-        result.resize_held = mode == MBIND_RESIZE || mode == MBIND_RESIZE_FORCE_RATIO ||
-                             mode == MBIND_RESIZE_BLOCK_RATIO;
+    result.mapped = windowValue->mapped();
+    result.fullscreen = Fullscreen::controller()->isFullscreen(windowValue);
+    result.hidden = windowValue->isHidden();
+    result.floating = windowValue->isFloating();
+    result.animating_in = windowValue->presentation().animatingIn();
+    result.layout_animated = windowValue->positionAnimation()->isBeingAnimated() ||
+                             windowValue->sizeAnimation()->isBeingAnimated();
+    if (targetValue && targetValue->window() == windowValue) {
+        const auto modeValue = drag->mode();
+        result.held = modeValue == MBIND_MOVE;
+        result.resize_held = modeValue == MBIND_RESIZE || modeValue == MBIND_RESIZE_FORCE_RATIO ||
+                             modeValue == MBIND_RESIZE_BLOCK_RATIO;
     }
-    result.workspace_visible = !WORKSPACE || WORKSPACE->visible();
-    result.workspace_moving = PRESENTATION.workspaceOffsetAnimating;
-    result.pinned = static_cast<bool>(WINDOW->m_state & Desktop::View::WINDOW_STATE_PINNED);
-    result.no_screen_share = WINDOW->m_ruleApplicator->noScreenShare().valueOrDefault();
+    result.workspace_visible = !workspaceValue || workspaceValue->visible();
+    result.workspace_moving = presentationValue.workspaceOffsetAnimating;
+    result.pinned = static_cast<bool>(windowValue->m_state & Desktop::View::WINDOW_STATE_PINNED);
+    result.no_screen_share = windowValue->m_ruleApplicator->noScreenShare().valueOrDefault();
     return result;
 }
 bool CHyprWindowPort::mapped_blur_required(const WindowRef &ref) {
-    const auto WINDOW = ref.lock();
-    return !WINDOW || !WINDOW->mapped() || !WINDOW->m_ruleApplicator || !WINDOW->wlSurface() ||
-           WINDOW->shouldBlur(
-               WINDOW->presentation().renderPresentation(Render::eSceneMode::MONITOR));
+    const auto window = ref.lock();
+    return !window || !window->mapped() || !window->m_ruleApplicator || !window->wlSurface() ||
+           window->shouldBlur(
+               window->presentation().renderPresentation(Render::eSceneMode::MONITOR));
 }
 bool CHyprWindowPort::session_unlocked() {
     return g_pSessionLockManager && !g_pSessionLockManager->isSessionLocked();
 }
 bool CHyprWindowPort::tail_source_allowed(
     const WindowRef &ref, WindowId expected, bool capture) const {
-    const auto WINDOW = ref.lock();
-    if (!session_unlocked() || !WINDOW || !WINDOW->mapped() || !WINDOW->m_ruleApplicator ||
-        (capture && WINDOW->m_ruleApplicator->noScreenShare().valueOrDefault())) {
+    const auto window = ref.lock();
+    if (!session_unlocked() || !window || !window->mapped() || !window->m_ruleApplicator ||
+        (capture && window->m_ruleApplicator->noScreenShare().valueOrDefault())) {
         return false;
     }
     return std::any_of(m_windows.begin(), m_windows.end(), [&](const auto &item) {
-        return item.id == expected && item.object.lock() == WINDOW;
+        return item.id == expected && item.object.lock() == window;
     });
 }
 Neighbourhood CHyprWindowPort::neighbourhood(const WindowRef &ref) {
     m_neighbours.clear();
     m_obstacles.clear();
-    const auto WINDOW = ref.lock();
-    if (!WINDOW) {
+    const auto window = ref.lock();
+    if (!window) {
         return {};
     }
     bool alone = true;
     for (const auto &other : Desktop::windowState()->windows()) {
-        if (!other || other == WINDOW || other->m_workspace != WINDOW->m_workspace ||
+        if (!other || other == window || other->m_workspace != window->m_workspace ||
             !other->mapped() || other->isHidden()) {
             continue;
         }
         alone = false;
         m_obstacles.push_back(box_of(other->getFullWindowBoundingBox()));
-        if (!WINDOW->isFloating() && !other->isFloating()) {
+        if (!window->isFloating() && !other->isFloating()) {
             m_neighbours.push_back(
                 box_of(other->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL)));
         }
@@ -487,24 +491,24 @@ Neighbourhood CHyprWindowPort::neighbourhood(const WindowRef &ref) {
 }
 void CHyprWindowPort::warp_body(
     const WindowRef &ref, const hyprimate::Box &box, BodyWarpGuard continuing) {
-    if (const auto WINDOW = ref.lock(); WINDOW && continuing()) {
-        WINDOW->positionAnimation()->setValueAndWarp(Vector2D{box.x, box.y});
+    if (const auto window = ref.lock(); window && continuing()) {
+        window->positionAnimation()->setValueAndWarp(Vector2D{box.x, box.y});
         if (!continuing()) return;
-        WINDOW->sizeAnimation()->setValueAndWarp(Vector2D{box.w, box.h});
+        window->sizeAnimation()->setValueAndWarp(Vector2D{box.w, box.h});
     }
 }
 void CHyprWindowPort::settle_open_alpha(const WindowRef &ref) {
-    if (const auto WINDOW = ref.lock()) {
-        auto &alpha = WINDOW->presentation().alpha(Desktop::View::WINDOW_ALPHA_FADE);
+    if (const auto window = ref.lock()) {
+        auto &alpha = window->presentation().alpha(Desktop::View::WINDOW_ALPHA_FADE);
         alpha->setValueAndWarp(alpha->goal());
     }
 }
 void CHyprWindowPort::ensure_transformer(const WindowRef &ref, Handle handle) {
-    const auto WINDOW = ref.lock();
-    if (!WINDOW || m_module == nullptr) {
+    const auto window = ref.lock();
+    if (!window || m_module == nullptr) {
         return;
     }
-    const auto &list = WINDOW->effects().transformers();
+    const auto &list = window->effects().transformers();
     if (auto *existing = list->get<CAnimationTransformer>()) {
         if (existing->handle() == handle && existing->active()) {
             return;
@@ -523,8 +527,8 @@ void CHyprWindowPort::ensure_transformer(const WindowRef &ref, Handle handle) {
     }
 }
 void CHyprWindowPort::detach_transformer(const WindowRef &ref, Handle handle) {
-    if (const auto WINDOW = ref.lock()) {
-        const auto &list = WINDOW->effects().transformers();
+    if (const auto window = ref.lock()) {
+        const auto &list = window->effects().transformers();
         if (auto *transformer = list->get<CAnimationTransformer>();
             transformer != nullptr && transformer->handle() == handle) {
             transformer->mark_detached();
@@ -541,31 +545,31 @@ void CHyprWindowPort::damage(const hyprimate::Box &box) {
 void CHyprWindowPort::damage_profile(const hyprimate::Box &box) {
     if (!g_pHyprRenderer || !detail::raster_safe(box, 1)) return;
     for (const auto &monitor : State::monitorState()->monitors()) {
-        const double scale = monitor->m_scale;
-        if (monitor->isMirror() || !std::isfinite(scale) || scale <= 0) continue;
+        const double scaleValue = monitor->m_scale;
+        if (monitor->isMirror() || !std::isfinite(scaleValue) || scaleValue <= 0) continue;
         // Intersect before translating/scaling: damageBox converts to Pixman
         // integers for every output, not only the profile's owning monitor.
         const auto clipped = host_box(box)
-                                 .intersection(monitor->logicalBox().expand(1 / scale))
+                                 .intersection(monitor->logicalBox().expand(1 / scaleValue))
                                  .translate(-monitor->m_position);
-        if (detail::raster_safe(box_of(clipped), scale)) {
-            monitor->addDamage(clipped.copy().scale(scale).round());
+        if (detail::raster_safe(box_of(clipped), scaleValue)) {
+            monitor->addDamage(clipped.copy().scale(scaleValue).round());
         }
     }
 }
 void CHyprWindowPort::damage_window(const WindowRef &ref) {
-    if (const auto WINDOW = ref.lock(); WINDOW && g_pHyprRenderer) {
-        g_pHyprRenderer->damageWindow(WINDOW);
+    if (const auto window = ref.lock(); window && g_pHyprRenderer) {
+        g_pHyprRenderer->damageWindow(window);
     }
 }
 void CHyprWindowPort::schedule(MonitorId monitor_id) {
-    if (const auto MONITOR = monitor_for(monitor_id)) {
-        MONITOR->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
+    if (const auto monitor = monitor_for(monitor_id)) {
+        monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
     }
 }
 void CHyprWindowPort::recheck_scanout(MonitorId monitor_id) {
-    if (const auto MONITOR = monitor_for(monitor_id)) {
-        MONITOR->recheckSolitary();
+    if (const auto monitor = monitor_for(monitor_id)) {
+        monitor->recheckSolitary();
     }
 }
 void CHyprWindowPort::capture_backdrop(Handle handle,
@@ -573,13 +577,14 @@ void CHyprWindowPort::capture_backdrop(Handle handle,
     Canvas &canvas,
     bool stock_lower_scene,
     FrameId stock_frame) {
-    const auto pass = canvas.pass();
-    if (!stock_lower_scene || !stock_frame || pass != PassKind::Live || canvas.captures_pixels() ||
-        CHyprAnimationCanvas::exports_output(canvas.context()) || !m_module) {
+    const auto passValue = canvas.pass();
+    if (!stock_lower_scene || !stock_frame || passValue != PassKind::Live ||
+        canvas.captures_pixels() || CHyprAnimationCanvas::exports_output(canvas.context()) ||
+        !m_module) {
         return;
     }
-    const auto OBSERVATION = observe(window);
-    if (!OBSERVATION || OBSERVATION->scale != 1) {
+    const auto observation = observe(window);
+    if (!observation || observation->scale != 1) {
         return;
     }
     auto &wallpaper = visual_cache(handle).backdrop;
@@ -587,11 +592,11 @@ void CHyprWindowPort::capture_backdrop(Handle handle,
         wallpaper = makeShared<SStockLowerScene>();
     }
     const Vector2D offset{
-        OBSERVATION->workspace_offset.x + OBSERVATION->floating_offset.x - OBSERVATION->screen.x,
-        OBSERVATION->workspace_offset.y + OBSERVATION->floating_offset.y - OBSERVATION->screen.y};
-    auto source = host_box(OBSERVATION->capture);
+        observation->workspace_offset.x + observation->floating_offset.x - observation->screen.x,
+        observation->workspace_offset.y + observation->floating_offset.y - observation->screen.y};
+    auto source = host_box(observation->capture);
     source.translate(offset);
-    auto bounds = host_box(m_module->extents(handle, OBSERVATION->capture));
+    auto bounds = host_box(m_module->extents(handle, observation->capture));
     bounds.x -= 8.0;
     bounds.y -= 8.0;
     bounds.w += 16.0;
@@ -601,14 +606,14 @@ void CHyprWindowPort::capture_backdrop(Handle handle,
     const double right = std::max(bounds.x + bounds.w, source.x + source.w);
     const double bottom = std::max(bounds.y + bounds.h, source.y + source.h);
     bounds = {left, top, right - left, bottom - top};
-    queue_stock_lower_scene(canvas.context(), wallpaper, source, bounds, pass, stock_frame);
+    queue_stock_lower_scene(canvas.context(), wallpaper, source, bounds, passValue, stock_frame);
 }
 bool CHyprWindowPort::bind_fadeout(Handle handle, std::uint64_t fadeout, RetainedImage image) {
     auto &cache = visual_cache(handle);
     // Fadeout creation can finish outside a render frame. Its framebuffer is a
     // Hyprland snapshot, so verify that compositor context before retaining it.
-    const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-    if (!CONTEXT || !image || !image->getTexture() || !cache.fadeout_owner.ensure_current()) {
+    const hyprimate::gl::ScopedCompositorContext context{};
+    if (!context || !image || !image->getTexture() || !cache.fadeout_owner.ensure_current()) {
         return false;
     }
     if (hyprimate::window::is_shader_backed_style(handle.style)) {
@@ -637,14 +642,14 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
         const auto IMAGE = FADEOUT->framebuffer(Render::eSceneMode::MONITOR);
         const auto TEXTURE = IMAGE ? IMAGE->getTexture() : nullptr;
         // Lock owns a strong reference before the temporary weak reference is destroyed.
-        const auto WORKSPACE =
+        const auto workspaceValue =
             FADEOUT->workspace().lock();  // NOLINT(clang-analyzer-cplusplus.NewDelete)
         FadeoutFacts facts;
         facts.now = Clock::now();
         facts.fadeout = fadeout_id;
         facts.monitor = monitor_identity(MONITOR);
-        facts.workspace = workspace_identity(WORKSPACE);
-        facts.workspace_bound = static_cast<bool>(WORKSPACE);
+        facts.workspace = workspace_identity(workspaceValue);
+        facts.workspace_bound = static_cast<bool>(workspaceValue);
         facts.native_box = box_of(FADEOUT->renderBox());
         if (TEXTURE) {
             facts.image_size = vec_of(TEXTURE->m_size);
@@ -652,13 +657,13 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
         facts.scale = MONITOR ? MONITOR->m_scale : 1;
         facts.alpha = FADEOUT->alpha();
         facts.alive = !FADEOUT->done();
-        const auto EFFECTS = FADEOUT->effects();
-        facts.blurred = EFFECTS.textureBlur.enabled;
+        const auto effectsValue = FADEOUT->effects();
+        facts.blurred = effectsValue.textureBlur.enabled;
         facts.image_available = static_cast<bool>(TEXTURE);
         facts.no_screen_share = FADEOUT->source().noScreenShare;
-        facts.pre_blur = EFFECTS.preBlur.has_value();
-        if (EFFECTS.preBlur) {
-            const auto &blur = *EFFECTS.preBlur;
+        facts.pre_blur = effectsValue.preBlur.has_value();
+        if (effectsValue.preBlur) {
+            const auto &blur = *effectsValue.preBlur;
             facts.pre_blur_info = ClosePreBlur{.box = box_of(blur.box),
                 .round = hyprimate::hyprland::corner_radii(blur.round),
                 .rounding_power = blur.roundingPower,
@@ -704,25 +709,25 @@ void CHyprWindowPort::suppress_native(std::uint64_t fadeout_id, bool suppress) {
     }
 }
 std::optional<ScreenFacts> CHyprWindowPort::monitor_facts(MonitorId monitor_id) const {
-    const auto MONITOR = monitor_for(monitor_id);
-    if (!MONITOR) {
+    const auto monitorValue = monitor_for(monitor_id);
+    if (!monitorValue) {
         return std::nullopt;
     }
     ScreenFacts facts{};
     facts.monitor = monitor_id;
     facts.now = Clock::now();
-    facts.screen = box_of(MONITOR->logicalBox());
-    facts.work_area = box_of(MONITOR->logicalBoxMinusReserved());
-    facts.scale = MONITOR->m_scale;
-    facts.workspace = workspace_identity(MONITOR->m_activeWorkspace);
-    facts.special_workspace = workspace_identity(MONITOR->m_activeSpecialWorkspace);
+    facts.screen = box_of(monitorValue->logicalBox());
+    facts.work_area = box_of(monitorValue->logicalBoxMinusReserved());
+    facts.scale = monitorValue->m_scale;
+    facts.workspace = workspace_identity(monitorValue->m_activeWorkspace);
+    facts.special_workspace = workspace_identity(monitorValue->m_activeSpecialWorkspace);
     return facts;
 }
 std::span<const MonitorId> CHyprWindowPort::monitors_overlapping(const hyprimate::Box &box) {
     m_overlapping.clear();
-    const auto HOST = host_box(box);
+    const auto host = host_box(box);
     for (const auto &monitor : State::monitorState()->monitors()) {
-        if (monitor && monitor->logicalBox().overlaps(HOST)) {
+        if (monitor && monitor->logicalBox().overlaps(host)) {
             m_overlapping.push_back(monitor_identity(monitor));
         }
     }

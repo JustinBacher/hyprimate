@@ -20,13 +20,13 @@ namespace hyprimate::workspace {
         // Retain the selected curve through most of the return. Ease only its
         // time input at the joins, so braking and landing both meet at rest.
         double soften_ends(double time) {
-            constexpr double EDGE = 0.125;
-            const auto EASE_EDGE = [](double unit) { return unit * unit * (2.0 - unit); };
-            if (time < EDGE) {
-                return EDGE * EASE_EDGE(time / EDGE);
+            constexpr double edge = 0.125;
+            const auto easeEdge = [](double unit) { return unit * unit * (2.0 - unit); };
+            if (time < edge) {
+                return edge * easeEdge(time / edge);
             }
-            if (time > 1.0 - EDGE) {
-                return 1.0 - (EDGE * EASE_EDGE((1.0 - time) / EDGE));
+            if (time > 1.0 - edge) {
+                return 1.0 - (edge * easeEdge((1.0 - time) / edge));
             }
             return time;
         }
@@ -34,21 +34,21 @@ namespace hyprimate::workspace {
         bool bounded_curve(const Transition::Curve &curve) {
             // A Bezier that overshoots on departure must not hit a native endpoint
             // early on a return. Springs already expose only their rising lobe.
-            constexpr int SAMPLES = 64;
-            constexpr double TOLERANCE = 1e-9;
+            constexpr int samples = 64;
+            constexpr double tolerance = 1e-9;
             double previous = curve(0.0);
-            if (!std::isfinite(previous) || std::abs(previous) > TOLERANCE) {
+            if (!std::isfinite(previous) || std::abs(previous) > tolerance) {
                 return false;
             }
-            for (int i = 1; i <= SAMPLES; ++i) {
-                const double VALUE = curve(static_cast<double>(i) / SAMPLES);
-                if (!std::isfinite(VALUE) || VALUE < previous - TOLERANCE ||
-                    VALUE > 1.0 + TOLERANCE) {
+            for (int i = 1; i <= samples; ++i) {
+                const double value = curve(static_cast<double>(i) / samples);
+                if (!std::isfinite(value) || value < previous - tolerance ||
+                    value > 1.0 + tolerance) {
                     return false;
                 }
-                previous = VALUE;
+                previous = value;
             }
-            return std::abs(previous - 1.0) <= TOLERANCE;
+            return std::abs(previous - 1.0) <= tolerance;
         }
     }  // namespace
 
@@ -85,9 +85,9 @@ namespace hyprimate::workspace {
         m_velocity = presented.velocity;
         m_elapsed = 0.0;
         m_retargeted = true;
-        const double DISTANCE =
+        const double distance =
             travel != nullptr ? travel(m_start, destination) : std::abs(m_target - m_start);
-        m_duration = nominal_seconds * DISTANCE;
+        m_duration = nominal_seconds * distance;
         m_active = m_duration > 0.0;
         m_brake_time = 0.0;
         m_brake_velocity = 0.0;
@@ -100,11 +100,11 @@ namespace hyprimate::workspace {
             m_bounded_curve = bounded_curve(*m_curve);
         }
         if (m_velocity != 0.0) {
-            const double ROOM = m_velocity > 0.0 ? 1.0 - m_start : m_start;
+            const double room = m_velocity > 0.0 ? 1.0 - m_start : m_start;
             // Constant deceleration joins the return at rest. Budget at most
             // an eighth of the segment and half the available excursion.
-            constexpr double BRAKE_SHARE = .125;
-            m_brake_time = std::min(m_duration * BRAKE_SHARE, ROOM / std::abs(m_velocity));
+            constexpr double brakeShare = .125;
+            m_brake_time = std::min(m_duration * brakeShare, room / std::abs(m_velocity));
             if (m_brake_time > 0.0) {
                 m_brake_velocity = m_velocity;
             } else {
@@ -126,36 +126,36 @@ namespace hyprimate::workspace {
         }
         m_elapsed += elapsed_seconds;
         if (m_elapsed < m_brake_time) {
-            const double BRAKE = m_elapsed / m_brake_time;
+            const double brake = m_elapsed / m_brake_time;
             m_position =
-                brake_position(m_start, m_brake_velocity * m_elapsed * (1.0 - (.5 * BRAKE)));
-            m_velocity = m_brake_velocity * (1.0 - BRAKE);
+                brake_position(m_start, m_brake_velocity * m_elapsed * (1.0 - (.5 * brake)));
+            m_velocity = m_brake_velocity * (1.0 - brake);
             return;
         }
-        const double START = brake_position(m_start, m_brake_velocity * .5 * m_brake_time);
-        const double SPAN = m_duration - m_brake_time;
-        const double TIME = (m_elapsed - m_brake_time) / SPAN;
-        const auto SAMPLE = [&](double unit) {
+        const double start = brake_position(m_start, m_brake_velocity * .5 * m_brake_time);
+        const double span = m_duration - m_brake_time;
+        const double time = (m_elapsed - m_brake_time) / span;
+        const auto sample = [&](double unit) {
             if (!m_retargeted) {
                 return (*m_curve)(unit);
             }
-            const double SOFTENED = soften_ends(unit);
-            return *m_bounded_curve ? (*m_curve)(SOFTENED) : SOFTENED;
+            const double softened = soften_ends(unit);
+            return *m_bounded_curve ? (*m_curve)(softened) : softened;
         };
-        constexpr double STEP = 0.0001;
-        const double LOWER = std::max(0.0, TIME - STEP);
-        const double UPPER = std::min(1.0, TIME + STEP);
-        const double VALUE = SAMPLE(TIME);
-        const double SLOPE =
-            UPPER > LOWER ? (SAMPLE(UPPER) - SAMPLE(LOWER)) / (UPPER - LOWER) : 0.0;
-        const double RAW = std::lerp(START, m_target, VALUE);
+        constexpr double step = 0.0001;
+        const double lower = std::max(0.0, time - step);
+        const double upper = std::min(1.0, time + step);
+        const double value = sample(time);
+        const double slope =
+            upper > lower ? (sample(upper) - sample(lower)) / (upper - lower) : 0.0;
+        const double raw = std::lerp(start, m_target, value);
         // Preserve existing native Bezier overshoot behavior on outbound turns.
         // Returns must stay between the turnaround and target, even for overshooting curves.
-        m_position = m_retargeted ? std::lerp(START, m_target, std::clamp(VALUE, 0.0, 1.0))
-                                  : std::clamp(RAW, 0.0, 1.0);
-        m_velocity = (VALUE < 0.0 || VALUE > 1.0 || (m_retargeted && TIME == 0.0))
+        m_position = m_retargeted ? std::lerp(start, m_target, std::clamp(value, 0.0, 1.0))
+                                  : std::clamp(raw, 0.0, 1.0);
+        m_velocity = (value < 0.0 || value > 1.0 || (m_retargeted && time == 0.0))
                          ? 0.0
-                         : (m_target - START) * SLOPE / SPAN;
+                         : (m_target - start) * slope / span;
         if ((m_position == 0.0 && m_velocity < 0.0) || (m_position == 1.0 && m_velocity > 0.0)) {
             m_velocity = 0.0;
         }

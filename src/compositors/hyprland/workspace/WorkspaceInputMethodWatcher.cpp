@@ -9,9 +9,9 @@ namespace hyprimate::workspace {
 
     bool WorkspaceInputMethodWatcher::composing() {
         watch_relay_ime();
-        const auto IME = relay_ime();
+        const auto ime = relay_ime();
         return hyprimate::workspace::input_method_composing(
-            {.preedit_active = IME != nullptr && !IME->m_current.preeditString.string.empty(),
+            {.preedit_active = ime != nullptr && !ime->m_current.preeditString.string.empty(),
                 .popup_mapped = popup_mapped()});
     }
 
@@ -46,9 +46,9 @@ namespace hyprimate::workspace {
     // plugin loads before any client connects, so newIME always fires first.
     void WorkspaceInputMethodWatcher::watch_relay_ime() {
         prune_watched_imes();
-        const auto IME = relay_ime();
-        if (IME != nullptr) {
-            watch_ime(IME);
+        const auto ime = relay_ime();
+        if (ime != nullptr) {
+            watch_ime(ime);
         }
     }
 
@@ -74,8 +74,8 @@ namespace hyprimate::workspace {
         std::erase_if(
             m_popups, [](const WP<CInputMethodPopupV2> &popup) { return popup.expired(); });
         return std::ranges::any_of(m_popups, [](const WP<CInputMethodPopupV2> &popup) {
-            const auto LOCKED = popup.lock();
-            return LOCKED != nullptr && LOCKED->m_mapped;
+            const auto locked = popup.lock();
+            return locked != nullptr && locked->m_mapped;
         });
     }
 

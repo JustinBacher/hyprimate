@@ -63,10 +63,10 @@ namespace hyprimate::shader {
                 bool has_result = false;
                 bool has_result_type = false;
                 spv::HasResultAndType(static_cast<spv::Op>(opcode), &has_result, &has_result_type);
-                const std::size_t result_offset = 1 + (has_result_type ? 1U : 0U);
+                const std::size_t resultOffset = 1 + (has_result_type ? 1U : 0U);
                 instruction.has_result = has_result;
-                if (has_result && word_count > result_offset)
-                    instruction.result_id = spirv[offset + result_offset];
+                if (has_result && word_count > resultOffset)
+                    instruction.result_id = spirv[offset + resultOffset];
                 if (opcode == spv::OpFunction) function_id = instruction.result_id;
                 if (opcode == spv::OpFunctionEnd) function_id = 0;
                 if (instruction.result_id != 0 &&
@@ -279,10 +279,10 @@ namespace hyprimate::shader {
                         if (definition != module.definitions.end()) {
                             const Instruction &variable = module.instructions[definition->second];
                             if (variable.word_count >= 2) {
-                                const auto pointer_def = module.definitions.find(variable.words[1]);
-                                if (pointer_def != module.definitions.end()) {
+                                const auto pointerDef = module.definitions.find(variable.words[1]);
+                                if (pointerDef != module.definitions.end()) {
                                     const Instruction &pointer =
-                                        module.instructions[pointer_def->second];
+                                        module.instructions[pointerDef->second];
                                     // OpTypePointer: word1 = result id, word2
                                     // = storage class, word3 = pointee type.
                                     buffer_write =
@@ -297,9 +297,9 @@ namespace hyprimate::shader {
                         return "fragment shader writes to a buffer; an MRT split cannot "
                                "preserve buffer side effects";
                     if (target->storage_class == spv::StorageClassOutput) {
-                        const auto built_in = reflection.built_ins.find(target->variable);
-                        if (built_in == reflection.built_ins.end()) continue;
-                        if (built_in->second == spv::BuiltInFragDepth)
+                        const auto builtIn = reflection.built_ins.find(target->variable);
+                        if (builtIn == reflection.built_ins.end()) continue;
+                        if (builtIn->second == spv::BuiltInFragDepth)
                             return "fragment shader writes gl_FragDepth; an MRT split cannot "
                                    "preserve depth writes";
                         return "fragment shader writes a built-in fragment output; an MRT "
@@ -401,8 +401,8 @@ namespace hyprimate::shader {
             for (std::size_t index = 0; index < module.instructions.size(); ++index) {
                 const Instruction &instruction = module.instructions[index];
                 if (instruction.opcode != spv::OpStore || instruction.word_count < 2) continue;
-                const auto store_target = pointer_target(module, instruction.words[1]);
-                if (store_target && store_target->variable == target.variable &&
+                const auto storeTarget = pointer_target(module, instruction.words[1]);
+                if (storeTarget && storeTarget->variable == target.variable &&
                     instruction.function_id != 0)
                     state.kept_functions.insert(instruction.function_id);
             }
@@ -514,16 +514,16 @@ namespace hyprimate::shader {
             std::size_t offset = 5;
             while (offset < words.size()) {
                 const std::uint32_t word = words[offset];
-                const std::uint32_t word_count = word >> 16;
+                const std::uint32_t wordCount = word >> 16;
                 const std::uint32_t opcode = word & 0xffff;
-                if (word_count == 0 || offset + word_count > words.size())
+                if (wordCount == 0 || offset + wordCount > words.size())
                     return std::unexpected(std::string{label} + " is truncated");
                 bool has_result = false;
                 bool has_result_type = false;
                 spv::HasResultAndType(static_cast<spv::Op>(opcode), &has_result, &has_result_type);
-                const std::size_t result_offset = 1 + (has_result_type ? 1U : 0U);
-                if (has_result && word_count > result_offset) {
-                    const std::uint32_t id = words[offset + result_offset];
+                const std::size_t resultOffset = 1 + (has_result_type ? 1U : 0U);
+                if (has_result && wordCount > resultOffset) {
+                    const std::uint32_t id = words[offset + resultOffset];
                     if (id >= bound)
                         return std::unexpected(
                             std::string{label} + " defines an id beyond its bound");
@@ -533,13 +533,13 @@ namespace hyprimate::shader {
                 }
                 if (opcode == spv::OpKill)
                     return std::unexpected(std::string{label} + " still discards fragments");
-                if (opcode == spv::OpVariable && word_count >= 4 &&
+                if (opcode == spv::OpVariable && wordCount >= 4 &&
                     words[offset + 3] == spv::StorageClassOutput)
                     output_variables.insert(words[offset + 2]);
-                if (opcode == spv::OpDecorate && word_count >= 4 &&
+                if (opcode == spv::OpDecorate && wordCount >= 4 &&
                     words[offset + 2] == spv::DecorationLocation)
                     output_locations[words[offset + 1]] = words[offset + 3];
-                offset += word_count;
+                offset += wordCount;
             }
             std::size_t located_outputs = 0;
             for (const std::uint32_t variable : output_variables) {

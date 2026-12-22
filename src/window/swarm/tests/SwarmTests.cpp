@@ -45,8 +45,8 @@ namespace {
     }
     EdgeSet sides(std::initializer_list<Edge> edges) {
         EdgeSet edge_set;
-        for (const Edge EDGE : edges) {
-            edge_set.add(EDGE);
+        for (const Edge edge : edges) {
+            edge_set.add(edge);
         }
         return edge_set;
     }
@@ -110,12 +110,12 @@ namespace {
     }
 
     void tiles_partition_the_capture() {
-        for (const int COUNT : {1, 2, 7, 80, 400}) {
+        for (const int countValue : {1, 2, 7, 80, 400}) {
             Swarm partition_swarm;
             SwarmParams partition_params;
-            partition_params.count = COUNT;
+            partition_params.count = countValue;
             partition_swarm.begin_movement(partition_params, 1, placement());
-            CHECK(std::cmp_equal(partition_swarm.agents().size(), COUNT));
+            CHECK(std::cmp_equal(partition_swarm.agents().size(), countValue));
             double area = 0.0;
             double min_x = 1e9;
             double min_y = 1e9;
@@ -156,9 +156,9 @@ namespace {
         swarm.begin(Transition::Open, {}, 7, placement(), sides({Edge::Top, Edge::Right}));
         CHECK(swarm.opening() && swarm.active());
         for (const SwarmAgent &agent : swarm.agents()) {
-            const Vec2 POSITION = on_screen(agent);
+            const Vec2 position = on_screen(agent);
             CHECK(!agent.visible && agent.lock == 0.0);
-            CHECK(POSITION.y < SCREEN.y || POSITION.x > SCREEN.x + SCREEN.w);
+            CHECK(position.y < SCREEN.y || position.x > SCREEN.x + SCREEN.w);
         }
         // Nothing is on screen yet, so there is nothing to draw.
         CHECK(swarm.bounds().w == 0.0);
@@ -170,14 +170,14 @@ namespace {
         CHECK(swarm.bounds().w > 0.0);
 
         // Well inside the point at which stragglers are placed by force.
-        const double USED = 0.8 + run(swarm, 8.0);
+        const double used = 0.8 + run(swarm, 8.0);
         CHECK(!swarm.active() && !swarm.closed());
-        CHECK(USED < 4.5);
+        CHECK(used < 4.5);
         CHECK(in_formation(swarm));
     }
 
     void equal_seeds_give_equal_motion() {
-        const auto MID_FLIGHT = [](std::uint64_t seed) {
+        const auto midFlight = [](std::uint64_t seed) {
             Swarm swarm;
             swarm.begin(Transition::Open, {}, seed, placement(), sides({Edge::Left}));
             run(swarm, 0.4);
@@ -187,14 +187,14 @@ namespace {
             }
             return out;
         };
-        const auto FIRST_RUN = MID_FLIGHT(3);
-        const auto SAME_SEED_RUN = MID_FLIGHT(3);
-        const auto OTHER_SEED_RUN = MID_FLIGHT(4);
+        const auto firstRun = midFlight(3);
+        const auto sameSeedRun = midFlight(3);
+        const auto otherSeedRun = midFlight(4);
         bool same = true;
         bool differs = false;
-        auto same_sample = SAME_SEED_RUN.begin();
-        auto other_sample = OTHER_SEED_RUN.begin();
-        for (const auto &sample : FIRST_RUN) {
+        auto same_sample = sameSeedRun.begin();
+        auto other_sample = otherSeedRun.begin();
+        for (const auto &sample : firstRun) {
             same = same && sample.x == same_sample->x && sample.y == same_sample->y;
             differs = differs || sample.x != other_sample->x || sample.y != other_sample->y;
             ++same_sample;
@@ -214,12 +214,12 @@ namespace {
         params.stagger = 0.15;
         params.cohesion = 1.0;
         params.separation = 1.0;
-        const auto START = [&params] {
+        const auto start = [&params] {
             Swarm swarm;
             swarm.begin(Transition::Open, params, 0x53a9U, placement(), sides({Edge::Left}));
             return swarm;
         };
-        const auto FINITE = [](const SwarmAgent &agent) {
+        const auto finite = [](const SwarmAgent &agent) {
             for (const double value : {agent.position.x,
                      agent.position.y,
                      agent.velocity.x,
@@ -239,10 +239,10 @@ namespace {
             }
             return true;
         };
-        const auto MIX = [](std::uint64_t checksum, std::uint64_t value) {
+        const auto mix = [](std::uint64_t checksum, std::uint64_t value) {
             return (checksum ^ value) * 1099511628211ULL;
         };
-        const auto FINGERPRINT = [&MIX](const Swarm &swarm) {
+        const auto fingerprint = [&mix](const Swarm &swarm) {
             std::uint64_t checksum = 14695981039346656037ULL;
             for (const SwarmAgent &agent : swarm.agents()) {
                 for (const double value : {agent.position.x,
@@ -258,9 +258,9 @@ namespace {
                          agent.due,
                          agent.weave,
                          agent.gait}) {
-                    checksum = MIX(checksum, std::bit_cast<std::uint64_t>(value));
+                    checksum = mix(checksum, std::bit_cast<std::uint64_t>(value));
                 }
-                checksum = MIX(checksum,
+                checksum = mix(checksum,
                     static_cast<std::uint64_t>(agent.visible) |
                         (static_cast<std::uint64_t>(agent.docked) << 1) |
                         (static_cast<std::uint64_t>(agent.leaving) << 2) |
@@ -270,19 +270,19 @@ namespace {
         };
         // Two instances of the same seed agree bit for bit while in flight, and no value leaves
         // the finite domain on the way.
-        Swarm twin = START();
-        Swarm swarm = START();
+        Swarm twin = start();
+        Swarm swarm = start();
         for (int frame = 0; frame < 60; ++frame) {
             twin.advance(FRAME);
             swarm.advance(FRAME);
             for (const SwarmAgent &agent : swarm.agents()) {
-                CHECK(FINITE(agent));
+                CHECK(finite(agent));
             }
             for (const SwarmAgent &agent : twin.agents()) {
-                CHECK(FINITE(agent));
+                CHECK(finite(agent));
             }
         }
-        CHECK(FINGERPRINT(swarm) == FINGERPRINT(twin));
+        CHECK(fingerprint(swarm) == fingerprint(twin));
         // The crowd then settles: dockings never reverse, and every agent ends exactly on its
         // home.
         int docked = -1;
@@ -293,7 +293,7 @@ namespace {
             int docked_now = 0;
             for (const SwarmAgent &agent : swarm.agents()) {
                 docked_now += agent.docked ? 1 : 0;
-                CHECK(FINITE(agent));
+                CHECK(finite(agent));
             }
             CHECK(docked_now >= docked);
             docked = docked_now;
@@ -319,15 +319,15 @@ namespace {
             row.push_back(departing_agent.home.y);
             column.push_back(departing_agent.home.x);
         }
-        const auto GONE = std::ranges::count(loose, 1.0);
-        CHECK(GONE > static_cast<long>(loose.size()) / 4 &&
-              GONE < 3 * static_cast<long>(loose.size()) / 4);
+        const auto goneValue = std::ranges::count(loose, 1.0);
+        CHECK(goneValue > static_cast<long>(loose.size()) / 4 &&
+              goneValue < 3 * static_cast<long>(loose.size()) / 4);
         CHECK(std::abs(correlation(loose, row)) < 0.2);
         CHECK(std::abs(correlation(loose, column)) < 0.2);
 
-        const double USED = 0.3 + run(swarm, 8.0);
+        const double used = 0.3 + run(swarm, 8.0);
         CHECK(swarm.closed() && !swarm.active());
-        CHECK(USED < 4.0);
+        CHECK(used < 4.0);
         // They leave through the whole length of the edge, not just the stretch under the window.
         double leftmost = 1e9;
         double rightmost = -1e9;
@@ -355,14 +355,14 @@ namespace {
             entry.push_back(entering_agent.position.y);
         }
         CHECK(std::abs(correlation(entry, row)) < 0.2);
-        const double TOP = *std::ranges::min_element(entry);
-        const double BOTTOM = *std::ranges::max_element(entry);
-        CHECK(CAPTURE.y + TOP < SCREEN.y + (0.1 * SCREEN.h) &&
-              CAPTURE.y + BOTTOM > SCREEN.y + (0.9 * SCREEN.h));
-        const std::vector<double> LANDED = landings(swarm);
+        const double top = *std::ranges::min_element(entry);
+        const double bottom = *std::ranges::max_element(entry);
+        CHECK(CAPTURE.y + top < SCREEN.y + (0.1 * SCREEN.h) &&
+              CAPTURE.y + bottom > SCREEN.y + (0.9 * SCREEN.h));
+        const std::vector<double> landed = landings(swarm);
         CHECK(in_formation(swarm));
-        CHECK(std::abs(correlation(LANDED, column)) < 0.25);
-        CHECK(std::abs(correlation(LANDED, row)) < 0.25);
+        CHECK(std::abs(correlation(landed, column)) < 0.25);
+        CHECK(std::abs(correlation(landed, row)) < 0.25);
 
         // With several edges to choose from, each is used about equally.
         Swarm all;
@@ -377,15 +377,15 @@ namespace {
             from_left += static_cast<int>(on_screen(agent).x < SCREEN.x);
             from_top += static_cast<int>(on_screen(agent).y < SCREEN.y);
         }
-        const int COUNT = static_cast<int>(all.agents().size());
-        CHECK(from_left > COUNT / 8 && from_left < 3 * COUNT / 8);
-        CHECK(from_top > COUNT / 8 && from_top < 3 * COUNT / 8);
+        const int count = static_cast<int>(all.agents().size());
+        CHECK(from_left > count / 8 && from_left < 3 * count / 8);
+        CHECK(from_top > count / 8 && from_top < 3 * count / 8);
     }
 
     void surface_rounding_waits_for_formation() {
-        for (const bool MOVEMENT : {false, true}) {
+        for (const bool movement : {false, true}) {
             Swarm swarm;
-            if (MOVEMENT) {
+            if (movement) {
                 swarm.begin_movement({}, 17, placement());
                 CHECK(swarm.rounding() == 0.0);
                 for (int i = 0; i < 120; ++i) {
@@ -399,10 +399,10 @@ namespace {
             bool saw_handoff = false;
             for (int frame = 0; frame < 1200 && swarm.active(); ++frame) {
                 swarm.advance(1.0 / 120.0);
-                const bool WHOLE = std::ranges::all_of(swarm.agents(), [](const SwarmAgent &agent) {
+                const bool whole = std::ranges::all_of(swarm.agents(), [](const SwarmAgent &agent) {
                     return agent.docked && agent.turn == 0.0 && agent.lock == 1.0;
                 });
-                if (!WHOLE) {
+                if (!whole) {
                     saw_joining = true;
                     CHECK(swarm.rounding() == 1.0);
                     CHECK(swarm.active());
@@ -433,13 +433,13 @@ namespace {
         swarm.begin(Transition::Open, {}, 9, placement(), sides({Edge::Left}));
         run(swarm, 0.25);
         std::vector<Vec2> before;
-        const double ROUNDING = swarm.rounding();
+        const double roundingValue = swarm.rounding();
         for (const SwarmAgent &agent : swarm.agents()) {
             before.push_back(agent.position);
         }
         swarm.begin(Transition::Close, {}, 10, placement(), sides({Edge::Left}));
         CHECK(swarm.active() && !swarm.opening());
-        CHECK(swarm.rounding() == ROUNDING);
+        CHECK(swarm.rounding() == roundingValue);
         // Agents carry on from where they were instead of jumping into formation.
         auto agent_it = swarm.agents().begin();
         for (const Vec2 &position : before) {
@@ -456,12 +456,12 @@ namespace {
         for (int frame = 0; frame < 1200 && swarm.rounding() == 1.0; ++frame) {
             swarm.advance(1.0 / 120.0);
         }
-        const double ROUNDING = swarm.rounding();
-        CHECK(swarm.active() && ROUNDING > 0.0 && ROUNDING < 1.0);
+        const double roundingValue = swarm.rounding();
+        CHECK(swarm.active() && roundingValue > 0.0 && roundingValue < 1.0);
         swarm.begin(Transition::Close, {}, 10, placement(), sides({Edge::Left}));
-        CHECK(swarm.rounding() == ROUNDING);
+        CHECK(swarm.rounding() == roundingValue);
         swarm.advance(1.0 / 120.0);
-        CHECK(swarm.rounding() > ROUNDING);
+        CHECK(swarm.rounding() > roundingValue);
         run(swarm, 8.0);
         CHECK(swarm.closed());
     }
@@ -486,25 +486,25 @@ namespace {
     }
 
     void workspace_slides_preserve_independent_flight() {
-        for (const Vec2 TRAVEL : {
+        for (const Vec2 travel : {
                  Vec2{.x = -SCREEN.w, .y = 0},
                  Vec2{.x = SCREEN.w, .y = 0},
                  Vec2{.x = 0, .y = -SCREEN.h},
                  Vec2{.x = 0, .y = SCREEN.h},
              }) {
-            for (const bool INCOMING : {false, true}) {
+            for (const bool incoming : {false, true}) {
                 Swarm swarm;
-                Vec2 offset = INCOMING ? Vec2{.x = -TRAVEL.x, .y = -TRAVEL.y} : Vec2{};
+                Vec2 offset = incoming ? Vec2{.x = -travel.x, .y = -travel.y} : Vec2{};
                 swarm.begin_movement({}, 2, placement(offset));
                 for (int frame = 0; frame < 40; ++frame) {
-                    offset.x += TRAVEL.x / 40.0;
-                    offset.y += TRAVEL.y / 40.0;
+                    offset.x += travel.x / 40.0;
+                    offset.y += travel.y / 40.0;
                     swarm.update_movement(placement(offset));
                     swarm.advance(FRAME);
                 }
                 // The native slide is over, but independently moving creatures are still flying.
                 CHECK(swarm.active());
-                if (!INCOMING) {
+                if (!incoming) {
                     CHECK(swarm.bounds().w > 0.0 && swarm.bounds().h > 0.0);
                 }
                 std::vector<Vec2> before;
@@ -522,7 +522,7 @@ namespace {
                 CHECK(flight / before.size() > 1.0);
                 run(swarm, 8.0);
                 CHECK(in_formation(swarm));
-                if (INCOMING) {
+                if (incoming) {
                     CHECK(swarm.bounds().w > 0.0 && swarm.bounds().h > 0.0);
                 } else {
                     CHECK(swarm.bounds().w == 0.0 && swarm.bounds().h == 0.0);
@@ -537,10 +537,10 @@ namespace {
         run(baseline, 0.25);
         Swarm moved = baseline;
         Vec2 offset{};
-        for (const Vec2 DELTA :
+        for (const Vec2 delta :
             {Vec2{.x = -300, .y = 40}, Vec2{.x = 500, .y = -80}, Vec2{.x = -200, .y = 40}}) {
-            offset.x += DELTA.x;
-            offset.y += DELTA.y;
+            offset.x += delta.x;
+            offset.y += delta.y;
             moved.update_movement(placement(offset));
             // Apply the coordinate change without consuming a physics substep.
             moved.advance(1e-6);
@@ -580,27 +580,27 @@ namespace {
         CHECK(trailing / swarm.agents().size() > 40.0);
         CHECK(lock / swarm.agents().size() < 0.2);
 
-        const double USED = run(swarm, 8.0);
+        const double used = run(swarm, 8.0);
         CHECK(!swarm.active());
-        CHECK(USED < 4.0);
+        CHECK(used < 4.0);
         CHECK(in_formation(swarm));
     }
 
     void held_movement_wanders_until_release() {
-        for (const double WANDER : {0.1, 0.5, 1.0}) {
+        for (const double wanderValue : {0.1, 0.5, 1.0}) {
             Swarm swarm;
             SwarmParams params;
-            params.wander = WANDER;
+            params.wander = wanderValue;
             swarm.begin_movement(params, 23, placement());
             // No translations at all, including a pause longer than the forced-settle deadline.
             for (int interval = 0; interval < 20; ++interval) {
-                const std::vector<SwarmAgent> BEFORE(swarm.agents().begin(), swarm.agents().end());
+                const std::vector<SwarmAgent> before(swarm.agents().begin(), swarm.agents().end());
                 for (int frame = 0; frame < 60; ++frame) {
                     swarm.advance(1.0 / 120.0, true);
                 }
                 CHECK(swarm.moving());
                 auto agent_it = swarm.agents().begin();
-                for (const SwarmAgent &previous : BEFORE) {
+                for (const SwarmAgent &previous : before) {
                     const auto &agent = *agent_it++;
                     CHECK(!agent.docked);
                     CHECK(agent.travel > previous.travel + 0.01);
@@ -615,7 +615,7 @@ namespace {
     }
 
     void held_movement_respects_wander() {
-        const auto DISTANCE = [](double wander) {
+        const auto distance = [](double wander) {
             Swarm swarm;
             SwarmParams params;
             params.count = 1;
@@ -630,16 +630,16 @@ namespace {
             }
             return swarm.agents().front().travel;
         };
-        CHECK(DISTANCE(0.0) == 0.0);
-        CHECK(DISTANCE(1.0) > DISTANCE(0.1) * 2.0);
+        CHECK(distance(0.0) == 0.0);
+        CHECK(distance(1.0) > distance(0.1) * 2.0);
     }
 
     void held_wander_keeps_large_finite_geometry_visible() {
         // Both extents and a tile-scale wander distance are representable, although the
         // rectangular area is not. Holding still must not lose the visible tile.
-        constexpr double SIDE = 1e155;
-        const Box LARGE{.x = 0.0, .y = 0.0, .w = SIDE, .h = SIDE};
-        const SwarmPlacement large{.capture = LARGE, .body = LARGE, .screen = LARGE};
+        constexpr double side = 1e155;
+        const Box largeValue{.x = 0.0, .y = 0.0, .w = side, .h = side};
+        const SwarmPlacement large{.capture = largeValue, .body = largeValue, .screen = largeValue};
         SwarmParams params;
         params.count = 1;
         params.wander = 1.0;
@@ -647,21 +647,21 @@ namespace {
         swarm.begin_movement(params, 23, large);
         CHECK(swarm.moving());
         CHECK(swarm.agents().size() == 1);
-        const Box BEFORE = swarm.bounds();
-        CHECK(BEFORE.w > 0.0 && BEFORE.h > 0.0);
+        const Box before = swarm.bounds();
+        CHECK(before.w > 0.0 && before.h > 0.0);
 
         swarm.advance(1.0 / 120.0, true);
         const SwarmAgent &agent = swarm.agents().front();
         CHECK(std::isfinite(agent.position.x) && std::isfinite(agent.position.y));
-        const Box AFTER = swarm.bounds();
-        CHECK(std::isfinite(AFTER.x) && std::isfinite(AFTER.y) && std::isfinite(AFTER.w) &&
-              std::isfinite(AFTER.h));
-        CHECK(AFTER.w > 0.0 && AFTER.h > 0.0);
+        const Box after = swarm.bounds();
+        CHECK(std::isfinite(after.x) && std::isfinite(after.y) && std::isfinite(after.w) &&
+              std::isfinite(after.h));
+        CHECK(after.w > 0.0 && after.h > 0.0);
     }
 
     void departures_are_staggered() {
         // How long the middle four fifths of an opening's agents take to land.
-        const auto LANDING_SPAN = [](double stagger) {
+        const auto landingSpan = [](double stagger) {
             Swarm opening_swarm;
             SwarmParams opening_params;
             opening_params.stagger = stagger;
@@ -676,7 +676,7 @@ namespace {
             return landing_times[landing_times.size() * 9 / 10] -
                    landing_times[landing_times.size() / 10];
         };
-        const auto HOLDING = [](double stagger, double seconds) {
+        const auto holding = [](double stagger, double seconds) {
             Swarm closing_swarm;
             SwarmParams params;
             params.stagger = stagger;
@@ -685,16 +685,16 @@ namespace {
             return std::ranges::count_if(
                 closing_swarm.agents(), [](const SwarmAgent &agent) { return agent.docked; });
         };
-        const long ALL = SwarmParams{}.count;
-        const double FIRST = 2.0 * FRAME;  // long enough for one simulation step
+        const long all = SwarmParams{}.count;
+        const double first = 2.0 * FRAME;  // long enough for one simulation step
         // An opening's agents are timed to land over the stagger, wherever they come from.
-        CHECK(LANDING_SPAN(2.0) > LANDING_SPAN(0.0) + 1.0);
+        CHECK(landingSpan(2.0) > landingSpan(0.0) + 1.0);
         // A closing window lets every agent go at once without a stagger; with one, the first goes
         // at once and the rest follow steadily until the stagger is up.
-        CHECK(HOLDING(0.0, FIRST) == 0);
-        CHECK(HOLDING(1.0, FIRST) > 9 * ALL / 10 && HOLDING(1.0, FIRST) < ALL);
-        CHECK(HOLDING(1.0, 0.5) > ALL / 4 && HOLDING(1.0, 0.5) < 3 * ALL / 4);
-        CHECK(HOLDING(1.0, 1.05) == 0);
+        CHECK(holding(0.0, first) == 0);
+        CHECK(holding(1.0, first) > 9 * all / 10 && holding(1.0, first) < all);
+        CHECK(holding(1.0, 0.5) > all / 4 && holding(1.0, 0.5) < 3 * all / 4);
+        CHECK(holding(1.0, 1.05) == 0);
 
         // Movement: agents shaken loose do not all give chase in the same instant.
         Swarm swarm;
@@ -705,14 +705,14 @@ namespace {
             swarm.update_movement(placement(shift));
             swarm.advance(FRAME);
         }
-        const auto WAITING = std::ranges::count_if(
+        const auto waiting = std::ranges::count_if(
             swarm.agents(), [](const SwarmAgent &agent) { return agent.travel == 0.0; });
-        CHECK(WAITING > ALL / 4 && WAITING < ALL);
+        CHECK(waiting > all / 4 && waiting < all);
     }
 
     void routes_are_not_straight_lines() {
         // Mean distance walked over the straight-line distance, with nothing in the way.
-        const auto DETOUR = [](double wander, double variation) {
+        const auto detour = [](double wander, double variation) {
             Swarm swarm;
             SwarmParams params;
             params.wander = wander;
@@ -729,51 +729,51 @@ namespace {
             CHECK(in_formation(swarm));
             double total = 0.0;
             auto agent = swarm.agents().begin();
-            for (const double DISTANCE : straight) {
-                total += agent++->travel / DISTANCE;
+            for (const double distance : straight) {
+                total += agent++->travel / distance;
             }
             return total / static_cast<double>(straight.size());
         };
         // With neither meander nor per-agent arcs an agent walks straight home; each of the two
         // bends its path.
-        CHECK(std::abs(DETOUR(0.0, 0.0) - 1.0) < 0.01);
-        CHECK(DETOUR(1.0, 0.0) > 1.06);
-        CHECK(DETOUR(0.0, 1.0) > 1.06);
-        CHECK(DETOUR(1.0, 0.0) > DETOUR(0.5, 0.0));
+        CHECK(std::abs(detour(0.0, 0.0) - 1.0) < 0.01);
+        CHECK(detour(1.0, 0.0) > 1.06);
+        CHECK(detour(0.0, 1.0) > 1.06);
+        CHECK(detour(1.0, 0.0) > detour(0.5, 0.0));
     }
 
     void bodies_in_transit_do_not_pass_through_each_other() {
         // Among agents still far from home, the share of close encounters in which two bodies
         // overlap by over a quarter.
-        const auto OVERLAPPING = [](double separation) {
+        const auto overlapping = [](double separation) {
             Swarm swarm;
             SwarmParams params;
             params.separation = separation;
             swarm.begin(Transition::Open, params, 21, placement(), sides({Edge::Left}));
-            const double FAR = 5.0 * std::sqrt(BODY.w * BODY.h / params.count);
-            const auto IN_TRANSIT = [&](const SwarmAgent &agent) {
+            const double far = 5.0 * std::sqrt(BODY.w * BODY.h / params.count);
+            const auto inTransit = [&](const SwarmAgent &agent) {
                 return agent.visible && !agent.docked &&
                        std::hypot(
-                           agent.position.x - agent.home.x, agent.position.y - agent.home.y) > FAR;
+                           agent.position.x - agent.home.x, agent.position.y - agent.home.y) > far;
             };
             long encounters = 0;
             long overlaps = 0;
             while (swarm.active()) {
                 swarm.advance(FRAME);
-                const auto AGENTS = swarm.agents();
-                for (auto first = AGENTS.begin(); first != AGENTS.end(); ++first) {
-                    if (!IN_TRANSIT(*first)) {
+                const auto agentsValue = swarm.agents();
+                for (auto first = agentsValue.begin(); first != agentsValue.end(); ++first) {
+                    if (!inTransit(*first)) {
                         continue;
                     }
-                    for (auto second = std::next(first); second != AGENTS.end(); ++second) {
-                        if (!IN_TRANSIT(*second)) {
+                    for (auto second = std::next(first); second != agentsValue.end(); ++second) {
+                        if (!inTransit(*second)) {
                             continue;
                         }
-                        const double DISTANCE = std::hypot(first->position.x - second->position.x,
+                        const double distance = std::hypot(first->position.x - second->position.x,
                             first->position.y - second->position.y);
-                        const double BODIES = K_SWARM_BODY_SHARE * (first->fit + second->fit);
-                        encounters += DISTANCE < 2.0 * BODIES;
-                        overlaps += DISTANCE < 0.75 * BODIES;
+                        const double bodies = K_SWARM_BODY_SHARE * (first->fit + second->fit);
+                        encounters += distance < 2.0 * bodies;
+                        overlaps += distance < 0.75 * bodies;
                     }
                 }
             }
@@ -781,20 +781,20 @@ namespace {
             return static_cast<double>(overlaps) / static_cast<double>(std::max(1L, encounters));
         };
         // Free to cross, agents walk through each other all the time; with solid bodies it is rare.
-        CHECK(OVERLAPPING(0.0) > 0.08);
-        CHECK(OVERLAPPING(0.5) < 0.02);
-        CHECK(OVERLAPPING(1.0) < 0.02);
+        CHECK(overlapping(0.0) > 0.08);
+        CHECK(overlapping(0.5) < 0.02);
+        CHECK(overlapping(1.0) < 0.02);
     }
 
     void settling_hurries_the_landing() {
-        const auto DURATION = [](double settling) {
+        const auto duration = [](double settling) {
             Swarm swarm;
             SwarmParams params;
             params.settling = settling;
             swarm.begin(Transition::Open, params, 13, placement(), sides({Edge::Bottom}));
             return run(swarm, 10.0);
         };
-        CHECK(DURATION(1.0) < DURATION(0.0));
+        CHECK(duration(1.0) < duration(0.0));
     }
 
     void resize_recuts_the_tiles() {
@@ -895,11 +895,11 @@ namespace {
 
         swarm.begin(Transition::Open, {}, 1, placement(), sides({Edge::Left}));
         run(swarm, 0.3);
-        const Vec2 BEFORE = swarm.agents().front().position;
+        const Vec2 before = swarm.agents().front().position;
         CHECK(swarm.advance(std::numeric_limits<double>::quiet_NaN()));
         CHECK(swarm.advance(-1.0));
-        CHECK(swarm.agents().front().position.x == BEFORE.x &&
-              swarm.agents().front().position.y == BEFORE.y);
+        CHECK(swarm.agents().front().position.x == before.x &&
+              swarm.agents().front().position.y == before.y);
         // A stalled frame is clamped rather than integrated whole.
         swarm.advance(30.0);
         for (const SwarmAgent &agent : swarm.agents()) {
@@ -940,8 +940,8 @@ namespace {
         }
         // Exactly -2^63 is representable, but its left neighbour cannot be added in int64_t.
         // Just below +2^63 is valid; +2^63 itself must be rejected before conversion.
-        const double END = std::ldexp(192.0, 63);
-        for (const double ORIGIN : {-END, std::nextafter(END, 0.0), END}) {
+        const double end = std::ldexp(192.0, 63);
+        for (const double ORIGIN : {-end, std::nextafter(end, 0.0), end}) {
             SwarmPlacement edge{
                 .capture = {.x = 0.0, .y = 0.0, .w = 64.0, .h = 64.0},
                 .body = {.x = 0.0, .y = 0.0, .w = 64.0, .h = 64.0},
@@ -961,12 +961,12 @@ namespace {
     }
 
     void extreme_geometry_keeps_rows_and_bounds_representable() {
-        const double MAX = std::numeric_limits<double>::max();
-        for (const double HEIGHT : {1e100, MAX}) {
+        const double maxValue = std::numeric_limits<double>::max();
+        for (const double height : {1e100, maxValue}) {
             SwarmPlacement tall{
-                .capture = {.x = 0.0, .y = 0.0, .w = 1.0, .h = HEIGHT},
-                .body = {.x = 0.0, .y = 0.0, .w = 1.0, .h = HEIGHT},
-                .screen = {.x = 0.0, .y = 0.0, .w = 1.0, .h = HEIGHT},
+                .capture = {.x = 0.0, .y = 0.0, .w = 1.0, .h = height},
+                .body = {.x = 0.0, .y = 0.0, .w = 1.0, .h = height},
+                .screen = {.x = 0.0, .y = 0.0, .w = 1.0, .h = height},
             };
             SwarmParams params;
             params.count = SWARM_MAX_AGENTS;
@@ -974,15 +974,15 @@ namespace {
             swarm.begin_movement(params, 1, tall);
             CHECK(swarm.agents().size() == SWARM_MAX_AGENTS);
             CHECK(swarm.agents().front().tile.w == 1.0);
-            CHECK(swarm.agents().front().tile.h == HEIGHT / SWARM_MAX_AGENTS);
+            CHECK(swarm.agents().front().tile.h == height / SWARM_MAX_AGENTS);
             const Box BOUNDS = swarm.bounds();
             CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y) && std::isfinite(BOUNDS.w) &&
                   std::isfinite(BOUNDS.h));
         }
         // Finite inputs can produce infinite screen-relative positions, then NaN motion.
         SwarmPlacement overflow = placement();
-        overflow.capture.x = -MAX;
-        overflow.screen.x = MAX;
+        overflow.capture.x = -maxValue;
+        overflow.screen.x = maxValue;
         Swarm swarm;
         SwarmParams params;
         params.stagger = 0.0;
@@ -994,11 +994,11 @@ namespace {
             CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y));
         }
         // Overflow in spacing (infinity) or underflow to zero must not produce a cell.
-        for (const double SIZE : {MAX, std::numeric_limits<double>::denorm_min()}) {
+        for (const double sizeValue : {maxValue, std::numeric_limits<double>::denorm_min()}) {
             SwarmPlacement square{
-                .capture = {.x = 0.0, .y = 0.0, .w = SIZE, .h = SIZE},
-                .body = {.x = 0.0, .y = 0.0, .w = SIZE, .h = SIZE},
-                .screen = {.x = 0.0, .y = 0.0, .w = SIZE, .h = SIZE},
+                .capture = {.x = 0.0, .y = 0.0, .w = sizeValue, .h = sizeValue},
+                .body = {.x = 0.0, .y = 0.0, .w = sizeValue, .h = sizeValue},
+                .screen = {.x = 0.0, .y = 0.0, .w = sizeValue, .h = sizeValue},
             };
             swarm.reset();
             swarm.begin(Transition::Open, params, 1, square, sides({Edge::Left}));
@@ -1014,48 +1014,48 @@ namespace {
     void sprite_measures_body_and_legs() {
         // A disc of radius 20 at (40, 60) with a thin leg reaching right to x = 110, in a 128 px
         // frame.
-        constexpr int SIDE = 128;
-        std::vector<std::uint8_t> alpha(static_cast<std::size_t>(SIDE) * SIDE, 0);
+        constexpr int side = 128;
+        std::vector<std::uint8_t> alpha(static_cast<std::size_t>(side) * side, 0);
         auto pixel = alpha.begin();
-        for (int row = 0; row < SIDE; ++row) {
-            for (int col = 0; col < SIDE; ++col, ++pixel) {
+        for (int row = 0; row < side; ++row) {
+            for (int col = 0; col < side; ++col, ++pixel) {
                 if (std::hypot(col + 0.5 - 40.0, row + 0.5 - 60.0) <= 20.0 ||
                     (row >= 59 && row <= 60 && col >= 40 && col < 110)) {
                     *pixel = 255;
                 }
             }
         }
-        const SpriteFrame FRAME_INFO = measure_sprite(alpha, SIDE);
-        CHECK(std::abs((FRAME_INFO.centre.x * SIDE) - 40.0) <= 1.5 &&
-              std::abs((FRAME_INFO.centre.y * SIDE) - 60.0) <= 1.5);
-        CHECK(std::abs((FRAME_INFO.core * SIDE) - 20.0) <= 1.5);
-        CHECK(std::abs((FRAME_INFO.reach * SIDE) - 70.0) <= 2.0);
+        const SpriteFrame frameInfo = measure_sprite(alpha, side);
+        CHECK(std::abs((frameInfo.centre.x * side) - 40.0) <= 1.5 &&
+              std::abs((frameInfo.centre.y * side) - 60.0) <= 1.5);
+        CHECK(std::abs((frameInfo.core * side) - 20.0) <= 1.5);
+        CHECK(std::abs((frameInfo.reach * side) - 70.0) <= 2.0);
 
-        const SpriteFrame EMPTY = measure_sprite(
-            std::vector<std::uint8_t>(static_cast<std::size_t>(SIDE) * SIDE, 0), SIDE);
-        CHECK(EMPTY.core == 0.0 && EMPTY.reach == 0.0);
-        CHECK(sprite_size(EMPTY, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{0.5}) == 0.0);
+        const SpriteFrame empty = measure_sprite(
+            std::vector<std::uint8_t>(static_cast<std::size_t>(side) * side, 0), side);
+        CHECK(empty.core == 0.0 && empty.reach == 0.0);
+        CHECK(sprite_size(empty, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{0.5}) == 0.0);
         // On a 32-bit host the unchecked input square wraps to zero at this side.
-        const auto TRUNCATED = measure_sprite({}, 65536);
-        CHECK(TRUNCATED.core == 0 && TRUNCATED.reach == 0);
+        const auto truncated = measure_sprite({}, 65536);
+        CHECK(truncated.core == 0 && truncated.reach == 0);
 
         // Loose, the whole silhouette fits; locked, the solid core covers the tile; it only grows
         // in between.
-        CHECK(std::abs((FRAME_INFO.reach *
-                           sprite_size(
-                               FRAME_INFO, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{0.0})) -
-                       40.0) < 1e-9);
-        CHECK(FRAME_INFO.core *
-                  sprite_size(FRAME_INFO, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{1.0}) >=
+        CHECK(std::abs(
+                  (frameInfo.reach *
+                      sprite_size(frameInfo, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{0.0})) -
+                  40.0) < 1e-9);
+        CHECK(frameInfo.core *
+                  sprite_size(frameInfo, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{1.0}) >=
               60.0);
         double previous = 0.0;
         // NOLINTNEXTLINE(bugprone-float-loop-counter,clang-analyzer-security.FloatLoopCounter):
         // Preserve the FP recurrence and its exact endpoint.
         for (double lock = 0.0; lock <= 1.0; lock += 0.1) {
-            const double SIZE =
-                sprite_size(FRAME_INFO, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{lock});
-            CHECK(SIZE > previous);
-            previous = SIZE;
+            const double size =
+                sprite_size(frameInfo, SpriteFit{40.0}, SpriteCover{60.0}, SpriteLock{lock});
+            CHECK(size > previous);
+            previous = size;
         }
     }
 
@@ -1073,10 +1073,10 @@ namespace {
         CHECK(walk_frame(1.0, 3.0 * std::numeric_limits<double>::denorm_min(), 8) == 2);
         // Facing up in the sheet and heading right is a quarter turn clockwise; half-turned is half
         // of it; the long way round is never taken.
-        const double UP_ANGLE = -std::numbers::pi / 2;
-        CHECK(std::abs(sprite_rotation(0.0, UP_ANGLE, 1.0) - (std::numbers::pi / 2)) < 1e-12);
-        CHECK(std::abs(sprite_rotation(0.0, UP_ANGLE, 0.5) - (std::numbers::pi / 4)) < 1e-12);
-        CHECK(sprite_rotation(UP_ANGLE, UP_ANGLE, 1.0) == 0.0);
+        const double upAngle = -std::numbers::pi / 2;
+        CHECK(std::abs(sprite_rotation(0.0, upAngle, 1.0) - (std::numbers::pi / 2)) < 1e-12);
+        CHECK(std::abs(sprite_rotation(0.0, upAngle, 0.5) - (std::numbers::pi / 4)) < 1e-12);
+        CHECK(sprite_rotation(upAngle, upAngle, 1.0) == 0.0);
         CHECK(std::abs(sprite_rotation(std::numbers::pi * 0.9, -std::numbers::pi * 0.9, 1.0) +
                        (std::numbers::pi * 0.2)) < 1e-12);
     }
@@ -1094,12 +1094,12 @@ namespace {
             }
             swarm.advance(1.0 / 60.0);
             auto agent_it = swarm.agents().begin();
-            for (const double PREVIOUS_WALK : before) {
+            for (const double previousWalk : before) {
                 const auto &agent = *agent_it++;
-                if (agent.visible && !agent.docked && agent.walk > PREVIOUS_WALK) {
+                if (agent.visible && !agent.docked && agent.walk > previousWalk) {
                     observed = true;
                     // At 60 Hz, no more than a quarter of the shortest creature cycle per frame.
-                    CHECK(agent.walk - PREVIOUS_WALK <= 0.25 * 1.1 * 2.0 * agent.fit);
+                    CHECK(agent.walk - previousWalk <= 0.25 * 1.1 * 2.0 * agent.fit);
                 }
             }
         }
@@ -1111,10 +1111,10 @@ namespace {
         swarm.begin(Transition::Open, {}, 12, placement(), sides({Edge::Left}));
         bool observed = false;
         for (int step = 0; step < 1200 && swarm.active(); ++step) {
-            const std::vector<SwarmAgent> BEFORE(swarm.agents().begin(), swarm.agents().end());
+            const std::vector<SwarmAgent> before(swarm.agents().begin(), swarm.agents().end());
             swarm.advance(1.0 / 120.0);
             auto agent_it = swarm.agents().begin();
-            for (const SwarmAgent &previous_agent : BEFORE) {
+            for (const SwarmAgent &previous_agent : before) {
                 const auto &agent = *agent_it++;
                 if (previous_agent.docked && previous_agent.turn > agent.turn) {
                     observed = true;
@@ -1126,9 +1126,9 @@ namespace {
     }
 
     void merging_sprites_keep_animating() {
-        for (const bool MOVEMENT : {false, true}) {
+        for (const bool movement : {false, true}) {
             Swarm swarm;
-            if (MOVEMENT) {
+            if (movement) {
                 swarm.begin_movement({}, 12, placement());
                 for (int i = 0; i < 120; ++i) {
                     swarm.advance(FRAME, true);
@@ -1139,10 +1139,10 @@ namespace {
             bool observed = false;
             bool changed_frame = false;
             for (int step = 0; step < 1200 && swarm.active(); ++step) {
-                const std::vector<SwarmAgent> BEFORE(swarm.agents().begin(), swarm.agents().end());
+                const std::vector<SwarmAgent> before(swarm.agents().begin(), swarm.agents().end());
                 swarm.advance(FRAME);
                 auto agent_it = swarm.agents().begin();
-                for (const SwarmAgent &previous_agent : BEFORE) {
+                for (const SwarmAgent &previous_agent : before) {
                     const auto &agent = *agent_it++;
                     if (previous_agent.docked && previous_agent.turn == 0.0 &&
                         agent.lock > previous_agent.lock && agent.lock < 1.0) {
@@ -1162,33 +1162,33 @@ namespace {
     }
 
     void edge_sides_follow_the_neighbours() {
-        const Box LEFT{.x = 0, .y = 0, .w = 960, .h = 1080};
-        const Box RIGHT{.x = 960, .y = 0, .w = 960, .h = 1080};
+        const Box left{.x = 0, .y = 0, .w = 960, .h = 1080};
+        const Box right{.x = 960, .y = 0, .w = 960, .h = 1080};
         // Alone: the nearest edge; equidistant edges all count.
         CHECK(resolve_edge_sides({100, 300, 400, 400}, SCREEN, {}) == sides({Edge::Left}));
         CHECK(resolve_edge_sides({660, 340, 600, 400}, SCREEN, {}) ==
               sides({Edge::Top, Edge::Bottom}));
         // Beside a neighbour: the edge away from it.
-        const std::array<Box, 1> ON_LEFT = {LEFT};
-        CHECK(resolve_edge_sides(RIGHT, SCREEN, ON_LEFT) == sides({Edge::Right}));
+        const std::array<Box, 1> onLeft = {left};
+        CHECK(resolve_edge_sides(right, SCREEN, onLeft) == sides({Edge::Right}));
         // Below one neighbour and beside another of equal contact: both open edges.
-        const std::array<Box, 2> AROUND = {
+        const std::array<Box, 2> around = {
             {
                 {.x = 840, .y = 540, .w = 540, .h = 540},
                 {.x = 1380, .y = 0, .w = 540, .h = 540},
             },
         };
-        CHECK(resolve_edge_sides({1380, 540, 540, 540}, SCREEN, AROUND) ==
+        CHECK(resolve_edge_sides({1380, 540, 540, 540}, SCREEN, around) ==
               sides({Edge::Right, Edge::Bottom}));
         // Wedged between two columns: the edges opposite its contacts are taken, so it uses the
         // free ones.
-        const std::array<Box, 2> COLUMNS = {
+        const std::array<Box, 2> columns = {
             {
                 {.x = 0, .y = 0, .w = 640, .h = 1080},
                 {.x = 1280, .y = 0, .w = 640, .h = 1080},
             },
         };
-        CHECK(resolve_edge_sides({640, 0, 640, 1080}, SCREEN, COLUMNS) ==
+        CHECK(resolve_edge_sides({640, 0, 640, 1080}, SCREEN, columns) ==
               sides({Edge::Top, Edge::Bottom}));
         CHECK(resolve_edge_sides({0, 0, 0, 0}, SCREEN, {}).empty());
     }
@@ -1201,7 +1201,7 @@ namespace {
         swarm.begin_movement(initial, 42, placement());
         swarm.update_movement(placement({.x = 200.0, .y = 0.0}));
         swarm.advance(FRAME, true);
-        const auto BEFORE = swarm.agents().front();
+        const auto before = swarm.agents().front();
         SwarmParams changed = initial;
         changed.count = 24;
         changed.speed *= 2.0;
@@ -1210,9 +1210,9 @@ namespace {
         swarm.set_movement_params(changed);
         CHECK(swarm.agents().size() == 12);
         CHECK(swarm.params().speed == changed.speed);
-        CHECK(swarm.agents().front().position.x == BEFORE.position.x);
-        CHECK(swarm.agents().front().velocity.x == BEFORE.velocity.x);
-        CHECK(swarm.agents().front().grip != BEFORE.grip);
+        CHECK(swarm.agents().front().position.x == before.position.x);
+        CHECK(swarm.agents().front().velocity.x == before.velocity.x);
+        CHECK(swarm.agents().front().grip != before.grip);
         swarm.begin(Transition::Close, initial, 43, placement(), sides({Edge::Bottom}));
         swarm.set_movement_params(changed);
         CHECK(swarm.params().speed == initial.speed);
@@ -1222,60 +1222,60 @@ namespace {
         SwarmParams params;
         params.count = 24;
         params.speed = 1.0;  // Force the route estimate to the 6.6 s simulation-time clamp.
-        const EdgeSet SIDES = sides({Edge::Left});
-        const auto CHECK_CAPPED_FRAME = [](Swarm &swarm, double elapsed) {
-            const double BEFORE = swarm.agents().front().due;
+        const EdgeSet sidesValue = sides({Edge::Left});
+        const auto checkCappedFrame = [](Swarm &swarm, double elapsed) {
+            const double before = swarm.agents().front().due;
             CHECK(swarm.advance(elapsed));
-            const double ELAPSED = BEFORE - swarm.agents().front().due;
-            const int STEPS = static_cast<int>(std::lround(ELAPSED * 120.0));
-            CHECK(STEPS == 20);  // Swarm::advance caps a frame at 20 fixed steps.
-            CHECK(std::abs(ELAPSED - (static_cast<double>(STEPS) / 120.0)) < 1e-9);
+            const double elapsedValue = before - swarm.agents().front().due;
+            const int steps = static_cast<int>(std::lround(elapsedValue * 120.0));
+            CHECK(steps == 20);  // Swarm::advance caps a frame at 20 fixed steps.
+            CHECK(std::abs(elapsedValue - (static_cast<double>(steps) / 120.0)) < 1e-9);
             CHECK(std::ranges::none_of(
                 swarm.agents(), [](const SwarmAgent &agent) { return agent.gone; }));
             CHECK(!in_formation(swarm));
         };
 
         Swarm opening;
-        opening.begin(Transition::Open, params, 41, placement(), SIDES, 1000.0);
+        opening.begin(Transition::Open, params, 41, placement(), sidesValue, 1000.0);
         for (int frame = 0; frame < 2; ++frame) {
-            CHECK_CAPPED_FRAME(opening, 0.2);
+            checkCappedFrame(opening, 0.2);
         }
         Swarm half_progress = opening;
         Swarm later_progress = opening;
-        CHECK_CAPPED_FRAME(half_progress, 0.1);
-        CHECK_CAPPED_FRAME(later_progress, 0.2);
-        const auto LOOSE = std::ranges::find_if(half_progress.agents(),
+        checkCappedFrame(half_progress, 0.1);
+        checkCappedFrame(later_progress, 0.2);
+        const auto loose = std::ranges::find_if(half_progress.agents(),
             [](const SwarmAgent &agent) { return agent.visible && !agent.docked; });
-        CHECK(LOOSE != half_progress.agents().end());
-        if (LOOSE != half_progress.agents().end()) {
-            const std::size_t INDEX =
-                static_cast<std::size_t>(std::distance(half_progress.agents().begin(), LOOSE));
-            const auto DISTANCE_HOME = [](const SwarmAgent &agent) {
+        CHECK(loose != half_progress.agents().end());
+        if (loose != half_progress.agents().end()) {
+            const std::size_t index =
+                static_cast<std::size_t>(std::distance(half_progress.agents().begin(), loose));
+            const auto distanceHome = [](const SwarmAgent &agent) {
                 return std::hypot(agent.position.x - agent.home.x, agent.position.y - agent.home.y);
             };
-            const double BEFORE_GUIDANCE = DISTANCE_HOME(*LOOSE);
-            const double AFTER_GUIDANCE = DISTANCE_HOME(later_progress.agents()[INDEX]);
-            CHECK(BEFORE_GUIDANCE > 0.0);
+            const double beforeGuidance = distanceHome(*loose);
+            const double afterGuidance = distanceHome(later_progress.agents()[index]);
+            CHECK(beforeGuidance > 0.0);
             // smoothstep(0.5, 1.0, 0.6) is 0.104; the equal step counts isolate this guide.
-            CHECK(std::abs(AFTER_GUIDANCE - (BEFORE_GUIDANCE * (1.0 - 0.104))) < 1e-6);
+            CHECK(std::abs(afterGuidance - (beforeGuidance * (1.0 - 0.104))) < 1e-6);
         }
-        const double HALF_DUE = half_progress.agents().front().due;
-        const double LATER_DUE = later_progress.agents().front().due;
+        const double halfDue = half_progress.agents().front().due;
+        const double laterDue = later_progress.agents().front().due;
         CHECK(half_progress.advance(0.001));
         CHECK(later_progress.advance(0.001));
-        CHECK(half_progress.agents().front().due == HALF_DUE);
-        CHECK(later_progress.agents().front().due == LATER_DUE);
+        CHECK(half_progress.agents().front().due == halfDue);
+        CHECK(later_progress.agents().front().due == laterDue);
         for (int frame = 2; frame < 4; ++frame) {
-            CHECK_CAPPED_FRAME(opening, 0.2);
+            checkCappedFrame(opening, 0.2);
         }
         CHECK(opening.active() && !in_formation(opening));
         CHECK(!opening.advance(0.2));
         CHECK(!opening.active() && in_formation(opening));
 
         Swarm closing;
-        closing.begin(Transition::Close, params, 42, placement(), SIDES, 1000.0);
+        closing.begin(Transition::Close, params, 42, placement(), sidesValue, 1000.0);
         for (int frame = 0; frame < 4; ++frame) {
-            CHECK_CAPPED_FRAME(closing, 0.2);
+            checkCappedFrame(closing, 0.2);
             CHECK(!closing.closed());
         }
         CHECK(closing.active() && !closing.closed());
@@ -1287,62 +1287,64 @@ namespace {
     }
 
     void capped_advances_release_scheduled_agents() {
-        constexpr double SIMULATION_SECONDS = 11.0;
-        constexpr double REQUESTED_SECONDS = 0.5;
-        constexpr double ACTUAL_TIME = 20.0 / 120.0;  // the 20-step advance cap
-        constexpr double MIN_SCHEDULED = ACTUAL_TIME + (1.0 / 120.0) + 1e-6;
-        constexpr double MAX_SCHEDULED = (0.25 / REQUESTED_SECONDS) * SIMULATION_SECONDS;
+        constexpr double simulationSeconds = 11.0;
+        constexpr double requestedSeconds = 0.5;
+        constexpr double actualTime = 20.0 / 120.0;  // the 20-step advance cap
+        constexpr double minScheduled = actualTime + (1.0 / 120.0) + 1e-6;
+        constexpr double maxScheduled = (0.25 / requestedSeconds) * simulationSeconds;
         SwarmParams params;
         params.count = SWARM_MAX_AGENTS;
         params.speed = 50.0;  // Long routes hit the 5 s stagger + 6 s close-deadline clamp.
         params.stagger = 5.0;
         params.variation = 0.0;
-        const EdgeSet SIDES = sides({Edge::Left});
+        const EdgeSet sidesValue = sides({Edge::Left});
 
-        const auto CHECK_DELAYED_RELEASES = [&](Transition kind, std::uint64_t seed) {
+        const auto checkDelayedReleases = [&](Transition kind, std::uint64_t seed) {
             Swarm swarm;
-            swarm.begin(kind, params, seed, placement(), SIDES, REQUESTED_SECONDS * 1000.0);
-            const auto AGENTS = swarm.agents();
-            std::size_t release_index = AGENTS.size();
-            std::size_t waiting_index = AGENTS.size();
+            swarm.begin(kind, params, seed, placement(), sidesValue, requestedSeconds * 1000.0);
+            const auto agentsValue = swarm.agents();
+            std::size_t release_index = agentsValue.size();
+            std::size_t waiting_index = agentsValue.size();
             double scheduled = 0.0;
-            for (std::size_t release = 0; release < AGENTS.size() && release_index == AGENTS.size();
+            for (std::size_t release = 0;
+                release < agentsValue.size() && release_index == agentsValue.size();
                 ++release) {
-                if (AGENTS[release].gone || AGENTS[release].delay <= ACTUAL_TIME) {
+                if (agentsValue[release].gone || agentsValue[release].delay <= actualTime) {
                     continue;
                 }
-                const double LOWER = std::max(AGENTS[release].delay, MIN_SCHEDULED);
-                if (!(LOWER < MAX_SCHEDULED)) {
+                const double lower = std::max(agentsValue[release].delay, minScheduled);
+                if (!(lower < maxScheduled)) {
                     continue;
                 }
-                for (std::size_t waiting = 0; waiting < AGENTS.size(); ++waiting) {
-                    if (AGENTS[waiting].gone || AGENTS[waiting].delay <= LOWER) {
+                for (std::size_t waiting = 0; waiting < agentsValue.size(); ++waiting) {
+                    if (agentsValue[waiting].gone || agentsValue[waiting].delay <= lower) {
                         continue;
                     }
-                    const double UPPER = std::min(AGENTS[waiting].delay, MAX_SCHEDULED);
-                    if (UPPER > LOWER) {
+                    const double upper = std::min(agentsValue[waiting].delay, maxScheduled);
+                    if (upper > lower) {
                         release_index = release;
                         waiting_index = waiting;
-                        scheduled = LOWER + (0.5 * (UPPER - LOWER));
+                        scheduled = lower + (0.5 * (upper - lower));
                         break;
                     }
                 }
             }
-            const bool FOUND = release_index < AGENTS.size() && waiting_index < AGENTS.size();
-            CHECK(FOUND);
-            if (!FOUND) {
+            const bool found =
+                release_index < agentsValue.size() && waiting_index < agentsValue.size();
+            CHECK(found);
+            if (!found) {
                 return;
             }
 
-            const double RELEASE_DUE = AGENTS[release_index].due;
-            const double WAITING_DUE = AGENTS[waiting_index].due;
-            const double ELAPSED_SECONDS = (scheduled / SIMULATION_SECONDS) * REQUESTED_SECONDS;
-            CHECK(ELAPSED_SECONDS < 0.25);
-            CHECK(swarm.advance(ELAPSED_SECONDS));
-            const double RELEASE_DUE_DELTA = RELEASE_DUE - swarm.agents()[release_index].due;
-            const double WAITING_DUE_DELTA = WAITING_DUE - swarm.agents()[waiting_index].due;
-            CHECK(std::abs(RELEASE_DUE_DELTA - ACTUAL_TIME) < 1e-9);
-            CHECK(std::abs(WAITING_DUE_DELTA - ACTUAL_TIME) < 1e-9);
+            const double releaseDue = agentsValue[release_index].due;
+            const double waitingDue = agentsValue[waiting_index].due;
+            const double elapsedSeconds = (scheduled / simulationSeconds) * requestedSeconds;
+            CHECK(elapsedSeconds < 0.25);
+            CHECK(swarm.advance(elapsedSeconds));
+            const double releaseDueDelta = releaseDue - swarm.agents()[release_index].due;
+            const double waitingDueDelta = waitingDue - swarm.agents()[waiting_index].due;
+            CHECK(std::abs(releaseDueDelta - actualTime) < 1e-9);
+            CHECK(std::abs(waitingDueDelta - actualTime) < 1e-9);
 
             const SwarmAgent &RELEASED = swarm.agents()[release_index];
             const SwarmAgent &WAITING = swarm.agents()[waiting_index];
@@ -1354,19 +1356,19 @@ namespace {
                 CHECK(WAITING.visible && WAITING.docked);
             }
         };
-        CHECK_DELAYED_RELEASES(Transition::Open, 43);
-        CHECK_DELAYED_RELEASES(Transition::Close, 44);
+        checkDelayedReleases(Transition::Open, 43);
+        checkDelayedReleases(Transition::Close, 44);
     }
 
     void durations_retime_opening_and_closing_motion() {
         SwarmParams params;
         params.count = 24;
-        const EdgeSet SIDES = sides({Edge::Left});
-        for (const Transition KIND : {Transition::Open, Transition::Close}) {
+        const EdgeSet sidesValue = sides({Edge::Left});
+        for (const Transition kind : {Transition::Open, Transition::Close}) {
             Swarm quick;
             Swarm slow;
-            quick.begin(KIND, params, 31, placement(), SIDES, 125.5);
-            slow.begin(KIND, params, 31, placement(), SIDES, 2008.0);
+            quick.begin(kind, params, 31, placement(), sidesValue, 125.5);
+            slow.begin(kind, params, 31, placement(), sidesValue, 2008.0);
             for (int i = 0; i < 16; ++i) {
                 quick.advance(0.06275 / 16.0);
                 slow.advance(0.06275);
@@ -1381,13 +1383,13 @@ namespace {
                 ++peer;
             }
             for (int i = 0; i < 16; ++i) {
-                const bool QUICK_ACTIVE = quick.advance(0.06275 / 16.0);
-                const bool SLOW_ACTIVE = slow.advance(0.06275);
-                CHECK(QUICK_ACTIVE == (i < 15));
-                CHECK(SLOW_ACTIVE == (i < 15));
+                const bool quickActive = quick.advance(0.06275 / 16.0);
+                const bool slowActive = slow.advance(0.06275);
+                CHECK(quickActive == (i < 15));
+                CHECK(slowActive == (i < 15));
             }
             CHECK(!slow.active());
-            if (KIND == Transition::Open) {
+            if (kind == Transition::Open) {
                 CHECK(in_formation(quick) && in_formation(slow));
             } else {
                 CHECK(quick.closed() && slow.closed());
@@ -1395,22 +1397,22 @@ namespace {
             }
         }
         Swarm skipped;
-        skipped.begin(Transition::Open, params, 31, placement(), SIDES, 0.0);
+        skipped.begin(Transition::Open, params, 31, placement(), sidesValue, 0.0);
         CHECK(!skipped.active() && skipped.agents().empty());
-        skipped.begin(Transition::Close, params, 31, placement(), SIDES, 0.0);
+        skipped.begin(Transition::Close, params, 31, placement(), sidesValue, 0.0);
         CHECK(!skipped.active() && !skipped.closed());
 
         Swarm interrupted;
-        interrupted.begin(Transition::Open, params, 31, placement(), SIDES, 300.0);
+        interrupted.begin(Transition::Open, params, 31, placement(), sidesValue, 300.0);
         interrupted.advance(0.15);
-        const auto SHOWING = std::ranges::find_if(interrupted.agents(),
+        const auto showing = std::ranges::find_if(interrupted.agents(),
             [](const SwarmAgent &agent) { return agent.visible && !agent.docked; });
-        CHECK(SHOWING != interrupted.agents().end());
-        if (SHOWING != interrupted.agents().end()) {
-            const Vec2 POSITION = SHOWING->position;
-            interrupted.begin(Transition::Close, params, 32, placement(), SIDES, 80.25);
+        CHECK(showing != interrupted.agents().end());
+        if (showing != interrupted.agents().end()) {
+            const Vec2 positionValue = showing->position;
+            interrupted.begin(Transition::Close, params, 32, placement(), sidesValue, 80.25);
             CHECK(interrupted.active() && !interrupted.opening());
-            CHECK(SHOWING->position.x == POSITION.x && SHOWING->position.y == POSITION.y);
+            CHECK(showing->position.x == positionValue.x && showing->position.y == positionValue.y);
             CHECK(interrupted.advance(0.04));
             CHECK(!interrupted.advance(0.041) && interrupted.closed());
         }

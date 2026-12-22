@@ -49,15 +49,15 @@ namespace hyprimate::shader::gles_detail {
         const Attribute &attribute, std::uint64_t vertices) noexcept {
         if (!vertices) return 0;
         constexpr std::uint64_t limit = ~std::uint64_t{0};
-        const std::uint64_t component_bytes = std::uint64_t{attribute.components} * sizeof(GLfloat);
+        const std::uint64_t componentBytes = std::uint64_t{attribute.components} * sizeof(GLfloat);
         const std::uint64_t stride =
-            attribute.stride ? attribute.stride : std::max<std::uint64_t>(component_bytes, 1);
+            attribute.stride ? attribute.stride : std::max<std::uint64_t>(componentBytes, 1);
         const std::uint64_t rows = vertices - 1;
         std::uint64_t required = attribute.offset;
         const std::uint64_t span =
             stride && rows > (limit - required) / stride ? limit : rows * stride;
         required = span > limit - required ? limit : required + span;
-        return component_bytes > limit - required ? limit : required + component_bytes;
+        return componentBytes > limit - required ? limit : required + componentBytes;
     }
 
     void set_value(GLint location, const Value &value) {
@@ -134,19 +134,19 @@ namespace hyprimate::shader {
                                 output.special_scope != output_in.special_scope)))
             return "invalid continuation output facts";
         std::size_t records = 0, bytes = 0;
-        const auto valid_scope = [&](std::uint32_t tag) {
+        const auto validScope = [&](std::uint32_t tag) {
             if (!tag) return !output_in.regular_scope && !output_in.special_scope;
             return tag == output_in.regular_scope || tag == output_in.special_scope;
         };
         if (notices_in.size() > notice_read.size()) return "too many continuation notices";
         for (const auto &notice : notices_in) {
-            if (!notice.producer_token || !valid_scope(notice.scope_tag) ||
+            if (!notice.producer_token || !validScope(notice.scope_tag) ||
                 notice.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || notice.reserved ||
                 !std::isfinite(notice.progress) || notice.progress < 0 || notice.progress > 1)
                 return "invalid continuation notice";
         }
         for (const auto &input : inputs_in) {
-            if (!input.producer_token || !valid_scope(input.scope_tag) ||
+            if (!input.producer_token || !validScope(input.scope_tag) ||
                 !std::isfinite(input.progress) || input.progress < 0 || input.progress > 1 ||
                 input.records.size() % decl.limits.stride)
                 return "invalid continuation intake metadata";

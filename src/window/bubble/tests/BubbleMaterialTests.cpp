@@ -44,10 +44,10 @@ namespace {
         if (capture_dir.empty()) {
             return;
         }
-        const auto PATH = capture_dir / (name + ".pam");
-        std::FILE *const FILE = std::fopen(PATH.string().c_str(), "wb");
+        const auto path = capture_dir / (name + ".pam");
+        std::FILE *const FILE = std::fopen(path.string().c_str(), "wb");
         if (FILE == nullptr) {
-            std::perror(PATH.string().c_str());
+            std::perror(path.string().c_str());
             ++g_failures;
             return;
         }
@@ -61,7 +61,7 @@ namespace {
         }
         ok &= std::fclose(FILE) == 0;
         if (!ok) {
-            std::fprintf(stderr, "Cannot write capture %s\n", PATH.string().c_str());
+            std::fprintf(stderr, "Cannot write capture %s\n", path.string().c_str());
             ++g_failures;
         }
         CHECK(std::any_of(
@@ -153,23 +153,23 @@ namespace {
         Fixture &operator=(Fixture &&) = delete;
         ~Fixture() {
             material.release();
-            for (const GLuint PROGRAM : {programs.membrane,
+            for (const GLuint program : {programs.membrane,
                      programs.curl,
                      programs.particles,
                      programs.film,
                      programs.micro}) {
-                if (PROGRAM != 0U) {
-                    glDeleteProgram(PROGRAM);
+                if (program != 0U) {
+                    glDeleteProgram(program);
                 }
             }
-            const std::array<GLuint, 4> TEXTURES{window, other_window, scene, black};
-            glDeleteTextures(4, TEXTURES.data());
+            const std::array<GLuint, 4> textures{window, other_window, scene, black};
+            glDeleteTextures(4, textures.data());
         }
         Image render(const hyprimate::BubbleFrame &frame,
             TexturePair textures,
             hyprimate::Vec2 pos,
             hyprimate::Vec2 size) {
-            SBubbleTarget const TARGET{
+            SBubbleTarget const target{
                 .canvas = {.x = WIDTH, .y = HEIGHT},
                 .origin = {.x = 0, .y = 0},
                 .source_pos = pos,
@@ -189,7 +189,7 @@ namespace {
             glDisable(GL_BLEND);
             glClearColor(0, 0, 0, 0);
             glClear(GL_COLOR_BUFFER_BIT);
-            material.draw_membranes(frame, TARGET, images);
+            material.draw_membranes(frame, target, images);
             Image result(static_cast<std::size_t>(WIDTH) * HEIGHT);
             glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
             CHECK(glGetError() == GL_NO_ERROR);
@@ -208,34 +208,34 @@ namespace {
     // selected vertices exercise each tangent branch with fractional peel samples; the CPU peel
     // geometry supplies the independent reference.
     void test_curl_shader_geometry() {
-        const GLuint VERTEX =
+        const GLuint vertexValue =
             gl_harness::detail::compile(GL_VERTEX_SHADER, bubble_shader::CURL_VERTEX.data());
-        const GLuint FRAGMENT =
+        const GLuint fragment =
             gl_harness::detail::compile(GL_FRAGMENT_SHADER, bubble_shader::CURL_FRAGMENT.data());
-        CHECK(VERTEX != 0 && FRAGMENT != 0);
-        if (VERTEX == 0 || FRAGMENT == 0) {
-            if (VERTEX != 0) glDeleteShader(VERTEX);
-            if (FRAGMENT != 0) glDeleteShader(FRAGMENT);
+        CHECK(vertexValue != 0 && fragment != 0);
+        if (vertexValue == 0 || fragment == 0) {
+            if (vertexValue != 0) glDeleteShader(vertexValue);
+            if (fragment != 0) glDeleteShader(fragment);
             return;
         }
-        const GLuint PROGRAM = glCreateProgram();
-        glAttachShader(PROGRAM, VERTEX);
-        glAttachShader(PROGRAM, FRAGMENT);
-        constexpr std::array<const GLchar *, 4> VARYINGS{
+        const GLuint program = glCreateProgram();
+        glAttachShader(program, vertexValue);
+        glAttachShader(program, fragment);
+        constexpr std::array<const GLchar *, 4> varyings{
             "gl_Position", "rootPoint", "materialPoint", "roll"};
         glTransformFeedbackVaryings(
-            PROGRAM, VARYINGS.size(), VARYINGS.data(), GL_INTERLEAVED_ATTRIBS);
-        glLinkProgram(PROGRAM);
-        glDeleteShader(VERTEX);
-        glDeleteShader(FRAGMENT);
+            program, varyings.size(), varyings.data(), GL_INTERLEAVED_ATTRIBS);
+        glLinkProgram(program);
+        glDeleteShader(vertexValue);
+        glDeleteShader(fragment);
         GLint LINKED = 0;
-        glGetProgramiv(PROGRAM, GL_LINK_STATUS, &LINKED);
+        glGetProgramiv(program, GL_LINK_STATUS, &LINKED);
         CHECK(LINKED != 0);
         if (LINKED == 0) {
             std::array<char, 4096> log{};
-            glGetProgramInfoLog(PROGRAM, log.size(), nullptr, log.data());
+            glGetProgramInfoLog(program, log.size(), nullptr, log.data());
             std::fprintf(stderr, "curl transform feedback program: %s\n", log.data());
-            glDeleteProgram(PROGRAM);
+            glDeleteProgram(program);
             return;
         }
 
@@ -254,27 +254,27 @@ namespace {
         glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, sizeof(Capture), nullptr, GL_STREAM_READ);
         glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback);
         glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffer);
-        glUseProgram(PROGRAM);
-        const auto SET2 = [&](const char *name, float x, float y) {
-            glUniform2f(glGetUniformLocation(PROGRAM, name), x, y);
+        glUseProgram(program);
+        const auto seT2 = [&](const char *name, float x, float y) {
+            glUniform2f(glGetUniformLocation(program, name), x, y);
         };
-        const auto SET3 = [&](const char *name, float x, float y, float z) {
-            glUniform3f(glGetUniformLocation(PROGRAM, name), x, y, z);
+        const auto seT3 = [&](const char *name, float x, float y, float z) {
+            glUniform3f(glGetUniformLocation(program, name), x, y, z);
         };
-        SET2("size", 400, 400);
-        SET2("canvas", 400, 400);
-        SET2("origin", 0, 0);
-        SET2("sourcePos", 0, 0);
-        SET2("sourceSize", 400, 400);
-        glUniform1i(glGetUniformLocation(PROGRAM, "sheetMode"), 1);
-        glUniform1i(glGetUniformLocation(PROGRAM, "sheetHole"), 0);
-        SET3("pivot", 13, -17, 9);
-        SET3("axis", 0, 0, 1);
-        SET3("translation", 4, 5, -2);
-        glUniform1f(glGetUniformLocation(PROGRAM, "rotation"), .43F);
-        glUniform1f(glGetUniformLocation(PROGRAM, "shrink"), .67F);
+        seT2("size", 400, 400);
+        seT2("canvas", 400, 400);
+        seT2("origin", 0, 0);
+        seT2("sourcePos", 0, 0);
+        seT2("sourceSize", 400, 400);
+        glUniform1i(glGetUniformLocation(program, "sheetMode"), 1);
+        glUniform1i(glGetUniformLocation(program, "sheetHole"), 0);
+        seT3("pivot", 13, -17, 9);
+        seT3("axis", 0, 0, 1);
+        seT3("translation", 4, 5, -2);
+        glUniform1f(glGetUniformLocation(program, "rotation"), .43F);
+        glUniform1f(glGetUniformLocation(program, "shrink"), .67F);
 
-        const auto CLOSE = [](double first, double second) {
+        const auto close = [](double first, double second) {
             return std::abs(first - second) < 3e-4;
         };
         for (const bool spherical : {false, true}) {
@@ -288,17 +288,17 @@ namespace {
             hole.radius = spherical ? .32 : 43;
             hole.amplitude = {.011, .007, .004, .002};
             hole.phase = {.4, 1.3, 2.2, -.7};
-            glUniform2f(glGetUniformLocation(PROGRAM, "sheet.halfSize"), 200, 180);
-            glUniform1i(glGetUniformLocation(PROGRAM, "sheet.spherical"), spherical);
-            glUniform1f(glGetUniformLocation(PROGRAM, "sheet.aureole"), .81F);
-            SET3("sheet.holes[0].centre", hole.centre.x, hole.centre.y, hole.centre.z);
-            glUniform1f(glGetUniformLocation(PROGRAM, "sheet.holes[0].radius"), hole.radius);
-            glUniform4f(glGetUniformLocation(PROGRAM, "sheet.holes[0].amplitude"),
+            glUniform2f(glGetUniformLocation(program, "sheet.halfSize"), 200, 180);
+            glUniform1i(glGetUniformLocation(program, "sheet.spherical"), spherical);
+            glUniform1f(glGetUniformLocation(program, "sheet.aureole"), .81F);
+            seT3("sheet.holes[0].centre", hole.centre.x, hole.centre.y, hole.centre.z);
+            glUniform1f(glGetUniformLocation(program, "sheet.holes[0].radius"), hole.radius);
+            glUniform4f(glGetUniformLocation(program, "sheet.holes[0].amplitude"),
                 hole.amplitude[0],
                 hole.amplitude[1],
                 hole.amplitude[2],
                 hole.amplitude[3]);
-            glUniform4f(glGetUniformLocation(PROGRAM, "sheet.holes[0].phase"),
+            glUniform4f(glGetUniformLocation(program, "sheet.holes[0].phase"),
                 hole.phase[0],
                 hole.phase[1],
                 hole.phase[2],
@@ -309,14 +309,14 @@ namespace {
                     const int vertex = ((x * 12) + y) * 6;
                     const double phi = (2 * std::numbers::pi * x) / 96;
                     const double fraction = static_cast<double>(y) / 12;
-                    const auto CPU = hyprimate::bubble_peel_sample(surface, hole, phi, fraction);
-                    const auto ROOT = hyprimate::bubble_peel_sample(surface, hole, phi, 0);
-                    const double px = CPU.position.x - 13;
-                    const double py = CPU.position.y + 17;
-                    const double rotated_x = (px * std::cos(.43)) - (py * std::sin(.43));
-                    const double rotated_y = (px * std::sin(.43)) + (py * std::cos(.43));
-                    const double world_x = 13 + 4 + (.67 * rotated_x);
-                    const double world_y = -17 + 5 + (.67 * rotated_y);
+                    const auto cpu = hyprimate::bubble_peel_sample(surface, hole, phi, fraction);
+                    const auto rootValue = hyprimate::bubble_peel_sample(surface, hole, phi, 0);
+                    const double px = cpu.position.x - 13;
+                    const double py = cpu.position.y + 17;
+                    const double rotatedX = (px * std::cos(.43)) - (py * std::sin(.43));
+                    const double rotatedY = (px * std::sin(.43)) + (py * std::cos(.43));
+                    const double worldX = 13 + 4 + (.67 * rotatedX);
+                    const double worldY = -17 + 5 + (.67 * rotatedY);
                     glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, buffer);
                     glBeginTransformFeedback(GL_POINTS);
                     glDrawArrays(GL_POINTS, vertex, 1);
@@ -329,11 +329,11 @@ namespace {
                         gpu = *captured;
                         glUnmapBuffer(GL_TRANSFORM_FEEDBACK_BUFFER);
                     }
-                    CHECK(CLOSE(gpu.clip[0], world_x / 200));
-                    CHECK(CLOSE(gpu.clip[1], world_y / 200));
-                    CHECK(CLOSE(gpu.root[0], ROOT.position.x));
-                    CHECK(CLOSE(gpu.root[1], ROOT.position.y));
-                    CHECK(CLOSE(gpu.roll, fraction));
+                    CHECK(close(gpu.clip[0], worldX / 200));
+                    CHECK(close(gpu.clip[1], worldY / 200));
+                    CHECK(close(gpu.root[0], rootValue.position.x));
+                    CHECK(close(gpu.root[1], rootValue.position.y));
+                    CHECK(close(gpu.roll, fraction));
                 }
             }
         }
@@ -344,7 +344,7 @@ namespace {
         glDeleteBuffers(1, &buffer);
         glDeleteVertexArrays(1, &vao);
         glUseProgram(0);
-        glDeleteProgram(PROGRAM);
+        glDeleteProgram(program);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
@@ -357,21 +357,22 @@ namespace {
         surface.half_size = {.x = 200, .y = 200};
         surface.speed = 300;
         surface.hole_count = hyprimate::K_BUBBLE_HOLES;
-        const double OFFSET = std::sqrt(5000.0);
-        surface.holes[0].centre = {0, -OFFSET, 0};
-        surface.holes[1].centre = {OFFSET, 0, 0};
-        surface.holes[2].centre = {0, OFFSET, 0};
-        surface.holes[3].centre = {-OFFSET, 0, 0};
+        const double offset = std::sqrt(5000.0);
+        surface.holes[0].centre = {0, -offset, 0};
+        surface.holes[1].centre = {offset, 0, 0};
+        surface.holes[2].centre = {0, offset, 0};
+        surface.holes[3].centre = {-offset, 0, 0};
         for (std::size_t i = 0; i < surface.holes.size(); ++i) {
             auto &hole = surface.holes[i];
-            const double PHI = std::atan2(-hole.centre.y, -hole.centre.x);
-            const double CORNER_PHI = std::atan2(-200 - hole.centre.y, -200 - hole.centre.x);
-            const double DELTA =
-                (i == 0 || i == 3) ? std::remainder(CORNER_PHI - PHI, 2 * std::numbers::pi) : 0;
+            const double phiValue = std::atan2(-hole.centre.y, -hole.centre.x);
+            const double cornerPhi = std::atan2(-200 - hole.centre.y, -200 - hole.centre.x);
+            const double delta =
+                (i == 0 || i == 3) ? std::remainder(cornerPhi - phiValue, 2 * std::numbers::pi) : 0;
             for (std::size_t mode = 0; mode < hyprimate::K_BUBBLE_RIM_MODES.size(); ++mode) {
-                const double HALF = hyprimate::K_BUBBLE_RIM_MODES[mode] * DELTA * .5;
-                hole.phase[mode] = std::numbers::pi - (hyprimate::K_BUBBLE_RIM_MODES[mode] * PHI) -
-                                   HALF + (std::cos(HALF) < 0 ? std::numbers::pi : 0);
+                const double half = hyprimate::K_BUBBLE_RIM_MODES[mode] * delta * .5;
+                hole.phase[mode] = std::numbers::pi -
+                                   (hyprimate::K_BUBBLE_RIM_MODES[mode] * phiValue) - half +
+                                   (std::cos(half) < 0 ? std::numbers::pi : 0);
             }
         }
         surface.closing = true;
@@ -380,9 +381,9 @@ namespace {
         surface.visibility = 1;
         surface.content = 1;
         std::array<hyprimate::BubbleSheet, hyprimate::K_BUBBLE_MAX_SHEETS> sheets{};
-        const auto COUNT = hyprimate::bubble_sheets(surface, sheets);
-        CHECK(COUNT == sheets.size());
-        if (COUNT != sheets.size()) {
+        const auto count = hyprimate::bubble_sheets(surface, sheets);
+        CHECK(count == sheets.size());
+        if (count != sheets.size()) {
             return;
         }
         const auto &last = sheets.back();
@@ -393,27 +394,27 @@ namespace {
                     last.onsets[i] * (.014 - (.002 * static_cast<double>(mode)));
             }
         }
-        const auto MATERIAL_IMAGE =
+        const auto materialImage =
             fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
-        capture("holes-four-seventh-mask-detached", MATERIAL_IMAGE);
-        const GLuint PROGRAM = fixture.programs.curl;
-        glUseProgram(PROGRAM);
-        const GLint MASK_COUNT = glGetUniformLocation(PROGRAM, "maskCount");
+        capture("holes-four-seventh-mask-detached", materialImage);
+        const GLuint program = fixture.programs.curl;
+        glUseProgram(program);
+        const GLint maskCount = glGetUniformLocation(program, "maskCount");
         GLint uploaded_count = 0;
-        glGetUniformiv(PROGRAM, MASK_COUNT, &uploaded_count);
+        glGetUniformiv(program, maskCount, &uploaded_count);
         CHECK(uploaded_count == static_cast<GLint>(sheets.size()));
         char name[32];
         std::snprintf(name, sizeof(name), "masks[%zu].domain", sheets.size() - 1);
-        const GLint DOMAIN = glGetUniformLocation(PROGRAM, name);
+        const GLint domainValue = glGetUniformLocation(program, name);
         std::snprintf(name, sizeof(name), "masks[%zu].radii", sheets.size() - 1);
-        const GLint RADII = glGetUniformLocation(PROGRAM, name);
+        const GLint radiiValue = glGetUniformLocation(program, name);
         std::snprintf(name, sizeof(name), "masks[%zu].onsets", sheets.size() - 1);
-        const GLint ONSETS = glGetUniformLocation(PROGRAM, name);
-        CHECK(DOMAIN >= 0 && RADII >= 0 && ONSETS >= 0);
+        const GLint onsetsValue = glGetUniformLocation(program, name);
+        CHECK(domainValue >= 0 && radiiValue >= 0 && onsetsValue >= 0);
         std::array<GLfloat, 4> domain{}, radii{}, onsets{};
-        glGetUniformfv(PROGRAM, DOMAIN, domain.data());
-        glGetUniformfv(PROGRAM, RADII, radii.data());
-        glGetUniformfv(PROGRAM, ONSETS, onsets.data());
+        glGetUniformfv(program, domainValue, domain.data());
+        glGetUniformfv(program, radiiValue, radii.data());
+        glGetUniformfv(program, onsetsValue, onsets.data());
         CHECK(domain[0] == static_cast<float>(last.hole));
         CHECK(domain[1] == static_cast<float>(last.phi));
         CHECK(domain[2] == static_cast<float>(last.half_angle));
@@ -424,8 +425,8 @@ namespace {
         // The material has already drawn the attached curl with its own mask count.
         // Overlay it once more unchanged, then repeat from the same material image with
         // only the final mask omitted. This isolates the last mask from ordinary overdraw.
-        const auto OVERLAY = [&]() {
-            glUniform1f(glGetUniformLocation(PROGRAM, "sheet.visibility"), 1);
+        const auto overlay = [&]() {
+            glUniform1f(glGetUniformLocation(program, "sheet.visibility"), 1);
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glDrawArraysInstanced(
@@ -436,16 +437,16 @@ namespace {
             CHECK(glGetError() == GL_NO_ERROR);
             return pixels;
         };
-        const auto WITH = OVERLAY();
-        const auto REPEATED =
+        const auto with = overlay();
+        const auto repeated =
             fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
-        CHECK(REPEATED == MATERIAL_IMAGE);
-        glUseProgram(PROGRAM);
-        glUniform4f(RADII, 0, 0, 0, 0);
-        const auto WITHOUT = OVERLAY();
+        CHECK(repeated == materialImage);
+        glUseProgram(program);
+        glUniform4f(radiiValue, 0, 0, 0, 0);
+        const auto without = overlay();
         std::size_t removed = 0;
-        for (std::size_t i = 0; i < WITHOUT.size(); ++i) {
-            if (WITHOUT[i][3] > WITH[i][3]) {
+        for (std::size_t i = 0; i < without.size(); ++i) {
+            if (without[i][3] > with[i][3]) {
                 ++removed;
             }
         }
@@ -457,14 +458,14 @@ namespace {
         surface.rupture_visibility = 1;
         surface.clock = last.birth + std::min(.01, (1 - last.birth) * .25);
         for (auto &hole : surface.holes) hole.amplitude.fill(0);
-        const auto DETACHED =
+        const auto detached =
             fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
         CHECK(std::any_of(
-            DETACHED.begin(), DETACHED.end(), [](const Pixel &pixel) { return pixel[3] != 0; }));
+            detached.begin(), detached.end(), [](const Pixel &pixel) { return pixel[3] != 0; }));
         for (auto &hole : surface.holes) hole.amplitude.fill(.15);
-        const auto CHANGED_PARENT =
+        const auto changedParent =
             fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
-        CHECK(CHANGED_PARENT == DETACHED);
+        CHECK(changedParent == detached);
     }
 
     void test_allocation_retry(Fixture &fixture) {
@@ -564,29 +565,29 @@ namespace {
         frame.window.half_size = {.x = 60, .y = 40};
         frame.window.visibility = 1;
         frame.window.transparency = 1;
-        const auto RESULT = fixture.render(frame,
+        const auto result = fixture.render(frame,
             {.image = fixture.window, .backdrop = fixture.scene},
             {.x = 50, .y = 70},
             frame.size);
         // Exact native pixels, including a location away from the centre and the outer clear area.
         for (const auto [PIXEL_X, PIXEL_Y] :
             std::array<std::array<int, 2>, 3>{{{55, 75}, {100, 110}, {165, 145}}}) {
-            const Pixel EXPECTED{
+            const Pixel expected{
                 static_cast<unsigned char>(40 + (PIXEL_X / 4)),
                 30,
                 static_cast<unsigned char>(110 + (PIXEL_Y / 4)),
                 255,
             };
-            CHECK(at(RESULT, PIXEL_X, PIXEL_Y) == EXPECTED);
+            CHECK(at(result, PIXEL_X, PIXEL_Y) == expected);
         }
-        CHECK(std::get<3>(at(RESULT, 40, 60)) == 0);
+        CHECK(std::get<3>(at(result, 40, 60)) == 0);
         // A companion behind the settled client must not show through it.
         auto &satellite = std::get<0>(frame.formation);
         frame.formation_count = 1;
         satellite.radius = 20;
         satellite.growth = satellite.visibility = 1;
         satellite.thickness = 450;
-        CHECK(RESULT == fixture.render(frame,
+        CHECK(result == fixture.render(frame,
                             {.image = fixture.window, .backdrop = fixture.scene},
                             {.x = 50, .y = 70},
                             frame.size));
@@ -599,23 +600,23 @@ namespace {
         frame.window.visibility = 1;
         frame.window.thickness = 400;
         frame.window.motion.extent = {.x = 76, .y = 48};
-        const auto SETTLED = fixture.render(frame,
+        const auto settled = fixture.render(frame,
             {.image = fixture.window, .backdrop = fixture.scene},
             {.x = 48, .y = 78},
             frame.size);
         // Crossing from a tiny remaining contraction into the native fast path must
         // restore client pixels continuously, not abruptly swap scene and window.
-        for (double const ROUND : {.004, .002, .001}) {
-            frame.window.motion.round = ROUND;
-            const auto SETTLING = fixture.render(frame,
+        for (double const roundValue : {.004, .002, .001}) {
+            frame.window.motion.round = roundValue;
+            const auto settling = fixture.render(frame,
                 {.image = fixture.window, .backdrop = fixture.scene},
                 {.x = 48, .y = 78},
                 frame.size);
             for (const auto [PIXEL_X, PIXEL_Y] :
                 std::array<std::array<int, 2>, 3>{{{90, 110}, {128, 128}, {170, 145}}}) {
                 for (int channel = 0; channel < 4; ++channel) {
-                    CHECK(std::abs(diff(at(SETTLING, PIXEL_X, PIXEL_Y),
-                              at(SETTLED, PIXEL_X, PIXEL_Y),
+                    CHECK(std::abs(diff(at(settling, PIXEL_X, PIXEL_Y),
+                              at(settled, PIXEL_X, PIXEL_Y),
                               channel)) <= 2);
                 }
             }
@@ -630,32 +631,32 @@ namespace {
         frame.window.thickness = 400;
         frame.window.motion.round = .5;
         frame.window.motion.extent = {.x = 76, .y = 48};
-        const hyprimate::Vec2 POS{.x = 48, .y = 78};
+        const hyprimate::Vec2 pos{.x = 48, .y = 78};
         frame.window.transparency = 0;
-        const auto OPAQUE = fixture.render(
-            frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
-        CHECK(OPAQUE ==
-              fixture.render(frame, (TexturePair{fixture.window, fixture.black}), POS, frame.size));
+        const auto opaque = fixture.render(
+            frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
+        CHECK(opaque ==
+              fixture.render(frame, (TexturePair{fixture.window, fixture.black}), pos, frame.size));
         frame.window.transparency = 1;
-        const auto CLEAR = fixture.render(
-            frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
-        CHECK(CLEAR ==
+        const auto clear = fixture.render(
+            frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
+        CHECK(clear ==
               fixture.render(
-                  frame, (TexturePair{fixture.other_window, fixture.scene}), POS, frame.size));
+                  frame, (TexturePair{fixture.other_window, fixture.scene}), pos, frame.size));
         frame.window.transparency = .5;
-        const auto HALFWAY = fixture.render(
-            frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
-        const auto *opaque_channel = at(OPAQUE, 128, 128).begin();
-        const auto *clear_channel = at(CLEAR, 128, 128).begin();
-        const auto *halfway_channel = at(HALFWAY, 128, 128).begin();
+        const auto halfway = fixture.render(
+            frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
+        const auto *opaque_channel = at(opaque, 128, 128).begin();
+        const auto *clear_channel = at(clear, 128, 128).begin();
+        const auto *halfway_channel = at(halfway, 128, 128).begin();
         for (int channel = 0; channel < 3; ++channel, ++halfway_channel) {
-            const int AVERAGE = (static_cast<int>(*opaque_channel++) + *clear_channel++) / 2;
-            CHECK(std::abs(int(*halfway_channel) - AVERAGE) <= 1);
+            const int average = (static_cast<int>(*opaque_channel++) + *clear_channel++) / 2;
+            CHECK(std::abs(int(*halfway_channel) - average) <= 1);
         }
-        CHECK(OPAQUE != CLEAR);
+        CHECK(opaque != clear);
         // This changes the transmitted imagery, not the geometry or film coverage.
-        auto clear_pixel = CLEAR.begin();
-        for (const auto &pixel : OPAQUE) {
+        auto clear_pixel = clear.begin();
+        for (const auto &pixel : opaque) {
             CHECK(std::get<3>(pixel) == std::get<3>(*clear_pixel));
             ++clear_pixel;
         }
@@ -668,7 +669,7 @@ namespace {
 
     void test_moving(
         Fixture &fixture, WindowDimensions dimensions, double round, hyprimate::Vec2 extent) {
-        const hyprimate::Vec2 POS{
+        const hyprimate::Vec2 pos{
             .x = (WIDTH - dimensions.width) / 2.0,
             .y = (HEIGHT - dimensions.height) / 2.0,
         };
@@ -685,101 +686,98 @@ namespace {
         frame.window.motion.extent = extent;
         frame.window.motion.drag = {.x = 5, .y = -3};
         frame.window.motion.carry = {.x = 3, .y = 2};
-        const auto DESKTOP = fixture.render(
-            frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
-        const auto NO_BACKDROP =
-            fixture.render(frame, {.image = fixture.window, .backdrop = 0}, POS, frame.size);
-        const std::string PREFIX =
+        const auto desktop = fixture.render(
+            frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
+        const auto noBackdrop =
+            fixture.render(frame, {.image = fixture.window, .backdrop = 0}, pos, frame.size);
+        const std::string prefix =
             "moving_" + std::to_string(dimensions.width) + "x" + std::to_string(dimensions.height);
-        capture(PREFIX + "_scaled_backdrop", DESKTOP);
-        capture(PREFIX + "_no_backdrop", NO_BACKDROP);
-        const auto DARK = fixture.render(
-            frame, {.image = fixture.window, .backdrop = fixture.black}, POS, frame.size);
-        const auto DIFFERENT_WINDOW = fixture.render(
-            frame, {.image = fixture.other_window, .backdrop = fixture.scene}, POS, frame.size);
-        const int CENTER_X = (WIDTH / 2) + 3;
-        const int CENTER_Y = (HEIGHT / 2) + 2;
+        capture(prefix + "_scaled_backdrop", desktop);
+        capture(prefix + "_no_backdrop", noBackdrop);
+        const auto dark = fixture.render(
+            frame, {.image = fixture.window, .backdrop = fixture.black}, pos, frame.size);
+        const auto differentWindow = fixture.render(
+            frame, {.image = fixture.other_window, .backdrop = fixture.scene}, pos, frame.size);
+        const int centerX = (WIDTH / 2) + 3;
+        const int centerY = (HEIGHT / 2) + 2;
         // A changing desktop behind the same client must be visible in the moving film.
         int desktop_response = 0;
         int window_response = 0;
         for (int channel = 0; channel < 3; ++channel) {
-            desktop_response += std::abs(
-                diff(at(DESKTOP, CENTER_X, CENTER_Y), at(DARK, CENTER_X, CENTER_Y), channel));
-            window_response += std::abs(diff(at(DESKTOP, CENTER_X, CENTER_Y),
-                at(DIFFERENT_WINDOW, CENTER_X, CENTER_Y),
-                channel));
+            desktop_response +=
+                std::abs(diff(at(desktop, centerX, centerY), at(dark, centerX, centerY), channel));
+            window_response += std::abs(diff(
+                at(desktop, centerX, centerY), at(differentWindow, centerX, centerY), channel));
         }
         CHECK(desktop_response > 8);
         CHECK(window_response > 8);
         CHECK(desktop_response > window_response);
         // Source orientation: compare the response to the scene, cancelling the unchanged window
         // and film.
-        const int SAMPLE_OFFSET_X = static_cast<int>(extent.x * .32);
-        const int SAMPLE_OFFSET_Y = static_cast<int>(extent.y * .32);
-        const auto RESPONSE = [&](int column, int row, int channel) {
-            return diff(at(DESKTOP, column, row), at(DARK, column, row), channel);
+        const int sampleOffsetX = static_cast<int>(extent.x * .32);
+        const int sampleOffsetY = static_cast<int>(extent.y * .32);
+        const auto response = [&](int column, int row, int channel) {
+            return diff(at(desktop, column, row), at(dark, column, row), channel);
         };
-        CHECK(RESPONSE(CENTER_X + SAMPLE_OFFSET_X, CENTER_Y, 0) >
-              RESPONSE(CENTER_X - SAMPLE_OFFSET_X, CENTER_Y, 0) + 2);
-        CHECK(RESPONSE(CENTER_X, CENTER_Y + SAMPLE_OFFSET_Y, 1) >
-              RESPONSE(CENTER_X, CENTER_Y - SAMPLE_OFFSET_Y, 1) + 2);
+        CHECK(response(centerX + sampleOffsetX, centerY, 0) >
+              response(centerX - sampleOffsetX, centerY, 0) + 2);
+        CHECK(response(centerX, centerY + sampleOffsetY, 1) >
+              response(centerX, centerY - sampleOffsetY, 1) + 2);
         // A blue rectangle represents a second window behind the bubble, not wallpaper alone.
-        CHECK(RESPONSE(CENTER_X + SAMPLE_OFFSET_X, CENTER_Y + SAMPLE_OFFSET_Y, 2) >
-              RESPONSE(CENTER_X - SAMPLE_OFFSET_X, CENTER_Y + SAMPLE_OFFSET_Y, 2) + 20);
+        CHECK(response(centerX + sampleOffsetX, centerY + sampleOffsetY, 2) >
+              response(centerX - sampleOffsetX, centerY + sampleOffsetY, 2) + 20);
         // Colour changes cannot alter the silhouette; interior and well outside remain distinct.
-        CHECK(std::get<3>(at(DESKTOP, CENTER_X, CENTER_Y)) > 128);
+        CHECK(std::get<3>(at(desktop, centerX, centerY)) > 128);
         // Moving the same film over the screen changes the desktop under its centre.
-        const hyprimate::Vec2 SHIFTED{.x = POS.x - 20, .y = POS.y - 20};
-        const auto SHIFTED_SCENE = fixture.render(
-            frame, {.image = fixture.other_window, .backdrop = fixture.scene}, SHIFTED, frame.size);
-        const auto SHIFTED_DARK = fixture.render(
-            frame, {.image = fixture.other_window, .backdrop = fixture.black}, SHIFTED, frame.size);
-        const auto ORIGINAL_SCENE = fixture.render(
-            frame, {.image = fixture.other_window, .backdrop = fixture.scene}, POS, frame.size);
-        const auto ORIGINAL_DARK = fixture.render(
-            frame, {.image = fixture.other_window, .backdrop = fixture.black}, POS, frame.size);
-        CHECK(
-            diff(at(ORIGINAL_SCENE, CENTER_X, CENTER_Y), at(ORIGINAL_DARK, CENTER_X, CENTER_Y), 0) >
-            diff(at(SHIFTED_SCENE, CENTER_X - 20, CENTER_Y - 20),
-                at(SHIFTED_DARK, CENTER_X - 20, CENTER_Y - 20),
-                0) +
-                2);
-        CHECK(
-            diff(at(ORIGINAL_SCENE, CENTER_X, CENTER_Y), at(ORIGINAL_DARK, CENTER_X, CENTER_Y), 1) >
-            diff(at(SHIFTED_SCENE, CENTER_X - 20, CENTER_Y - 20),
-                at(SHIFTED_DARK, CENTER_X - 20, CENTER_Y - 20),
-                1) +
-                2);
-        CHECK(std::get<3>(at(DESKTOP, 2, 2)) == 0);
+        const hyprimate::Vec2 shifted{.x = pos.x - 20, .y = pos.y - 20};
+        const auto shiftedScene = fixture.render(
+            frame, {.image = fixture.other_window, .backdrop = fixture.scene}, shifted, frame.size);
+        const auto shiftedDark = fixture.render(
+            frame, {.image = fixture.other_window, .backdrop = fixture.black}, shifted, frame.size);
+        const auto originalScene = fixture.render(
+            frame, {.image = fixture.other_window, .backdrop = fixture.scene}, pos, frame.size);
+        const auto originalDark = fixture.render(
+            frame, {.image = fixture.other_window, .backdrop = fixture.black}, pos, frame.size);
+        CHECK(diff(at(originalScene, centerX, centerY), at(originalDark, centerX, centerY), 0) >
+              diff(at(shiftedScene, centerX - 20, centerY - 20),
+                  at(shiftedDark, centerX - 20, centerY - 20),
+                  0) +
+                  2);
+        CHECK(diff(at(originalScene, centerX, centerY), at(originalDark, centerX, centerY), 1) >
+              diff(at(shiftedScene, centerX - 20, centerY - 20),
+                  at(shiftedDark, centerX - 20, centerY - 20),
+                  1) +
+                  2);
+        CHECK(std::get<3>(at(desktop, 2, 2)) == 0);
         bool same_silhouette = true;
-        auto dark_pixel = DARK.begin();
-        for (const auto &pixel : DESKTOP) {
+        auto dark_pixel = dark.begin();
+        for (const auto &pixel : desktop) {
             same_silhouette &= (std::get<3>(pixel) > 8) == (std::get<3>(*dark_pixel++) > 8);
         }
         CHECK(same_silhouette);
         // The GPU outline must still enclose the CPU motion model's axis-edge points.
         for (int axis = 0; axis < 2; ++axis) {
-            for (int const SIGN : {-1, 1}) {
+            for (int const sign : {-1, 1}) {
                 hyprimate::Vec2 edge{};
                 if (axis == 0) {
-                    edge.x = SIGN * frame.window.half_size.x;
+                    edge.x = sign * frame.window.half_size.x;
                 } else {
-                    edge.y = SIGN * frame.window.half_size.y;
+                    edge.y = sign * frame.window.half_size.y;
                 }
-                const auto MAPPED = hyprimate::bubble_motion_point(
+                const auto mapped = hyprimate::bubble_motion_point(
                     frame.window.half_size, frame.window.motion, edge);
-                const int PIXEL_X = static_cast<int>(std::lround((WIDTH / 2.0) + MAPPED.x));
-                const int PIXEL_Y = static_cast<int>(std::lround((HEIGHT / 2.0) + MAPPED.y));
-                const int OFFSET_X = axis == 0 ? SIGN * 8 : 0;
-                const int OFFSET_Y = axis == 1 ? SIGN * 8 : 0;
-                CHECK(std::get<3>(at(DESKTOP, PIXEL_X - OFFSET_X, PIXEL_Y - OFFSET_Y)) > 128);
-                CHECK(std::get<3>(at(DESKTOP, PIXEL_X + OFFSET_X, PIXEL_Y + OFFSET_Y)) < 8);
+                const int pixelX = static_cast<int>(std::lround((WIDTH / 2.0) + mapped.x));
+                const int pixelY = static_cast<int>(std::lround((HEIGHT / 2.0) + mapped.y));
+                const int offsetX = axis == 0 ? sign * 8 : 0;
+                const int offsetY = axis == 1 ? sign * 8 : 0;
+                CHECK(std::get<3>(at(desktop, pixelX - offsetX, pixelY - offsetY)) > 128);
+                CHECK(std::get<3>(at(desktop, pixelX + offsetX, pixelY + offsetY)) < 8);
             }
         }
     }
     void test_carried_circle_raster_bounds(Fixture &fixture) {
-        constexpr hyprimate::Vec2 SIZE{160, 120};
-        constexpr hyprimate::Vec2 POS{96, 140};
+        constexpr hyprimate::Vec2 size{160, 120};
+        constexpr hyprimate::Vec2 pos{96, 140};
         hyprimate::Bubble bubble;
         bubble.seed_motion(0x123456789abcdef0ULL);
         const hyprimate::BubbleMotionParams params{.strength = 1.5,
@@ -791,58 +789,58 @@ namespace {
             .transparency = 1};
         for (int tick = 1; tick <= 13; ++tick) {
             bubble.drive(tick < 13 ? hyprimate::Vec2{4, 1} : hyprimate::Vec2{-3, -.7}, true);
-            bubble.advance(1.0 / 60, SIZE, {-80, -60, 160, 120}, params);
+            bubble.advance(1.0 / 60, size, {-80, -60, 160, 120}, params);
         }
-        const auto &frame = bubble.frame(SIZE);
+        const auto &frame = bubble.frame(size);
         const auto image =
-            fixture.render(frame, {.image = fixture.window, .backdrop = 0}, POS, SIZE);
+            fixture.render(frame, {.image = fixture.window, .backdrop = 0}, pos, size);
         // This pixel exposed a far-field inverse/AA ghost after the first reversal.
         CHECK(std::get<3>(at(image, 172, 21)) == 0);
         hyprimate::bubble_package::Packet packet{};
-        hyprimate::bubble_package::project(bubble, SIZE, 1, packet);
+        hyprimate::bubble_package::project(bubble, size, 1, packet);
         std::size_t visible = 0;
         for (int y = 0; y < HEIGHT; ++y)
             for (int x = 0; x < WIDTH; ++x) {
                 if (std::get<3>(at(image, x, y)) == 0) continue;
                 ++visible;
-                const double local_x = x + .5 - POS.x;
-                const double local_y = y + .5 - POS.y;
-                CHECK(local_x >= packet.bounds.x - 1 && local_y >= packet.bounds.y - 1 &&
-                      local_x <= packet.bounds.x + packet.bounds.w + 1 &&
-                      local_y <= packet.bounds.y + packet.bounds.h + 1);
+                const double localX = x + .5 - pos.x;
+                const double localY = y + .5 - pos.y;
+                CHECK(localX >= packet.bounds.x - 1 && localY >= packet.bounds.y - 1 &&
+                      localX <= packet.bounds.x + packet.bounds.w + 1 &&
+                      localY <= packet.bounds.y + packet.bounds.h + 1);
             }
         CHECK(visible > 0);
     }
 
     // A bud swells the drawn outline exactly where the CPU motion model puts it.
     void test_bud(Fixture &fixture) {
-        constexpr int W = 160, H = 100;
-        const hyprimate::Vec2 POS{.x = (WIDTH - W) / 2.0, .y = (HEIGHT - H) / 2.0};
+        constexpr int w = 160, h = 100;
+        const hyprimate::Vec2 pos{.x = (WIDTH - w) / 2.0, .y = (HEIGHT - h) / 2.0};
         hyprimate::BubbleFrame frame{};
-        frame.size = {.x = W, .y = H};
-        frame.window.half_size = {.x = W / 2.0, .y = H / 2.0};
+        frame.size = {.x = w, .y = h};
+        frame.window.half_size = {.x = w / 2.0, .y = h / 2.0};
         frame.window.corner = 4;
         frame.window.visibility = 1;
         frame.window.thickness = 400;
         frame.window.motion.round = .3;
-        frame.window.motion.extent = {.x = W / 2.0 * .92, .y = H / 2.0 * .92};
-        const hyprimate::Vec2 TOP{.x = 20, .y = -H / 2.0};
+        frame.window.motion.extent = {.x = w / 2.0 * .92, .y = h / 2.0 * .92};
+        const hyprimate::Vec2 top{.x = 20, .y = -h / 2.0};
         auto &bud = std::get<0>(frame.window.motion.buds);
-        bud.foot = hyprimate::bubble_round_point(frame.window.half_size, frame.window.motion, TOP);
+        bud.foot = hyprimate::bubble_round_point(frame.window.half_size, frame.window.motion, top);
         bud.width = 12;
         bud.height = 6;
-        const auto SWOLLEN = fixture.render(
-            frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
-        const auto CREST =
-            hyprimate::bubble_motion_point(frame.window.half_size, frame.window.motion, TOP);
-        const int X = static_cast<int>(std::lround(WIDTH / 2.0 + CREST.x));
-        const int Y = static_cast<int>(std::lround(HEIGHT / 2.0 + CREST.y));
-        CHECK(std::get<3>(at(SWOLLEN, X, Y + 2)) > 128);
-        CHECK(std::get<3>(at(SWOLLEN, X, Y - 3)) < 8);
+        const auto swollen = fixture.render(
+            frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
+        const auto crest =
+            hyprimate::bubble_motion_point(frame.window.half_size, frame.window.motion, top);
+        const int xValue = static_cast<int>(std::lround(WIDTH / 2.0 + crest.x));
+        const int yValue = static_cast<int>(std::lround(HEIGHT / 2.0 + crest.y));
+        CHECK(std::get<3>(at(swollen, xValue, yValue + 2)) > 128);
+        CHECK(std::get<3>(at(swollen, xValue, yValue - 3)) < 8);
         bud = {};
-        const auto FLAT = fixture.render(
-            frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
-        CHECK(std::get<3>(at(FLAT, X, Y + 2)) < 8);
+        const auto flat = fixture.render(
+            frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
+        CHECK(std::get<3>(at(flat, xValue, yValue + 2)) < 8);
     }
 
     void test_companion_optics(Fixture &fixture) {
@@ -853,39 +851,39 @@ namespace {
         bubble.growth = bubble.visibility = 1;
         bubble.thickness = 650;
         bubble.seed = .3;
-        const hyprimate::Vec2 POS{.x = 64, .y = 64};
-        for (const double RADIUS : {3.0, 8.0, 24.0, 48.0}) {
-            bubble.radius = RADIUS;
+        const hyprimate::Vec2 pos{.x = 64, .y = 64};
+        for (const double radiusValue : {3.0, 8.0, 24.0, 48.0}) {
+            bubble.radius = radiusValue;
             const auto LAYER = fixture.render(
-                frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
+                frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
             CHECK(
                 LAYER ==
                 fixture.render(
-                    frame, {.image = fixture.window, .backdrop = fixture.black}, POS, frame.size));
+                    frame, {.image = fixture.window, .backdrop = fixture.black}, pos, frame.size));
             CHECK(LAYER ==
                   fixture.render(
-                      frame, {.image = fixture.other_window, .backdrop = 0}, POS, frame.size));
+                      frame, {.image = fixture.other_window, .backdrop = 0}, pos, frame.size));
             double centre = 0, ring = 0, ring_min = 1e9, ring_max = 0;
             int centre_count = 0, ring_count = 0;
             for (int y = 0; y < HEIGHT; ++y) {
                 for (int x = 0; x < WIDTH; ++x) {
-                    const double DISTANCE = std::hypot(x + .5 - 128, y + .5 - 128) / RADIUS;
-                    const double ALPHA = std::get<3>(at(LAYER, x, y));
-                    if (DISTANCE < .4) {
-                        centre += ALPHA;
+                    const double distance = std::hypot(x + .5 - 128, y + .5 - 128) / radiusValue;
+                    const double alpha = std::get<3>(at(LAYER, x, y));
+                    if (distance < .4) {
+                        centre += alpha;
                         ++centre_count;
                     }
-                    if (DISTANCE > 1 - 1.5 / RADIUS && DISTANCE < 1 - .5 / RADIUS) {
-                        ring += ALPHA;
+                    if (distance > 1 - 1.5 / radiusValue && distance < 1 - .5 / radiusValue) {
+                        ring += alpha;
                         ++ring_count;
-                        const double LIGHT = std::get<0>(at(LAYER, x, y)) +
+                        const double light = std::get<0>(at(LAYER, x, y)) +
                                              std::get<1>(at(LAYER, x, y)) +
                                              std::get<2>(at(LAYER, x, y));
-                        ring_min = std::min(ring_min, LIGHT);
-                        ring_max = std::max(ring_max, LIGHT);
+                        ring_min = std::min(ring_min, light);
+                        ring_max = std::max(ring_max, light);
                     }
-                    if (DISTANCE > 1 + 1.5 / RADIUS) {
-                        CHECK(ALPHA == 0);
+                    if (distance > 1 + 1.5 / radiusValue) {
+                        CHECK(alpha == 0);
                     }
                 }
             }
@@ -893,11 +891,11 @@ namespace {
                 CHECK(centre / centre_count < 255 * .25);
             }
             CHECK(ring_count > 0 && ring > 0);
-            if (RADIUS >= 8) {
+            if (radiusValue >= 8) {
                 CHECK(ring / ring_count > 1.5 * centre / centre_count);
             }
             CHECK(ring / ring_count < 255 * .8);
-            if (RADIUS >= 24) {
+            if (radiusValue >= 24) {
                 CHECK(ring_max > ring_min + 12);
             }
         }
@@ -907,7 +905,7 @@ namespace {
         for (int i = 0; i < 8; ++i) {
             bubble.centre = {.x = i * .125, .y = i * .0625};
             const auto LAYER = fixture.render(
-                frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
+                frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
             double total = 0;
             for (const auto &pixel : LAYER) {
                 total += std::get<3>(pixel);
@@ -922,44 +920,44 @@ namespace {
     }
 
     void test_formation(Fixture &fixture) {
-        for (const hyprimate::Vec2 SIZE : {hyprimate::Vec2{.x = 64, .y = 180},
+        for (const hyprimate::Vec2 size : {hyprimate::Vec2{.x = 64, .y = 180},
                  hyprimate::Vec2{.x = 200, .y = 60},
                  hyprimate::Vec2{.x = 150, .y = 150},
                  hyprimate::Vec2{.x = 180, .y = 126}}) {
-            const hyprimate::Vec2 POS{.x = (WIDTH - SIZE.x) / 2, .y = (HEIGHT - SIZE.y) / 2};
+            const hyprimate::Vec2 pos{.x = (WIDTH - size.x) / 2, .y = (HEIGHT - size.y) / 2};
             hyprimate::Bubble bubble;
-            bubble.begin(hyprimate::Transition::Open, hyprimate::BubbleDuration{1}, 42, SIZE);
+            bubble.begin(hyprimate::Transition::Open, hyprimate::BubbleDuration{1}, 42, size);
             bool companions_drawn = false, companions_after_landing = false;
             for (int step = 0; step < 100; ++step) {
                 bubble.advance(.01);
                 if (step % 5 != 4) {
                     continue;
                 }
-                const auto FRAME = bubble.frame(SIZE);
-                const auto DRAWN = fixture.render(
-                    FRAME, {.image = fixture.window, .backdrop = fixture.scene}, POS, SIZE);
-                if (step == 49 && SIZE.x == 64 && SIZE.y == 180) {
-                    capture("formation_distinct_companion_64x180_tick050", DRAWN);
+                const auto frameValue = bubble.frame(size);
+                const auto drawn = fixture.render(
+                    frameValue, {.image = fixture.window, .backdrop = fixture.scene}, pos, size);
+                if (step == 49 && size.x == 64 && size.y == 180) {
+                    capture("formation_distinct_companion_64x180_tick050", drawn);
                 }
-                auto primary = FRAME;
+                auto primary = frameValue;
                 primary.formation_count = 0;
-                const auto WITHOUT = fixture.render(
-                    primary, {.image = fixture.window, .backdrop = fixture.scene}, POS, SIZE);
-                companions_drawn |= DRAWN != WITHOUT;
-                if (bubble.landed() && DRAWN != WITHOUT) {
+                const auto without = fixture.render(
+                    primary, {.image = fixture.window, .backdrop = fixture.scene}, pos, size);
+                companions_drawn |= drawn != without;
+                if (bubble.landed() && drawn != without) {
                     companions_after_landing = true;
                 }
                 if (step == 99) {
-                    CHECK(DRAWN == WITHOUT);
+                    CHECK(drawn == without);
                 }
-                auto satellites = FRAME;
+                auto satellites = frameValue;
                 satellites.window.visibility = 0;
-                const auto SCENE = fixture.render(
-                    satellites, {.image = fixture.window, .backdrop = fixture.scene}, POS, SIZE);
-                CHECK(SCENE == fixture.render(satellites,
-                                   {.image = fixture.other_window, .backdrop = fixture.black},
-                                   POS,
-                                   SIZE));
+                const auto sceneValue = fixture.render(
+                    satellites, {.image = fixture.window, .backdrop = fixture.scene}, pos, size);
+                CHECK(sceneValue == fixture.render(satellites,
+                                        {.image = fixture.other_window, .backdrop = fixture.black},
+                                        pos,
+                                        size));
                 CHECK(!glIsEnabled(GL_SCISSOR_TEST) && !glIsEnabled(GL_BLEND));
             }
             CHECK(companions_drawn);
@@ -970,35 +968,35 @@ namespace {
     // Fixed native-model reference: seed 42, one-second open, 64x180 logical surface,
     // source pixels at 1:1 scale and origin (96,38); sample at 0.25/0.50/0.75/1.00 seconds.
     void test_phase_progression(Fixture &fixture) {
-        constexpr hyprimate::Vec2 SIZE{.x = 64, .y = 180};
-        constexpr hyprimate::Vec2 POS{.x = 96, .y = 38};
+        constexpr hyprimate::Vec2 size{.x = 64, .y = 180};
+        constexpr hyprimate::Vec2 pos{.x = 96, .y = 38};
         hyprimate::Bubble bubble;
-        bubble.begin(hyprimate::Transition::Open, hyprimate::BubbleDuration{1}, 42, SIZE);
+        bubble.begin(hyprimate::Transition::Open, hyprimate::BubbleDuration{1}, 42, size);
         for (int tick = 1; tick <= 4; ++tick) {
             bubble.advance(.25);
-            const auto FRAME = bubble.frame(SIZE);
-            const auto IMAGE = fixture.render(
-                FRAME, {.image = fixture.window, .backdrop = fixture.scene}, POS, SIZE);
-            capture("phase_seed42_open_64x180_tick0" + std::to_string(tick * 25), IMAGE);
+            const auto frameValue = bubble.frame(size);
+            const auto imageValue = fixture.render(
+                frameValue, {.image = fixture.window, .backdrop = fixture.scene}, pos, size);
+            capture("phase_seed42_open_64x180_tick0" + std::to_string(tick * 25), imageValue);
         }
     }
     void test_wake_malformed_segments(Fixture &fixture) {
         using hyprimate::BubbleWakeView;
-        constexpr std::size_t MAX = std::numeric_limits<std::size_t>::max();
-        const SBubbleTarget TARGET{
+        constexpr std::size_t maxValue = std::numeric_limits<std::size_t>::max();
+        const SBubbleTarget target{
             .canvas = {.x = WIDTH, .y = HEIGHT},
             .origin = {.x = 0, .y = 0},
             .source_pos = {.x = 0, .y = 0},
             .source_size = {.x = WIDTH, .y = HEIGHT},
         };
-        const auto RENDER = [&](const BubbleWakeView &wake) {
+        const auto render = [&](const BubbleWakeView &wake) {
             glViewport(0, 0, WIDTH, HEIGHT);
             glDisable(GL_BLEND);
             glClearColor(0, 0, 0, 0);
             glClear(GL_COLOR_BUFFER_BIT);
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            fixture.material.draw_wake(wake, TARGET);
+            fixture.material.draw_wake(wake, target);
             Image image(static_cast<std::size_t>(WIDTH) * HEIGHT);
             glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, image.data());
             CHECK(glGetError() == GL_NO_ERROR);
@@ -1024,23 +1022,23 @@ namespace {
         wake.bubbles[0] = {
             .centre = {.x = 0, .y = 50}, .radius = 14, .growth = 1, .thickness = 500};
         wake.bubble_count = 1;
-        const auto BOTH = RENDER(wake);
+        const auto both = render(wake);
         auto no_film = wake;
         no_film.segment_count = 0;
-        const auto BUBBLE = RENDER(no_film);
+        const auto bubble = render(no_film);
         auto no_bubble = wake;
         no_bubble.bubble_count = 0;
-        const auto FILM = RENDER(no_bubble);
-        capture("wake_film_and_microbubble", BOTH);
-        capture("wake_film_only", FILM);
-        capture("wake_microbubble_only", BUBBLE);
+        const auto film = render(no_bubble);
+        capture("wake_film_and_microbubble", both);
+        capture("wake_film_only", film);
+        capture("wake_microbubble_only", bubble);
         auto empty = no_film;
         empty.bubble_count = 0;
-        const auto EMPTY = RENDER(empty);
-        CHECK(BOTH != BUBBLE);
-        CHECK(BOTH != FILM);
-        CHECK(FILM != EMPTY);
-        CHECK(BUBBLE != EMPTY);
+        const auto emptyValue = render(empty);
+        CHECK(both != bubble);
+        CHECK(both != film);
+        CHECK(film != emptyValue);
+        CHECK(bubble != emptyValue);
 
         // These nodes are physically readable and would draw a second, distinct strip.
         // Neither an unpublished suffix nor an oversized shader upload may draw it.
@@ -1053,44 +1051,45 @@ namespace {
         wake.segment_count = 2;
         wake.node_count = 51;
         wake.segments[1] = {.first = 2, .count = 48, .from = 0, .to = 120};
-        CHECK(RENDER(wake) != BOTH);
+        CHECK(render(wake) != both);
         wake.segments[1].count = 49;
-        CHECK(RENDER(wake) == BOTH);
+        CHECK(render(wake) == both);
         wake.node_count = 2;
         wake.segments[1].count = 48;
-        CHECK(RENDER(wake) == BOTH);
+        CHECK(render(wake) == both);
 
         // Keep a valid sibling and a microbubble even when other descriptors wrap, extend past
         // the logical nodes, or appear valid only after shader-capacity truncation.
-        for (const BubbleWakeView::Segment BAD : {BubbleWakeView::Segment{.first = MAX, .count = 2},
-                 BubbleWakeView::Segment{.first = 1, .count = MAX},
-                 BubbleWakeView::Segment{.first = 0, .count = 49},
-                 BubbleWakeView::Segment{.first = 2, .count = 2}}) {
-            wake.segments[1] = BAD;
+        for (const BubbleWakeView::Segment bad :
+            {BubbleWakeView::Segment{.first = maxValue, .count = 2},
+                BubbleWakeView::Segment{.first = 1, .count = maxValue},
+                BubbleWakeView::Segment{.first = 0, .count = 49},
+                BubbleWakeView::Segment{.first = 2, .count = 2}}) {
+            wake.segments[1] = bad;
             wake.segment_count = 2;
-            CHECK(RENDER(wake) == BOTH);
+            CHECK(render(wake) == both);
         }
         // A corrupt logical count must not extend the physical node array.
-        wake.node_count = MAX;
+        wake.node_count = maxValue;
         wake.segments[1] = {.first = wake.nodes.size() - 1, .count = 2};
-        CHECK(RENDER(wake) == BOTH);
+        CHECK(render(wake) == both);
         wake.segments[1] = {.first = wake.nodes.size() - 48, .count = 49};
-        CHECK(RENDER(wake) == BOTH);
-        wake.segments[1] = {.first = MAX, .count = 2};
-        CHECK(RENDER(wake) == BOTH);
-        wake.segment_count = MAX;
-        wake.bubble_count = MAX;
-        CHECK(RENDER(wake) == BOTH);
+        CHECK(render(wake) == both);
+        wake.segments[1] = {.first = maxValue, .count = 2};
+        CHECK(render(wake) == both);
+        wake.segment_count = maxValue;
+        wake.bubble_count = maxValue;
+        CHECK(render(wake) == both);
     }
 }  // namespace
 
 int main(int argc, char **argv) {
     bool require_es30 = false;
     for (int i = 1; i < argc; ++i) {
-        const std::string_view ARG{argv[i]};
-        if (ARG == "--require-es30") {
+        const std::string_view arg{argv[i]};
+        if (arg == "--require-es30") {
             require_es30 = true;
-        } else if (ARG == "--capture-dir" && i + 1 < argc) {
+        } else if (arg == "--capture-dir" && i + 1 < argc) {
             capture_dir = argv[++i];
             if (capture_dir.empty()) {
                 std::fprintf(stderr, "--capture-dir requires a non-empty directory\n");
@@ -1104,8 +1103,8 @@ int main(int argc, char **argv) {
     if (!capture_dir.empty()) {
         std::error_code error;
         std::filesystem::create_directories(capture_dir, error);
-        const bool IS_DIRECTORY = !error && std::filesystem::is_directory(capture_dir, error);
-        if (error || !IS_DIRECTORY) {
+        const bool isDirectory = !error && std::filesystem::is_directory(capture_dir, error);
+        if (error || !isDirectory) {
             std::fprintf(stderr,
                 "Cannot create capture directory %s: %s\n",
                 capture_dir.string().c_str(),
@@ -1113,8 +1112,8 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
-    const gl_harness::CContext CONTEXT{WIDTH, HEIGHT};
-    if (!CONTEXT.valid()) {
+    const gl_harness::CContext context{WIDTH, HEIGHT};
+    if (!context.valid()) {
         (void)std::fprintf(stderr, "Cannot create GLES 3 offscreen context\n");
         return 1;
     }

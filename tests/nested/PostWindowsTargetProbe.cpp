@@ -160,8 +160,8 @@ namespace {
         return finite(v) && v.x > 0 && v.y > 0;
     }
     bool pixels(Vector2D v) {
-        constexpr double MAX = std::numeric_limits<int>::max();
-        return positive(v) && v.x <= MAX && v.y <= MAX && std::floor(v.x) == v.x &&
+        constexpr double maxValue = std::numeric_limits<int>::max();
+        return positive(v) && v.x <= maxValue && v.y <= maxValue && std::floor(v.x) == v.x &&
                std::floor(v.y) == v.y;
     }
 
@@ -276,11 +276,11 @@ namespace {
     void anchor(Render::CRenderContext &ctx, const PHLMONITOR &monitor) {
         state.witness = {};
         if (!state.armed) return;
-        const auto expected_monitor = state.target_monitor.lock();
-        if (!expected_monitor || monitor != expected_monitor) return;
+        const auto expectedMonitor = state.target_monitor.lock();
+        if (!expectedMonitor || monitor != expectedMonitor) return;
         const auto serial = ++state.next_serial;
-        const auto expected_output = state.target_output.lock();
-        if (!expected_output || monitor->m_output != expected_output) {
+        const auto expectedOutput = state.target_output.lock();
+        if (!expectedOutput || monitor->m_output != expectedOutput) {
             receipt("anchor-denied", serial, "output-replaced");
             return;
         }
@@ -457,15 +457,15 @@ namespace {
         const bool complete =
             actual > 0 && static_cast<GLuint>(actual) == w.out_name &&
             glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-        constexpr std::array<GLenum, 4> PACK_STATES{
+        constexpr std::array<GLenum, 4> packStates{
             GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
-        std::array<GLint, PACK_STATES.size()> pack{};
+        std::array<GLint, packStates.size()> pack{};
         if (complete) {
             glReadBuffer(GL_COLOR_ATTACHMENT0);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-            for (std::size_t i = 0; i < PACK_STATES.size(); ++i) {
-                glGetIntegerv(PACK_STATES[i], &pack[i]);
-                glPixelStorei(PACK_STATES[i], i == 0 ? 1 : 0);
+            for (std::size_t i = 0; i < packStates.size(); ++i) {
+                glGetIntegerv(packStates[i], &pack[i]);
+                glPixelStorei(packStates[i], i == 0 ? 1 : 0);
             }
             glReadPixels(FOOTPRINT_X,
                 FOOTPRINT_Y,
@@ -474,8 +474,8 @@ namespace {
                 GL_RGBA,
                 GL_UNSIGNED_BYTE,
                 pixels.data());
-            for (std::size_t i = 0; i < PACK_STATES.size(); ++i)
-                glPixelStorei(PACK_STATES[i], pack[i]);
+            for (std::size_t i = 0; i < packStates.size(); ++i)
+                glPixelStorei(packStates[i], pack[i]);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
             glReadBuffer(static_cast<GLenum>(read_buffer));
         }
@@ -540,21 +540,21 @@ namespace {
         glGetIntegerv(GL_READ_BUFFER, &read_buffer);
         const bool complete =
             glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-        constexpr std::array<GLenum, 4> PACK_STATES{
+        constexpr std::array<GLenum, 4> packStates{
             GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
-        std::array<GLint, PACK_STATES.size()> pack{};
+        std::array<GLint, packStates.size()> pack{};
         std::array<GLubyte, PATCH_SIZE * PATCH_SIZE * 4> pixels{};
         if (complete) {
             glReadBuffer(GL_COLOR_ATTACHMENT0);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-            for (std::size_t i = 0; i < PACK_STATES.size(); ++i) {
-                glGetIntegerv(PACK_STATES[i], &pack[i]);
-                glPixelStorei(PACK_STATES[i], i == 0 ? 1 : 0);
+            for (std::size_t i = 0; i < packStates.size(); ++i) {
+                glGetIntegerv(packStates[i], &pack[i]);
+                glPixelStorei(packStates[i], i == 0 ? 1 : 0);
             }
             glReadPixels(
                 PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-            for (std::size_t i = 0; i < PACK_STATES.size(); ++i)
-                glPixelStorei(PACK_STATES[i], pack[i]);
+            for (std::size_t i = 0; i < packStates.size(); ++i)
+                glPixelStorei(packStates[i], pack[i]);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
             glReadBuffer(static_cast<GLenum>(read_buffer));
         }
@@ -714,23 +714,23 @@ namespace {
             GLint previous_read = 0, previous_pack_buffer = 0;
             glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_read);
             glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous_pack_buffer);
-            constexpr std::array<GLenum, 4> PACK_STATES{
+            constexpr std::array<GLenum, 4> packStates{
                 GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
-            std::array<GLint, PACK_STATES.size()> previous_pack{};
+            std::array<GLint, packStates.size()> previous_pack{};
             std::array<std::array<GLubyte, 4>, SAMPLE_POINTS.size()> pixels{};
             glBindFramebuffer(GL_READ_FRAMEBUFFER, w.main_name);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-            for (std::size_t i = 0; i < PACK_STATES.size(); ++i) {
-                glGetIntegerv(PACK_STATES[i], &previous_pack[i]);
-                glPixelStorei(PACK_STATES[i], i == 0 ? 1 : 0);
+            for (std::size_t i = 0; i < packStates.size(); ++i) {
+                glGetIntegerv(packStates[i], &previous_pack[i]);
+                glPixelStorei(packStates[i], i == 0 ? 1 : 0);
             }
             // Normal monitor projection maps scene y=0 to the GL framebuffer's row zero.
             for (std::size_t i = 0; i < SAMPLE_POINTS.size(); ++i) {
                 const auto &point = SAMPLE_POINTS[i];
                 glReadPixels(point.x, point.y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
             }
-            for (std::size_t i = 0; i < PACK_STATES.size(); ++i)
-                glPixelStorei(PACK_STATES[i], previous_pack[i]);
+            for (std::size_t i = 0; i < packStates.size(); ++i)
+                glPixelStorei(packStates[i], previous_pack[i]);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(previous_pack_buffer));
             glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previous_read));
 
@@ -756,27 +756,27 @@ namespace {
 
             const auto expected =
                 g_pHyprRenderer->getConvertedColor(ctx, CHyprColor(0.95F, 0.12F, 0.75F, 1.F));
-            const auto expected_byte = [](double component) {
+            const auto expectedByte = [](double component) {
                 return static_cast<int>(std::lround(std::clamp(component, 0.0, 1.0) * 255.0));
             };
-            const bool body_visible =
-                std::abs(static_cast<int>(pixels[0][0]) - expected_byte(expected.r)) <= 8 &&
-                std::abs(static_cast<int>(pixels[0][1]) - expected_byte(expected.g)) <= 8 &&
-                std::abs(static_cast<int>(pixels[0][2]) - expected_byte(expected.b)) <= 8;
+            const bool bodyVisible =
+                std::abs(static_cast<int>(pixels[0][0]) - expectedByte(expected.r)) <= 8 &&
+                std::abs(static_cast<int>(pixels[0][1]) - expectedByte(expected.g)) <= 8 &&
+                std::abs(static_cast<int>(pixels[0][2]) - expectedByte(expected.b)) <= 8;
             if (state.retained && !m_wrong_target && w.patch_damaged) {
                 CRegion missing{PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE};
                 missing.subtract(ctx.m_data.finalDamage);
-                const bool right_visible =
-                    std::abs(static_cast<int>(pixels[2][0]) - expected_byte(expected.r)) <= 8 &&
-                    std::abs(static_cast<int>(pixels[2][1]) - expected_byte(expected.g)) <= 8 &&
-                    std::abs(static_cast<int>(pixels[2][2]) - expected_byte(expected.b)) <= 8;
-                state.seed_candidate = missing.empty() && right_visible;
+                const bool rightVisible =
+                    std::abs(static_cast<int>(pixels[2][0]) - expectedByte(expected.r)) <= 8 &&
+                    std::abs(static_cast<int>(pixels[2][1]) - expectedByte(expected.g)) <= 8 &&
+                    std::abs(static_cast<int>(pixels[2][2]) - expectedByte(expected.b)) <= 8;
+                state.seed_candidate = missing.empty() && rightVisible;
             }
             const char *sample_result = m_wrong_target
-                                            ? (body_visible ? "wrong-target-body-color-collision"
-                                                            : "wrong-target-scene-sampled")
-                                            : (body_visible ? "rect-body-sentinel-visible"
-                                                            : "rect-child-not-visible-at-body");
+                                            ? (bodyVisible ? "wrong-target-body-color-collision"
+                                                           : "wrong-target-scene-sampled")
+                                            : (bodyVisible ? "rect-body-sentinel-visible"
+                                                           : "rect-child-not-visible-at-body");
             receipt("sampled", m_serial, sample_result);
             return {};
         }
@@ -936,16 +936,16 @@ namespace {
             retained_equal += same_retained;
             baseline_equal += same_baseline;
             marker += pixels[i] >= 210 && pixels[i + 1] <= 75 && pixels[i + 2] >= 150;
-            const bool old_marker = state.retained_pixels[i] >= 210 &&
-                                    state.retained_pixels[i + 1] <= 75 &&
-                                    state.retained_pixels[i + 2] >= 150;
-            before_marker += old_marker;
+            const bool oldMarker = state.retained_pixels[i] >= 210 &&
+                                   state.retained_pixels[i + 1] <= 75 &&
+                                   state.retained_pixels[i + 2] >= 150;
+            before_marker += oldMarker;
             baseline_marker += state.baseline[i] >= 210 && state.baseline[i + 1] <= 75 &&
                                state.baseline[i + 2] >= 150;
             const int x = FOOTPRINT_X + static_cast<int>((i / 4) % FOOTPRINT_WIDTH);
             const int y = FOOTPRINT_Y + static_cast<int>((i / 4) / FOOTPRINT_WIDTH);
-            if (old_marker && x >= 155 && x < 165 && y >= 95 && y < 105) ++client_marker;
-            if (old_marker && x >= PATCH_X && x < PATCH_X + PATCH_SIZE && y >= PATCH_Y &&
+            if (oldMarker && x >= 155 && x < 165 && y >= 95 && y < 105) ++client_marker;
+            if (oldMarker && x >= PATCH_X && x < PATCH_X + PATCH_SIZE && y >= PATCH_Y &&
                 y < PATCH_Y + PATCH_SIZE)
                 ++backdrop_marker;
         }
@@ -1043,9 +1043,8 @@ namespace {
     bool mirror_frame(Render::CRenderContext &ctx, const PHLMONITOR &monitor, MirrorFrame &frame) {
         const auto main = ctx.m_data.mainFB, out = ctx.m_data.outFB;
         const auto rb = ctx.m_currentRenderbuffer;
-        const auto main_gl =
-            main ? dynamic_cast<Render::GL::CGLFramebuffer *>(main.get()) : nullptr;
-        const auto out_gl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
+        const auto mainGl = main ? dynamic_cast<Render::GL::CGLFramebuffer *>(main.get()) : nullptr;
+        const auto outGl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
         if (!g_pHyprRenderer || !Render::GL::g_pHyprOpenGL || &g_pHyprRenderer->context() != &ctx ||
             !ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL || !ctx.m_swapchainAcquired ||
             ctx.m_gl.fakeFrame || !ctx.m_gl.offloadedFramebuffer || ctx.m_renderingCapture ||
@@ -1058,8 +1057,8 @@ namespace {
             !ctx.m_data.renderModif.modifs.empty() || !ctx.m_data.clipBox.empty() ||
             ctx.m_data.renderingTransformedSource || !ctx.m_backdropCaptures.empty() ||
             !ctx.m_currentBuffer || !rb || rb->m_hlBuffer.lock() != ctx.m_currentBuffer ||
-            !rb->good() || !main || !out || main == out || rb->getFB() != out || !main_gl ||
-            !out_gl || !main->isAllocated() || !main_gl->getFBID() || !out_gl->getFBID() ||
+            !rb->good() || !main || !out || main == out || rb->getFB() != out || !mainGl ||
+            !outGl || !main->isAllocated() || !mainGl->getFBID() || !outGl->getFBID() ||
             main->m_size != monitor->m_transformedSize || out->m_size != monitor->m_pixelSize ||
             out->m_size != ctx.m_currentBuffer->size ||
             eglGetCurrentDisplay() != Render::GL::g_pHyprOpenGL->m_eglDisplay ||
@@ -1075,24 +1074,23 @@ namespace {
         frame.main = main;
         frame.out = out;
         frame.context = &ctx;
-        frame.main_name = main_gl->getFBID();
-        frame.out_name = out_gl->getFBID();
+        frame.main_name = mainGl->getFBID();
+        frame.out_name = outGl->getFBID();
         return true;
     }
     bool mirror_frame_identity(Render::CRenderContext &ctx, const MirrorFrame &frame) {
         const auto monitor = frame.monitor.lock();
         const auto main = frame.main.lock(), out = frame.out.lock();
         const auto rb = frame.renderbuffer.lock();
-        const auto main_gl =
-            main ? dynamic_cast<Render::GL::CGLFramebuffer *>(main.get()) : nullptr;
-        const auto out_gl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
+        const auto mainGl = main ? dynamic_cast<Render::GL::CGLFramebuffer *>(main.get()) : nullptr;
+        const auto outGl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
         return frame.serial && frame.context == &ctx && ctx.active() && monitor &&
                monitor->m_output == frame.output.lock() && ctx.m_data.pMonitor.lock() == monitor &&
                ctx.m_currentBuffer == frame.buffer.lock() && frame.buffer.lock() && rb &&
                ctx.m_currentRenderbuffer == rb && rb->m_hlBuffer.lock() == frame.buffer.lock() &&
                rb->getFB() == out && rb->good() && ctx.m_data.mainFB == main &&
-               ctx.m_data.currentFB == main && ctx.m_data.outFB == out && main_gl && out_gl &&
-               main_gl->getFBID() == frame.main_name && out_gl->getFBID() == frame.out_name &&
+               ctx.m_data.currentFB == main && ctx.m_data.outFB == out && mainGl && outGl &&
+               mainGl->getFBID() == frame.main_name && outGl->getFBID() == frame.out_name &&
                g_pHyprRenderer && &g_pHyprRenderer->context() == &ctx &&
                Render::GL::g_pHyprOpenGL &&
                eglGetCurrentDisplay() == Render::GL::g_pHyprOpenGL->m_eglDisplay &&
@@ -1105,10 +1103,10 @@ namespace {
         const auto buffer = frame.buffer.lock();
         const auto rb = frame.renderbuffer.lock();
         const auto out = frame.out.lock();
-        const auto out_gl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
+        const auto outGl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
         if (!mirror_monitors_valid() || !monitor || monitor != frame.monitor.lock() || !output ||
             monitor->m_output != output || !buffer || !rb || rb->m_hlBuffer.lock() != buffer ||
-            !rb->good() || rb->getFB() != out || !out_gl || out_gl->getFBID() != frame.out_name ||
+            !rb->good() || rb->getFB() != out || !outGl || outGl->getFBID() != frame.out_name ||
             out->m_size != buffer->size || !g_pHyprRenderer ||
             &g_pHyprRenderer->context() != frame.context || frame.context->active() ||
             !Render::GL::g_pHyprOpenGL ||
@@ -1397,7 +1395,7 @@ namespace {
         }
         mirror.source_frame = frame;
         mirror.snapshot_pending = true;
-        constexpr std::size_t marker_pixel =
+        constexpr std::size_t markerPixel =
             ((245 - MIRROR_Y) * MIRROR_WIDTH + (240 - MIRROR_X)) * 4;
         std::fprintf(stderr,
             "post-windows-target-probe mirror-snapshot phase=%s serial=%llu backing=%p texture=%u "
@@ -1411,9 +1409,9 @@ namespace {
             mirror.backing_name,
             mirror_marker(backing, true),
             mirror_marker(backing, false),
-            unsigned(backing[marker_pixel]),
-            unsigned(backing[marker_pixel + 1]),
-            unsigned(backing[marker_pixel + 2]));
+            unsigned(backing[markerPixel]),
+            unsigned(backing[markerPixel + 1]),
+            unsigned(backing[markerPixel + 2]));
         std::fflush(stderr);
     }
 
@@ -1437,9 +1435,9 @@ namespace {
         }
         const bool baseline = mirror_equal(mirror.source_glyph, mirror.baseline);
         const bool seed = mirror_equal(mirror.source_glyph, mirror.seed);
-        const int changed_pixels =
+        const int changedPixels =
             mirror_changed_pixels(mirror.source_sentinel, mirror.before_sentinel);
-        const bool changed = changed_pixels >= 16;
+        const bool changed = changedPixels >= 16;
         std::fprintf(stderr,
             "post-windows-target-probe mirror-source serial=%llu backing=%p texture=%u output=%p "
             "buffer=%p glyph=%s sentinel_changed=%d changed_pixels=%d sentinel_rgb=%u,%u,%u\n",
@@ -1452,7 +1450,7 @@ namespace {
             : baseline ? "baseline"
                        : "other",
             changed,
-            changed_pixels,
+            changedPixels,
             unsigned(mirror.source_sentinel[0]),
             unsigned(mirror.source_sentinel[1]),
             unsigned(mirror.source_sentinel[2]));
@@ -1692,14 +1690,14 @@ namespace {
             return luaL_error(L, "mirror phases must be baseline, seed, clean in order");
         if (!State::monitorState()) return luaL_error(L, "monitor state unavailable");
         PHLMONITOR source, destination;
-        const std::string source_name = lua_tostring(L, 1), destination_name = lua_tostring(L, 2);
+        const std::string sourceName = lua_tostring(L, 1), destinationName = lua_tostring(L, 2);
         for (const auto &monitor : State::monitorState()->allMonitors()) {
             if (!monitor) continue;
-            if (monitor->m_name == source_name) {
+            if (monitor->m_name == sourceName) {
                 if (source) return luaL_error(L, "ambiguous source output");
                 source = monitor;
             }
-            if (monitor->m_name == destination_name) {
+            if (monitor->m_name == destinationName) {
                 if (destination) return luaL_error(L, "ambiguous destination output");
                 destination = monitor;
             }

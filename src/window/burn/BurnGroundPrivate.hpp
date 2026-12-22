@@ -24,11 +24,11 @@ namespace burn_ground_detail {
         [[nodiscard]] std::pair<std::size_t, std::size_t> crossed(
             double low, double high) const noexcept {
             if (!(low < high)) return {};
-            const double LIMIT = static_cast<double>(count);
-            const double FIRST = std::clamp((low - origin) / pitch, 0., LIMIT);
-            const double LAST = std::clamp((high - origin) / pitch, 0., LIMIT);
-            return {static_cast<std::size_t>(std::floor(FIRST)),
-                static_cast<std::size_t>(std::ceil(LAST))};
+            const double limit = static_cast<double>(count);
+            const double first = std::clamp((low - origin) / pitch, 0., limit);
+            const double last = std::clamp((high - origin) / pitch, 0., limit);
+            return {static_cast<std::size_t>(std::floor(first)),
+                static_cast<std::size_t>(std::ceil(last))};
         }
     };
     // Normal burn durations are a few seconds, well within float's exact

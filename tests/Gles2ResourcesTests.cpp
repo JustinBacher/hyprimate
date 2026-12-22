@@ -129,9 +129,9 @@ namespace {
         const float infinity = std::numeric_limits<float>::infinity();
         CHECK(gles2_float_to_half(infinity) == 0x7C00);
         CHECK(gles2_float_to_half(-infinity) == 0xFC00);
-        const float quiet_nan = std::numeric_limits<float>::quiet_NaN();
-        CHECK((gles2_float_to_half(quiet_nan) & 0x7C00) == 0x7C00);
-        CHECK((gles2_float_to_half(quiet_nan) & 0x0200) != 0);
+        const float quietNan = std::numeric_limits<float>::quiet_NaN();
+        CHECK((gles2_float_to_half(quietNan) & 0x7C00) == 0x7C00);
+        CHECK((gles2_float_to_half(quietNan) & 0x0200) != 0);
 
         // Subnormal boundaries and round-to-nearest-even ties.
         CHECK(gles2_float_to_half(std::ldexpf(1.0F, -14)) == 0x0400);  // smallest normal
@@ -180,7 +180,7 @@ namespace {
         EGLint major = 0, minor = 0;
         if (eglInitialize(ctx.display, &major, &minor) == EGL_FALSE) return ctx;
         if (eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE) return ctx;
-        const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+        const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
             EGL_PBUFFER_BIT,
             EGL_RENDERABLE_TYPE,
             EGL_OPENGL_ES2_BIT,
@@ -195,14 +195,14 @@ namespace {
             EGL_NONE};
         EGLConfig config{};
         EGLint config_count = 0;
-        if (eglChooseConfig(ctx.display, config_attributes, &config, 1, &config_count) ==
+        if (eglChooseConfig(ctx.display, configAttributes, &config, 1, &config_count) ==
                 EGL_FALSE ||
             config_count != 1)
             return ctx;
-        const EGLint surface_attributes[] = {EGL_WIDTH, 64, EGL_HEIGHT, 64, EGL_NONE};
-        ctx.surface = eglCreatePbufferSurface(ctx.display, config, surface_attributes);
-        const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-        ctx.context = eglCreateContext(ctx.display, config, EGL_NO_CONTEXT, context_attributes);
+        const EGLint surfaceAttributes[] = {EGL_WIDTH, 64, EGL_HEIGHT, 64, EGL_NONE};
+        ctx.surface = eglCreatePbufferSurface(ctx.display, config, surfaceAttributes);
+        const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+        ctx.context = eglCreateContext(ctx.display, config, EGL_NO_CONTEXT, contextAttributes);
         if (ctx.surface == EGL_NO_SURFACE || ctx.context == EGL_NO_CONTEXT ||
             eglMakeCurrent(ctx.display, ctx.surface, ctx.surface, ctx.context) == EGL_FALSE)
             return ctx;
@@ -238,17 +238,17 @@ namespace {
             return shader;
         };
         const GLuint program = glCreateProgram();
-        const GLuint vertex_shader = compile(GL_VERTEX_SHADER, vertex);
-        const GLuint fragment_shader = compile(GL_FRAGMENT_SHADER, fragment);
-        glAttachShader(program, vertex_shader);
-        glAttachShader(program, fragment_shader);
+        const GLuint vertexShader = compile(GL_VERTEX_SHADER, vertex);
+        const GLuint fragmentShader = compile(GL_FRAGMENT_SHADER, fragment);
+        glAttachShader(program, vertexShader);
+        glAttachShader(program, fragmentShader);
         GLint location = 0;
         for (const char *name : attributes) {
             glBindAttribLocation(program, location++, name);
         }
         glLinkProgram(program);
-        glDeleteShader(vertex_shader);
-        glDeleteShader(fragment_shader);
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
         GLint linked = GL_FALSE;
         glGetProgramiv(program, GL_LINK_STATUS, &linked);
         if (linked == GL_FALSE) {
@@ -281,20 +281,20 @@ namespace {
         return static_cast<GLuint>(value);
     }
 
-    constexpr const char *kColorVertex = R"GLSL(
+    constexpr const char *K_COLOR_VERTEX = R"GLSL(
 attribute vec2 a_position;
 void main() {
     gl_Position = vec4(a_position, 0.0, 1.0);
 }
 )GLSL";
-    constexpr const char *kColorFragment = R"GLSL(
+    constexpr const char *K_COLOR_FRAGMENT = R"GLSL(
 precision mediump float;
 uniform vec4 u_color;
 void main() {
     gl_FragColor = u_color;
 }
 )GLSL";
-    constexpr const char *kTextureVertex = R"GLSL(
+    constexpr const char *K_TEXTURE_VERTEX = R"GLSL(
 attribute vec2 a_position;
 varying vec2 v_uv;
 void main() {
@@ -302,7 +302,7 @@ void main() {
     gl_Position = vec4(a_position, 0.0, 1.0);
 }
 )GLSL";
-    constexpr const char *kTextureFragment = R"GLSL(
+    constexpr const char *K_TEXTURE_FRAGMENT = R"GLSL(
 precision mediump float;
 varying vec2 v_uv;
 uniform sampler2D u_tex;
@@ -311,7 +311,7 @@ void main() {
 }
 )GLSL";
 
-    constexpr std::array<float, 6> kFullscreenTriangle{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
+    constexpr std::array<float, 6> K_FULLSCREEN_TRIANGLE{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
 
     void vertex_array_path(const Gles2Capabilities &caps) {
         if (hyprimate::gl::select_gles2_vertex_path(caps) !=
@@ -326,14 +326,14 @@ void main() {
         if (first == 0 || second == 0) return;
         CHECK(current_vertex_array_binding() == 0);
 
-        const GLuint program = build_program(kColorVertex, kColorFragment, {"a_position"});
+        const GLuint program = build_program(K_COLOR_VERTEX, K_COLOR_FRAGMENT, {"a_position"});
         const GLuint color = glGetUniformLocation(program, "u_color");
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(kFullscreenTriangle), nullptr, GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(K_FULLSCREEN_TRIANGLE), nullptr, GL_STATIC_DRAW);
         glBufferSubData(
-            GL_ARRAY_BUFFER, 0, sizeof(kFullscreenTriangle), kFullscreenTriangle.data());
+            GL_ARRAY_BUFFER, 0, sizeof(K_FULLSCREEN_TRIANGLE), K_FULLSCREEN_TRIANGLE.data());
 
         {
             Gles2VertexArrayScope outer(caps, first);
@@ -385,7 +385,7 @@ void main() {
     gl_Position = vec4(a_corner + a_offset, 0.0, 1.0);
 }
 )GLSL",
-            kColorFragment,
+            K_COLOR_FRAGMENT,
             {"a_corner", "a_offset"});
         const GLuint color = glGetUniformLocation(program, "u_color");
         GLuint corner_buffer = 0, offset_buffer = 0;
@@ -441,15 +441,15 @@ void main() {
             width.value() == Gles2IndexWidth::Uint16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
         // The upload matches the selected width: 16-bit indices are narrowed.
         std::vector<std::uint16_t> narrow(indices.begin(), indices.end());
-        const GLuint program = build_program(kColorVertex, kColorFragment, {"a_position"});
+        const GLuint program = build_program(K_COLOR_VERTEX, K_COLOR_FRAGMENT, {"a_position"});
         const GLuint color = glGetUniformLocation(program, "u_color");
         GLuint vertex_buffer = 0, index_buffer = 0;
         glGenBuffers(1, &vertex_buffer);
         glGenBuffers(1, &index_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer);
         glBufferData(GL_ARRAY_BUFFER,
-            sizeof(kFullscreenTriangle),
-            kFullscreenTriangle.data(),
+            sizeof(K_FULLSCREEN_TRIANGLE),
+            K_FULLSCREEN_TRIANGLE.data(),
             GL_STATIC_DRAW);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,
@@ -515,14 +515,14 @@ void main() {
             caps, false, GL_TEXTURE_2D, 2, 2, std::span<const float>(rgba.data(), 8), error));
         CHECK(!error.empty());
 
-        const GLuint program = build_program(kTextureVertex, kTextureFragment, {"a_position"});
+        const GLuint program = build_program(K_TEXTURE_VERTEX, K_TEXTURE_FRAGMENT, {"a_position"});
         const GLuint sampler = glGetUniformLocation(program, "u_tex");
         GLuint quad_buffer = 0;
         glGenBuffers(1, &quad_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, quad_buffer);
         glBufferData(GL_ARRAY_BUFFER,
-            sizeof(kFullscreenTriangle),
-            kFullscreenTriangle.data(),
+            sizeof(K_FULLSCREEN_TRIANGLE),
+            K_FULLSCREEN_TRIANGLE.data(),
             GL_STATIC_DRAW);
         glUseProgram(program);
         glUniform1i(sampler, 0);
@@ -540,30 +540,30 @@ void main() {
             std::uint8_t pixel[4] = {0, 0, 0, 255};
             read_pixel(samples[quadrant][0], samples[quadrant][1], pixel);
             for (int channel = 0; channel < 4; ++channel) {
-                const int actual = static_cast<int>(pixel[channel]);
-                CHECK(std::abs(actual - expected[quadrant][channel]) <= 1);
+                const int ACTUAL = static_cast<int>(pixel[channel]);
+                CHECK(std::abs(ACTUAL - expected[quadrant][channel]) <= 1);
             }
         }
 
         if (caps.texture_half_float_linear.available) {
-            const bool linear_uploaded = hyprimate::gl::gles2_upload_half_float_texture(
+            const bool linearUploaded = hyprimate::gl::gles2_upload_half_float_texture(
                 caps, true, GL_TEXTURE_2D, 2, 2, rgba, error);
-            CHECK(linear_uploaded);
-            if (linear_uploaded) {
+            CHECK(linearUploaded);
+            if (linearUploaded) {
                 clear_to_black();
                 glDrawArrays(GL_TRIANGLES, 0, 3);
                 // Pixel (32, 32) centers on the texel-grid corner; bilinear
                 // weights there are 0.484375/0.515625 on both axes.
-                const double weight_near = 0.484375, weight_far = 0.515625;
+                const double weightNear = 0.484375, weightFar = 0.515625;
                 std::uint8_t pixel[4] = {0, 0, 0, 255};
                 read_pixel(32, 32, pixel);
                 for (int channel = 0; channel < 4; ++channel) {
-                    const double blended = weight_near * weight_near * texel(0, 0)[channel] +
-                                           weight_near * weight_far * texel(0, 1)[channel] +
-                                           weight_far * weight_near * texel(1, 0)[channel] +
-                                           weight_far * weight_far * texel(1, 1)[channel];
-                    const int actual = static_cast<int>(pixel[channel]);
-                    CHECK(std::abs(actual - static_cast<int>(blended * 255.0)) <= 2);
+                    const double blended = weightNear * weightNear * texel(0, 0)[channel] +
+                                           weightNear * weightFar * texel(0, 1)[channel] +
+                                           weightFar * weightNear * texel(1, 0)[channel] +
+                                           weightFar * weightFar * texel(1, 1)[channel];
+                    const int ACTUAL = static_cast<int>(pixel[channel]);
+                    CHECK(std::abs(ACTUAL - static_cast<int>(blended * 255.0)) <= 2);
                 }
             }
         }

@@ -33,25 +33,26 @@ namespace hyprimate {
 
     double sprite_size(
         const SpriteFrame &frame, SpriteFit fit, SpriteCover cover, SpriteLock lock) noexcept {
-        const double REACH = finite_or(frame.reach, 0.0);
-        const double CORE = finite_or(frame.core, 0.0);
-        const double FIT = finite_or(fit.value, 0.0);
-        if (!(REACH > 0.0) || !(CORE > 0.0) || !(FIT > 0.0)) {
+        const double reachValue = finite_or(frame.reach, 0.0);
+        const double coreValue = finite_or(frame.core, 0.0);
+        const double fitValue = finite_or(fit.value, 0.0);
+        if (!(reachValue > 0.0) || !(coreValue > 0.0) || !(fitValue > 0.0)) {
             return 0.0;
         }
 
-        const double LOG_LOOSE = std::log(FIT) - std::log(REACH);
-        const double COVER_VALUE = std::max(0.0, finite_or(cover.value, 0.0));
-        const double LOG_WHOLE =
-            COVER_VALUE > 0.0 ? std::max(LOG_LOOSE,
-                                    std::log(COVER_MARGIN) + std::log(COVER_VALUE) - std::log(CORE))
-                              : LOG_LOOSE;
-        const double LOCK = std::clamp(finite_or(lock.value, 0.0), 0.0, 1.0);
-        const double LOG_SIZE = std::lerp(LOG_LOOSE, LOG_WHOLE, LOCK);
-        if (LOG_SIZE >= std::log(MAX_SPRITE_SIZE)) {
+        const double logLoose = std::log(fitValue) - std::log(reachValue);
+        const double coverValue = std::max(0.0, finite_or(cover.value, 0.0));
+        const double logWhole =
+            coverValue > 0.0
+                ? std::max(
+                      logLoose, std::log(COVER_MARGIN) + std::log(coverValue) - std::log(coreValue))
+                : logLoose;
+        const double lockValue = std::clamp(finite_or(lock.value, 0.0), 0.0, 1.0);
+        const double logSize = std::lerp(logLoose, logWhole, lockValue);
+        if (logSize >= std::log(MAX_SPRITE_SIZE)) {
             return MAX_SPRITE_SIZE;
         }
-        return hm_exp(LOG_SIZE);
+        return hm_exp(logSize);
     }
 
 }  // namespace hyprimate

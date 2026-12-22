@@ -36,9 +36,10 @@ namespace hyprimate::workspace::planet_hop {
         }
         std::size_t name_length = 0;
         const char *name = luaL_checklstring(state, 1, &name_length);
-        const std::string_view NAME(name, name_length);
-        luaL_argcheck(state, !NAME.empty(), 1, "empty curve name");
-        luaL_argcheck(state, NAME.find('\0') == std::string_view::npos, 1, "invalid curve name");
+        const std::string_view nameValue(name, name_length);
+        luaL_argcheck(state, !nameValue.empty(), 1, "empty curve name");
+        luaL_argcheck(
+            state, nameValue.find('\0') == std::string_view::npos, 1, "invalid curve name");
         luaL_checktype(state, 2, LUA_TTABLE);
         lua_getfield(state, 2, "type");
         std::size_t type_length = 0;
@@ -46,32 +47,32 @@ namespace hyprimate::workspace::planet_hop {
         luaL_argcheck(
             state, std::string_view(type, type_length) == "spring", 2, "expected type = 'spring'");
         lua_pop(state, 1);
-        const auto NUMBER = [state](const char *field, float fallback, bool allow_zero) {
+        const auto number = [state](const char *field, float fallback, bool allow_zero) {
             lua_getfield(state, 2, field);
-            const auto VALUE = static_cast<float>(luaL_optnumber(state, -1, fallback));
+            const auto value = static_cast<float>(luaL_optnumber(state, -1, fallback));
             lua_pop(state, 1);
-            if (!std::isfinite(VALUE) || (allow_zero ? VALUE < 0 : VALUE <= 0)) {
+            if (!std::isfinite(value) || (allow_zero ? value < 0 : value <= 0)) {
                 luaL_error(state, "invalid spring parameter: %s", field);
             }
-            return VALUE;
+            return value;
         };
         Hyprutils::Animation::SSpringCurve spring;
-        spring.mass = NUMBER("mass", spring.mass, false);
-        spring.stiffness = NUMBER("stiffness", spring.stiffness, false);
-        spring.damping = NUMBER("damping", spring.damping, true);
-        s_owner->m_springs.insert_or_assign(std::string(NAME), spring);
+        spring.mass = number("mass", spring.mass, false);
+        spring.stiffness = number("stiffness", spring.stiffness, false);
+        spring.damping = number("damping", spring.damping, true);
+        s_owner->m_springs.insert_or_assign(std::string(nameValue), spring);
         s_owner->m_changed();
         return 0;
     }
 
     PlanetCurves::Selection PlanetCurves::resolve(const std::string &name, double seconds) const {
-        constexpr std::string_view PREFIX = "spring:";
-        const bool EXPLICIT = name.starts_with(PREFIX);
-        const std::string SUFFIX = EXPLICIT ? name.substr(PREFIX.size()) : std::string{};
-        const auto &key = EXPLICIT ? SUFFIX : name;
+        constexpr std::string_view prefix = "spring:";
+        const bool EXPLICIT = name.starts_with(prefix);
+        const std::string suffix = EXPLICIT ? name.substr(prefix.size()) : std::string{};
+        const auto &key = EXPLICIT ? suffix : name;
         if (!EXPLICIT) {
-            if (const auto LOCAL = m_springs.find(name); LOCAL != m_springs.end()) {
-                auto curve = spring_curve(LOCAL->second, seconds);
+            if (const auto local = m_springs.find(name); local != m_springs.end()) {
+                auto curve = spring_curve(local->second, seconds);
                 if (curve) {
                     return {Selection::Kind::Spring, std::move(curve)};
                 }

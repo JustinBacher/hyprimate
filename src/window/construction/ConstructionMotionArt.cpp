@@ -49,11 +49,11 @@ namespace hyprimate::construction {
             const auto actors = carry.bearers();
             const Box cap{0, 0, capture.w, capture.h};
             const bool lifted = face.lift > 0;
-            const bool separate_backdrop =
+            const bool separateBackdrop =
                 std::max({body.x, body.y, cap.w - right(body), cap.h - bottom(body)}) > MAX_TRIM &&
                 (lifted || std::ranges::any_of(
                                actors, [](const auto &actor) { return visible(actor.opacity); }));
-            if (separate_backdrop) paint.backdrop(body);
+            if (separateBackdrop) paint.backdrop(body);
 
             for (const auto &actor : actors) {
                 if (!visible(actor.opacity)) continue;
@@ -75,14 +75,14 @@ namespace hyprimate::construction {
                 if (actor.behind_face && visible(actor.opacity)) paint_bearer(paint, actor);
 
             if (!lifted) {
-                paint.identity(separate_backdrop ? body : cap);
+                paint.identity(separateBackdrop ? body : cap);
             } else {
                 const Vec3 origin = paint.local({face.origin.x, face.origin.y, 0});
                 const Vec3 u{face.u.x, face.u.y, 0}, v{face.v.x, face.v.y, 0};
                 // The lower return is paint, not a second image. Use the same rigid basis as the
                 // grips.
                 paint.add(origin + v, u, {0, .91 * face.lift, 0}, {74, 64, 53, 255});
-                if (separate_backdrop) {
+                if (separateBackdrop) {
                     paint.client(body, origin, u, v);
                 } else {
                     // A single affine quad includes the body and ordinary trim, so no subdivision

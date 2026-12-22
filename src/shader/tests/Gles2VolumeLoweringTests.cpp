@@ -136,7 +136,7 @@ namespace {
     }
 
     void decline_without_input() {
-        const auto texture_result = translate_gles2(compile_fragment(R"GLSL(#version 310 es
+        const auto textureResult = translate_gles2(compile_fragment(R"GLSL(#version 310 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_volume;
@@ -144,14 +144,14 @@ layout(location = 0) out vec4 frag_color;
 void main() { frag_color = vec4(texture(u_volume, vec3(0.5)).r); }
 )GLSL"),
             Gles2Stage::Fragment);
-        check(!texture_result, "sampler3D texture() without an admitted input is rejected");
-        check(texture_result.error().find("requires an admitted volume atlas input") !=
+        check(!textureResult, "sampler3D texture() without an admitted input is rejected");
+        check(textureResult.error().find("requires an admitted volume atlas input") !=
                   std::string::npos,
             "the diagnostic asks for an admitted volume atlas input");
-        check(texture_result.error().find("u_volume") != std::string::npos,
+        check(textureResult.error().find("u_volume") != std::string::npos,
             "the diagnostic names the sampler");
 
-        const auto fetch_result = translate_gles2(compile_fragment(R"GLSL(#version 310 es
+        const auto fetchResult = translate_gles2(compile_fragment(R"GLSL(#version 310 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_volume;
@@ -159,12 +159,12 @@ layout(location = 0) out vec4 frag_color;
 void main() { frag_color = vec4(texelFetch(u_volume, ivec3(0), 0)); }
 )GLSL"),
             Gles2Stage::Fragment);
-        check(!fetch_result, "sampler3D texelFetch without an input is rejected");
-        check(fetch_result.error().find("texelFetch") != std::string::npos &&
-                  fetch_result.error().find("Phase D texture-atlas lowering") != std::string::npos,
+        check(!fetchResult, "sampler3D texelFetch without an input is rejected");
+        check(fetchResult.error().find("texelFetch") != std::string::npos &&
+                  fetchResult.error().find("Phase D texture-atlas lowering") != std::string::npos,
             "texelFetch keeps the Phase D atlas decline message");
 
-        const auto size_result = translate_gles2(compile_fragment(R"GLSL(#version 310 es
+        const auto sizeResult = translate_gles2(compile_fragment(R"GLSL(#version 310 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_volume;
@@ -172,9 +172,9 @@ layout(location = 0) out vec4 frag_color;
 void main() { frag_color = vec4(float(textureSize(u_volume, 0).x)); }
 )GLSL"),
             Gles2Stage::Fragment);
-        check(!size_result, "sampler3D textureSize without an input is rejected");
-        check(size_result.error().find("textureSize") != std::string::npos &&
-                  size_result.error().find("Phase D texture-atlas lowering") != std::string::npos,
+        check(!sizeResult, "sampler3D textureSize without an input is rejected");
+        check(sizeResult.error().find("textureSize") != std::string::npos &&
+                  sizeResult.error().find("Phase D texture-atlas lowering") != std::string::npos,
             "textureSize keeps the Phase D atlas decline message");
     }
 
@@ -209,7 +209,7 @@ void main() { frag_color = vec4(float(textureSize(u_volume, 0).x)); }
     void input_validation() {
         Gles2Options duplicate = volume_options();
         duplicate.volume_atlases.push_back({"u_volume", volume_descriptor(), volume_layout()});
-        const auto duplicate_result = translate_gles2(compile_fragment(R"GLSL(#version 310 es
+        const auto duplicateResult = translate_gles2(compile_fragment(R"GLSL(#version 310 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_volume;
@@ -218,13 +218,13 @@ void main() { frag_color = vec4(texture(u_volume, vec3(0.5)).r); }
 )GLSL"),
             Gles2Stage::Fragment,
             duplicate);
-        check(!duplicate_result, "duplicate volume inputs are rejected");
-        check(duplicate_result.error().find("duplicate sampler name") != std::string::npos,
+        check(!duplicateResult, "duplicate volume inputs are rejected");
+        check(duplicateResult.error().find("duplicate sampler name") != std::string::npos,
             "the diagnostic names the duplicate");
 
         Gles2Options mipmapped = volume_options();
         mipmapped.volume_atlases.front().volume.mipmapped = true;
-        const auto mipmapped_result = translate_gles2(compile_fragment(R"GLSL(#version 310 es
+        const auto mipmappedResult = translate_gles2(compile_fragment(R"GLSL(#version 310 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_volume;
@@ -233,13 +233,13 @@ void main() { frag_color = vec4(texture(u_volume, vec3(0.5)).r); }
 )GLSL"),
             Gles2Stage::Fragment,
             mipmapped);
-        check(!mipmapped_result, "mipmapped volume inputs are rejected");
-        check(mipmapped_result.error().find("mipmapped") != std::string::npos,
+        check(!mipmappedResult, "mipmapped volume inputs are rejected");
+        check(mipmappedResult.error().find("mipmapped") != std::string::npos,
             "the diagnostic names the mipmapped volume");
 
         Gles2Options mismatched_layout = volume_options();
         mismatched_layout.volume_atlases.front().layout.atlas_width += 1;
-        const auto layout_result = translate_gles2(compile_fragment(R"GLSL(#version 310 es
+        const auto layoutResult = translate_gles2(compile_fragment(R"GLSL(#version 310 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_volume;
@@ -248,11 +248,11 @@ void main() { frag_color = vec4(texture(u_volume, vec3(0.5)).r); }
 )GLSL"),
             Gles2Stage::Fragment,
             mismatched_layout);
-        check(!layout_result, "inconsistent atlas layouts are rejected");
-        check(layout_result.error().find("inconsistent") != std::string::npos,
+        check(!layoutResult, "inconsistent atlas layouts are rejected");
+        check(layoutResult.error().find("inconsistent") != std::string::npos,
             "the diagnostic names the layout mismatch");
 
-        const auto mismatch_result = translate_gles2(compile_fragment(R"GLSL(#version 310 es
+        const auto mismatchResult = translate_gles2(compile_fragment(R"GLSL(#version 310 es
 precision highp float;
 uniform sampler2D flat_tex;
 layout(location = 0) out vec4 frag_color;
@@ -260,9 +260,9 @@ void main() { frag_color = texture(flat_tex, vec2(0.5)); }
 )GLSL"),
             Gles2Stage::Fragment,
             volume_options("flat_tex"));
-        check(!mismatch_result, "inputs naming a non-sampler3D sampler are rejected");
-        check(mismatch_result.error().find("declared sampler is not a sampler3D") !=
-                  std::string::npos,
+        check(!mismatchResult, "inputs naming a non-sampler3D sampler are rejected");
+        check(
+            mismatchResult.error().find("declared sampler is not a sampler3D") != std::string::npos,
             "the diagnostic names the mismatch");
 
         const auto unknown = translate_gles2(compile_fragment(R"GLSL(#version 310 es
@@ -327,7 +327,7 @@ void main() {
                 eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
                 return;
             const EGLint renderable = version >= 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 renderable,
@@ -342,17 +342,17 @@ void main() {
                 EGL_NONE};
             EGLConfig config{};
             EGLint count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &count) == EGL_FALSE ||
+            if (eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_FALSE ||
                 count != 1)
                 return;
-            const EGLint surface_attributes[] = {EGL_WIDTH,
+            const EGLint surfaceAttributes[] = {EGL_WIDTH,
                 static_cast<EGLint>(WIDTH),
                 EGL_HEIGHT,
                 static_cast<EGLint>(HEIGHT),
                 EGL_NONE};
-            const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surface_attributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
             valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
                     eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
         }
@@ -417,11 +417,11 @@ void main() {
     }
 
     void draw_and_read(GLuint program, Pixels &pixels) {
-        constexpr std::array<float, 8> QUAD = {-1.0F, -1.0F, 1.0F, -1.0F, -1.0F, 1.0F, 1.0F, 1.0F};
+        constexpr std::array<float, 8> quad = {-1.0F, -1.0F, 1.0F, -1.0F, -1.0F, 1.0F, 1.0F, 1.0F};
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(QUAD), QUAD.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad.data(), GL_STATIC_DRAW);
         glViewport(0, 0, WIDTH, HEIGHT);
         glDisable(GL_BLEND);
         glDisable(GL_DEPTH_TEST);
@@ -500,14 +500,14 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
         const auto volume = volume_bytes();
         const auto layout = volume_layout();
         const auto client = hyprimate::gl::current_pixel_transfer_caps();
-        const auto atlas_bytes = std::size_t{layout.atlas_width} * layout.atlas_height;
+        const auto atlasBytes = std::size_t{layout.atlas_width} * layout.atlas_height;
         // Back the tight view with enough memory that a regressed uploader
         // using the caller's longer stride gets wrong pixels, not an OOB read.
         std::vector<std::uint8_t> storage(
             client.unpack_subimage
                 ? std::size_t{layout.atlas_width + 1} * (layout.atlas_height + 1) + 1
-                : atlas_bytes);
-        auto atlas = std::span{storage}.first(atlas_bytes);
+                : atlasBytes);
+        auto atlas = std::span{storage}.first(atlasBytes);
         const auto repacked =
             repack_gles2_volume_r8(volume, VOLUME_SIZE, VOLUME_SIZE, VOLUME_SIZE, layout, atlas);
         check(static_cast<bool>(repacked), repacked ? "" : repacked.error());
@@ -619,9 +619,9 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
     [[nodiscard]] int reference_process() {
         Pixels pixels{};
         const RenderStatus status = render_es3_reference(pixels);
-        const std::uint8_t status_value = static_cast<std::uint8_t>(status);
-        if (!write_all(STDOUT_FILENO, &status_value, sizeof(status_value))) return EXIT_FAILURE;
-        if (status != RenderStatus::Success) return status_value;
+        const std::uint8_t statusValue = static_cast<std::uint8_t>(status);
+        if (!write_all(STDOUT_FILENO, &statusValue, sizeof(statusValue))) return EXIT_FAILURE;
+        if (status != RenderStatus::Success) return statusValue;
         return write_all(STDOUT_FILENO, pixels.data(), pixels.size()) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 

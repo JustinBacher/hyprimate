@@ -15,25 +15,25 @@ namespace hyprimate::gl {
             const GLchar *source,
             const char *label,
             ProgramDiagnostic report) noexcept {
-            const GLuint SHADER = glCreateShader(type);
-            if (SHADER == 0) {
+            const GLuint shader = glCreateShader(type);
+            if (shader == 0) {
                 return 0;
             }
-            glShaderSource(SHADER, 1, &source, nullptr);
-            glCompileShader(SHADER);
+            glShaderSource(shader, 1, &source, nullptr);
+            glCompileShader(shader);
             GLint compiled = GL_FALSE;
-            glGetShaderiv(SHADER, GL_COMPILE_STATUS, &compiled);
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
             if (compiled == GL_TRUE) {
-                return SHADER;
+                return shader;
             }
 
             std::array<GLchar, 1024> log{};
-            glGetShaderInfoLog(SHADER, static_cast<GLsizei>(log.size()), nullptr, log.data());
+            glGetShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
             report_program_error(report,
                 label,
                 type == GL_VERTEX_SHADER ? "vertex shader" : "fragment shader",
                 log.data());
-            glDeleteShader(SHADER);
+            glDeleteShader(shader);
             return 0;
         }
     }  // namespace
@@ -42,32 +42,32 @@ namespace hyprimate::gl {
         const GLchar *fragment,
         const char *label,
         ProgramDiagnostic report) noexcept {
-        const GLuint VERTEX_SHADER = compile_shader(GL_VERTEX_SHADER, vertex, label, report);
-        if (VERTEX_SHADER == 0) {
+        const GLuint vertexShader = compile_shader(GL_VERTEX_SHADER, vertex, label, report);
+        if (vertexShader == 0) {
             return 0;
         }
-        const GLuint FRAGMENT_SHADER = compile_shader(GL_FRAGMENT_SHADER, fragment, label, report);
-        const GLuint PROGRAM = FRAGMENT_SHADER != 0 ? glCreateProgram() : 0;
+        const GLuint fragmentShader = compile_shader(GL_FRAGMENT_SHADER, fragment, label, report);
+        const GLuint program = fragmentShader != 0 ? glCreateProgram() : 0;
         GLint linked = GL_FALSE;
-        if (PROGRAM != 0) {
-            glAttachShader(PROGRAM, VERTEX_SHADER);
-            glAttachShader(PROGRAM, FRAGMENT_SHADER);
-            glLinkProgram(PROGRAM);
-            glGetProgramiv(PROGRAM, GL_LINK_STATUS, &linked);
+        if (program != 0) {
+            glAttachShader(program, vertexShader);
+            glAttachShader(program, fragmentShader);
+            glLinkProgram(program);
+            glGetProgramiv(program, GL_LINK_STATUS, &linked);
             if (linked == GL_TRUE) {
-                glDetachShader(PROGRAM, VERTEX_SHADER);
-                glDetachShader(PROGRAM, FRAGMENT_SHADER);
+                glDetachShader(program, vertexShader);
+                glDetachShader(program, fragmentShader);
             } else {
                 std::array<GLchar, 1024> log{};
-                glGetProgramInfoLog(PROGRAM, static_cast<GLsizei>(log.size()), nullptr, log.data());
+                glGetProgramInfoLog(program, static_cast<GLsizei>(log.size()), nullptr, log.data());
                 report_program_error(report, label, "program", log.data());
-                glDeleteProgram(PROGRAM);
+                glDeleteProgram(program);
             }
         }
-        if (FRAGMENT_SHADER != 0) {
-            glDeleteShader(FRAGMENT_SHADER);
+        if (fragmentShader != 0) {
+            glDeleteShader(fragmentShader);
         }
-        glDeleteShader(VERTEX_SHADER);
-        return linked == GL_TRUE ? PROGRAM : 0;
+        glDeleteShader(vertexShader);
+        return linked == GL_TRUE ? program : 0;
     }
 }  // namespace hyprimate::gl

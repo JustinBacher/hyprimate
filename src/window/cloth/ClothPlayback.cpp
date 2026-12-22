@@ -28,10 +28,10 @@ namespace hyprimate {
 
     bool cloth_detail::consume_movement(
         Run &run, ClothFlutter::MovementPlayback &playback, double wanted) noexcept {
-        const unsigned START = run.output_tail.load(std::memory_order_relaxed);
-        const unsigned START_INDEX = run.output_read_index;
-        const unsigned HEAD = run.output_head.load(std::memory_order_acquire);
-        const bool PROGRESSED = START != HEAD && playback.b().time < wanted;
+        const unsigned start = run.output_tail.load(std::memory_order_relaxed);
+        const unsigned startIndex = run.output_read_index;
+        const unsigned head = run.output_head.load(std::memory_order_acquire);
+        const bool progressed = start != head && playback.b().time < wanted;
         // A starved worker holds the newest pose.
         consume_movement_pair(
             playback.snapshots,
@@ -39,18 +39,18 @@ namespace hyprimate {
             playback.time,
             playback.b().time,
             wanted,
-            HEAD - START,
+            head - start,
             [&](unsigned relative) {
-                return run.snapshots.at((START_INDEX + relative) % Run::OUTPUT_CAPACITY).time;
+                return run.snapshots.at((startIndex + relative) % Run::OUTPUT_CAPACITY).time;
             },
             [&](unsigned relative) -> const Run::Snapshot & {
-                return run.snapshots.at((START_INDEX + relative) % Run::OUTPUT_CAPACITY);
+                return run.snapshots.at((startIndex + relative) % Run::OUTPUT_CAPACITY);
             },
             [&](unsigned consumed) {
-                run.output_read_index = (START_INDEX + consumed) % Run::OUTPUT_CAPACITY;
-                run.output_tail.store(START + consumed, std::memory_order_release);
+                run.output_read_index = (startIndex + consumed) % Run::OUTPUT_CAPACITY;
+                run.output_tail.store(start + consumed, std::memory_order_release);
             });
-        return PROGRESSED;
+        return progressed;
     }
 
     void ClothFlutter::Run::sample(
@@ -74,29 +74,29 @@ namespace hyprimate {
             if (m_phase != Phase::Closing) {
                 // A common convex return keeps the sleeve ordered and inside the rod even
                 // without a worker.
-                const bool APPLY_RIGID = m_phase == Phase::Movement && m_movement;
+                const bool applyRigid = m_phase == Phase::Movement && m_movement;
                 sample_movement_fallback(positions,
                     velocities,
                     m_fallback->positions,
                     m_fallback->velocities,
                     m_fallback_time,
-                    APPLY_RIGID ? m_movement->rigid_velocity : Vec3{},
-                    APPLY_RIGID);
+                    applyRigid ? m_movement->rigid_velocity : Vec3{},
+                    applyRigid);
                 return;
             }
-            const double PROGRESS = fallback_progress(m_fallback_time);
-            const double PROGRESS_SQUARED = PROGRESS * PROGRESS;
+            const double progress = fallback_progress(m_fallback_time);
+            const double progressSquared = progress * progress;
             const auto *start = m_fallback->positions.begin();
             const auto *speed = m_fallback->velocities.begin();
             auto *velocity = velocities.begin();
             for (Vec3 &position : positions) {
-                const Vec3 START_POS = *start++;
+                const Vec3 startPos = *start++;
                 const Vec3 SPEED = *speed++;
                 Vec3 &current_velocity = *velocity;
                 ++velocity;
                 position = add(
-                    START_POS, mul(SPEED, FALLBACK_LENGTH * (PROGRESS - (0.5 * PROGRESS_SQUARED))));
-                current_velocity = mul(SPEED, 1 - PROGRESS);
+                    startPos, mul(SPEED, FALLBACK_LENGTH * (progress - (0.5 * progressSquared))));
+                current_velocity = mul(SPEED, 1 - progress);
             }
             return;
         }
@@ -121,9 +121,9 @@ namespace hyprimate {
         if (!m_run || m_run->live || !std::isfinite(timeout_seconds) || timeout_seconds < 0) {
             return false;
         }
-        const auto DEADLINE =
+        const auto deadline =
             std::chrono::steady_clock::now() + std::chrono::duration<double>(timeout_seconds);
-        while (!m_run->finished() && std::chrono::steady_clock::now() < DEADLINE) {
+        while (!m_run->finished() && std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         return m_run->recorded.load(std::memory_order_acquire) == m_run->frames;
@@ -133,10 +133,10 @@ namespace hyprimate {
             !std::isfinite(timeout_seconds) || timeout_seconds < 0) {
             return false;
         }
-        const auto DEADLINE =
+        const auto deadline =
             std::chrono::steady_clock::now() + std::chrono::duration<double>(timeout_seconds);
         while (m_run->recorded.load(std::memory_order_acquire) < count && !m_run->finished() &&
-               std::chrono::steady_clock::now() < DEADLINE) {
+               std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         return m_run->recorded.load(std::memory_order_acquire) >= count;
@@ -149,9 +149,9 @@ namespace hyprimate {
         SheetGrid world;
         SheetGrid velocity;  // sample_vertices writes both
         sample_vertices(world, velocity);
-        const double WIDTH = std::isfinite(size.x) && size.x > 0 ? size.x : 1;
-        const double HEIGHT = std::isfinite(size.y) && size.y > 0 ? size.y : 1;
-        const double LENGTH_SCALE = std::sqrt(WIDTH * HEIGHT);
+        const double width = std::isfinite(size.x) && size.x > 0 ? size.x : 1;
+        const double height = std::isfinite(size.y) && size.y > 0 ? size.y : 1;
+        const double lengthScale = std::sqrt(width * height);
         for (auto &position : world) {
             // Worker checkpoints retain binary32 samples; use the identical
             // sampled pose for native and package projection.
@@ -159,11 +159,11 @@ namespace hyprimate {
                 static_cast<float>(position.y),
                 static_cast<float>(position.z)};
             position = {
-                .x = position.x * WIDTH,
-                .y = (-position.y * HEIGHT) - (HEIGHT / 2),
-                .z = position.z * LENGTH_SCALE,
+                .x = position.x * width,
+                .y = (-position.y * height) - (height / 2),
+                .z = position.z * lengthScale,
             };
         }
-        project_sheet(world, {.x = WIDTH, .y = HEIGHT}, m_params.shading, out, m_params.shine);
+        project_sheet(world, {.x = width, .y = height}, m_params.shading, out, m_params.shine);
     }
 }  // namespace hyprimate

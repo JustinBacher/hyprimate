@@ -108,14 +108,14 @@ namespace hyprimate {
 
         // Preserve the usual arithmetic; only reorder products/sums that overflow.
         double partition(double extent, int part, int whole) noexcept {
-            const double PRODUCT = extent * part;
-            return std::isfinite(PRODUCT) ? PRODUCT / whole
+            const double product = extent * part;
+            return std::isfinite(product) ? product / whole
                                           : extent * (static_cast<double>(part) / whole);
         }
 
         double midpoint(double first, double last) noexcept {
-            const double SUM = first + last;
-            return std::isfinite(SUM) ? 0.5 * SUM : (0.5 * first) + (0.5 * last);
+            const double sum = first + last;
+            return std::isfinite(sum) ? 0.5 * sum : (0.5 * first) + (0.5 * last);
         }
 
     }  // namespace
@@ -133,55 +133,55 @@ namespace hyprimate {
 
         // The body, clipped to the capture; a body that is unusable or outside it falls back to the
         // whole capture.
-        const double BODY_LEFT = std::clamp(placement.body.x - capture.x, 0.0, capture.w);
-        const double BODY_TOP = std::clamp(placement.body.y - capture.y, 0.0, capture.h);
-        const double BODY_RIGHT =
+        const double bodyLeft = std::clamp(placement.body.x - capture.x, 0.0, capture.w);
+        const double bodyTop = std::clamp(placement.body.y - capture.y, 0.0, capture.h);
+        const double bodyRight =
             std::clamp(placement.body.x + placement.body.w - capture.x, 0.0, capture.w);
-        const double BODY_BOTTOM =
+        const double bodyBottom =
             std::clamp(placement.body.y + placement.body.h - capture.y, 0.0, capture.h);
-        m_body = is_usable(placement.body) && BODY_RIGHT - BODY_LEFT >= 1.0 &&
-                         BODY_BOTTOM - BODY_TOP >= 1.0
-                     ? Box{.x = BODY_LEFT,
-                           .y = BODY_TOP,
-                           .w = BODY_RIGHT - BODY_LEFT,
-                           .h = BODY_BOTTOM - BODY_TOP,}
+        m_body = is_usable(placement.body) && bodyRight - bodyLeft >= 1.0 &&
+                         bodyBottom - bodyTop >= 1.0
+                     ? Box{.x = bodyLeft,
+                           .y = bodyTop,
+                           .w = bodyRight - bodyLeft,
+                           .h = bodyBottom - bodyTop,}
                      : Box{.x = 0.0, .y = 0.0, .w = capture.w, .h = capture.h};
 
-        const auto COUNT = static_cast<int>(m_agents.size());
+        const auto count = static_cast<int>(m_agents.size());
         if (m_rows == 0) {
             // Clamp in floating point, before lround/int conversion (also on 32-bit long).
             const double ROWS =
-                std::clamp(std::sqrt(COUNT * m_body.h / m_body.w), 1.0, static_cast<double>(COUNT));
+                std::clamp(std::sqrt(count * m_body.h / m_body.w), 1.0, static_cast<double>(count));
             m_rows = static_cast<int>(std::lround(ROWS));
         }
         const int ROWS = m_rows;
-        const double AREA = m_body.w * m_body.h;
-        m_spacing = std::isfinite(AREA) ? std::sqrt(AREA / COUNT)
-                                        : std::sqrt(m_body.w / COUNT) * std::sqrt(m_body.h);
+        const double area = m_body.w * m_body.h;
+        m_spacing = std::isfinite(area) ? std::sqrt(area / count)
+                                        : std::sqrt(m_body.w / count) * std::sqrt(m_body.h);
 
         // Rows share the agents as evenly as integers allow, so every row's tiles are near square.
-        const auto COLUMNS_OF = [&](int row) {
-            return ((row + 1) * COUNT / ROWS) - (row * COUNT / ROWS);
+        const auto columnsOf = [&](int row) {
+            return ((row + 1) * count / ROWS) - (row * count / ROWS);
         };
         auto agent_it = m_agents.begin();
         for (int tile_row = 0; tile_row < ROWS; ++tile_row) {
-            const int COLUMNS = COLUMNS_OF(tile_row);
-            const double TOP = m_body.y + partition(m_body.h, tile_row, ROWS);
-            const double BOTTOM = m_body.y + partition(m_body.h, tile_row + 1, ROWS);
-            for (int col = 0; col < COLUMNS; ++col) {
-                const double LEFT = m_body.x + partition(m_body.w, col, COLUMNS);
-                const double RIGHT = m_body.x + partition(m_body.w, col + 1, COLUMNS);
+            const int columns = columnsOf(tile_row);
+            const double top = m_body.y + partition(m_body.h, tile_row, ROWS);
+            const double bottom = m_body.y + partition(m_body.h, tile_row + 1, ROWS);
+            for (int col = 0; col < columns; ++col) {
+                const double left = m_body.x + partition(m_body.w, col, columns);
+                const double right = m_body.x + partition(m_body.w, col + 1, columns);
                 SwarmAgent &agent = *agent_it++;
                 // Outermost tiles extend over the decoration margin to the capture's edge.
-                const double TX0 = col == 0 ? 0.0 : LEFT;
-                const double TX1 = col == COLUMNS - 1 ? m_size.x : RIGHT;
-                const double TY0 = tile_row == 0 ? 0.0 : TOP;
-                const double TY1 = tile_row == ROWS - 1 ? m_size.y : BOTTOM;
-                agent.tile = {.x = TX0, .y = TY0, .w = TX1 - TX0, .h = TY1 - TY0};
-                agent.home = {.x = midpoint(LEFT, RIGHT), .y = midpoint(TOP, BOTTOM)};
-                agent.fit = 0.5 * std::min(RIGHT - LEFT, BOTTOM - TOP);
-                agent.reach = hm_hypot(std::max(agent.home.x - TX0, TX1 - agent.home.x),
-                    std::max(agent.home.y - TY0, TY1 - agent.home.y));
+                const double tX0 = col == 0 ? 0.0 : left;
+                const double tX1 = col == columns - 1 ? m_size.x : right;
+                const double tY0 = tile_row == 0 ? 0.0 : top;
+                const double tY1 = tile_row == ROWS - 1 ? m_size.y : bottom;
+                agent.tile = {.x = tX0, .y = tY0, .w = tX1 - tX0, .h = tY1 - tY0};
+                agent.home = {.x = midpoint(left, right), .y = midpoint(top, bottom)};
+                agent.fit = 0.5 * std::min(right - left, bottom - top);
+                agent.reach = hm_hypot(std::max(agent.home.x - tX0, tX1 - agent.home.x),
+                    std::max(agent.home.y - tY0, tY1 - agent.home.y));
                 if (agent.docked) {
                     agent.position = agent.home;
                 }
@@ -238,8 +238,8 @@ namespace hyprimate {
             return;
         }
 
-        const bool CLOSING = kind == Transition::Close;
-        if (!CLOSING || !active() || m_agents.empty()) {
+        const bool closing = kind == Transition::Close;
+        if (!closing || !active() || m_agents.empty()) {
             build(params, seed, placement);
         } else {
             // A close during an opening or a movement keeps the agents where they are.
@@ -259,18 +259,18 @@ namespace hyprimate {
         }
         m_requested_ms = duration_ms > 0.0 ? duration_ms : 0.0;
         m_elapsed_ms = 0.0;
-        m_phase = CLOSING ? Phase::Closing : Phase::Opening;
-        if (!CLOSING) {
+        m_phase = closing ? Phase::Closing : Phase::Opening;
+        if (!closing) {
             m_rounding = 1.0;
         }
 
-        const double CRUISE = m_params.speed;
+        const double cruise = m_params.speed;
         std::array<Edge, 4> allowed{};
         std::size_t edges = 0;
         auto allowed_it = std::span(allowed).begin();
-        for (const Edge CANDIDATE_EDGE : EDGES) {
-            if (sides.has(CANDIDATE_EDGE)) {
-                *allowed_it = CANDIDATE_EDGE;
+        for (const Edge candidateEdge : EDGES) {
+            if (sides.has(candidateEdge)) {
+                *allowed_it = candidateEdge;
                 ++allowed_it;
                 ++edges;
             }
@@ -280,13 +280,13 @@ namespace hyprimate {
         for (SwarmAgent &entering_agent : m_agents) {
             // A random point beyond a random one of the edges: where an agent comes from, or goes
             // to, says nothing about where its tile is.
-            const Edge EDGE = allowed[std::min(edges - 1,
+            const Edge edge = allowed[std::min(edges - 1,
                 static_cast<std::size_t>(unit_draw(m_rng) * static_cast<double>(edges)))];
-            const bool HORIZONTAL = horizontal(EDGE);
-            const double ALONG = (HORIZONTAL ? m_screen.x : m_screen.y) +
-                                 ((HORIZONTAL ? m_screen.w : m_screen.h) * unit_draw(m_rng));
+            const bool horizontalValue = horizontal(edge);
+            const double along = (horizontalValue ? m_screen.x : m_screen.y) +
+                                 ((horizontalValue ? m_screen.w : m_screen.h) * unit_draw(m_rng));
 
-            if (CLOSING) {
+            if (closing) {
                 if (!entering_agent.visible) {
                     // Never entered: nothing of it is on screen to carry away.
                     entering_agent.gone = true;
@@ -295,8 +295,8 @@ namespace hyprimate {
                 entering_agent.leaving = true;
                 entering_agent.due = 0.0;
                 entering_agent.exit = beyond(m_screen,
-                    EDGE,
-                    ALONG,
+                    edge,
+                    along,
                     (EXIT_DEPTH * entering_agent.fit) + entering_agent.reach);
                 // Agents let go in random order over the stagger; those already loose leave at
                 // once.
@@ -306,20 +306,20 @@ namespace hyprimate {
             }
 
             entering_agent.position =
-                beyond(m_screen, EDGE, ALONG, ENTRY_DEPTH * entering_agent.fit);
-            const Vec2 TO_HOME = entering_agent.home - entering_agent.position;
-            const double DISTANCE_HOME = length(TO_HOME);
+                beyond(m_screen, edge, along, ENTRY_DEPTH * entering_agent.fit);
+            const Vec2 toHome = entering_agent.home - entering_agent.position;
+            const double distanceHome = length(toHome);
             entering_agent.velocity =
-                DISTANCE_HOME > 0.0
-                    ? TO_HOME * (ENTRY_SPEED * CRUISE * entering_agent.pace / DISTANCE_HOME)
+                distanceHome > 0.0
+                    ? toHome * (ENTRY_SPEED * cruise * entering_agent.pace / distanceHome)
                     : Vec2{};
-            entering_agent.heading = hm_atan2(TO_HOME.y, TO_HOME.x);
+            entering_agent.heading = hm_atan2(toHome.y, toHome.x);
             entering_agent.turn = 1.0;
             entering_agent.lock = 0.0;
             entering_agent.docked = false;
             entering_agent.visible = false;
             // How long its walk takes, straight and at its cruise; turned into a departure below.
-            entering_agent.due = DISTANCE_HOME / (CRUISE * entering_agent.pace);
+            entering_agent.due = distanceHome / (cruise * entering_agent.pace);
             longest = std::max(longest, entering_agent.due);
         }
 
@@ -331,7 +331,7 @@ namespace hyprimate {
             if (waiting_agent.gone) {
                 continue;
             }
-            if (!CLOSING) {
+            if (!closing) {
                 const double WALK = waiting_agent.due;
                 waiting_agent.due = (LEAD * longest) + (m_params.stagger * unit_draw(m_rng));
                 waiting_agent.delay = std::max(0.0, waiting_agent.due - WALK);
@@ -345,16 +345,16 @@ namespace hyprimate {
                 continue;
             }
             scheduled_agent.delay -= first;
-            if (!CLOSING) {
+            if (!closing) {
                 scheduled_agent.due -= first;
             }
             if (m_requested_ms > 0.0) {
-                const double WALK = length((CLOSING ? scheduled_agent.exit : scheduled_agent.home) -
+                const double WALK = length((closing ? scheduled_agent.exit : scheduled_agent.home) -
                                            scheduled_agent.position) /
-                                    (CRUISE * scheduled_agent.pace);
-                const double FINISH = scheduled_agent.delay + (WALK / SPEED_CAP) +
-                                      (CLOSING ? SPLIT_TIME : MERGE_MIN + CORNER_TIME);
-                route_seconds = std::max(route_seconds, FINISH);
+                                    (cruise * scheduled_agent.pace);
+                const double finish = scheduled_agent.delay + (WALK / SPEED_CAP) +
+                                      (closing ? SPLIT_TIME : MERGE_MIN + CORNER_TIME);
+                route_seconds = std::max(route_seconds, finish);
             }
         }
         if (m_requested_ms > 0.0) {
@@ -362,7 +362,7 @@ namespace hyprimate {
             // moving homes, so it is not an endpoint prediction; a timed finish closes the gap.
             m_simulation_seconds =
                 std::clamp(route_seconds, STEP, m_params.stagger + CLOSE_DEADLINE);
-            if (CLOSING && route_seconds == 0.0) {
+            if (closing && route_seconds == 0.0) {
                 m_phase = Phase::Closed;  // an interrupted open whose agents never entered
             }
         }
@@ -417,9 +417,9 @@ namespace hyprimate {
     }
 
     Box Swarm::bounds() const noexcept {
-        const double SCREEN_RIGHT = m_screen.x + m_screen.w;
-        const double SCREEN_BOTTOM = m_screen.y + m_screen.h;
-        if (!is_usable(m_screen) || !std::isfinite(SCREEN_RIGHT) || !std::isfinite(SCREEN_BOTTOM)) {
+        const double screenRight = m_screen.x + m_screen.w;
+        const double screenBottom = m_screen.y + m_screen.h;
+        if (!is_usable(m_screen) || !std::isfinite(screenRight) || !std::isfinite(screenBottom)) {
             return {};
         }
         double min_x = std::numeric_limits<double>::infinity();
@@ -430,42 +430,42 @@ namespace hyprimate {
             if (!agent.visible) {
                 continue;
             }
-            const double LEFT = agent.position.x - agent.reach;
-            const double TOP = agent.position.y - agent.reach;
-            const double RIGHT = agent.position.x + agent.reach;
-            const double BOTTOM = agent.position.y + agent.reach;
-            if (!std::isfinite(LEFT) || !std::isfinite(TOP) || !std::isfinite(RIGHT) ||
-                !std::isfinite(BOTTOM)) {
+            const double left = agent.position.x - agent.reach;
+            const double top = agent.position.y - agent.reach;
+            const double right = agent.position.x + agent.reach;
+            const double bottom = agent.position.y + agent.reach;
+            if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) ||
+                !std::isfinite(bottom)) {
                 continue;
             }
-            min_x = std::min(min_x, LEFT);
-            min_y = std::min(min_y, TOP);
-            max_x = std::max(max_x, RIGHT);
-            max_y = std::max(max_y, BOTTOM);
+            min_x = std::min(min_x, left);
+            min_y = std::min(min_y, top);
+            max_x = std::max(max_x, right);
+            max_y = std::max(max_y, bottom);
         }
         min_x = std::max(min_x, m_screen.x);
         min_y = std::max(min_y, m_screen.y);
-        max_x = std::min(max_x, SCREEN_RIGHT);
-        max_y = std::min(max_y, SCREEN_BOTTOM);
+        max_x = std::min(max_x, screenRight);
+        max_y = std::min(max_y, screenBottom);
         if (!(max_x > min_x) || !(max_y > min_y)) {
             return {};
         }
-        const Box RESULT{.x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y};
-        return is_usable(RESULT) ? RESULT : Box{};
+        const Box result{.x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y};
+        return is_usable(result) ? result : Box{};
     }
 
     bool Swarm::advance(double elapsed_seconds, bool movement_held) {
         if (!active()) {
             return false;
         }
-        const double ELAPSED = std::isfinite(elapsed_seconds) && elapsed_seconds > 0.0
+        const double elapsed = std::isfinite(elapsed_seconds) && elapsed_seconds > 0.0
                                    ? std::min(elapsed_seconds, STALL_SECONDS)
                                    : 0.0;
-        const bool TIMED = m_requested_ms > 0.0;
-        double delta_time = ELAPSED;
-        if (TIMED) {
+        const bool timed = m_requested_ms > 0.0;
+        double delta_time = elapsed;
+        if (timed) {
             const double BEFORE = m_elapsed_ms;
-            m_elapsed_ms = std::min(m_requested_ms, m_elapsed_ms + (ELAPSED * 1000.0));
+            m_elapsed_ms = std::min(m_requested_ms, m_elapsed_ms + (elapsed * 1000.0));
             if (m_elapsed_ms == m_requested_ms) {
                 guide_transition(1.0);
                 m_phase = opening() ? Phase::Idle : Phase::Closed;
@@ -473,12 +473,12 @@ namespace hyprimate {
             }
             delta_time = ((m_elapsed_ms - BEFORE) / m_requested_ms) * m_simulation_seconds;
         }
-        const double DELTA_TIME = delta_time;
-        if (!(DELTA_TIME > 0.0)) {
+        const double deltaTime = delta_time;
+        if (!(deltaTime > 0.0)) {
             return true;
         }
-        const bool WANDERING = moving() && movement_held && m_params.wander > 0.0;
-        if (WANDERING) {
+        const bool wandering = moving() && movement_held && m_params.wander > 0.0;
+        if (wandering) {
             for (SwarmAgent &wandering_agent : m_agents) {
                 wandering_agent.docked = false;
                 wandering_agent.pause = 0.0;
@@ -486,12 +486,12 @@ namespace hyprimate {
             }
         }
 
-        const double SPEED = length(m_shift) / ELAPSED;
-        if (SPEED > 0.0) {
+        const double speed = length(m_shift) / elapsed;
+        if (speed > 0.0) {
             // Agents live in the window's frame. Loose agents remain in screen space when their
             // home moves, whether that motion comes from a drag or a workspace slide.
             for (SwarmAgent &agent : m_agents) {
-                if (agent.gone || (agent.docked && SPEED <= agent.grip)) {
+                if (agent.gone || (agent.docked && speed <= agent.grip)) {
                     continue;
                 }
                 agent.position = agent.position - m_shift;
@@ -506,24 +506,24 @@ namespace hyprimate {
                 }
             }
             m_still = 0.0;
-        } else if (!WANDERING && !TIMED) {
-            m_still += DELTA_TIME;
+        } else if (!wandering && !timed) {
+            m_still += deltaTime;
         }
-        if (WANDERING) {
+        if (wandering) {
             m_still = 0.0;
         }
-        m_window_speed = std::max(SPEED, m_window_speed * hm_exp(-ELAPSED / WINDOW_SPEED_HOLD));
+        m_window_speed = std::max(speed, m_window_speed * hm_exp(-elapsed / WINDOW_SPEED_HOLD));
         m_shift = {};
 
-        m_accumulator += DELTA_TIME;
+        m_accumulator += deltaTime;
         int steps = 0;
         while (steps < MAX_STEPS_PER_ADVANCE && m_accumulator >= STEP - ACCUMULATOR_TOLERANCE) {
-            if (TIMED) {
+            if (timed) {
                 m_still += STEP;
             }
-            step(WANDERING);
+            step(wandering);
             ++steps;
-            if (TIMED) {
+            if (timed) {
                 const double BEFORE = smoothstep(0.5, 1.0, (m_time - STEP) / m_simulation_seconds);
                 const double NOW = smoothstep(0.5, 1.0, m_time / m_simulation_seconds);
                 if (NOW > BEFORE && NOW < 1.0) {
@@ -533,17 +533,17 @@ namespace hyprimate {
             m_accumulator = std::max(0.0, m_accumulator - STEP);
         }
         if (steps == MAX_STEPS_PER_ADVANCE && m_accumulator >= STEP - ACCUMULATOR_TOLERANCE) {
-            if (TIMED) {
+            if (timed) {
                 // Skipped time advances delay gates only; due and steering still reflect actual
                 // steps. Newly released agents join absolute guidance below.
-                const double SCHEDULED = (m_elapsed_ms / m_requested_ms) * m_simulation_seconds;
-                const double SKIPPED_TIME = std::max(0.0, SCHEDULED - m_time);
+                const double scheduled = (m_elapsed_ms / m_requested_ms) * m_simulation_seconds;
+                const double skippedTime = std::max(0.0, scheduled - m_time);
                 for (SwarmAgent &agent : m_agents) {
                     if (agent.gone || agent.delay <= 0.0) {
                         continue;
                     }
-                    if (agent.delay > SKIPPED_TIME) {
-                        agent.delay -= SKIPPED_TIME;
+                    if (agent.delay > skippedTime) {
+                        agent.delay -= skippedTime;
                     } else {
                         agent.delay = 0.0;
                         release_agent(agent);
@@ -556,16 +556,16 @@ namespace hyprimate {
                     guide_transition(
                         std::min((NOW - BEFORE) / (1.0 - BEFORE), std::nextafter(1.0, 0.0)));
                 }
-                m_time = SCHEDULED;
+                m_time = scheduled;
                 m_accumulator = 0.0;
             } else {
                 // Untimed transitions have no absolute schedule to guide toward; keep only the
                 // fractional remainder so discarded complete steps cannot become a backlog.
-                const double REMAINDER = std::fmod(m_accumulator, STEP);
-                m_accumulator = REMAINDER >= STEP - ACCUMULATOR_TOLERANCE ? 0.0 : REMAINDER;
+                const double remainder = std::fmod(m_accumulator, STEP);
+                m_accumulator = remainder >= STEP - ACCUMULATOR_TOLERANCE ? 0.0 : remainder;
             }
         }
-        if (TIMED) {
+        if (timed) {
             if (opening()) {
                 // Do not hand off a square window early if every agent happened to dock.
                 m_rounding =
@@ -579,7 +579,7 @@ namespace hyprimate {
                 std::ranges::all_of(m_agents, [](const SwarmAgent &agent) { return agent.gone; })) {
                 m_phase = Phase::Closed;
             }
-        } else if (!WANDERING && m_rounding <= 0.0 &&
+        } else if (!wandering && m_rounding <= 0.0 &&
                    std::ranges::all_of(m_agents, [](const SwarmAgent &agent) {
                        return agent.docked && agent.lock >= 1.0 && agent.turn <= 0.0;
                    })) {
@@ -591,33 +591,33 @@ namespace hyprimate {
     void Swarm::guide_transition(double fraction) {
         // Ease toward the endpoint over the second half, rather than snapping agents that
         // haven't arrived or left by the deadline. The ordinary steering remains live.
-        const bool OPENING = opening();
-        const bool FINISHED = fraction == 1.0;
+        const bool openingValue = opening();
+        const bool finished = fraction == 1.0;
         for (auto &agent : m_agents) {
             if (agent.gone) {
                 continue;
             }
-            if (OPENING && FINISHED) {
+            if (openingValue && finished) {
                 agent.position = agent.home;
                 agent.visible = true;
                 agent.docked = true;
                 agent.velocity = {};
                 agent.turn = 0.0;
                 agent.lock = 1.0;
-            } else if (FINISHED) {
+            } else if (finished) {
                 agent.gone = true;
                 agent.visible = false;
             } else if (agent.delay <= 0.0) {
-                const Vec2 DESTINATION = OPENING ? agent.home : agent.exit;
-                agent.position = {.x = std::lerp(agent.position.x, DESTINATION.x, fraction),
-                    .y = std::lerp(agent.position.y, DESTINATION.y, fraction)};
-                if (OPENING && length(agent.position - agent.home) < REST_RADIUS * m_spacing) {
+                const Vec2 destination = openingValue ? agent.home : agent.exit;
+                agent.position = {.x = std::lerp(agent.position.x, destination.x, fraction),
+                    .y = std::lerp(agent.position.y, destination.y, fraction)};
+                if (openingValue && length(agent.position - agent.home) < REST_RADIUS * m_spacing) {
                     agent.turn *= 1.0 - fraction;
                     agent.lock = std::lerp(agent.lock, 1.0, fraction);
                 }
             }
         }
-        if (OPENING) {
+        if (openingValue) {
             m_rounding *= 1.0 - fraction;
         }
     }

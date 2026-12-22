@@ -43,11 +43,11 @@ int main() {
     CHECK(pixels.over8 == 0.5);
     CHECK(pixels.covered_native == 3 && pixels.covered_package == 2 && pixels.pixels == 4);
 
-    const std::array<std::uint8_t, 16> threshold_native{
+    const std::array<std::uint8_t, 16> thresholdNative{
         0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1};
-    const std::array<std::uint8_t, 16> threshold_package{
+    const std::array<std::uint8_t, 16> thresholdPackage{
         2, 0, 0, 1, 3, 0, 0, 1, 8, 0, 0, 1, 9, 0, 0, 1};
-    const auto threshold = compare_rgba(threshold_native, threshold_package);
+    const auto threshold = compare_rgba(thresholdNative, thresholdPackage);
     CHECK(threshold.max == 9 && threshold.mean == 5.5);
     CHECK(threshold.over2 == 0.75);
     CHECK(threshold.over8 == 0.25);
@@ -101,10 +101,10 @@ int main() {
     CHECK(throws_invalid([&] { percentile(ordered, 1.01); }));
     CHECK(throws_invalid([&] { percentile(ordered, std::numeric_limits<double>::infinity()); }));
     CHECK(throws_invalid([] { summarize(std::span<const double>{}); }));
-    const std::array<double, 1> invalid_timing{-1};
-    CHECK(throws_invalid([&] { summarize(invalid_timing); }));
-    const std::array<double, 1> nan_timing{std::numeric_limits<double>::quiet_NaN()};
-    CHECK(throws_invalid([&] { summarize(nan_timing); }));
+    const std::array<double, 1> invalidTiming{-1};
+    CHECK(throws_invalid([&] { summarize(invalidTiming); }));
+    const std::array<double, 1> nanTiming{std::numeric_limits<double>::quiet_NaN()};
+    CHECK(throws_invalid([&] { summarize(nanTiming); }));
 
     CHECK(timing_pass({1.0, 2.0, 3.0}, {1.10, 2.0, 99.0}));
     CHECK(!timing_pass({1.0, 2.0, 3.0}, {1.100001, 2.0, 3.0}));

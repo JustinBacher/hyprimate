@@ -114,18 +114,18 @@ namespace sheet_shade_test {
                 eglDestroyContext(display, c);
                 return;
             }
-            const GLuint old_name = old->m_texID;
+            const GLuint oldName = old->m_texID;
             old->destroyed_in = &stale_destroyed_in;
             old->delete_calls = &stale_delete_calls;
             WP<Texture> weak{old};
-            sample(old_name);
+            sample(oldName);
             CHECK(uploads == 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
             CHECK(!cache.texture(create, retain, retire));
-            CHECK(old->m_texID == old_name && uploads == 1);
+            CHECK(old->m_texID == oldName && uploads == 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, b));
             CHECK(!cache.texture(create, retain, retire));
-            CHECK(old->m_texID == old_name && uploads == 1);
+            CHECK(old->m_texID == oldName && uploads == 1);
             CHECK(eglMakeCurrent(display, surface, surface, a));
             CHECK(cache.texture(create, retain, retire) == old);
             CHECK(uploads == 1);
@@ -135,7 +135,7 @@ namespace sheet_shade_test {
             GLuint sentinel = 0;
             glGenTextures(1, &sentinel);
             glBindTexture(GL_TEXTURE_2D, sentinel);
-            const std::array<unsigned char, 4> sentinel_pixel{23, 67, 111, 255};
+            const std::array<unsigned char, 4> sentinelPixel{23, 67, 111, 255};
             glTexImage2D(GL_TEXTURE_2D,
                 0,
                 GL_RGBA,
@@ -144,7 +144,7 @@ namespace sheet_shade_test {
                 0,
                 GL_RGBA,
                 GL_UNSIGNED_BYTE,
-                sentinel_pixel.data());
+                sentinelPixel.data());
             auto fresh = cache.texture(create, retain, retire);
             CHECK(fresh && old->m_texID == 0 && uploads == 2);
             if (fresh) {
@@ -165,7 +165,7 @@ namespace sheet_shade_test {
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, b));
             backend = {display, b};
             CHECK(glIsTexture(sentinel));
-            CHECK((pixel(sentinel, 0) == sentinel_pixel));
+            CHECK((pixel(sentinel, 0) == sentinelPixel));
             glDeleteTextures(1, &sentinel);
             fresh.reset();
         }

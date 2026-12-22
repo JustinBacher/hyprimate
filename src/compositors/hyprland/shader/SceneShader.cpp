@@ -189,8 +189,8 @@ namespace hyprimate::shader {
         const auto size = extent(monitor->m_transformedSize.x, monitor->m_transformedSize.y);
         if (!size) return fail(error, "invalid workspace target extent");
         const auto bytes = scene_bytes(size->width, size->height, presentation->m_drmFormat);
-        constexpr std::array<float, 4> FULL{0, 0, 1, 1};
-        auto target = private_target(presentation, *size, FULL);
+        constexpr std::array<float, 4> full{0, 0, 1, 1};
+        auto target = private_target(presentation, *size, full);
         if (!target) return fail(error, "invalid private workspace render target");
         for (const auto &host : {ctx.m_data.currentFB, ctx.m_data.outFB}) {
             const auto texture = host ? host->getTexture() : nullptr;
@@ -247,35 +247,34 @@ namespace hyprimate::shader {
         };
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         const auto &request = scene_environment(*state.program);
-        const auto atlas_bytes = request.interactions && !request.channel.empty()
-                                     ? DisturbanceAtlas::storage_capacity
-                                     : 0U;
+        const auto atlasBytes = request.interactions && !request.channel.empty()
+                                    ? DisturbanceAtlas::storage_capacity
+                                    : 0U;
         const auto &input_encoding = workspace ? source : encoding;
         const auto format = alpha_format(input_encoding->m_drmFormat);
         const bool publish = request.publish;
-        const auto publication_bytes =
-            publish ? scene_bytes(size->width, size->height, format) : 0U;
-        const bool create_black = !workspace && !state.black && live;
-        const auto scene_ancillary = atlas_bytes + (state.black || create_black ? 4U : 0U);
+        const auto publicationBytes = publish ? scene_bytes(size->width, size->height, format) : 0U;
+        const bool createBlack = !workspace && !state.black && live;
+        const auto sceneAncillary = atlasBytes + (state.black || createBlack ? 4U : 0U);
         if (size != state.initialized_size) {
             if (!live || !state.instance.initialize(prepared.program,
                              size->width,
                              size->height,
                              error,
-                             scene_ancillary + publication_bytes))
+                             sceneAncillary + publicationBytes))
                 return false;
             state.initialized_size = size;
-        } else if ((publish || create_black) &&
-                   !state.instance.fits_ancillary(scene_ancillary, publication_bytes)) {
+        } else if ((publish || createBlack) &&
+                   !state.instance.fits_ancillary(sceneAncillary, publicationBytes)) {
             return fail(error, "published wallpaper and simulation exceed the instance budget");
         }
-        if (create_black) {
+        if (createBlack) {
             auto black =
                 gl::retain_native(g_pHyprRenderer->createFB("hyprimate empty wallpaper input"));
             if (!black || !gl::allocate_framebuffer(*black, 1, 1, DRM_FORMAT_ABGR8888)) {
                 return fail(error, "cannot allocate isolated wallpaper input");
             }
-            const Render::GL::CFramebufferBindingGuard clear_bindings{g_pHyprRenderer->glBackend()};
+            const Render::GL::CFramebufferBindingGuard clearBindings{g_pHyprRenderer->glBackend()};
             const auto saved = ctx.saveDrawState();
             g_pHyprRenderer->bindFB(ctx, black);
             ctx.m_data.fbSize = {1, 1};
@@ -296,7 +295,7 @@ namespace hyprimate::shader {
             .environment = environment};
         if (live) state.instance.advance(state.frame);
         const Box box{0, 0, double(size->width), double(size->height)};
-        constexpr std::array<float, 4> FULL{0, 0, 1, 1};
+        constexpr std::array<float, 4> full{0, 0, 1, 1};
         const auto report = [&](bool direct) {
             if (!live || state.last_direct == direct) return;
             state.last_direct = direct;
@@ -311,7 +310,7 @@ namespace hyprimate::shader {
             ClipList clips;
             bool submitted = false;
             if (const auto target =
-                    direct_target(ctx, input_encoding, box, *size, FULL, clips, submitted)) {
+                    direct_target(ctx, input_encoding, box, *size, full, clips, submitted)) {
                 const bool drawn = state.instance.render(input, *target, live, error);
                 if (!drawn && submitted)
                     LOG(Log::WARN, "[hyprimate] direct scene submission failed: {}", error);
@@ -345,7 +344,7 @@ namespace hyprimate::shader {
                 return fail(error, "no compositor scene work buffer owner");
             }
             const auto bytes = scene_bytes(size->width, size->height, format);
-            if (!state.instance.fits_ancillary(scene_ancillary, bytes))
+            if (!state.instance.fits_ancillary(sceneAncillary, bytes))
                 return fail(error, "scene work buffer and simulation exceed the instance budget");
             const gl::FramebufferAllocationState allocation;
             layer = monitor->resources()->getUnusedWorkBuffer(
@@ -353,7 +352,7 @@ namespace hyprimate::shader {
             if (ctx.sceneResources())
                 layer = ctx.sceneResources()->prepareWorkBuffer(std::move(layer));
         }
-        const auto target = private_target(layer, *size, FULL);
+        const auto target = private_target(layer, *size, full);
         if (!target || layer == encoding || layer == source || layer == destination ||
             ((!publish || live) && !state.instance.render(input, *target, live, error)))
             return false;

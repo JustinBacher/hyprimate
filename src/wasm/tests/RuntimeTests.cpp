@@ -128,8 +128,8 @@ namespace {
             !signature.prepare(bytes, mismatch), "preparation rejects mismatched export signature");
 
         Module simd;
-        constexpr std::array<std::string_view, 1> simd_result{"simd_signature"};
-        expect(!simd.prepare(bytes, simd_result), "preparation rejects v128 entry-point signature");
+        constexpr std::array<std::string_view, 1> simdResult{"simd_signature"};
+        expect(!simd.prepare(bytes, simdResult), "preparation rejects v128 entry-point signature");
     }
 
     void expanded_locals_are_bounded() {
@@ -372,11 +372,14 @@ namespace {
             ++host.edge_sides_calls;
             return static_cast<std::int32_t>(host.edge_sides_value);
         }
-        if ((operation == Operation::WindowObservation && bytes.size() != WindowObservationBytes) ||
-            (operation == Operation::WindowStepResult && bytes.size() != WindowStepResultBytes) ||
-            (operation == Operation::WindowPoseResult && bytes.size() != WindowPoseResultBytes) ||
+        if ((operation == Operation::WindowObservation &&
+                bytes.size() != WINDOW_OBSERVATION_BYTES) ||
+            (operation == Operation::WindowStepResult &&
+                bytes.size() != WINDOW_STEP_RESULT_BYTES) ||
+            (operation == Operation::WindowPoseResult &&
+                bytes.size() != WINDOW_POSE_RESULT_BYTES) ||
             (operation == Operation::WindowLastPromotedTick &&
-                bytes.size() != WindowLastPromotedTickBytes))
+                bytes.size() != WINDOW_LAST_PROMOTED_TICK_BYTES))
             return -1;
         if (operation == Operation::WindowStageOutput) {
             ++host.stages;
@@ -684,7 +687,7 @@ namespace {
         half.insert(half.end(), {0x36, 2, 0});
         literal(half, 0);
         half.insert(half.end(), {0x28, 2, 0});
-        literal(half, static_cast<std::int32_t>(LifecycleMathCallsPerTick / 2));
+        literal(half, static_cast<std::int32_t>(LIFECYCLE_MATH_CALLS_PER_TICK / 2));
         half.insert(half.end(), {0x49, 0x0d, 0, 0x0b});
         success(half);
         const auto scalar = [](std::uint32_t index, double value) {
@@ -725,14 +728,14 @@ namespace {
             WindowTestHost host;
             ExecutionStatistics stats{};
             expect(!first.run_window(1, window_host, &host), "lifecycle math requires a tick");
-            expect(first.begin_tick(MaxWorkerFuelPerQuantum).has_value(),
+            expect(first.begin_tick(MAX_WORKER_FUEL_PER_QUANTUM).has_value(),
                 "lifecycle math tick begins");
             if (!begin_tick(second, "isolated lifecycle math")) continue;
             expect(first.run_window(0, window_host, &host, &stats).has_value(),
                 "observe math executes");
             expect(first.run_window(0, window_host, &host, &stats).has_value(),
                 "project shares math budget");
-            expect(stats.math_calls == LifecycleMathCallsPerTick && stats.host_calls == 0,
+            expect(stats.math_calls == LIFECYCLE_MATH_CALLS_PER_TICK && stats.host_calls == 0,
                 "lifecycle math statistics count calls separately");
             const auto exceeded = first.run_window(1, window_host, &host, &stats);
             expect(!exceeded &&
@@ -776,7 +779,7 @@ namespace {
         half.insert(half.end(), {0x36, 2, 0});
         literal(half, 0);
         half.insert(half.end(), {0x28, 2, 0});
-        literal(half, static_cast<std::int32_t>(LifecycleMathCallsPerTick / 2));
+        literal(half, static_cast<std::int32_t>(LIFECYCLE_MATH_CALLS_PER_TICK / 2));
         half.insert(half.end(), {0x49, 0x0d, 0, 0x0b});
         success(half);
         Bytes once;
@@ -804,14 +807,14 @@ namespace {
         }
         WindowTestHost host;
         ExecutionStatistics stats{};
-        expect(first.begin_tick(MaxWorkerFuelPerQuantum).has_value(),
+        expect(first.begin_tick(MAX_WORKER_FUEL_PER_QUANTUM).has_value(),
             "empty batch boundary tick begins");
         if (!begin_tick(sibling, "empty batch sibling")) return;
         expect(first.run_window(0, window_host, &host, &stats).has_value(),
             "first half empty crossings succeeds");
         expect(first.run_window(0, window_host, &host, &stats).has_value(),
             "second half empty crossings succeeds");
-        expect(stats.math_calls == 0 && stats.math_host_calls == LifecycleMathCallsPerTick,
+        expect(stats.math_calls == 0 && stats.math_host_calls == LIFECYCLE_MATH_CALLS_PER_TICK,
             "empty batches consume crossings, not math operations");
         expect(!first.run_window(1, window_host, &host), "empty batch traps at crossing limit");
         expect(
@@ -872,7 +875,7 @@ namespace {
                 bodies.push_back(std::move(b));
             }
         }
-        const std::size_t valid_count = bodies.size();
+        const std::size_t validCount = bodies.size();
         for (const auto &args : std::array{std::array{0, 0, 32, 1},
                  std::array{9, 0, 32, 1},
                  std::array{1, 0, 8192, 513},
@@ -886,7 +889,7 @@ namespace {
             success(b);
             bodies.push_back(std::move(b));
         }
-        const auto invalid_end = bodies.size();
+        const auto invalidEnd = bodies.size();
         for (const auto &[op, value] :
             std::array{std::pair{1, std::numeric_limits<double>::infinity()},
                 std::pair{3, 1000.0},
@@ -912,23 +915,23 @@ namespace {
         Module legacy;
         expect(
             !legacy.prepare(std::as_bytes(std::span(bytes)), exports), "legacy rejects math batch");
-        constexpr std::array wrong_import{FixtureImport{"hyprimate_math_v1", "batch", 3, 0}};
+        constexpr std::array wrongImport{FixtureImport{"hyprimate_math_v1", "batch", 3, 0}};
         Bytes wrong_body;
         success(wrong_body);
-        const std::array wrong_bodies{wrong_body};
-        const auto wrong_bytes = fixture(wrong_import, wrong_bodies);
-        constexpr std::array<std::string_view, 1> one_export{"f0"};
+        const std::array wrongBodies{wrong_body};
+        const auto wrongBytes = fixture(wrongImport, wrongBodies);
+        constexpr std::array<std::string_view, 1> oneExport{"f0"};
         Module wrong;
-        expect(!wrong.prepare(std::as_bytes(std::span(wrong_bytes)),
-                   one_export,
-                   ImportProfile::WindowLifecycleV1),
+        expect(
+            !wrong.prepare(
+                std::as_bytes(std::span(wrongBytes)), oneExport, ImportProfile::WindowLifecycleV1),
             "batch rejects incorrect import signature");
         Module worker;
-        const auto worker_prepared = worker.prepare(
-            std::as_bytes(std::span(bytes)), one_export, ImportProfile::WindowWorkerV1);
-        if (!worker_prepared)
-            std::cerr << "INFO: worker batch admission: " << worker_prepared.error() << '\n';
-        expect(worker_prepared.has_value(), "worker profile admits batch");
+        const auto workerPrepared = worker.prepare(
+            std::as_bytes(std::span(bytes)), oneExport, ImportProfile::WindowWorkerV1);
+        if (!workerPrepared)
+            std::cerr << "INFO: worker batch admission: " << workerPrepared.error() << '\n';
+        expect(workerPrepared.has_value(), "worker profile admits batch");
         Module module;
         if (!module.prepare(
                 std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowLifecycleV1)) {
@@ -943,15 +946,15 @@ namespace {
         WindowTestHost host;
         ExecutionStatistics stats{};
         if (!begin_tick(instance, "batch") || !begin_tick(sibling, "batch sibling")) return;
-        for (std::size_t i = 0; i < valid_count; ++i)
+        for (std::size_t i = 0; i < validCount; ++i)
             expect(instance.run_window(i, window_host, &host, &stats).has_value(),
                 "batch matches scalar bitwise");
-        expect(stats.math_calls == 2 * valid_count && stats.math_host_calls == 2 * valid_count &&
+        expect(stats.math_calls == 2 * validCount && stats.math_host_calls == 2 * validCount &&
                    stats.host_calls == 0,
             "batch and scalar measurements count operations and crossings");
-        for (std::size_t i = valid_count; i < invalid_end; ++i)
+        for (std::size_t i = validCount; i < invalidEnd; ++i)
             expect(!instance.run_window(i, window_host, &host), "malformed batch traps");
-        for (std::size_t i = invalid_end; i + 1 < bodies.size(); ++i)
+        for (std::size_t i = invalidEnd; i + 1 < bodies.size(); ++i)
             expect(!instance.run_window(i, window_host, &host), "nonfinite batch traps");
         expect(instance.run_window(bodies.size() - 1, window_host, &host).has_value(),
             "empty batch accepts end offsets");
@@ -963,7 +966,7 @@ namespace {
     }
 
     void window_profile_and_leases() {
-        constexpr std::array<std::string_view, 1> one_export{"f0"};
+        constexpr std::array<std::string_view, 1> oneExport{"f0"};
         const std::array<Bytes, 1> noop{Bytes{0x41, 0}};
         auto admission = [&](std::string_view module,
                              std::string_view field,
@@ -974,7 +977,7 @@ namespace {
             const std::array imports{FixtureImport{module, field, arity}};
             const auto bytes = fixture(imports, noop);
             Module candidate;
-            expect(candidate.prepare(std::as_bytes(std::span(bytes)), one_export, profile)
+            expect(candidate.prepare(std::as_bytes(std::span(bytes)), oneExport, profile)
                            .has_value() == accepted,
                 label);
         };
@@ -1133,7 +1136,7 @@ namespace {
         literal(functions[6], 1);
         call(functions[7], 1, {1, 65536, 4});
         success(functions[7]);
-        for (std::size_t i = 0; i < HostCallsPerTick; ++i) call(functions[8], 0, {8});
+        for (std::size_t i = 0; i < HOST_CALLS_PER_TICK; ++i) call(functions[8], 0, {8});
         success(functions[8]);
         literal(functions[9], 128);
         functions[9].insert(functions[9].end(), {0x40, 0, 0x1a});
@@ -1188,7 +1191,7 @@ namespace {
             "window invocation and growth succeed");
         expect(host.slot == 7 && host.offset == 1024 && host.reentry_rejected,
             "window host receives offset and rejects Store reentry");
-        expect(stats.host_calls == 2 && stats.transfer_bytes == WindowObservationBytes + 4,
+        expect(stats.host_calls == 2 && stats.transfer_bytes == WINDOW_OBSERVATION_BYTES + 4,
             "window transfers counted once");
         expect(instance.with_read_range(1024, 4, read_window, &read).has_value() &&
                    read.first == 42 && read.reentry_rejected,
@@ -1236,7 +1239,7 @@ namespace {
         ExecutionStatistics transfer_stats;
         expect(instance.run_window(9, window_host, &host, &transfer_stats).has_value(),
             "window stages full transfer budget");
-        expect(transfer_stats.transfer_bytes == TransferBytesPerTick,
+        expect(transfer_stats.transfer_bytes == TRANSFER_BYTES_PER_TICK,
             "stage charges its exact byte count");
         expect(!instance.run_window(10, window_host, &host), "window phases share transfer budget");
         begin_tick(instance, "window fuel budget");
@@ -1310,7 +1313,7 @@ namespace {
     void worker_profile_and_publication() {
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array<Bytes, 1> noop{Bytes{0x41, 0}};
-        const auto admission_as = [&](FixtureImport import, ImportProfile profile, bool accepted) {
+        const auto admissionAs = [&](FixtureImport import, ImportProfile profile, bool accepted) {
             const std::array imports{import};
             const auto bytes = fixture(imports, noop);
             Module module;
@@ -1319,7 +1322,7 @@ namespace {
                 "worker import allowlist");
         };
         const auto admission = [&](FixtureImport import, bool accepted) {
-            admission_as(import, ImportProfile::WindowWorkerV1, accepted);
+            admissionAs(import, ImportProfile::WindowWorkerV1, accepted);
         };
         for (const auto field : {"job", "result"}) {
             admission({"hyprimate_window_worker_v1", field, 1}, true);
@@ -1339,32 +1342,32 @@ namespace {
         for (const auto field : {"publication", "stage_handoff", "read_handoff"}) {
             const bool stage = field == std::string_view("stage_handoff");
             const auto arity = field == std::string_view("publication") ? 1U : 2U;
-            admission_as(
+            admissionAs(
                 {"hyprimate_window_worker_v3", field, arity}, ImportProfile::WindowWorkerV3, true);
-            admission_as({"hyprimate_window_worker_v3", field, arity == 1 ? 2U : 1U},
+            admissionAs({"hyprimate_window_worker_v3", field, arity == 1 ? 2U : 1U},
                 ImportProfile::WindowWorkerV3,
                 false);
-            admission_as(
+            admissionAs(
                 {"hyprimate_window_worker_v3", field, arity}, ImportProfile::WindowWorkerV1, false);
-            admission_as({"hyprimate_window_worker_v3", field, arity},
+            admissionAs({"hyprimate_window_worker_v3", field, arity},
                 ImportProfile::WindowWorkerResizeV2,
                 false);
-            admission_as({"hyprimate_window_worker_v3", field, arity},
+            admissionAs({"hyprimate_window_worker_v3", field, arity},
                 ImportProfile::WindowLifecycleHandoffV1,
                 stage);
-            admission_as({"hyprimate_window_worker_v3", field, arity},
+            admissionAs({"hyprimate_window_worker_v3", field, arity},
                 ImportProfile::WindowLifecycleHandoffEdgeSidesV1,
                 stage);
         }
-        admission_as(
+        admissionAs(
             {"hyprimate_window_worker_v3", "obstacles", 1}, ImportProfile::WindowWorkerV3, false);
-        admission_as({"hyprimate_window_worker_v3", "obstacles", 1},
+        admissionAs({"hyprimate_window_worker_v3", "obstacles", 1},
             ImportProfile::WindowWorkerV3Obstacles,
             true);
-        admission_as({"hyprimate_window_worker_v3", "obstacles", 2},
+        admissionAs({"hyprimate_window_worker_v3", "obstacles", 2},
             ImportProfile::WindowWorkerV3Obstacles,
             false);
-        admission_as({"hyprimate_window_worker_v3", "obstacles", 1},
+        admissionAs({"hyprimate_window_worker_v3", "obstacles", 1},
             ImportProfile::WindowWorkerResizeV2,
             false);
         HyprimateWindowWorkerObstaclesV3 obstacles{};
@@ -1394,10 +1397,10 @@ namespace {
         obstacles.boxes[31][0] = 1;
         expect(!valid_worker_obstacles(obstacles), "nonzero unused obstacle slots are rejected");
         for (const auto field : {"job", "result"}) {
-            admission_as({"hyprimate_window_worker_v1", field, 1},
+            admissionAs({"hyprimate_window_worker_v1", field, 1},
                 ImportProfile::WindowWorkerResizeV2,
                 true);
-            admission_as(
+            admissionAs(
                 {"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerV3, true);
         }
 #ifndef WASMTIME_FEATURE_ASYNC
@@ -1426,9 +1429,9 @@ namespace {
                                    ? 2U
                                    : 1U;
             for (unsigned signature = 0; signature <= 4; ++signature) {
-                const std::array math_import{
+                const std::array mathImport{
                     FixtureImport{"hyprimate_math_v1", field, arity, signature}};
-                const auto math_bytes = fixture(math_import, noop);
+                const auto math_bytes = fixture(mathImport, noop);
                 for (auto profile : {ImportProfile::Legacy,
                          ImportProfile::WindowLifecycleV1,
                          ImportProfile::WindowLifecycleEdgeSidesV1,
@@ -1452,9 +1455,9 @@ namespace {
                         "math profile and exact signature");
                 }
             }
-            const std::array wrong_arity{
+            const std::array wrongArity{
                 FixtureImport{"hyprimate_math_v1", field, arity == 1 ? 2U : 1U, 1}};
-            const auto math_bytes = fixture(wrong_arity, noop);
+            const auto math_bytes = fixture(wrongArity, noop);
             for (const auto profile :
                 {ImportProfile::WindowLifecycleV1, ImportProfile::WindowWorkerV1}) {
                 Module candidate;
@@ -1492,7 +1495,7 @@ namespace {
             return result;
         }();
         {
-            constexpr std::array math_imports{
+            constexpr std::array mathImports{
                 FixtureImport{"hyprimate_window_worker_v1", "job", 1},
                 FixtureImport{"hyprimate_window_worker_v1", "result", 1},
                 FixtureImport{"hyprimate_window_v1", "pose_result", 1},
@@ -1510,7 +1513,7 @@ namespace {
             for (int mode = 0; mode < 7; ++mode) {
                 Bytes body;
                 call(body, 0, {8});
-                const auto math_call =
+                const auto mathCall =
                     [&](unsigned index, double a, double b, double expected, bool binary) {
                         f64_literal(body, a);
                         if (binary) f64_literal(body, b);
@@ -1521,11 +1524,11 @@ namespace {
                             body.end(), {0x61, 0x45, 0x04, 0x40, 0x00, 0x0b});  // eq; if !eq trap
                     };
                 if (mode == 0) {
-                    math_call(4, 0, 0, 0, false);
-                    math_call(5, 0, 0, 1, false);
-                    math_call(6, 0, 0, 1, false);
-                    math_call(7, 0, 1, 0, true);
-                    math_call(8, 3, 4, 5, true);
+                    mathCall(4, 0, 0, 0, false);
+                    mathCall(5, 0, 0, 1, false);
+                    mathCall(6, 0, 0, 1, false);
+                    mathCall(7, 0, 1, 0, true);
+                    mathCall(8, 3, 4, 5, true);
                     f64_literal(body, 3);
                     f64_literal(body, 4);
                     f64_literal(body, 12);
@@ -1533,14 +1536,14 @@ namespace {
                     uleb(body, 9);
                     f64_literal(body, 13);
                     body.insert(body.end(), {0x61, 0x45, 0x04, 0x40, 0x00, 0x0b});
-                    math_call(10, 0, 0, 0, false);
-                    math_call(11, 2, 3, 8, true);
+                    mathCall(10, 0, 0, 0, false);
+                    mathCall(11, 2, 3, 8, true);
                 } else if (mode == 1) {
-                    math_call(6, 1000, 0, 0, false);  // exp overflows
+                    mathCall(6, 1000, 0, 0, false);  // exp overflows
                 } else if (mode == 2) {
-                    math_call(4, std::numeric_limits<double>::infinity(), 0, 0, false);
+                    mathCall(4, std::numeric_limits<double>::infinity(), 0, 0, false);
                 } else if (mode == 5 || mode == 6) {
-                    const auto do_batch = [&](int count) {
+                    const auto doBatch = [&](int count) {
                         for (int v : {1, 2048, 8192, count}) literal(body, v);
                         body.push_back(0x10);
                         uleb(body, 12);
@@ -1548,7 +1551,7 @@ namespace {
                     if (mode == 6) {
                         store(body, 1024, 0);
                         body.insert(body.end(), {0x03, 0x40});
-                        do_batch(512);
+                        doBatch(512);
                         literal(body, 1024);
                         literal(body, 1024);
                         body.insert(body.end(), {0x28, 2, 0});
@@ -1560,15 +1563,15 @@ namespace {
 #ifdef WASMTIME_FEATURE_ASYNC
                         literal(body,
                             static_cast<std::int32_t>(
-                                WorkerMathCallsPerQuantum * MaxWorkerQuanta / 512 - 1));
+                                WORKER_MATH_CALLS_PER_QUANTUM * MAX_WORKER_QUANTA / 512 - 1));
 #else
-                        literal(
-                            body, static_cast<std::int32_t>(WorkerMathCallsPerQuantum / 512 - 1));
+                        literal(body,
+                            static_cast<std::int32_t>(WORKER_MATH_CALLS_PER_QUANTUM / 512 - 1));
 #endif
                         body.insert(body.end(), {0x49, 0x0d, 0, 0x0b});
-                        do_batch(511);
+                        doBatch(511);
                     }
-                    do_batch(2);
+                    doBatch(2);
                 } else {
                     store(body, 1024, 0);
                     body.insert(body.end(), {0x03, 0x40});  // loop
@@ -1586,7 +1589,7 @@ namespace {
                     body.insert(body.end(), {0x28, 2, 0});
                     literal(body,
                         static_cast<std::int32_t>(
-                            WorkerMathCallsPerQuantum * MaxWorkerQuanta + (mode == 3)));
+                            WORKER_MATH_CALLS_PER_QUANTUM * MAX_WORKER_QUANTA + (mode == 3)));
                     body.insert(body.end(), {0x49, 0x0d, 0, 0x0b});  // lt_u; br_if loop; end
                 }
                 store(body, 620, 0x3ff00000);
@@ -1597,7 +1600,7 @@ namespace {
                 call(body, 1, {704});
                 success(body);
                 const std::array functions{body};
-                const auto bytes = fixture(math_imports, functions);
+                const auto bytes = fixture(mathImports, functions);
                 Module module;
                 if (!module.prepare(
                         std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV1)) {
@@ -1633,9 +1636,9 @@ namespace {
                 } else if (!accepted) {
                     if (mode == 6) {
 #ifdef WASMTIME_FEATURE_ASYNC
-                        constexpr auto limit = WorkerMathCallsPerQuantum * MaxWorkerQuanta;
+                        constexpr auto limit = WORKER_MATH_CALLS_PER_QUANTUM * MAX_WORKER_QUANTA;
 #else
-                        constexpr auto limit = WorkerMathCallsPerQuantum;
+                        constexpr auto limit = WORKER_MATH_CALLS_PER_QUANTUM;
 #endif
                         expect(stats.math_calls == limit - 1,
                             "worker rejects batch exceeding remaining quota before evaluation");
@@ -1650,9 +1653,9 @@ namespace {
             }
         }
         // Each case owns a fresh store: any invalid invocation is terminal.
-        const auto run_case = [&](int mode,
-                                  bool accepted,
-                                  WorkerStatus status = WorkerStatus::Pose) {
+        const auto runCase = [&](int mode,
+                                 bool accepted,
+                                 WorkerStatus status = WorkerStatus::Pose) {
             Bytes body;
             call(body, 0, {8});
             if (mode == 5) call(body, 0, {8});  // duplicate job
@@ -1738,10 +1741,10 @@ namespace {
                     "worker fault is terminal");
             }
         };
-        run_case(0, true);
-        run_case(2, true, WorkerStatus::Complete);
-        run_case(11, true);
-        for (int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) run_case(mode, false);
+        runCase(0, true);
+        runCase(2, true, WorkerStatus::Complete);
+        runCase(11, true);
+        for (int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) runCase(mode, false);
         // Two profiled jobs on one instance: counters reset per invocation, so
         // the second (smaller) job adds only its own counts and never subtracts
         // the first job's totals. Serial 1 stages two 8-byte outputs, serial 2
@@ -1788,27 +1791,27 @@ namespace {
                         result = instance.run_worker(input, {}, specs, packet, storage, &stats);
                     return result;
                 };
-                constexpr std::array two_specs{WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0},
+                constexpr std::array twoSpecs{WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0},
                     WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0}};
-                constexpr std::array one_spec{WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0}};
-                constexpr std::uint64_t job_bytes = sizeof(HyprimateWindowWorkerJobV1);
-                constexpr std::uint64_t pose_bytes = WindowPoseResultBytes;
-                constexpr std::uint64_t result_bytes = sizeof(HyprimateWindowWorkerResultV1);
-                const auto first = poll(job, two_specs);
+                constexpr std::array oneSpec{WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0}};
+                constexpr std::uint64_t jobBytes = sizeof(HyprimateWindowWorkerJobV1);
+                constexpr std::uint64_t poseBytes = WINDOW_POSE_RESULT_BYTES;
+                constexpr std::uint64_t resultBytes = sizeof(HyprimateWindowWorkerResultV1);
+                const auto first = poll(job, twoSpecs);
                 expect(first && *first == WorkerStatus::Pose, "first profiled worker job poses");
                 expect(stats.entry_calls == 1 && stats.host_calls == 5 &&
-                           stats.transfer_bytes == job_bytes + 8 + 8 + pose_bytes + result_bytes,
+                           stats.transfer_bytes == jobBytes + 8 + 8 + poseBytes + resultBytes,
                     "first profiled job counts its own host calls and bytes");
-                const auto after_first = stats;
+                const auto afterFirst = stats;
                 auto advance = job;
                 advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
                 ++advance.serial;
-                const auto second = poll(advance, one_spec);
+                const auto second = poll(advance, oneSpec);
                 expect(second && *second == WorkerStatus::Pose, "second profiled worker job poses");
-                expect(stats.entry_calls == after_first.entry_calls + 1 &&
-                           stats.host_calls == after_first.host_calls + 4 &&
-                           stats.transfer_bytes == after_first.transfer_bytes + job_bytes + 4 +
-                                                       pose_bytes + result_bytes,
+                expect(stats.entry_calls == afterFirst.entry_calls + 1 &&
+                           stats.host_calls == afterFirst.host_calls + 4 &&
+                           stats.transfer_bytes ==
+                               afterFirst.transfer_bytes + jobBytes + 4 + poseBytes + resultBytes,
                     "second profiled job adds only its own smaller counts");
             }
         }
@@ -1876,7 +1879,7 @@ namespace {
         }
 
         // Descriptors come from the declared specs; sealing reads final guest bytes.
-        constexpr std::array typed_imports{
+        constexpr std::array typedImports{
             FixtureImport{"hyprimate_window_worker_v1", "job", 1},
             FixtureImport{"hyprimate_window_worker_v1", "result", 1},
             FixtureImport{"hyprimate_window_v1", "pose_result", 1},
@@ -1886,7 +1889,7 @@ namespace {
         for (int mode = 0; mode <= 22; ++mode) {
             Bytes body;
             call(body, 0, {8});
-            const auto check_word = [&](int address, int expected) {
+            const auto checkWord = [&](int address, int expected) {
                 literal(body, address);
                 body.insert(body.end(), {0x28, 2, 0});  // i32.load
                 literal(body, expected);
@@ -1894,12 +1897,12 @@ namespace {
             };
             for (int slot = 0; slot < 3; ++slot) {
                 call(body, 4, {slot, 900});
-                check_word(900, slot == 1 ? HYPRIMATE_BUFFER : HYPRIMATE_INDEX_STREAM);
-                check_word(904, slot == 0 ? 6 : 4);
-                check_word(908, slot == 0 ? 3 : slot == 2 ? 65537 : 0);
-                check_word(912, slot == 0 ? 3 : slot == 2 ? 1 : 0);
-                check_word(916, 0);
-                check_word(920, slot == 0 ? 2 : slot == 2 ? 4 : 0);
+                checkWord(900, slot == 1 ? HYPRIMATE_BUFFER : HYPRIMATE_INDEX_STREAM);
+                checkWord(904, slot == 0 ? 6 : 4);
+                checkWord(908, slot == 0 ? 3 : slot == 2 ? 65537 : 0);
+                checkWord(912, slot == 0 ? 3 : slot == 2 ? 1 : 0);
+                checkWord(916, 0);
+                checkWord(920, slot == 0 ? 2 : slot == 2 ? 4 : 0);
             }
             store(body, 620, 0x3ff00000);
             store(body, 628, 0x3ff00000);
@@ -1945,7 +1948,7 @@ namespace {
             call(body, 1, {704});
             success(body);
             const std::array functions{body};
-            const auto bytes = fixture(typed_imports, functions);
+            const auto bytes = fixture(typedImports, functions);
             Module module;
             if (!module.prepare(
                     std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV1)) {
@@ -1976,12 +1979,11 @@ namespace {
                                stats.transfer_bytes == sizeof(HyprimateWindowWorkerJobV1) +
                                                            sizeof(HyprimateWindowPoseResultV1) +
                                                            sizeof(HyprimateWindowWorkerResultV1) +
-                                                           3 * OutputInfoBytes + 14,
+                                                           3 * OUTPUT_INFO_BYTES + 14,
                         "typed staging retains host-call and transfer accounting");
-                const auto first_end = mode == 1 ? 0U : 6U;
-                expect(packet.outputs[0].end == first_end &&
-                           packet.outputs[1].end == first_end + 4 &&
-                           packet.outputs[2].end == first_end + 8,
+                const auto firstEnd = mode == 1 ? 0U : 6U;
+                expect(packet.outputs[0].end == firstEnd && packet.outputs[1].end == firstEnd + 4 &&
+                           packet.outputs[2].end == firstEnd + 8,
                     "typed outputs pack without padding");
                 expect(packet.outputs[0].max_index == (mode == 1       ? 0U
                                                           : mode == 17 ? 1U
@@ -1989,14 +1991,14 @@ namespace {
                            packet.outputs[2].max_index == 65536,
                     "typed maxima reflect final bytes");
                 float copied{};
-                std::memcpy(&copied, storage.data() + first_end, sizeof copied);
+                std::memcpy(&copied, storage.data() + firstEnd, sizeof copied);
                 expect(copied == 1.0F, "packed F32 output is copied");
             } else {
                 expect(packet.output_count == 0, "rejected typed pose remains unsealed");
             }
         }
         {
-            constexpr auto cap = static_cast<std::uint32_t>(WorkerMaxPayloadBytes);
+            constexpr auto cap = static_cast<std::uint32_t>(WORKER_MAX_PAYLOAD_BYTES);
             const std::array exact{WorkerOutputSpec{WorkerOutputFormat::F32, cap, 0}};
             const std::array over{WorkerOutputSpec{WorkerOutputFormat::F32, cap, 0},
                 WorkerOutputSpec{WorkerOutputFormat::U16, 2, 1}};
@@ -2013,13 +2015,13 @@ namespace {
                 expect(!valid_worker_output_specs(std::span(&spec, 1)),
                     "malformed typed spec rejected");
             }
-            std::array<WorkerOutputSpec, WorkerMaxOutputs + 1> too_many{};
+            std::array<WorkerOutputSpec, WORKER_MAX_OUTPUTS + 1> too_many{};
             expect(!valid_worker_output_specs(too_many), "too many typed specs rejected");
         }
 
-        const auto legacy_bytes = fixture({}, noop);
+        const auto legacyBytes = fixture({}, noop);
         Module legacy;
-        expect(legacy.prepare(std::as_bytes(std::span(legacy_bytes)), exports).has_value(),
+        expect(legacy.prepare(std::as_bytes(std::span(legacyBytes)), exports).has_value(),
             "legacy budget fixture prepares");
         std::array<StoreReservation, 16> reservations;
         for (auto &reservation : reservations) {
@@ -2047,14 +2049,14 @@ namespace {
             FixtureImport{"hyprimate_continuation_v2", "stage_records", 3},
         };
         Bytes body;
-        constexpr int Correlation = 17;
+        constexpr int correlation = 17;
         call(body, 0, {8});
         call(body, 1, {600});
-        constexpr int RecordAddress = 704;
-        literal(body, RecordAddress);
-        literal(body, Correlation);
+        constexpr int recordAddress = 704;
+        literal(body, recordAddress);
+        literal(body, correlation);
         body.insert(body.end(), {0x36, 2, 0});  // i32.store
-        call(body, 2, {0, RecordAddress, 1});
+        call(body, 2, {0, recordAddress, 1});
         // A finite counter loop makes the invocation yield after staging a receipt.
         body.insert(body.end(), {0x03, 0x40});  // loop
         literal(body, 800);
@@ -2115,17 +2117,17 @@ namespace {
             "foreign lane cancellation leaves the invocation and its receipt pending");
         const auto cancelled = worker.cancel_worker();
         const auto receipt = receipts[0]->snapshot();
-        expect(cancelled && !worker.worker_pending() && receipt.id == Correlation &&
+        expect(cancelled && !worker.worker_pending() && receipt.id == correlation &&
                    receipt.result == PublicationResult::Revoked,
             "owner cancellation discards the invocation and revokes its receipt");
 #endif
     }
 
     void store_reservations_admit_available_slots_on_contention() {
-        constexpr std::size_t ThreadCount = 8;
-        std::barrier round(static_cast<std::ptrdiff_t>(ThreadCount));
-        std::array<std::thread, ThreadCount> threads;
-        std::array<bool, ThreadCount> admitted{};
+        constexpr std::size_t threadCount = 8;
+        std::barrier round(static_cast<std::ptrdiff_t>(threadCount));
+        std::array<std::thread, threadCount> threads;
+        std::array<bool, threadCount> admitted{};
         for (std::size_t i = 0; i < threads.size(); ++i) {
             threads[i] = std::thread([&, i] {
                 bool all_admitted = true;
@@ -2152,21 +2154,21 @@ namespace {
             FixtureImport{"hyprimate_window_worker_v3", "obstacles", 1},
             FixtureImport{"hyprimate_window_v1", "pose_result", 1},
             FixtureImport{"hyprimate_window_worker_v1", "result", 1}};
-        const auto make_module = [&](std::int32_t address, unsigned count) {
+        const auto makeModule = [&](std::int32_t address, unsigned count) {
             Bytes body;
             call(body, 0, {8});
             call(body, 1, {600});
             call(body, 2, {address});
-            const auto check_word = [&](std::int32_t at, std::int32_t expected) {
+            const auto checkWord = [&](std::int32_t at, std::int32_t expected) {
                 literal(body, at);
                 body.insert(body.end(), {0x28, 2, 0});
                 literal(body, expected);
                 body.insert(body.end(), {0x47, 0x04, 0x40, 0x00, 0x0b});
             };
             if (address == 1024) {
-                check_word(address, static_cast<std::int32_t>(count));
+                checkWord(address, static_cast<std::int32_t>(count));
                 for (unsigned i = 0; i < count; ++i)
-                    check_word(address + 8 + static_cast<std::int32_t>(i * 32) + 20, 0x3ff00000);
+                    checkWord(address + 8 + static_cast<std::int32_t>(i * 32) + 20, 0x3ff00000);
             }
             literal(body, 620);
             literal(body, 0x3ff00000);
@@ -2184,7 +2186,7 @@ namespace {
             return fixture(imports, functions);
         };
         const auto run = [&](std::int32_t address, HyprimateWindowWorkerObstaclesV3 obstacles) {
-            const auto bytes = make_module(address, obstacles.count);
+            const auto bytes = makeModule(address, obstacles.count);
             Module module;
             if (!module.prepare(std::as_bytes(std::span(bytes)),
                     exports,
@@ -2217,7 +2219,7 @@ namespace {
             WorkerPacket packet{};
             std::array<std::byte, 1> storage{};
             return instance
-                .run_worker(job, {}, {}, packet, storage, nullptr, FuelPerTick, &exchange)
+                .run_worker(job, {}, {}, packet, storage, nullptr, FUEL_PER_TICK, &exchange)
                 .has_value();
         };
         for (unsigned count : {0U, 1U, 32U}) {
@@ -2243,14 +2245,14 @@ namespace {
     }
 
     void worker_v3_handoff_is_exact_and_bounded() {
-        constexpr std::size_t PayloadBytes = hyprimate::paper_interaction_handoff::V3Bytes;
-        constexpr std::int32_t HandoffAddress = 1024;
+        constexpr std::size_t payloadBytes = hyprimate::paper_interaction_handoff::V3Bytes;
+        constexpr std::int32_t handoffAddress = 1024;
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array<WorkerOutputSpec, 1> specs{
             WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
         const std::array<std::byte, 4> output{
             std::byte{0x00}, std::byte{0x00}, std::byte{0x80}, std::byte{0x3f}};
-        std::vector<std::byte> payload(PayloadBytes);
+        std::vector<std::byte> payload(payloadBytes);
         for (std::size_t i = 0; i < payload.size(); ++i)
             payload[i] = static_cast<std::byte>((i * 37 + 11) & 0xff);
         payload[0] = std::byte{'P'};
@@ -2258,7 +2260,7 @@ namespace {
         payload[2] = std::byte{'H'};
         payload[3] = std::byte{'1'};
 
-        const auto make_job = [](std::uint32_t event) {
+        const auto makeJob = [](std::uint32_t event) {
             HyprimateWindowWorkerJobV1 value{};
             value.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
             value.serial = 1;
@@ -2295,15 +2297,15 @@ namespace {
                 FixtureImport{"hyprimate_window_v1", "stage_output", 3},
                 FixtureImport{"hyprimate_window_worker_v1", "result", 1}};
         };
-        const auto check_publication_word = [](Bytes &body,
-                                                std::int32_t address,
-                                                std::int32_t expected) {
+        const auto checkPublicationWord = [](Bytes &body,
+                                              std::int32_t address,
+                                              std::int32_t expected) {
             literal(body, address);
             body.insert(body.end(), {0x28, 2, 0});  // i32.load
             literal(body, expected);
             body.insert(body.end(), {0x47, 0x04, 0x40, 0x00, 0x0b});  // unequal publication traps
         };
-        const auto finish_pose = [](Bytes &body) {
+        const auto finishPose = [](Bytes &body) {
             literal(body, 620);
             literal(body, 0x3ff00000);
             body.insert(body.end(), {0x36, 2, 0});
@@ -2321,13 +2323,13 @@ namespace {
             call(body, 5, {704});
             success(body);
         };
-        const auto make_stage_module = [&](std::uint32_t address, std::uint32_t length, bool fill) {
+        const auto makeStageModule = [&](std::uint32_t address, std::uint32_t length, bool fill) {
             Bytes body;
             call(body, 0, {8});
             call(body, 1, {600});
-            check_publication_word(body, 600, 1);
-            check_publication_word(body, 604, 0);
-            check_publication_word(body, 608, 41);
+            checkPublicationWord(body, 600, 1);
+            checkPublicationWord(body, 604, 0);
+            checkPublicationWord(body, 608, 41);
             if (fill) {
                 for (std::size_t i = 0; i < payload.size(); i += 4) {
                     std::uint32_t word = 0;
@@ -2335,81 +2337,81 @@ namespace {
                         word |=
                             static_cast<std::uint32_t>(std::to_integer<unsigned>(payload[i + byte]))
                             << (byte * 8);
-                    literal(body, HandoffAddress + static_cast<std::int32_t>(i));
+                    literal(body, handoffAddress + static_cast<std::int32_t>(i));
                     literal(body, static_cast<std::int32_t>(word));
                     body.insert(body.end(), {0x36, 2, 0});
                 }
             }
             call(body, 2, {static_cast<std::int32_t>(address), static_cast<std::int32_t>(length)});
-            finish_pose(body);
+            finishPose(body);
             const std::array functions{body};
             return fixture(imports(false), functions);
         };
-        const auto run_stage = [&](std::uint32_t address, std::uint32_t length, bool fill) {
-            const auto module_bytes = make_stage_module(address, length, fill);
+        const auto runStage = [&](std::uint32_t address, std::uint32_t length, bool fill) {
+            const auto moduleBytes = makeStageModule(address, length, fill);
             Module module;
             const bool prepared = module
-                                      .prepare(std::as_bytes(std::span(module_bytes)),
+                                      .prepare(std::as_bytes(std::span(moduleBytes)),
                                           exports,
                                           ImportProfile::WindowWorkerV3)
                                       .has_value();
             expect(prepared, "v3 stage handoff fixture prepares");
             if (!prepared)
-                return std::tuple{false, WorkerPacket{}, std::array<std::byte, PayloadBytes + 4>{}};
+                return std::tuple{false, WorkerPacket{}, std::array<std::byte, payloadBytes + 4>{}};
             auto reservation = StoreReservation::try_acquire();
             Instance instance;
             if (!instance.initialize_worker(module, std::move(reservation))) {
                 expect(false, "v3 stage handoff fixture initializes");
-                return std::tuple{false, WorkerPacket{}, std::array<std::byte, PayloadBytes + 4>{}};
+                return std::tuple{false, WorkerPacket{}, std::array<std::byte, payloadBytes + 4>{}};
             }
             WorkerPacket packet{};
-            std::array<std::byte, PayloadBytes + 4> storage{};
-            WorkerExchange exchange{{}, PayloadBytes, 41, true, false};
-            const auto result = instance.run_worker(make_job(HYPRIMATE_MOVE),
+            std::array<std::byte, payloadBytes + 4> storage{};
+            WorkerExchange exchange{{}, payloadBytes, 41, true, false};
+            const auto result = instance.run_worker(makeJob(HYPRIMATE_MOVE),
                 {},
                 specs,
                 packet,
                 storage,
                 nullptr,
-                FuelPerTick,
+                FUEL_PER_TICK,
                 &exchange);
             return std::tuple{bool(result), packet, storage};
         };
 
-        const auto staged = run_stage(HandoffAddress, PayloadBytes, true);
+        const auto staged = runStage(handoffAddress, payloadBytes, true);
         expect(std::get<0>(staged), "exact PIH1-sized handoff stages");
         if (std::get<0>(staged)) {
             const auto &packet = std::get<1>(staged);
             const auto &storage = std::get<2>(staged);
-            expect(packet.output_count == 1 && packet.handoff_end == PayloadBytes + output.size(),
+            expect(packet.output_count == 1 && packet.handoff_end == payloadBytes + output.size(),
                 "sealed packet contains the exact handoff extent");
             expect(std::equal(output.begin(), output.end(), storage.begin()) &&
                        std::equal(payload.begin(), payload.end(), storage.begin() + output.size()),
                 "worker seals every staged handoff byte after its regular output");
         }
         for (const auto [address, length, fill] :
-            {std::tuple{static_cast<std::uint32_t>(HandoffAddress),
-                 static_cast<std::uint32_t>(PayloadBytes - 1),
+            {std::tuple{static_cast<std::uint32_t>(handoffAddress),
+                 static_cast<std::uint32_t>(payloadBytes - 1),
                  false},
-                std::tuple{static_cast<std::uint32_t>(HandoffAddress),
-                    static_cast<std::uint32_t>(PayloadBytes + 1),
+                std::tuple{static_cast<std::uint32_t>(handoffAddress),
+                    static_cast<std::uint32_t>(payloadBytes + 1),
                     false},
-                std::tuple{60000U, static_cast<std::uint32_t>(PayloadBytes), false}}) {
-            const auto rejected = run_stage(address, length, fill);
+                std::tuple{60000U, static_cast<std::uint32_t>(payloadBytes), false}}) {
+            const auto rejected = runStage(address, length, fill);
             expect(!std::get<0>(rejected) && std::get<1>(rejected).handoff_end == 0,
                 "truncated, extra, or out-of-memory handoff is denied without a packet");
         }
 
-        const auto make_read_module = [&](std::uint32_t address, bool verify_payload) {
+        const auto makeReadModule = [&](std::uint32_t address, bool verify_payload) {
             Bytes body;
             call(body, 0, {8});
             call(body, 1, {600});
-            check_publication_word(body, 600, 1);
-            check_publication_word(body, 604, 0);
-            check_publication_word(body, 608, 41);
+            checkPublicationWord(body, 600, 1);
+            checkPublicationWord(body, 604, 0);
+            checkPublicationWord(body, 608, 41);
             call(body,
                 2,
-                {static_cast<std::int32_t>(address), static_cast<std::int32_t>(PayloadBytes)});
+                {static_cast<std::int32_t>(address), static_cast<std::int32_t>(payloadBytes)});
             if (verify_payload) {
                 for (std::size_t i = 0; i < payload.size(); i += 4) {
                     std::uint32_t word = 0;
@@ -2417,36 +2419,36 @@ namespace {
                         word |=
                             static_cast<std::uint32_t>(std::to_integer<unsigned>(payload[i + byte]))
                             << (byte * 8);
-                    literal(body, HandoffAddress + static_cast<std::int32_t>(i));
+                    literal(body, handoffAddress + static_cast<std::int32_t>(i));
                     body.insert(body.end(), {0x28, 2, 0});  // i32.load
                     literal(body, static_cast<std::int32_t>(word));
                     body.insert(body.end(), {0x47, 0x04, 0x40, 0x00, 0x0b});  // changed bytes trap
                 }
-                finish_pose(body);
+                finishPose(body);
             } else {
                 success(body);
             }
             const std::array functions{body};
             return fixture(imports(true), functions);
         };
-        const auto read_bytes = make_read_module(HandoffAddress, true);
-        const auto oob_read_bytes = make_read_module(60000, false);
+        const auto readBytes = makeReadModule(handoffAddress, true);
+        const auto oobReadBytes = makeReadModule(60000, false);
         Module read_module, oob_read_module;
         expect(read_module
                    .prepare(
-                       std::as_bytes(std::span(read_bytes)), exports, ImportProfile::WindowWorkerV3)
+                       std::as_bytes(std::span(readBytes)), exports, ImportProfile::WindowWorkerV3)
                    .has_value(),
             "v3 read handoff fixture prepares");
-        expect(oob_read_module
-                   .prepare(std::as_bytes(std::span(oob_read_bytes)),
-                       exports,
-                       ImportProfile::WindowWorkerV3)
-                   .has_value(),
+        expect(
+            oob_read_module
+                .prepare(
+                    std::as_bytes(std::span(oobReadBytes)), exports, ImportProfile::WindowWorkerV3)
+                .has_value(),
             "v3 out-of-bounds read fixture prepares");
-        const auto run_read = [&](const Module &worker_module,
-                                  std::span<const std::byte> handoff,
-                                  std::uint32_t handoff_bytes,
-                                  std::uint64_t producer_serial = 41) {
+        const auto runRead = [&](const Module &worker_module,
+                                 std::span<const std::byte> handoff,
+                                 std::uint32_t handoff_bytes,
+                                 std::uint64_t producer_serial = 41) {
             auto reservation = StoreReservation::try_acquire();
             Instance instance;
             if (!instance.initialize_worker(worker_module, std::move(reservation))) {
@@ -2454,31 +2456,31 @@ namespace {
                 return false;
             }
             WorkerPacket packet{};
-            std::array<std::byte, PayloadBytes + 4> storage{};
+            std::array<std::byte, payloadBytes + 4> storage{};
             WorkerExchange exchange{handoff, handoff_bytes, producer_serial, true, false};
-            auto job = make_job(HYPRIMATE_CLOSE);
+            auto job = makeJob(HYPRIMATE_CLOSE);
             job.observation.previous_event = HYPRIMATE_OPEN;
             job.observation.flags |= HYPRIMATE_WINDOW_DYING;
             const auto result = instance.run_worker(
-                job, {}, specs, packet, storage, nullptr, FuelPerTick, &exchange);
+                job, {}, specs, packet, storage, nullptr, FUEL_PER_TICK, &exchange);
             return result.has_value() && packet.handoff_end == output.size() &&
                    std::equal(output.begin(), output.end(), storage.begin());
         };
-        expect(run_read(read_module, payload, PayloadBytes),
+        expect(runRead(read_module, payload, payloadBytes),
             "fresh Close worker reads the complete opaque PIH1-sized transfer");
-        expect(!run_read(read_module, payload, PayloadBytes, 42),
+        expect(!runRead(read_module, payload, payloadBytes, 42),
             "producer serial mismatch is denied before accepting the transfer");
         auto mutated = payload;
         mutated.back() ^= std::byte{1};
-        expect(!run_read(read_module, mutated, PayloadBytes),
+        expect(!runRead(read_module, mutated, payloadBytes),
             "mutated transfer is rejected by the fresh Close consumer");
-        expect(!run_read(read_module,
-                   std::span<const std::byte>(payload).first(PayloadBytes - 1),
-                   PayloadBytes),
+        expect(!runRead(read_module,
+                   std::span<const std::byte>(payload).first(payloadBytes - 1),
+                   payloadBytes),
             "truncated incoming handoff is denied");
-        expect(!run_read(read_module, payload, PayloadBytes + 1),
+        expect(!runRead(read_module, payload, payloadBytes + 1),
             "oversized incoming handoff is denied");
-        expect(!run_read(oob_read_module, payload, PayloadBytes),
+        expect(!runRead(oob_read_module, payload, payloadBytes),
             "out-of-memory read_handoff is denied");
     }
 
@@ -2522,12 +2524,12 @@ namespace {
         const auto counter = instance.run(0, host_callback, &host, &profile);
         expect(counter.has_value(), "profiled counter succeeds");
         expect(profile.entry_calls == 1 && profile.host_calls == 1 &&
-                   profile.transfer_bytes == ParameterBytes,
+                   profile.transfer_bytes == PARAMETER_BYTES,
             "profiled counter accounts for one parameter callback and its validated payload");
-        const auto counter_again = instance.run(0, host_callback, &host, &profile);
-        expect(counter_again.has_value(), "second profiled counter succeeds");
+        const auto counterAgain = instance.run(0, host_callback, &host, &profile);
+        expect(counterAgain.has_value(), "second profiled counter succeeds");
         expect(profile.entry_calls == 2 && profile.host_calls == 2 &&
-                   profile.transfer_bytes == 2 * ParameterBytes,
+                   profile.transfer_bytes == 2 * PARAMETER_BYTES,
             "profile statistics accumulate deterministic event deltas across calls");
 
         ExecutionStatistics trapped_profile;
@@ -2537,14 +2539,14 @@ namespace {
                    trapped_profile.transfer_bytes == 0,
             "profiled trap records entry call without nonexistent host work");
 
-        const auto counters_before_unprofiled = profile;
+        const auto countersBeforeUnprofiled = profile;
         const auto healthy = instance.run(7, host_callback, &host);
         expect(healthy.has_value(), "unprofiled call succeeds after profiled trap");
-        expect(profile.entry_calls == counters_before_unprofiled.entry_calls &&
-                   profile.host_calls == counters_before_unprofiled.host_calls &&
-                   profile.transfer_bytes == counters_before_unprofiled.transfer_bytes &&
-                   profile.inclusive_ns == counters_before_unprofiled.inclusive_ns &&
-                   profile.host_ns == counters_before_unprofiled.host_ns,
+        expect(profile.entry_calls == countersBeforeUnprofiled.entry_calls &&
+                   profile.host_calls == countersBeforeUnprofiled.host_calls &&
+                   profile.transfer_bytes == countersBeforeUnprofiled.transfer_bytes &&
+                   profile.inclusive_ns == countersBeforeUnprofiled.inclusive_ns &&
+                   profile.host_ns == countersBeforeUnprofiled.host_ns,
             "unprofiled call does not update prior statistics");
     }
 
@@ -2598,7 +2600,7 @@ namespace {
                    capture.values[0].type == HYPRIMATE_VEC4 && capture.values[0].words[3] == 14 &&
                    capture.values[1].type == HYPRIMATE_INT && capture.values[1].words[0] == 21 &&
                    capture.values[2].type == HYPRIMATE_BOOL && capture.values[2].words[0] == 1 &&
-                   stats.host_calls == 1 && stats.transfer_bytes == 3 * ParameterBytes,
+                   stats.host_calls == 1 && stats.transfer_bytes == 3 * PARAMETER_BYTES,
             "batch delivers ordered typed values in one crossing");
         capture = {};
         capture.reject_second = true;
@@ -2630,18 +2632,18 @@ namespace {
         expect(run(limited, 5, host, "memory overgrowth"), "guest detects denied memory growth");
 
         begin_tick(limited, "host call budget");
-        const auto callbacks_before = host.calls;
+        const auto callbacksBefore = host.calls;
         expect(!run(limited, 6, host, "host-call budget exhaustion"),
             "unchecked host calls exceeding budget reject export");
-        expect(host.calls - callbacks_before == HostCallsPerTick,
+        expect(host.calls - callbacksBefore == HOST_CALLS_PER_TICK,
             "host callback stops at the configured call budget");
 
         begin_tick(limited, "host transfer budget");
-        const auto transfers_before = host.calls;
+        const auto transfersBefore = host.calls;
         expect(!run(limited, 8, host, "host transfer budget exhaustion"),
             "cumulative bytes beyond the transfer budget reject the export");
-        expect(
-            host.calls - transfers_before == 1 && host.index_payload_bytes == TransferBytesPerTick,
+        expect(host.calls - transfersBefore == 1 &&
+                   host.index_payload_bytes == TRANSFER_BYTES_PER_TICK,
             "index and ordinary uploads share the transfer budget");
 
         Instance healthy;
@@ -2743,7 +2745,7 @@ namespace {
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array bodies{Bytes{0x41, 0}};
         const auto bytes = fixture({}, bodies);
-        const auto reject_code = [&](const Bytes &code, std::string_view reason) {
+        const auto rejectCode = [&](const Bytes &code, std::string_view reason) {
             Bytes hostile{0, 97, 115, 109, 1, 0, 0, 0};
             section(hostile, 10, code);
             Module module;
@@ -2753,12 +2755,12 @@ namespace {
         };
         Bytes code;
         uleb(code, 4097);
-        reject_code(code, "4096 function bodies");
+        rejectCode(code, "4096 function bodies");
         code.clear();
         uleb(code, 1);
         uleb(code, 128 * 1024 + 1);
         code.resize(code.size() + 128 * 1024 + 1);
-        reject_code(code, "128 KiB");
+        rejectCode(code, "128 KiB");
         code.clear();
         uleb(code, 17);
         for (unsigned i = 0; i < 17; ++i) {
@@ -2768,12 +2770,12 @@ namespace {
             uleb(code, static_cast<std::uint32_t>(body.size()));
             code.insert(code.end(), body.begin(), body.end());
         }
-        reject_code(code, "65536 expanded locals");
+        rejectCode(code, "65536 expanded locals");
         {
             auto exact = bytes;
             // Custom section header is a 1-byte ID plus a 3-byte length.
-            section(exact, 0, Bytes(MaxModuleBytes - exact.size() - 4, 0));
-            expect(exact.size() == MaxModuleBytes, "module fixture reaches exact byte limit");
+            section(exact, 0, Bytes(MAX_MODULE_BYTES - exact.size() - 4, 0));
+            expect(exact.size() == MAX_MODULE_BYTES, "module fixture reaches exact byte limit");
             Module at_limit, over_limit;
             expect(at_limit.prepare(std::as_bytes(std::span(exact)), exports).has_value(),
                 "module at exact size cap prepares");

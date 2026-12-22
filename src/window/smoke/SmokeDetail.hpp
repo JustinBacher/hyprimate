@@ -45,11 +45,11 @@ namespace hyprimate::smoke_detail {
         double corner = 0;
     };
     inline Contracted contracted(Vec2 window, double mass_size, double roundness) noexcept {
-        const double SCALE = std::clamp(mass_size, 0.05, 1.0);
-        const double ROUND = std::clamp(roundness, 0.0, 1.0);
-        const Vec2 SCALED{.x = window.x * SCALE, .y = window.y * SCALE};
-        const double EVEN = std::sqrt(SCALED.x * SCALED.y);
-        const Vec2 HALF{.x = blend(SCALED.x, EVEN, ROUND), .y = blend(SCALED.y, EVEN, ROUND)};
-        return {.half = HALF, .corner = blend(0.12, 1.0, ROUND) * std::min(HALF.x, HALF.y)};
+        const double scale = std::clamp(mass_size, 0.05, 1.0);
+        const double round = std::clamp(roundness, 0.0, 1.0);
+        const Vec2 scaled{.x = window.x * scale, .y = window.y * scale};
+        const double even = std::sqrt(scaled.x * scaled.y);
+        const Vec2 HALF{.x = blend(scaled.x, even, round), .y = blend(scaled.y, even, round)};
+        return {.half = HALF, .corner = blend(0.12, 1.0, round) * std::min(HALF.x, HALF.y)};
     }
 }  // namespace hyprimate::smoke_detail

@@ -952,9 +952,9 @@ namespace hyprimate::animation {
         p->accepted_seed = r.event_seed;
         p->accepted_seed_known = r.event_seed_certified;
         auto &sample = m->capture(*p);
-        const auto source_time = p->owner_proof ? p->owner_proof->time : r.witness.time;
+        const auto sourceTime = p->owner_proof ? p->owner_proof->time : r.witness.time;
         m->enqueue(
-            *a, index, sample, r.witness.exclusion_epoch, source_time + std::chrono::seconds(2));
+            *a, index, sample, r.witness.exclusion_epoch, sourceTime + std::chrono::seconds(2));
         p->finish_publication(PublicationResult::Accepted);
         p->owner_proof.reset();
         p->owner_proof_token = 0;
@@ -1122,7 +1122,7 @@ namespace hyprimate::animation {
             n.kind > ProducerNoticeKind::OwnerDetached)
             return false;
         const auto index = m->producer_index(*p);
-        const bool TERMINAL =
+        const bool terminal =
             n.kind == ProducerNoticeKind::Completed || n.kind == ProducerNoticeKind::Interrupted;
         // Progress belongs to the source submission, not to asynchronous
         // geometry consumers. Terminal notices still reach every member.
@@ -1137,7 +1137,7 @@ namespace hyprimate::animation {
                 const auto &bank = a->collecting();
                 if (!output || (output->full_repair && (output->admitted || output->composed)) ||
                     (DETACHED      ? bank.detached_notices.test(index)
-                        : TERMINAL ? bank.terminal_notices.test(index)
+                        : terminal ? bank.terminal_notices.test(index)
                                    : bank.progress_notices.test(index)))
                     return false;
             }
@@ -1151,13 +1151,13 @@ namespace hyprimate::animation {
                     static_cast<std::uint16_t>(index),
                     n.kind};
                 (DETACHED      ? bank.detached_notices
-                    : TERMINAL ? bank.terminal_notices
+                    : terminal ? bank.terminal_notices
                                : bank.progress_notices)
                     .set(index);
                 sent = true;
             }
         if (sent && DETACHED) p->detached = true;
-        if (sent && TERMINAL) {
+        if (sent && terminal) {
             p->finished = true;
             if (p->staged) p->finish_publication(PublicationResult::Revoked);
             p->staged = false;  // An unapproved later Project cannot outlive cancellation.

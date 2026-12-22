@@ -120,13 +120,13 @@ namespace hyprimate::animation {
         bool centered_close,
         bool close_interior_only,
         bool lifecycle) {
-        const auto posed_blur = lifecycle && !pending.close.native_close_blur && fadeout.pre_blur
-                                    ? fadeout.pre_blur_info
-                                    : std::nullopt;
+        const auto posedBlur = lifecycle && !pending.close.native_close_blur && fadeout.pre_blur
+                                   ? fadeout.pre_blur_info
+                                   : std::nullopt;
         return {.close = std::move(pending.close),
             .fadeout = fadeout.fadeout,
             .fadeout_info = fadeout,
-            .close_blur_source = posed_blur,
+            .close_blur_source = posedBlur,
             .continuation_close_owner = fadeout.continuation_owner,
             .close_revision = lifecycle ? std::uint64_t{1} : std::uint64_t{0},
             .centered_close = centered_close,
@@ -146,8 +146,8 @@ namespace hyprimate::animation {
         auto *entry = core.record(handle);
         if (!entry || !entry->is_dying() || entry->fadeout() != fadeout)
             return GeometryRollback::Stale;
-        const auto expected_revision = entry->dying().close_revision;
-        const auto expected_frame = entry->last_frame;
+        const auto expectedRevision = entry->dying().close_revision;
+        const auto expectedFrame = entry->last_frame;
         const bool candidate =
             entry->window_lifecycle && entry->current.running && !entry->current.owner_pending;
         bool rejected = false;
@@ -155,8 +155,7 @@ namespace hyprimate::animation {
         if (!ticket.valid()) return GeometryRollback::Stale;
         entry = core.record(handle);
         if (!entry || !entry->is_dying() || entry->fadeout() != fadeout ||
-            entry->dying().close_revision != expected_revision ||
-            entry->last_frame != expected_frame)
+            entry->dying().close_revision != expectedRevision || entry->last_frame != expectedFrame)
             return GeometryRollback::Stale;
         if (!rejected) return GeometryRollback::Accepted;
         entry->rollback_capture(std::move(pending));

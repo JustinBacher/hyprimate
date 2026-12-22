@@ -341,7 +341,7 @@ namespace {
         {
             Target integer_destination = make_integer_target(
                 plan->width, plan->height, filled_u32(plan->width, plan->height, UINT_FILL));
-            const std::vector<PixelU> integer_dirty =
+            const std::vector<PixelU> integerDirty =
                 filled_u32(plan->width, plan->height, UINT_FILL);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, backing.framebuffer);
             CHECK(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
@@ -359,10 +359,10 @@ namespace {
                 GL_COLOR_BUFFER_BIT,
                 GL_NEAREST);
             CHECK(glGetError() != GL_NO_ERROR);
-            CHECK(read_integer_target(integer_destination) == integer_dirty);
+            CHECK(read_integer_target(integer_destination) == integerDirty);
             CHECK(!hyprimate::gl::blit_close_crop(
                 backing.framebuffer, integer_destination.framebuffer, *plan));
-            CHECK(read_integer_target(integer_destination) == integer_dirty);
+            CHECK(read_integer_target(integer_destination) == integerDirty);
             CHECK(glGetError() == GL_NO_ERROR);
         }
         // The drain is a baseline, not a global swallow: with a pre-existing
@@ -385,8 +385,8 @@ namespace {
 }  // namespace
 
 int main() {
-    const gl_harness::CContext CONTEXT{16, 16};
-    if (!CONTEXT.valid()) {
+    const gl_harness::CContext context{16, 16};
+    if (!context.valid()) {
         return 77;
     }
     plan_geometry();

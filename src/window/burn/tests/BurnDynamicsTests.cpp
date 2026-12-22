@@ -16,7 +16,7 @@ namespace {
                bounds.x + bounds.w >= point.x + radius && bounds.y + bounds.h >= point.y + radius;
     }
     void numeric_params_remain_finite() {
-        constexpr double LIMIT = 1e9;
+        constexpr double limit = 1e9;
         const double values[] = {std::numeric_limits<double>::quiet_NaN(),
             std::numeric_limits<double>::infinity(),
             -std::numeric_limits<double>::infinity(),
@@ -39,7 +39,7 @@ namespace {
                 simulation.open(CAPTURE, params, 43);
                 const double accepted = simulation.params().*field;
                 const bool safe =
-                    std::isfinite(accepted) && std::abs(accepted) <= LIMIT &&
+                    std::isfinite(accepted) && std::abs(accepted) <= limit &&
                     (field != &BurnParams::variation || (accepted >= 0 && accepted <= 1)) &&
                     (field != &BurnParams::fragment_density || (accepted >= 0 && accepted <= 2));
                 CHECK(safe);
@@ -49,8 +49,8 @@ namespace {
                 for (const auto &particle : simulation.particles()) {
                     CHECK(std::isfinite(particle.position.x) && std::isfinite(particle.position.y));
                     CHECK(std::isfinite(particle.velocity.x) && std::isfinite(particle.velocity.y));
-                    CHECK(std::abs(particle.position.x) < LIMIT &&
-                          std::abs(particle.position.y) < LIMIT);
+                    CHECK(std::abs(particle.position.x) < limit &&
+                          std::abs(particle.position.y) < limit);
                 }
                 BurnSimulation closing;
                 closing.close(CAPTURE, params, 43);
@@ -67,7 +67,7 @@ namespace {
 
     void fragment_density_limits_emission() {
         // Even at density 2 the entire 100 px² capture earns less than one fragment.
-        constexpr Box SMALL{0, 0, 10, 10};
+        constexpr Box small{0, 0, 10, 10};
         const double values[] = {std::numeric_limits<double>::quiet_NaN(),
             std::numeric_limits<double>::infinity(),
             -std::numeric_limits<double>::infinity(),
@@ -80,9 +80,9 @@ namespace {
             params.ember_density = 0;
             params.fragment_density = value;
             BurnSimulation simulation;
-            simulation.close(SMALL, params, 43);
+            simulation.close(small, params, 43);
             for (int step = 0; step < 60; ++step) {
-                simulation.advance(BURN_SUBSTEP_SECONDS, SMALL);
+                simulation.advance(BURN_SUBSTEP_SECONDS, small);
                 CHECK(simulation.fragments().empty());
             }
         }
@@ -96,12 +96,12 @@ namespace {
         simulation.open(CAPTURE, params, 43);
         CHECK(simulation.front().progress == 0);
         advance(simulation, .3);
-        const double VISIBLE = simulation.front().progress;
-        CHECK(std::abs(VISIBLE - .3) < 1e-8);
+        const double visible = simulation.front().progress;
+        CHECK(std::abs(visible - .3) < 1e-8);
         simulation.close(CAPTURE, params, 999);
         CHECK(simulation.front().closing);
         CHECK(simulation.front().seed == 43);
-        CHECK(simulation.front().progress == VISIBLE);
+        CHECK(simulation.front().progress == visible);
         advance(simulation, .1);
         CHECK(std::abs(simulation.front().progress - .2) < 1e-8);
         advance(simulation, .3);
@@ -126,10 +126,10 @@ namespace {
             CHECK(burn_arrival({0, .2}, seed, 1) != burn_arrival({0, .8}, seed, 1));
             double previous = 0;
             for (unsigned i = 0; i <= 100; ++i) {
-                const double ARRIVAL = burn_arrival({.5 + .005 * i, .5 + .002 * i}, seed);
-                CHECK(ARRIVAL >= previous);
-                CHECK(ARRIVAL >= 0 && ARRIVAL <= 1);
-                previous = ARRIVAL;
+                const double arrival = burn_arrival({.5 + .005 * i, .5 + .002 * i}, seed);
+                CHECK(arrival >= previous);
+                CHECK(arrival >= 0 && arrival <= 1);
+                previous = arrival;
             }
         }
     }
@@ -184,11 +184,11 @@ namespace {
             CHECK(first.fragments()[i].position.x == second.fragments()[i].position.x);
             CHECK(first.fragments()[i].uv.x == second.fragments()[i].uv.x);
         }
-        const double BEFORE = first.front().progress;
+        const double before = first.front().progress;
         first.advance(std::numeric_limits<double>::quiet_NaN(), CAPTURE);
-        CHECK(first.front().progress == BEFORE);
+        CHECK(first.front().progress == before);
         first.advance(1000, CAPTURE);
-        CHECK(BEFORE - first.front().progress <= STALL_SECONDS / params.duration + 1e-8);
+        CHECK(before - first.front().progress <= STALL_SECONDS / params.duration + 1e-8);
         first.reset();
         CHECK(!first.initialized() && !first.active());
         CHECK(first.fragments().empty() && first.particles().empty());

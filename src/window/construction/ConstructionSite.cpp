@@ -68,9 +68,9 @@ namespace hyprimate {
         double approach_from(Box bay, Box area, double preferred) noexcept {
             // When the receiving edge is crowded, stage from inboard instead of walking
             // off the output. Actual straddling client geometry is never clipped here.
-            const double left_room = bay.x - area.x, right_room = right(area) - right(bay);
-            return ((preferred < 0 ? left_room : right_room) >= std::abs(preferred) ||
-                       (preferred < 0 ? left_room >= right_room : right_room >= left_room))
+            const double leftRoom = bay.x - area.x, rightRoom = right(area) - right(bay);
+            return ((preferred < 0 ? leftRoom : rightRoom) >= std::abs(preferred) ||
+                       (preferred < 0 ? leftRoom >= rightRoom : rightRoom >= leftRoom))
                        ? preferred
                        : -preferred;
         }
@@ -150,12 +150,12 @@ namespace hyprimate {
             const double transfer = 1 - smoothstep(.13 * tempo, .89, to_seat);
             const double turn = 1 - smoothstep(.36 * tempo, 1, to_seat);
             const double rock = smoothstep(.55, .76, to_seat) * (1 - smoothstep(.76, 1, to_seat));
-            const bool rises_in_front = recipe.approach_y > 10;
+            const bool risesInFront = recipe.approach_y > 10;
             // During a rise, the back flange must clear the front edge of the shoe
             // across its entire width, not just at the heel.
             const double pitch =
-                rises_in_front ? 0 : std::clamp(recipe.approach_y / bay.h, -.30, .30) * turn;
-            const double front = rises_in_front ? 25 * (1 - smoothstep(.79, .90, to_seat)) : 0;
+                risesInFront ? 0 : std::clamp(recipe.approach_y / bay.h, -.30, .30) * turn;
+            const double front = risesInFront ? 25 * (1 - smoothstep(.79, .90, to_seat)) : 0;
             const double depth = std::max(front, (7 + .13 * std::abs(recipe.approach_y)) * turn);
             const Vec3 heel =
                 rest + Vec3{walk_offset(recipe.approach_x, walk) + recipe.nudge * rock,
@@ -211,25 +211,25 @@ namespace hyprimate {
             double to_seat) noexcept {
             const double w = bay.w, h = bay.h;
             const double trim = 1 - smoothstep(.585 / PANEL_SEAT, 1, to_seat);
-            constexpr double BACK = -5.5, LIP = 2.4;
+            constexpr double back = -5.5, lip = 2.4;
             // The flange sits outside the glazing, with distinct geometric returns.
             // No opaque backing underneath client alpha, even when the panel is pitched.
             quad(batch,
-                p.at(-LIP, -h - LIP, BACK),
-                p.across * LIP,
-                p.down * (h + 2 * LIP),
+                p.at(-lip, -h - lip, back),
+                p.across * lip,
+                p.down * (h + 2 * lip),
                 tint(STEEL, trim));
             quad(batch,
-                p.at(w, -h - LIP, BACK),
-                p.across * LIP,
-                p.down * (h + 2 * LIP),
+                p.at(w, -h - lip, back),
+                p.across * lip,
+                p.down * (h + 2 * lip),
                 tint(NAVY, trim));
-            quad(batch, p.at(0, -h - LIP, BACK), p.across * w, p.down * LIP, tint(MINT, trim));
-            quad(batch, p.at(0, 0, BACK), p.across * w, p.down * LIP, tint(STEEL, trim));
-            quad(batch, p.at(0, -h, BACK), p.normal * -BACK, p.down * h, tint(STEEL, trim));
-            quad(batch, p.at(w, -h, BACK), p.normal * -BACK, p.down * h, tint(NAVY, trim));
-            quad(batch, p.at(0, -h, BACK), p.across * w, p.normal * -BACK, tint(PALE_GOLD, trim));
-            quad(batch, p.at(0, 0, BACK), p.across * w, p.normal * -BACK, tint(DARK_GOLD, trim));
+            quad(batch, p.at(0, -h - lip, back), p.across * w, p.down * lip, tint(MINT, trim));
+            quad(batch, p.at(0, 0, back), p.across * w, p.down * lip, tint(STEEL, trim));
+            quad(batch, p.at(0, -h, back), p.normal * -back, p.down * h, tint(STEEL, trim));
+            quad(batch, p.at(w, -h, back), p.normal * -back, p.down * h, tint(NAVY, trim));
+            quad(batch, p.at(0, -h, back), p.across * w, p.normal * -back, tint(PALE_GOLD, trim));
+            quad(batch, p.at(0, 0, back), p.across * w, p.normal * -back, tint(DARK_GOLD, trim));
             client(batch, source, p.at(source.x - bay.x, source.y - bottom(bay)), p.across, p.down);
         }
 
@@ -255,16 +255,15 @@ namespace hyprimate {
             quad(batch, top + depth, width, {0, height, 0}, tint(NAVY, opacity));
             line(batch, top + depth, top + depth + width, 1.5, tint(GOLD, opacity));
 
-            const double height_below = std::min(13.0, bottom(area) - y - height);
-            if (height_below <= 0) return;
+            const double heightBelow = std::min(13.0, bottom(area) - y - height);
+            if (heightBelow <= 0) return;
             // A landed panel rests on the ledge; upper ledges brace into the bay below it.
             for (const double u : {.16, .84}) {
                 const Vec3 bracket = top + depth + width * u + Vec3{0, height, 0};
-                line(
-                    batch, bracket, bracket + Vec3{0, height_below, -8}, 3.5, tint(STEEL, opacity));
+                line(batch, bracket, bracket + Vec3{0, heightBelow, -8}, 3.5, tint(STEEL, opacity));
                 line(batch,
                     bracket + Vec3{-8, 0, 0},
-                    bracket + Vec3{0, height_below, -8},
+                    bracket + Vec3{0, heightBelow, -8},
                     2.1,
                     tint(DARK_GOLD, opacity));
             }
@@ -272,12 +271,12 @@ namespace hyprimate {
 
         void station_deck(
             ConstructionBatch &batch, const auto &station, double opacity, double scale) noexcept {
-            const Vec3 DEPTH{0, 0, std::max(24.0, 19 + 3 * scale)};
+            const Vec3 depth{0, 0, std::max(24.0, 19 + 3 * scale)};
             const Vec3 top{station.deck_left, station.floor.y, -5},
                 width{station.deck_right - station.deck_left, 0, 0};
-            quad(batch, top, width, DEPTH, tint({137, 107, 69, 255}, opacity));
-            quad(batch, top + DEPTH, width, {0, 4, 0}, tint(NAVY, opacity));
-            line(batch, top + DEPTH, top + DEPTH + width, 1.4, tint(GOLD, opacity));
+            quad(batch, top, width, depth, tint({137, 107, 69, 255}, opacity));
+            quad(batch, top + depth, width, {0, 4, 0}, tint(NAVY, opacity));
+            line(batch, top + depth, top + depth + width, 1.4, tint(GOLD, opacity));
             const Vec3 mount{station.bearing, station.bearing_y, -5};
             line(batch,
                 {station.floor.x, station.floor.y + 4, 17},
@@ -336,10 +335,10 @@ namespace hyprimate {
             if (scale <= 0) return;
             const CrewLadder ladder{station.ladder_base,
                 station.ladder_base + (station.ladder_top - station.ladder_base) * scale};
-            const bool on_ladder = station.ladder_top.y < station.ladder_base.y;
+            const bool onLadder = station.ladder_top.y < station.ladder_base.y;
             const double arrival = station.guide ? progress(0, .57, frame.phase) : frame.arrival;
             const double f = station.facing;
-            const Vec3 stand = on_ladder
+            const Vec3 stand = onLadder
                                    ? mix(ladder.base, ladder.top, 7.0 / 12)
                                    : station.floor + Vec3{walk_offset(station.walk, arrival), 0, 0};
             const Vec3 far = face_socket(frame.panel, bay, stand + Vec3{f * 13.5, -34, -4} * scale);
@@ -354,7 +353,7 @@ namespace hyprimate {
             const bool finishing = tool_worker && frame.work >= PANEL_SEAT;
             if (finishing) {
                 role = recipe.weld ? CrewJob::Weld : CrewJob::Fasten;
-                const Vec3 foot = on_ladder ? stand : station.floor;
+                const Vec3 foot = onLadder ? stand : station.floor;
                 contact = {std::clamp(foot.x + f * 19.0 * scale, bay.x + 5, right(bay) - 5),
                     std::clamp(foot.y - 31 * scale, bay.y + 6, bottom(bay) - 6),
                     5};
@@ -393,8 +392,8 @@ namespace hyprimate {
             stamp(batch, FASTENER, bolt, (phase < FASTENER_STRIKE ? .155 : .119), opacity);
             if (hit < 0 || hit >= 1) return;
             // One impact as the washer seats; not a dust loop.
-            constexpr std::array<Vec2, 3> RAYS{{{1, -.56}, {.47, -.91}, {.87, .61}}};
-            for (const auto ray : RAYS) {
+            constexpr std::array<Vec2, 3> rays{{{1, -.56}, {.47, -.91}, {.87, .61}}};
+            for (const auto ray : rays) {
                 const Vec3 direction{ray.x, ray.y, 0};
                 const Vec3 from = bolt + direction * (2.8 + 7 * hit);
                 line(batch,
@@ -414,40 +413,39 @@ namespace hyprimate {
             double phase,
             double scale) noexcept {
             if (scale <= 0) return;
-            const double guide_done = progress(.735, .918, phase);
-            const Vec3 guide_floor{
-                bay.x - 16 * scale, guide_station.floor.y, guide_station.floor.z};
-            const Vec3 fitter_floor{
+            const double guideDone = progress(.735, .918, phase);
+            const Vec3 guideFloor{bay.x - 16 * scale, guide_station.floor.y, guide_station.floor.z};
+            const Vec3 fitterFloor{
                 right(bay) - 26 * scale, fitter_station.floor.y, fitter_station.floor.z};
-            const Vec3 guide = panel.at(0, guide_floor.y - bottom(bay) - GUIDE_ABOVE_LEDGE * scale);
+            const Vec3 guide = panel.at(0, guideFloor.y - bottom(bay) - GUIDE_ABOVE_LEDGE * scale);
             // The guide arrives on the same cue in both takes; the delayed carrier makes
             // them keep the ready stance longer rather than playing the same pose later.
             draw_crew(batch,
-                {.floor = guide_floor,
+                {.floor = guideFloor,
                     .far_contact = guide,
                     .job = CrewJob::Guide,
                     .facing = guide_station.facing,
                     .approach = guide_station.walk,
                     .arrival = progress(GUIDE_ENTERS, GUIDE_PLANTS, time),
                     .work = phase,
-                    .departure = guide_done,
+                    .departure = guideDone,
                     .scale = scale});
 
             const Vec3 bolt{right(bay) - FASTENER_INSET * scale,
-                fitter_floor.y - FASTENER_ABOVE_LEDGE * scale,
+                fitterFloor.y - FASTENER_ABOVE_LEDGE * scale,
                 5};
-            const double fastener_done = progress(WITHDRAW, RECEIVING_CLEAR, phase);
-            if (phase >= PANEL_SEAT && fastener_done < 1)
-                contact_response(batch, bolt, phase, 1 - smoothstep(0, .82, fastener_done));
+            const double fastenerDone = progress(WITHDRAW, RECEIVING_CLEAR, phase);
+            if (phase >= PANEL_SEAT && fastenerDone < 1)
+                contact_response(batch, bolt, phase, 1 - smoothstep(0, .82, fastenerDone));
             draw_crew(batch,
-                {.floor = fitter_floor,
+                {.floor = fitterFloor,
                     .near_contact = bolt,
                     .job = CrewJob::Fasten,
                     .facing = fitter_station.facing,
                     .approach = fitter_station.walk,
                     .arrival = progress(FITTER_ENTERS, FITTER_PLANTS, time),
                     .work = phase,
-                    .departure = fastener_done,
+                    .departure = fastenerDone,
                     .scale = scale});
         }
 
@@ -495,9 +493,9 @@ namespace hyprimate {
         m_batch.count = 0;
         m_batch.overflow = false;
         m_bounds = {};
-        constexpr double MIN_WIDTH = 8 * CREW_HEIGHT, MIN_HEIGHT = 5.5 * CREW_HEIGHT;
+        constexpr double minWidth = 8 * CREW_HEIGHT, minHeight = 5.5 * CREW_HEIGHT;
         if (!usable(body) || !usable(capture) || !usable(work_area) || !std::isfinite(duration) ||
-            duration <= 0 || body.w < MIN_WIDTH || body.h < MIN_HEIGHT)
+            duration <= 0 || body.w < minWidth || body.h < minHeight)
             return;
 
         const Box local{body.x - capture.x, body.y - capture.y, body.w, body.h};
@@ -518,81 +516,81 @@ namespace hyprimate {
         const bool delayed = (seed & 1U) != 0;
         const double x1 = local.x + local.w * std::lerp(.275, .345, unit_draw(seed));
         const double x2 = local.x + local.w * std::lerp(.59, .645, unit_draw(seed));
-        const double lower_top = local.y + local.h * std::lerp(.50, .63, unit_draw(seed));
-        const double receiver_top = local.y + local.h * std::lerp(.58, .64, unit_draw(seed));
-        const double middle_top = local.y + local.h * std::lerp(.28, .41, unit_draw(seed));
-        const double footing_top = local.y + local.h * std::lerp(.80, .83, unit_draw(seed));
+        const double lowerTop = local.y + local.h * std::lerp(.50, .63, unit_draw(seed));
+        const double receiverTop = local.y + local.h * std::lerp(.58, .64, unit_draw(seed));
+        const double middleTop = local.y + local.h * std::lerp(.28, .41, unit_draw(seed));
+        const double footingTop = local.y + local.h * std::lerp(.80, .83, unit_draw(seed));
         const double r = right(local), b = bottom(local);
         const bool small = local.w < 590 || local.h < 390;
         const bool wide = local.w >= 1040 && local.h >= 520;
-        const unsigned crew_limit = small ? 4 : wide ? 8 : 6;
+        const unsigned crewLimit = small ? 4 : wide ? 8 : 6;
         const auto add = [&](double left, double top, double right_edge, double bottom_edge) {
             auto &job = m_jobs[m_job_count++];
             job.bay = from_edges(left, top, right_edge, bottom_edge);
             job.source = m_oversized_outsets ? job.bay : capture_source(job.bay, local, cap);
             job.workers = 0;
         };
-        add(x2, receiver_top, r, b);
+        add(x2, receiverTop, r, b);
         auto &receive = m_jobs[RECEIVER];
         receive.start = RECEIVING_START + (delayed ? DELAYED_ARRIVAL : 0);
         receive.clear = receive.start + RECEIVING_SPAN;
         receive.seating = receive.start + PANEL_SEAT * RECEIVING_SPAN;
         // An edge-flush window has no apron below the sill. Clamp only the
         // temporary work decks and reach targets, never the facade or its crops.
-        const double ground_floor = std::min(b, bottom(area) - 5);
-        const Box staging_body = from_edges(local.x, local.y, r, ground_floor);
-        const double carrier_x = x2 + 29, guide_x = x2 - 16, fitter_x = r - 26;
-        if (guide_x - 13 < area.x || fitter_x + 13 > right(area) ||
-            ground_floor < std::max(area.y, receiver_top) + CREW_HEIGHT)
+        const double groundFloor = std::min(b, bottom(area) - 5);
+        const Box stagingBody = from_edges(local.x, local.y, r, groundFloor);
+        const double carrierX = x2 + 29, guideX = x2 - 16, fitterX = r - 26;
+        if (guideX - 13 < area.x || fitterX + 13 > right(area) ||
+            groundFloor < std::max(area.y, receiverTop) + CREW_HEIGHT)
             return;
-        const double carrier_walk = std::clamp(approach_from(receive.bay, area, 34),
+        const double carrierWalk = std::clamp(approach_from(receive.bay, area, 34),
             -17.0,
-            std::min(receive.bay.w - 109, right(area) - 13 - carrier_x));
-        const double guide_walk = std::max(-28.0, area.x + 13 - guide_x);
-        const double fitter_walk = std::max(-26.0, area.x + 13 - fitter_x);
+            std::min(receive.bay.w - 109, right(area) - 13 - carrierX));
+        const double guideWalk = std::max(-28.0, area.x + 13 - guideX);
+        const double fitterWalk = std::max(-26.0, area.x + 13 - fitterX);
 
-        const double bond = unit_draw(seed), header = unit_draw(seed), cap_bond = unit_draw(seed);
+        const double bond = unit_draw(seed), header = unit_draw(seed), capBond = unit_draw(seed);
         if (bond < .15) {
             // Two plinths carry one deep upper mass; the seam stops at the lintel.
-            add(local.x, lower_top, x1, b);
-            add(x1, lower_top, x2, b);
-            add(local.x, local.y, x2, lower_top);
+            add(local.x, lowerTop, x1, b);
+            add(x1, lowerTop, x2, b);
+            add(local.x, local.y, x2, lowerTop);
         } else if (bond < .45) {
             // A stepped silhouette: the inner tower goes up on a low shoe while
             // the tall outer pier can take its cap without waiting for the tower.
-            const double pier_top = header < .40 ? middle_top : lower_top;
-            add(local.x, pier_top, x1, b);
-            add(x1, footing_top, x2, b);
-            add(local.x, local.y, x1, pier_top);
-            add(x1, middle_top, x2, footing_top);
-            add(x1, local.y, x2, middle_top);
+            const double pierTop = header < .40 ? middleTop : lowerTop;
+            add(local.x, pierTop, x1, b);
+            add(x1, footingTop, x2, b);
+            add(local.x, local.y, x1, pierTop);
+            add(x1, middleTop, x2, footingTop);
+            add(x1, local.y, x2, middleTop);
         } else {
-            const double base_top = local.y + local.h * std::lerp(.716, .778, unit_draw(seed));
-            add(local.x, base_top, x1, b);
-            add(x1, base_top, x2, b);
+            const double baseTop = local.y + local.h * std::lerp(.716, .778, unit_draw(seed));
+            add(local.x, baseTop, x1, b);
+            add(x1, baseTop, x2, b);
             // Running bond: stagger the seams on successive courses. Occasionally
             // use a stretcher across the entire course instead of two middle bays.
-            const double middle_cut = std::lerp(local.x, x2, std::lerp(.33, .45, unit_draw(seed)));
-            const double crown_cut = std::lerp(local.x, x2, std::lerp(.56, .67, unit_draw(seed)));
+            const double middleCut = std::lerp(local.x, x2, std::lerp(.33, .45, unit_draw(seed)));
+            const double crownCut = std::lerp(local.x, x2, std::lerp(.56, .67, unit_draw(seed)));
             if (header < .54 || small) {
-                add(local.x, middle_top, x2, base_top);
+                add(local.x, middleTop, x2, baseTop);
             } else {
-                add(local.x, middle_top, middle_cut, base_top);
-                add(middle_cut, middle_top, x2, base_top);
+                add(local.x, middleTop, middleCut, baseTop);
+                add(middleCut, middleTop, x2, baseTop);
             }
             if (small && header >= .54) {
-                add(local.x, local.y, x2, middle_top);
+                add(local.x, local.y, x2, middleTop);
             } else {
-                add(local.x, local.y, crown_cut, middle_top);
-                add(crown_cut, local.y, x2, middle_top);
+                add(local.x, local.y, crownCut, middleTop);
+                add(crownCut, local.y, x2, middleTop);
             }
         }
-        if (!small && cap_bond < .38) {
+        if (!small && capBond < .38) {
             const double split = std::lerp(x2, r, std::lerp(.42, .58, unit_draw(seed)));
-            add(x2, local.y, split, receiver_top);
-            add(split, local.y, r, receiver_top);
+            add(x2, local.y, split, receiverTop);
+            add(split, local.y, r, receiverTop);
         } else {
-            add(x2, local.y, r, receiver_top);
+            add(x2, local.y, r, receiverTop);
         }
 
         using Mask = std::uint16_t;
@@ -641,45 +639,45 @@ namespace hyprimate {
         };
         std::array<Reservation, MAX_JOBS * 4> occupied;
         std::size_t occupied_count = 0;
-        const auto reserve_receiver = [&](std::size_t worker,
-                                          double start,
-                                          double end,
-                                          Vec3 floor,
-                                          double facing,
-                                          double walk) {
+        const auto reserveReceiver = [&](std::size_t worker,
+                                         double start,
+                                         double end,
+                                         Vec3 floor,
+                                         double facing,
+                                         double walk) {
             const double left = floor.x + std::min(0.0, walk) - 13,
-                         right_edge = floor.x + std::max(0.0, walk) + 13;
+                         rightEdge = floor.x + std::max(0.0, walk) + 13;
             receive.stations[worker] = {.floor = floor,
                 .facing = facing,
                 .walk = walk,
                 .deck_left = left,
-                .deck_right = right_edge,
+                .deck_right = rightEdge,
                 .bearing = floor.x,
                 .bearing_y = std::min(floor.y + 11, bottom(area)),
                 .guide = worker == 1};
             ++receive.workers;
-            occupied[occupied_count++] = {RECEIVER, start, end, left, right_edge, floor.y};
+            occupied[occupied_count++] = {RECEIVER, start, end, left, rightEdge, floor.y};
         };
-        reserve_receiver(0,
+        reserveReceiver(0,
             receive.start,
             receive.clear,
-            {carrier_x, ground_floor, 9},
+            {carrierX, groundFloor, 9},
             RECEIVING_FACING,
-            carrier_walk);
-        reserve_receiver(1,
+            carrierWalk);
+        reserveReceiver(1,
             GUIDE_ENTERS,
             receive.start + .918 * RECEIVING_SPAN,
-            {guide_x, ground_floor, 8},
+            {guideX, groundFloor, 8},
             1,
-            guide_walk);
-        reserve_receiver(2,
+            guideWalk);
+        reserveReceiver(2,
             FITTER_ENTERS,
             receive.start + RECEIVING_CLEAR * RECEIVING_SPAN,
-            {fitter_x, ground_floor, 9},
+            {fitterX, groundFloor, 9},
             1,
-            fitter_walk);
+            fitterWalk);
 
-        const auto crew_room = [&](std::size_t index, double start, double end) {
+        const auto crewRoom = [&](std::size_t index, double start, double end) {
             unsigned peak = 0;
             const auto sample = [&](double time) {
                 unsigned busy = 0;
@@ -694,9 +692,9 @@ namespace hyprimate {
                 if (occupied[k].job != index && occupied[k].start > start &&
                     occupied[k].start < end)
                     sample(occupied[k].start);
-            return crew_limit - peak;
+            return crewLimit - peak;
         };
-        const auto reserve_stations = [&](std::size_t index, const Job &job) {
+        const auto reserveStations = [&](std::size_t index, const Job &job) {
             for (std::size_t k = 0; k < job.workers; ++k) {
                 const auto &station = job.stations[k];
                 occupied[occupied_count++] = {index,
@@ -709,11 +707,11 @@ namespace hyprimate {
         };
 
         Mask scheduled = bit(RECEIVER);
-        const auto plan_stations = [&](std::size_t index, Job &job, unsigned room) {
+        const auto planStations = [&](std::size_t index, Job &job, unsigned room) {
             const auto &ticket = tickets[index];
             const Box bay = job.bay;
             const bool supported = ticket.bearings != 0;
-            const double y = supported ? bottom(bay) : ground_floor;
+            const double y = supported ? bottom(bay) : groundFloor;
             if (y - bay.y < 20) return false;  // No useful face within reach of this deck.
             std::array<double, 2> spaces{
                 std::max(0.0, bay.x - area.x), std::max(0.0, right(area) - right(bay))};
@@ -736,9 +734,9 @@ namespace hyprimate {
             const double direction = side == 0 ? -1 : 1;
             auto pose_seed = ticket.pose_seed;
             auto &recipe = job.placement;
-            const Box station_bay = supported ? bay : from_edges(bay.x, bay.y, right(bay), y);
-            recipe = compose_placement(station_bay,
-                supported ? local : staging_body,
+            const Box stationBay = supported ? bay : from_edges(bay.x, bay.y, right(bay), y);
+            recipe = compose_placement(stationBay,
+                supported ? local : stagingBody,
                 area,
                 direction * ticket.traverse,
                 supported,
@@ -757,31 +755,30 @@ namespace hyprimate {
                 return r + 2 <= other_left || left >= other_right + 2;
             };
             const auto place = [&](double nominal, double facing, double walk, bool guide) {
-                const double swept_walk = walk * std::max(1.0, m_worker_scale);
-                const double extent_left = std::min(0.0, swept_walk) - 13 * m_worker_scale;
-                const double extent_right = std::max(0.0, swept_walk) + 13 * m_worker_scale;
-                const double lo = guide ? nominal : std::max(area.x, bay.x) - extent_left;
-                const double hi =
-                    guide ? nominal : std::min(right(area), right(bay)) - extent_right;
+                const double sweptWalk = walk * std::max(1.0, m_worker_scale);
+                const double extentLeft = std::min(0.0, sweptWalk) - 13 * m_worker_scale;
+                const double extentRight = std::max(0.0, sweptWalk) + 13 * m_worker_scale;
+                const double lo = guide ? nominal : std::max(area.x, bay.x) - extentLeft;
+                const double hi = guide ? nominal : std::min(right(area), right(bay)) - extentRight;
                 if (lo > hi) return false;
                 double x = 0, distance = INFINITY;
                 const auto consider = [&](double candidate) {
-                    if (candidate < lo || candidate > hi || candidate + extent_left < area.x ||
-                        candidate + extent_right > right(area) ||
+                    if (candidate < lo || candidate > hi || candidate + extentLeft < area.x ||
+                        candidate + extentRight > right(area) ||
                         std::abs(candidate - nominal) >= distance)
                         return;
                     for (std::size_t k = 0; k < occupied_count; ++k) {
                         const auto &other = occupied[k];
-                        if (overlaps(other) && !separate(candidate + extent_left,
-                                                   candidate + extent_right,
+                        if (overlaps(other) && !separate(candidate + extentLeft,
+                                                   candidate + extentRight,
                                                    other.left,
                                                    other.right))
                             return;
                     }
                     for (std::size_t k = 0; k < job.workers; ++k) {
                         const auto &other = job.stations[k];
-                        if (!separate(candidate + extent_left,
-                                candidate + extent_right,
+                        if (!separate(candidate + extentLeft,
+                                candidate + extentRight,
                                 other.deck_left,
                                 other.deck_right))
                             return;
@@ -794,8 +791,8 @@ namespace hyprimate {
                     // The nearest free walk is at a lane boundary, not at an
                     // arbitrary sampled point in a crowded deck.
                     const auto beside = [&](double left, double right_edge) {
-                        consider(left - extent_right - 2.25);
-                        consider(right_edge - extent_left + 2.25);
+                        consider(left - extentRight - 2.25);
+                        consider(right_edge - extentLeft + 2.25);
                     };
                     for (std::size_t k = 0; k < occupied_count; ++k)
                         if (overlaps(occupied[k])) beside(occupied[k].left, occupied[k].right);
@@ -821,8 +818,8 @@ namespace hyprimate {
                 station = {.floor = {x, y, recipe.approach_y > 10 ? 14.0 : 9.0},
                     .facing = facing,
                     .walk = walk,
-                    .deck_left = x + extent_left,
-                    .deck_right = x + extent_right,
+                    .deck_left = x + extentLeft,
+                    .deck_right = x + extentRight,
                     .bearing = bearing,
                     .bearing_y = std::min(y + 11, bottom(area)),
                     .guide = guide};
@@ -841,9 +838,9 @@ namespace hyprimate {
                 // If the clear lane is across the bay, hinge at the actual carrier
                 // instead of asking that worker to hold the high, unsupported end.
                 auto &carrier = job.stations[0];
-                const double working_heel = carrier.floor.x < bay.x + .5 * bay.w ? -1 : 1;
-                if (working_heel != heel) {
-                    carrier.facing = working_heel;
+                const double workingHeel = carrier.floor.x < bay.x + .5 * bay.w ? -1 : 1;
+                if (workingHeel != heel) {
+                    carrier.facing = workingHeel;
                     recipe.roll = -recipe.roll;
                     if (recipe.approach_y > 10) recipe.yaw = -recipe.yaw;
                 }
@@ -886,10 +883,10 @@ namespace hyprimate {
                             (start == next.start && ticket.priority >= tickets[selected].priority)))
                         return;
                     const double end = std::min(start + ticket.span, CLEAR_LEDGE);
-                    if (end - start < .115 || crew_room(i, start, end) == 0) return;
+                    if (end - start < .115 || crewRoom(i, start, end) == 0) return;
                     candidate.start = start;
                     candidate.clear = end;
-                    if (!plan_stations(i, candidate, 1)) return;
+                    if (!planStations(i, candidate, 1)) return;
                     selected = i;
                     next = candidate;
                 };
@@ -901,7 +898,7 @@ namespace hyprimate {
             }
             if (selected == MAX_JOBS) return;  // No supported setup: keep native opening.
             m_jobs[selected] = next;
-            reserve_stations(selected, next);
+            reserveStations(selected, next);
             scheduled |= bit(selected);
             next_ingress = next.start + .060;
         }
@@ -910,10 +907,10 @@ namespace hyprimate {
         // ladders must fit without bumping anyone or retiming the load.
         for (std::size_t i = 1; i < m_job_count; ++i) {
             auto &job = m_jobs[i];
-            const auto room = crew_room(i, job.start, job.clear);
+            const auto room = crewRoom(i, job.start, job.clear);
             if (room < 2) continue;
             auto with_helpers = job;
-            if (!plan_stations(i, with_helpers, room) || with_helpers.workers <= job.workers)
+            if (!planStations(i, with_helpers, room) || with_helpers.workers <= job.workers)
                 continue;
             for (std::size_t k = 0; k < occupied_count; ++k) {
                 if (occupied[k].job != i) continue;
@@ -921,7 +918,7 @@ namespace hyprimate {
                 break;  // One mandatory reservation per ordinary job.
             }
             job = with_helpers;
-            reserve_stations(i, job);
+            reserveStations(i, job);
         }
         m_active = true;
         publish(m_elapsed / m_duration);
@@ -964,20 +961,20 @@ namespace hyprimate {
 
     void ConstructionSite::step(const animation::Step &step) noexcept {
         if (!m_active) return;
-        const bool capture_changed = step.capture.x != m_capture.x ||
-                                     step.capture.y != m_capture.y ||
-                                     step.capture.w != m_capture.w || step.capture.h != m_capture.h;
+        const bool captureChanged = step.capture.x != m_capture.x ||
+                                    step.capture.y != m_capture.y ||
+                                    step.capture.w != m_capture.w || step.capture.h != m_capture.h;
         if (step.stalled || step.dying || !std::isfinite(step.elapsed) || step.elapsed < 0 ||
-            step.elapsed > STALL_SECONDS || (capture_changed && !reframe(step.capture))) {
+            step.elapsed > STALL_SECONDS || (captureChanged && !reframe(step.capture))) {
             m_active = false;
         } else {
             if (step.elapsed > 0) {
-                const bool before_identity = m_elapsed / m_duration < RETIRE;
+                const bool beforeIdentity = m_elapsed / m_duration < RETIRE;
                 m_elapsed += step.elapsed;
                 // If ordinary frame cadence skips the tail, still publish identity once.
-                m_active = m_elapsed < m_duration || before_identity;
+                m_active = m_elapsed < m_duration || beforeIdentity;
             }
-            if (m_active && (step.elapsed > 0 || capture_changed)) publish(m_elapsed / m_duration);
+            if (m_active && (step.elapsed > 0 || captureChanged)) publish(m_elapsed / m_duration);
         }
         if (!m_active) {
             m_batch.count = 0;
@@ -1025,13 +1022,13 @@ namespace hyprimate {
                     phase};
             } else {
                 const auto &recipe = job.placement;
-                const double to_seat = progress(job.start, job.seating, time);
-                const double arrival = placement_walk(to_seat, recipe.pace);
+                const double toSeat = progress(job.start, job.seating, time);
+                const double arrival = placement_walk(toSeat, recipe.pace);
                 const double work =
-                    placement_work(recipe, to_seat, job.strike, job.seating, job.clear, time);
+                    placement_work(recipe, toSeat, job.strike, job.seating, job.clear, time);
                 const double retreat = progress(helping_until(recipe) + .067, PLACEMENT_DONE, work);
-                current = {pose_placement(job.bay, recipe, to_seat, arrival),
-                    to_seat,
+                current = {pose_placement(job.bay, recipe, toSeat, arrival),
+                    toSeat,
                     arrival,
                     0,
                     retreat,
@@ -1056,14 +1053,14 @@ namespace hyprimate {
         const auto &marker = m_jobs[RECEIVER];
         const auto &receive = frame[RECEIVER];
         const auto &carrier = marker.stations[0];
-        const double receive_from = std::min(marker.start, GUIDE_ENTERS);
-        if (time >= receive_from) {
+        const double receiveFrom = std::min(marker.start, GUIDE_ENTERS);
+        if (time >= receiveFrom) {
             const double departure = progress(WITHDRAW, RECEIVING_CLEAR, receive.phase);
             receiving_ledge(batch,
                 marker.bay,
                 m_work_area,
                 carrier.floor.y,
-                smoothstep(receive_from, receive_from + .048, time),
+                smoothstep(receiveFrom, receiveFrom + .048, time),
                 receive.offset,
                 departure,
                 m_worker_scale);
@@ -1087,14 +1084,14 @@ namespace hyprimate {
         }
         if (m_worker_scale > 0 && time >= marker.start && receive.departure < 1) {
             const double facing = carrier.facing, hinge = receive.panel.pivot;
-            const double inset_y = carrier.floor.y - bottom(marker.bay);
+            const double insetY = carrier.floor.y - bottom(marker.bay);
             const Vec3 floor{marker.bay.x + 29 * m_worker_scale, carrier.floor.y, carrier.floor.z};
             draw_crew(batch,
                 {.floor = floor,
                     .far_contact = receive.panel.at(
-                        hinge - facing * 13 * m_worker_scale, inset_y - 24 * m_worker_scale),
+                        hinge - facing * 13 * m_worker_scale, insetY - 24 * m_worker_scale),
                     .near_contact = receive.panel.at(
-                        hinge - facing * 21 * m_worker_scale, inset_y - 32 * m_worker_scale),
+                        hinge - facing * 21 * m_worker_scale, insetY - 32 * m_worker_scale),
                     .job = CrewJob::Carry,
                     .facing = facing,
                     .approach = carrier.walk,

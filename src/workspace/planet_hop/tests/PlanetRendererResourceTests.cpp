@@ -25,128 +25,128 @@ namespace planet_renderer_tests {
         CHECK(!renderer.has_depth_image());
         CHECK(!renderer.prepare_depth("/planet-hop-missing-depth.png"));
         CHECK(!renderer.depth_error().empty());
-        const auto PATH = (std::filesystem::temp_directory_path() /
+        const auto path = (std::filesystem::temp_directory_path() /
                            ("planet-hop-depth-" + std::to_string(getpid()) + ".png"))
                               .string();
-        const std::string OVERSIZE = PATH + ".oversize";
+        const std::string oversize = path + ".oversize";
         png_image oversized{};
         oversized.version = PNG_IMAGE_VERSION;
         oversized.width = 4097;
         oversized.height = 1;
         oversized.format = PNG_FORMAT_GRAY;
-        const std::vector<unsigned char> LARGE_ROW(4097);
+        const std::vector<unsigned char> largeRow(4097);
         CHECK(png_image_write_to_file(
-                  &oversized, OVERSIZE.c_str(), 0, LARGE_ROW.data(), 0, nullptr) != 0);
-        CHECK(!renderer.prepare_depth(OVERSIZE));
+                  &oversized, oversize.c_str(), 0, largeRow.data(), 0, nullptr) != 0);
+        CHECK(!renderer.prepare_depth(oversize));
         CHECK(!renderer.has_depth_image());
-        std::filesystem::remove(OVERSIZE);
-        const std::string MALFORMED = PATH + ".bad";
+        std::filesystem::remove(oversize);
+        const std::string malformed = path + ".bad";
         {
-            std::ofstream invalid(MALFORMED);
+            std::ofstream invalid(malformed);
             invalid << "not a PNG";
         }
-        CHECK(!renderer.prepare_depth(MALFORMED));
+        CHECK(!renderer.prepare_depth(malformed));
         CHECK(!renderer.has_depth_image());
-        std::filesystem::remove(MALFORMED);
-        const std::string EMPTY = PATH + ".empty";
+        std::filesystem::remove(malformed);
+        const std::string emptyValue = path + ".empty";
         {
-            std::ofstream empty(EMPTY, std::ios::trunc);
+            std::ofstream empty(emptyValue, std::ios::trunc);
         }
-        CHECK(!renderer.prepare_depth(EMPTY));
+        CHECK(!renderer.prepare_depth(emptyValue));
         CHECK(!renderer.depth_error().empty());
         CHECK(renderer.depth_error().find("exceeds") == std::string::npos);
-        std::filesystem::remove(EMPTY);
+        std::filesystem::remove(emptyValue);
         png_image image{};
         image.version = PNG_IMAGE_VERSION;
         image.width = image.height = 2;
         image.format = PNG_FORMAT_GRAY;
-        constexpr std::array<unsigned char, 4> PIXELS{0, 85, 170, 255};
+        constexpr std::array<unsigned char, 4> pixels{0, 85, 170, 255};
         // Neither a missing file nor a failed decode may poison this path's cache.
-        const std::string RETRY_MISSING = PATH + ".missing";
-        std::filesystem::remove(RETRY_MISSING);
-        CHECK(!renderer.prepare_depth(RETRY_MISSING));
-        CHECK(png_image_write_to_file(
-                  &image, RETRY_MISSING.c_str(), 0, PIXELS.data(), 0, nullptr) != 0);
-        CHECK(renderer.prepare_depth(RETRY_MISSING));
+        const std::string retryMissing = path + ".missing";
+        std::filesystem::remove(retryMissing);
+        CHECK(!renderer.prepare_depth(retryMissing));
+        CHECK(png_image_write_to_file(&image, retryMissing.c_str(), 0, pixels.data(), 0, nullptr) !=
+              0);
+        CHECK(renderer.prepare_depth(retryMissing));
         CHECK(renderer.has_depth_image());
         CHECK(renderer.depth_error().empty());
-        std::filesystem::remove(RETRY_MISSING);
-        const std::string RETRY_INVALID = PATH + ".invalid";
+        std::filesystem::remove(retryMissing);
+        const std::string retryInvalid = path + ".invalid";
         {
-            std::ofstream invalid(RETRY_INVALID);
+            std::ofstream invalid(retryInvalid);
             invalid << "not a PNG";
         }
-        CHECK(!renderer.prepare_depth(RETRY_INVALID));
-        CHECK(png_image_write_to_file(
-                  &image, RETRY_INVALID.c_str(), 0, PIXELS.data(), 0, nullptr) != 0);
-        CHECK(renderer.prepare_depth(RETRY_INVALID));
+        CHECK(!renderer.prepare_depth(retryInvalid));
+        CHECK(png_image_write_to_file(&image, retryInvalid.c_str(), 0, pixels.data(), 0, nullptr) !=
+              0);
+        CHECK(renderer.prepare_depth(retryInvalid));
         CHECK(renderer.has_depth_image());
         CHECK(renderer.depth_error().empty());
-        std::filesystem::remove(RETRY_INVALID);
-        CHECK(png_image_write_to_file(&image, PATH.c_str(), 0, PIXELS.data(), 0, nullptr) != 0);
-        CHECK(renderer.prepare_depth(PATH));
+        std::filesystem::remove(retryInvalid);
+        CHECK(png_image_write_to_file(&image, path.c_str(), 0, pixels.data(), 0, nullptr) != 0);
+        CHECK(renderer.prepare_depth(path));
         CHECK(renderer.has_depth_image());
         CHECK(renderer.depth_error().empty());
-        std::filesystem::remove(PATH);
+        std::filesystem::remove(path);
         // A cached path is not synchronously re-decoded or restatted during rendering.
-        CHECK(renderer.prepare_depth(PATH));
+        CHECK(renderer.prepare_depth(path));
         CHECK(renderer.has_depth_image());
     }
     void check_allocation_retry() {
-        const auto REQUIRE = [](bool condition) {
+        const auto require = [](bool condition) {
             CHECK(condition);
             if (!condition) {
                 std::exit(EXIT_FAILURE);
             }
         };
         PlanetTestRenderer renderer;
-        REQUIRE(renderer.initialize_raw());
-        REQUIRE(renderer.prepare_depth(""));
-        constexpr std::array<unsigned char, 4> COLOR{160, 90, 40, 255};
-        const GLuint INPUT = texture(1, 1, COLOR.data());
-        const GLuint OUTPUT = texture(WIDTH, HEIGHT, nullptr);
-        REQUIRE(INPUT != 0 && OUTPUT != 0);
+        require(renderer.initialize_raw());
+        require(renderer.prepare_depth(""));
+        constexpr std::array<unsigned char, 4> color{160, 90, 40, 255};
+        const GLuint input = texture(1, 1, color.data());
+        const GLuint outputValue = texture(WIDTH, HEIGHT, nullptr);
+        require(input != 0 && outputValue != 0);
         PlanetFrameTextures textures;
-        textures.source.wallpaper = textures.source.composite = INPUT;
-        textures.destination.wallpaper = textures.destination.composite = INPUT;
-        textures.output = OUTPUT;
+        textures.source.wallpaper = textures.source.composite = input;
+        textures.destination.wallpaper = textures.destination.composite = input;
+        textures.output = outputValue;
         textures.width = WIDTH;
         textures.height = HEIGHT;
-        const auto JOURNEY =
+        const auto journey =
             planet_hop::make_journey({.identity = 1, .numbered = 1, .logical_order = 1},
                 {.identity = 5, .numbered = 5, .logical_order = 2});
-        auto frame = planet_hop::evaluate(JOURNEY, .5, static_cast<double>(WIDTH) / HEIGHT);
+        auto frame = planet_hop::evaluate(journey, .5, static_cast<double>(WIDTH) / HEIGHT);
         PlanetRenderSettings settings;
         settings.quality = 0;
         settings.clouds = settings.lighting = false;
         settings.star_density = settings.atmosphere_intensity = 0;
-        const auto DRAW = [&](double progress = .5,
+        const auto draw = [&](double progress = .5,
                               std::span<const PlanetNeighborTextures> neighbors = {}) {
             return renderer.draw_raw(textures, frame, progress, settings, neighbors);
         };
-        const auto READ = [&] {
+        const auto read = [&] {
             std::vector<unsigned char> pixels(static_cast<std::size_t>(WIDTH * HEIGHT * 4));
             glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
             return pixels;
         };
-        REQUIRE(DRAW());
-        const auto BASELINE = READ();
-        REQUIRE(glGetError() == GL_NO_ERROR);
+        require(draw());
+        const auto baseline = read();
+        require(glGetError() == GL_NO_ERROR);
         // Neither a failed vertex store nor a failed index store publishes a VAO.
         for (unsigned occurrence : {1U, 2U}) {
             settings.quality = static_cast<int>(occurrence);
             {
                 gl_harness::FailAllocation fail(gl_harness::Allocation::buffer, occurrence);
-                CHECK(!DRAW());
+                CHECK(!draw());
             }
             settings.quality = 0;
-            REQUIRE(DRAW());
-            CHECK(READ() == BASELINE);
+            require(draw());
+            CHECK(read() == baseline);
             settings.quality = static_cast<int>(occurrence);
-            REQUIRE(DRAW());
-            const auto RETRIED = READ();
-            REQUIRE(DRAW());
-            CHECK(READ() == RETRIED);
+            require(draw());
+            const auto retried = read();
+            require(draw());
+            CHECK(read() == retried);
         }
         settings.quality = 0;
         // Fill all eight depth slots, then fail the growth that would evict the
@@ -156,34 +156,34 @@ namespace planet_renderer_tests {
             textures.width = WIDTH + index;
             textures.output = texture(textures.width, HEIGHT, nullptr);
             outputs.push_back(textures.output);
-            REQUIRE(textures.output != 0 && DRAW(0));
+            require(textures.output != 0 && draw(0));
         }
         textures.width = WIDTH * 2;
         textures.height = HEIGHT * 2;
         textures.output = texture(textures.width, textures.height, nullptr);
-        const GLuint LARGE = textures.output;
-        REQUIRE(LARGE != 0);
+        const GLuint large = textures.output;
+        require(large != 0);
         {
             gl_harness::FailAllocation fail(gl_harness::Allocation::renderbuffer);
-            CHECK(!DRAW(0));
+            CHECK(!draw(0));
         }
         textures.width = WIDTH;
         textures.height = HEIGHT;
-        textures.output = OUTPUT;
-        REQUIRE(DRAW());
-        CHECK(READ() == BASELINE);
+        textures.output = outputValue;
+        require(draw());
+        CHECK(read() == baseline);
         textures.width = WIDTH * 2;
         textures.height = HEIGHT * 2;
-        textures.output = LARGE;
-        REQUIRE(DRAW(0));
+        textures.output = large;
+        require(draw(0));
         std::array<unsigned char, 4> center{};
         glReadPixels(WIDTH, HEIGHT, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, center.data());
-        CHECK(center == COLOR);
+        CHECK(center == color);
         textures.width = WIDTH;
         textures.height = HEIGHT;
-        textures.output = OUTPUT;
-        REQUIRE(DRAW());
-        CHECK(READ() == BASELINE);
+        textures.output = outputValue;
+        require(draw());
+        CHECK(read() == baseline);
 
         // A failed color rebind can leave a COMPLETE FBO pointing at the old
         // image. Reject it rather than drawing into that retained attachment.
@@ -191,68 +191,68 @@ namespace planet_renderer_tests {
         glGenTextures(1, &volume);
         glBindTexture(GL_TEXTURE_3D, volume);
         glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        REQUIRE(volume != 0 && glGetError() == GL_NO_ERROR);
+        require(volume != 0 && glGetError() == GL_NO_ERROR);
         textures.output = volume;
-        CHECK(!DRAW(0));
+        CHECK(!draw(0));
         CHECK(glGetError() == GL_INVALID_OPERATION);
-        textures.output = OUTPUT;
-        REQUIRE(DRAW());
-        CHECK(READ() == BASELINE);
+        textures.output = outputValue;
+        require(draw());
+        CHECK(read() == baseline);
 
         // The optional custom PNG falls back procedurally on allocation failure,
         // retaining decoded pixels even after the source file has disappeared.
-        const auto PATH = (std::filesystem::temp_directory_path() /
+        const auto path = (std::filesystem::temp_directory_path() /
                            ("planet-hop-retry-" + std::to_string(getpid()) + ".png"))
                               .string();
         png_image image{};
         image.version = PNG_IMAGE_VERSION;
         image.width = image.height = 2;
         image.format = PNG_FORMAT_GRAY;
-        constexpr std::array<unsigned char, 4> DEPTH{0, 255, 85, 170};
-        REQUIRE(png_image_write_to_file(&image, PATH.c_str(), 0, DEPTH.data(), 0, nullptr) != 0);
-        REQUIRE(renderer.prepare_depth(PATH));
-        std::filesystem::remove(PATH);
-        const auto DEPTH_SOURCE = [&] {
+        constexpr std::array<unsigned char, 4> depth{0, 255, 85, 170};
+        require(png_image_write_to_file(&image, path.c_str(), 0, depth.data(), 0, nullptr) != 0);
+        require(renderer.prepare_depth(path));
+        std::filesystem::remove(path);
+        const auto depthSource = [&] {
             GLint program = 0;
             GLint custom = -1;
             glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-            const GLint LOCATION =
+            const GLint location =
                 glGetUniformLocation(static_cast<GLuint>(program), "depthSource");
-            REQUIRE(LOCATION >= 0);
-            glGetUniformiv(static_cast<GLuint>(program), LOCATION, &custom);
+            require(location >= 0);
+            glGetUniformiv(static_cast<GLuint>(program), location, &custom);
             return custom;
         };
         {
             gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d);
-            REQUIRE(DRAW());
-            CHECK(DEPTH_SOURCE() == 0);
-            CHECK(READ() == BASELINE);
+            require(draw());
+            CHECK(depthSource() == 0);
+            CHECK(read() == baseline);
         }
         CHECK(renderer.has_depth_image());
-        REQUIRE(DRAW());
-        CHECK(DEPTH_SOURCE() == 1);
-        const auto CUSTOM = READ();
-        REQUIRE(DRAW());
-        CHECK(READ() == CUSTOM);
-        const std::string REPLACEMENT = PATH + ".replacement";
-        constexpr std::array<unsigned char, 4> OTHER_DEPTH{255, 0, 170, 85};
-        REQUIRE(png_image_write_to_file(
-                    &image, REPLACEMENT.c_str(), 0, OTHER_DEPTH.data(), 0, nullptr) != 0);
-        REQUIRE(renderer.prepare_depth(REPLACEMENT));
-        std::filesystem::remove(REPLACEMENT);
+        require(draw());
+        CHECK(depthSource() == 1);
+        const auto customValue = read();
+        require(draw());
+        CHECK(read() == customValue);
+        const std::string replacementValue = path + ".replacement";
+        constexpr std::array<unsigned char, 4> otherDepth{255, 0, 170, 85};
+        require(png_image_write_to_file(
+                    &image, replacementValue.c_str(), 0, otherDepth.data(), 0, nullptr) != 0);
+        require(renderer.prepare_depth(replacementValue));
+        std::filesystem::remove(replacementValue);
         {
             gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d);
-            REQUIRE(DRAW());
-            CHECK(DEPTH_SOURCE() == 0);
-            CHECK(READ() == BASELINE);  // Never sample the retained previous PNG.
+            require(draw());
+            CHECK(depthSource() == 0);
+            CHECK(read() == baseline);  // Never sample the retained previous PNG.
         }
-        REQUIRE(DRAW());
-        CHECK(DEPTH_SOURCE() == 1);
+        require(draw());
+        CHECK(depthSource() == 1);
         // Empty configuration intentionally releases custom depth.
-        REQUIRE(renderer.prepare_depth(""));
-        REQUIRE(DRAW());
-        CHECK(DEPTH_SOURCE() == 0);
-        CHECK(READ() == BASELINE);
+        require(renderer.prepare_depth(""));
+        require(draw());
+        CHECK(depthSource() == 0);
+        CHECK(read() == baseline);
 
         // Unknown inventory bodies require the neutral material. Failure is not
         // cached as readiness, and the same instance retries without reinitializing.
@@ -265,51 +265,51 @@ namespace planet_renderer_tests {
         frame.camera_position = {.z = 10};
         frame.source_curvature = frame.destination_curvature = frame.endpoint_envelope = 1;
         settings.depth_enabled = false;
-        const std::array<PlanetNeighborTextures, 1> UNKNOWN{
+        const std::array<PlanetNeighborTextures, 1> unknown{
             {{.endpoint = {.identity = 3, .placement = 3}, .center = {}}}};
         {
             gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d);
-            CHECK(!DRAW(.5, UNKNOWN));
+            CHECK(!draw(.5, unknown));
         }
-        REQUIRE(DRAW(.5, UNKNOWN));
-        const auto NEUTRAL = READ();
-        REQUIRE(DRAW(.5, UNKNOWN));
-        CHECK(READ() == NEUTRAL);
-        REQUIRE(DRAW());
-        CHECK(READ() != NEUTRAL);
+        require(draw(.5, unknown));
+        const auto neutral = read();
+        require(draw(.5, unknown));
+        CHECK(read() == neutral);
+        require(draw());
+        CHECK(read() != neutral);
         // Initialization caches the complete borrowed program tuple, not merely
         // the presence of a planet program or the first successful initialization.
         namespace shader = planet_shader;
-        const PlanetPrograms PROGRAMS{
+        const PlanetPrograms programs{
             .planet = gl_harness::build_program(shader::VERTEX, shader::FRAGMENT),
             .quad = gl_harness::build_program(shader::QUAD_VERTEX, shader::QUAD_FRAGMENT),
             .sky = gl_harness::build_program(shader::SKY_VERTEX, shader::SKY_FRAGMENT)};
-        const GLuint OTHER_QUAD =
+        const GLuint otherQuad =
             gl_harness::build_program(shader::QUAD_VERTEX, shader::QUAD_FRAGMENT);
-        REQUIRE(PROGRAMS.planet != 0 && PROGRAMS.quad != 0 && PROGRAMS.sky != 0 && OTHER_QUAD != 0);
+        require(programs.planet != 0 && programs.quad != 0 && programs.sky != 0 && otherQuad != 0);
         PlanetGlRenderer raw;
         CHECK(!raw.initialize_raw({}));
-        REQUIRE(raw.initialize_raw(PROGRAMS));
-        REQUIRE(raw.draw_raw(textures, frame, 0, settings));
+        require(raw.initialize_raw(programs));
+        require(raw.draw_raw(textures, frame, 0, settings));
         GLint current = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &current);
-        CHECK(static_cast<GLuint>(current) == PROGRAMS.quad);
-        auto replacement = PROGRAMS;
-        replacement.quad = OTHER_QUAD;
-        REQUIRE(raw.initialize_raw(replacement));
-        REQUIRE(raw.draw_raw(textures, frame, 0, settings));
+        CHECK(static_cast<GLuint>(current) == programs.quad);
+        auto replacement = programs;
+        replacement.quad = otherQuad;
+        require(raw.initialize_raw(replacement));
+        require(raw.draw_raw(textures, frame, 0, settings));
         glGetIntegerv(GL_CURRENT_PROGRAM, &current);
-        CHECK(static_cast<GLuint>(current) == OTHER_QUAD);
+        CHECK(static_cast<GLuint>(current) == otherQuad);
         CHECK(!raw.initialize_raw({}));
-        REQUIRE(raw.draw_raw(textures, frame, 0, settings));
+        require(raw.draw_raw(textures, frame, 0, settings));
         glGetIntegerv(GL_CURRENT_PROGRAM, &current);
-        CHECK(static_cast<GLuint>(current) == OTHER_QUAD);
+        CHECK(static_cast<GLuint>(current) == otherQuad);
         raw.release_raw();
-        for (const GLuint program : {PROGRAMS.planet, PROGRAMS.quad, PROGRAMS.sky, OTHER_QUAD}) {
+        for (const GLuint program : {programs.planet, programs.quad, programs.sky, otherQuad}) {
             glDeleteProgram(program);
         }
         CHECK(glGetError() == GL_NO_ERROR);
-        outputs.insert(outputs.end(), {INPUT, OUTPUT, LARGE, volume});
+        outputs.insert(outputs.end(), {input, outputValue, large, volume});
         glDeleteTextures(static_cast<GLsizei>(outputs.size()), outputs.data());
     }
     void check_renderer_ownership(PlanetTestRenderer &renderer,
@@ -346,7 +346,7 @@ namespace planet_renderer_tests {
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
         CHECK(actual == expected);
         renderer.release_raw();
-        const std::array<GLuint, 3> TEXTURES{source, destination, output};
-        glDeleteTextures(static_cast<GLsizei>(TEXTURES.size()), TEXTURES.data());
+        const std::array<GLuint, 3> texturesValue{source, destination, output};
+        glDeleteTextures(static_cast<GLsizei>(texturesValue.size()), texturesValue.data());
     }
 }  // namespace planet_renderer_tests

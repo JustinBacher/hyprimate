@@ -9,16 +9,16 @@ namespace hyprimate {
             const auto &body = observation.body;
             const auto &capture = observation.capture;
             const auto &rest = observation.rest_capture;
-            const double LEFT = body.x - capture.x;
-            const double TOP = body.y - capture.y;
-            const double RIGHT = capture.x + capture.w - body.x - body.w;
-            const double BOTTOM = capture.y + capture.h - body.y - body.h;
-            const auto HALF = transition.bead_half({.x = rest.w, .y = rest.h});
-            const auto CENTRE = transition.bead_centre();
-            return {.x = rest.x + (0.5 * rest.w) + CENTRE.x - HALF.x + LEFT,
-                .y = rest.y + (0.5 * rest.h) + CENTRE.y - HALF.y + TOP,
-                .w = std::max(2.0, 2.0 * HALF.x - LEFT - RIGHT),
-                .h = std::max(2.0, 2.0 * HALF.y - TOP - BOTTOM)};
+            const double left = body.x - capture.x;
+            const double top = body.y - capture.y;
+            const double right = capture.x + capture.w - body.x - body.w;
+            const double bottom = capture.y + capture.h - body.y - body.h;
+            const auto half = transition.bead_half({.x = rest.w, .y = rest.h});
+            const auto centre = transition.bead_centre();
+            return {.x = rest.x + (0.5 * rest.w) + centre.x - half.x + left,
+                .y = rest.y + (0.5 * rest.h) + centre.y - half.y + top,
+                .w = std::max(2.0, 2.0 * half.x - left - right),
+                .h = std::max(2.0, 2.0 * half.y - top - bottom)};
         }
     }  // namespace
 
@@ -55,14 +55,14 @@ namespace hyprimate {
         dying = true;
         close_strength = strength;
         if (box_driven && is_usable(body) && is_usable(goal_body)) {
-            constexpr double MAX_SCALE = 64.0;
-            compensation = {.x = std::clamp(goal_body.w / body.w, 1.0 / MAX_SCALE, MAX_SCALE),
-                .y = std::clamp(goal_body.h / body.h, 1.0 / MAX_SCALE, MAX_SCALE)};
+            constexpr double maxScale = 64.0;
+            compensation = {.x = std::clamp(goal_body.w / body.w, 1.0 / maxScale, maxScale),
+                .y = std::clamp(goal_body.h / body.h, 1.0 / maxScale, maxScale)};
         }
         box_driven = false;
-        const auto RETAINED = transition.active() ? std::optional{transition.frame()} : frame;
-        if (RETAINED && std::isfinite(close_strength) && close_strength > 0.0) {
-            transition.begin(Transition::Close, *RETAINED, params, close_strength, splash);
+        const auto retained = transition.active() ? std::optional{transition.frame()} : frame;
+        if (retained && std::isfinite(close_strength) && close_strength > 0.0) {
+            transition.begin(Transition::Close, *retained, params, close_strength, splash);
             owned = transition.active();
         } else {
             transition.reset();
@@ -98,16 +98,16 @@ namespace hyprimate {
                 strength.value);
         }
 
-        const Vec2 SIZE{.x = observation.capture.w, .y = observation.capture.h};
+        const Vec2 size{.x = observation.capture.w, .y = observation.capture.h};
         if (dying && !owned) {
-            mesh.advance(observation.elapsed, SIZE);
+            mesh.advance(observation.elapsed, size);
             grid.invalidate();
         } else {
             advance_liquid_pose(mesh,
                 transition,
                 grid,
                 observation.elapsed,
-                SIZE,
+                size,
                 LiquidStrength{dying ? close_strength : strength.value},
                 LiquidDrive{!dying && observation.movement_enabled ? emerge_drag.value : 0.0});
         }
@@ -125,11 +125,11 @@ namespace hyprimate {
     }
 
     LiquidPose LiquidLifecycle::pose() const noexcept {
-        const Vec2 BEAD = box_driven ? transition.bead_centre() : Vec2{};
+        const Vec2 bead = box_driven ? transition.bead_centre() : Vec2{};
         return {.mesh = mesh,
             .transition = transition,
             .compensation = compensation,
-            .open_offset = {.x = -BEAD.x, .y = -BEAD.y},
+            .open_offset = {.x = -bead.x, .y = -bead.y},
             .displacement_gain = displacement_gain,
             .box_pose = box_driven};
     }

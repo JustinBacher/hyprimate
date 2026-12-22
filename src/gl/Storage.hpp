@@ -43,8 +43,8 @@ namespace hyprimate::gl {
         }
         ~TextureUploadBinding() {
             glActiveTexture(static_cast<GLenum>(m_active));
-            const auto PRIOR = static_cast<GLuint>(m_binding);
-            glBindTexture(GL_TEXTURE_2D, PRIOR != 0 && glIsTexture(PRIOR) == GL_TRUE ? PRIOR : 0);
+            const auto prior = static_cast<GLuint>(m_binding);
+            glBindTexture(GL_TEXTURE_2D, prior != 0 && glIsTexture(prior) == GL_TRUE ? prior : 0);
         }
         TextureUploadBinding(const TextureUploadBinding &) = delete;
         TextureUploadBinding &operator=(const TextureUploadBinding &) = delete;
@@ -129,8 +129,8 @@ namespace hyprimate::gl {
         GLint max_draw_buffers = 0;
         glGetIntegerv(GL_MAX_DRAW_BUFFERS, &max_draw_buffers);
         for (GLint index = 1; index < max_draw_buffers; ++index) {
-            const GLenum DRAW_BUFFER = GL_DRAW_BUFFER0 + static_cast<GLenum>(index);
-            glGetIntegerv(DRAW_BUFFER, &draw_buffer);
+            const GLenum drawBuffer = GL_DRAW_BUFFER0 + static_cast<GLenum>(index);
+            glGetIntegerv(drawBuffer, &draw_buffer);
             if (draw_buffer != GL_NONE) {
                 return false;
             }

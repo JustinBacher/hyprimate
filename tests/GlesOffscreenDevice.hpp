@@ -68,9 +68,9 @@ namespace offscreen_device {
             }
             const auto device = target.string();
             bool matches = !nvidia_device.empty() && device == nvidia_device;
-            constexpr std::string_view drm_prefix = "/dev/dri/";
-            if (std::string_view(device).starts_with(drm_prefix)) {
-                const auto name = std::string_view(device).substr(drm_prefix.size());
+            constexpr std::string_view drmPrefix = "/dev/dri/";
+            if (std::string_view(device).starts_with(drmPrefix)) {
+                const auto name = std::string_view(device).substr(drmPrefix.size());
                 const auto digits = name.starts_with("renderD") ? name.substr(7)
                                     : name.starts_with("card")  ? name.substr(4)
                                                                 : std::string_view{};

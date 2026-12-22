@@ -63,10 +63,10 @@ namespace hyprimate::workspace {
         }
 
         static bool refresh_timing(Resources &resources) {
-            const bool CHANGED = resources.curves.update();
+            const bool changed = resources.curves.update();
             resources.settings.prepared.duration = resources.curves.duration;
             resources.settings.prepared.curve = resources.curves.curve;
-            return CHANGED;
+            return changed;
         }
     };
 }  // namespace hyprimate::workspace

@@ -109,18 +109,18 @@ namespace hyprimate::workspace {
         CaptureAllocation result;
         const bool wide_color =
             hyprimate::shader::hyprland::drm_bytes_per_pixel(static_cast<DRMFormat>(format)) == 8;
-        const auto BYTES = capture_extent_bytes(size.x, size.y, wide_color);
-        if (!BYTES) {
+        const auto bytesValue = capture_extent_bytes(size.x, size.y, wide_color);
+        if (!bytesValue) {
             result.outcome = CaptureAllocationOutcome::InvalidExtent;
             return result;
         }
-        result.bytes = *BYTES;
+        result.bytes = *bytesValue;
         if (!g_pHyprRenderer) {
             result.outcome = CaptureAllocationOutcome::NotReady;
             return result;
         }
-        const gl::ScopedCompositorContext CONTEXT{};
-        if (!CONTEXT) {
+        const gl::ScopedCompositorContext context{};
+        if (!context) {
             result.outcome = CaptureAllocationOutcome::NotReady;
             return result;
         }
@@ -135,15 +135,15 @@ namespace hyprimate::workspace {
         }
         result.monitor_bytes = monitor_total;
         result.total_bytes = grand_total;
-        if (!capture_allocation_allowed({.bytes = *BYTES,
+        if (!capture_allocation_allowed({.bytes = *bytesValue,
                 .monitor_bytes = monitor_total,
                 .total_bytes = grand_total,
                 .wide_color = wide_color})) {
             result.outcome = CaptureAllocationOutcome::BudgetExceeded;
             return result;
         }
-        const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-        const gl::FramebufferAllocationState STATE;
+        const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+        const gl::FramebufferAllocationState state;
         auto framebuffer = gl::retain_native(g_pHyprRenderer->createFB(std::string{label}));
         if (!framebuffer || !framebuffer->alloc(static_cast<int>(size.x),
                                 static_cast<int>(size.y),
@@ -154,7 +154,7 @@ namespace hyprimate::workspace {
         framebuffer->setImageDescription(description);
         m_ledger.push_back(Charge{.framebuffer = WP<Render::IFramebuffer>{framebuffer},
             .monitor_key = key,
-            .bytes = *BYTES});
+            .bytes = *bytesValue});
         result.framebuffer = BudgetedFramebuffer{std::move(framebuffer)};
         result.outcome = CaptureAllocationOutcome::Allocated;
         return result;

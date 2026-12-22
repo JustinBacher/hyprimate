@@ -194,8 +194,8 @@ namespace hyprimate::animation::test {
             if (unobservable.contains(window)) {
                 return std::nullopt;
             }
-            const auto ITER = windows.find(window);
-            return ITER == windows.end() ? std::nullopt : std::optional<Observation>{ITER->second};
+            const auto iter = windows.find(window);
+            return iter == windows.end() ? std::nullopt : std::optional<Observation>{iter->second};
         }
         [[nodiscard]] std::optional<Box> drive_restore_goal(WindowRef window) const {
             const auto observation = observe(window);
@@ -281,9 +281,9 @@ namespace hyprimate::animation::test {
             })->cache;
         }
         [[nodiscard]] const VisualCache *find_visuals(Handle handle) const {
-            const auto ITER = std::ranges::find_if(
+            const auto iter = std::ranges::find_if(
                 visuals, [handle](const auto &visual) { return visual.handle == handle; });
-            return ITER == visuals.end() ? nullptr : &ITER->cache;
+            return iter == visuals.end() ? nullptr : &iter->cache;
         }
         void release_visuals(Handle handle) {
             std::erase_if(
@@ -323,9 +323,9 @@ namespace hyprimate::animation::test {
             return true;
         }
         [[nodiscard]] std::optional<FadeoutFacts> fadeout_facts(std::uint64_t fadeout) const {
-            const auto ITER = fadeouts.find(fadeout);
-            return ITER == fadeouts.end() ? std::nullopt
-                                          : std::optional<FadeoutFacts>{ITER->second};
+            const auto iter = fadeouts.find(fadeout);
+            return iter == fadeouts.end() ? std::nullopt
+                                          : std::optional<FadeoutFacts>{iter->second};
         }
         void suppress_native(std::uint64_t fadeout, bool suppress) {
             if (suppress) {
@@ -339,8 +339,8 @@ namespace hyprimate::animation::test {
             forgotten.push_back(window);
         }
         [[nodiscard]] std::optional<ScreenFacts> monitor_facts(MonitorId monitor) const {
-            const auto ITER = monitors.find(monitor);
-            return ITER == monitors.end() ? std::nullopt : std::optional<ScreenFacts>{ITER->second};
+            const auto iter = monitors.find(monitor);
+            return iter == monitors.end() ? std::nullopt : std::optional<ScreenFacts>{iter->second};
         }
         std::span<const MonitorId> monitors_overlapping(const Box & /*box*/) {
             return overlapping;

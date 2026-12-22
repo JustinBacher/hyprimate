@@ -61,10 +61,10 @@ namespace {
         // IWorkspaceInventoryPort.
         [[nodiscard]] bool owns(
             WorkspaceAssociation workspace, std::uint64_t owner) const override {
-            const auto FOUND = std::ranges::find_if(
+            const auto found = std::ranges::find_if(
                 facts, [&](const auto &fact) { return fact.workspace == workspace; });
-            return FOUND != facts.end() && FOUND->endpoint.owner != UINT64_MAX &&
-                   FOUND->endpoint.owner == owner;
+            return found != facts.end() && found->endpoint.owner != UINT64_MAX &&
+                   found->endpoint.owner == owner;
         }
         [[nodiscard]] bool allowed() const override {
             return inventory_current && FakeWorkspacePort::scene_safe();
@@ -87,11 +87,11 @@ namespace {
         }
         [[nodiscard]] PreviewCaptureFacts capture_facts(
             WorkspaceAssociation workspace) const override {
-            const auto FOUND = std::ranges::find_if(
+            const auto found = std::ranges::find_if(
                 facts, [&](const auto &fact) { return fact.workspace == workspace; });
-            return FOUND == facts.end() ? PreviewCaptureFacts{}
-                                        : PreviewCaptureFacts{.ready = FOUND->owner_ready,
-                                              .local = FOUND->local,
+            return found == facts.end() ? PreviewCaptureFacts{}
+                                        : PreviewCaptureFacts{.ready = found->owner_ready,
+                                              .local = found->local,
                                               .pixels = remote_pixels};
         }
         [[nodiscard]] CompositionPlacements &placements() const override {
@@ -107,15 +107,15 @@ namespace {
         [[nodiscard]] std::shared_ptr<void> capture(WorkspaceAssociation workspace,
             const std::shared_ptr<void> &wallpaper,
             PreviewCapturePlan plan) const override {
-            const auto FAKE = fake_for(workspace);
-            if (!FAKE) {
+            const auto fake = fake_for(workspace);
+            if (!fake) {
                 return {};
             }
-            commands.push_back({.workspace = FAKE->number, .wallpaper = wallpaper, .plan = plan});
+            commands.push_back({.workspace = fake->number, .wallpaper = wallpaper, .plan = plan});
             if (during_capture) {
                 during_capture();
             }
-            return thumbnail_succeeds ? std::make_shared<int>(FAKE->number) : Image{};
+            return thumbnail_succeeds ? std::make_shared<int>(fake->number) : Image{};
         }
         void publish(std::shared_ptr<std::vector<InventoryPreview>> value) const override {
             this->previews = std::move(value);
@@ -246,9 +246,9 @@ namespace {
         std::shared_ptr<FakeWorkspace> add(int number) {
             auto workspace = std::make_shared<FakeWorkspace>(number);
             retained.push_back(workspace);
-            const auto COMPOSITION = port.composition(workspace);
-            port.facts.push_back({.workspace = COMPOSITION.workspace,
-                .endpoint = COMPOSITION.endpoint(),
+            const auto compositionValue = port.composition(workspace);
+            port.facts.push_back({.workspace = compositionValue.workspace,
+                .endpoint = compositionValue.endpoint(),
                 .name = std::to_string(number),
                 .wallpaper = {},
                 .owner_ready = true,
@@ -266,11 +266,11 @@ namespace {
             turn.prepare_inventory(port);
         }
         const InventoryPreview &preview(int number) const {
-            const auto FOUND = std::ranges::find_if(*port.previews, [&](const auto &value) {
+            const auto found = std::ranges::find_if(*port.previews, [&](const auto &value) {
                 return value.endpoint.numbered == static_cast<std::uint32_t>(number);
             });
-            CHECK(FOUND != port.previews->end());
-            return *FOUND;
+            CHECK(found != port.previews->end());
+            return *found;
         }
     };
 
@@ -320,23 +320,23 @@ namespace {
         fixture.port.facts.back().name = "name:retained";
         fixture.start();
         fixture.prepare();
-        const auto PLACEMENT = fixture.port.previews->back().endpoint.placement;
-        const auto OLD_PREVIEWS = fixture.port.previews;
+        const auto placementValue = fixture.port.previews->back().endpoint.placement;
+        const auto oldPreviews = fixture.port.previews;
         fixture.port.facts.back().name = "retained";
         ++fixture.port.inventory_revision;
         fixture.prepare();
         CHECK(fixture.port.index_reads == 2);
-        CHECK(fixture.port.previews != OLD_PREVIEWS);
-        CHECK(fixture.port.previews->back().endpoint.placement == PLACEMENT);
+        CHECK(fixture.port.previews != oldPreviews);
+        CHECK(fixture.port.previews->back().endpoint.placement == placementValue);
         CHECK(fixture.port.commands.back().workspace == 3);
-        const auto RETAINED = fixture.port.previews;
+        const auto retained = fixture.port.previews;
         fixture.turn.presented(true);
         fixture.turn.begin(
             fixture.destination, fixture.source, 1.0, [](double value) { return value; });
         CHECK(fixture.turn.drawable());
         fixture.prepare();
         CHECK(fixture.port.index_reads == 2);
-        CHECK(fixture.port.previews == RETAINED);
+        CHECK(fixture.port.previews == retained);
         CHECK(fixture.port.previews->size() == 2);
     }
 
@@ -360,20 +360,20 @@ namespace {
         CHECK(!fixture.preview(3).image);
         fixture.prepare();
         CHECK(fixture.port.commands.size() == 1);
-        const auto OLD = fixture.port.previews;
+        const auto old = fixture.port.previews;
         // Moving an actual workspace onto an involved monitor changes membership;
         // no synthetic planet is inserted for an absent numbered workspace.
         fixture.port.facts.back().endpoint.owner = 20;
         fixture.port.facts.back().endpoint.monitor_x = 1920;
         ++fixture.port.inventory_revision;
         fixture.prepare();
-        CHECK(fixture.port.previews != OLD);
+        CHECK(fixture.port.previews != old);
         CHECK(fixture.port.previews->size() == 3);
         CHECK(fixture.preview(4).endpoint.owner == 20);
         CHECK(fixture.preview(4).endpoint.monitor_x == 1920);
-        const auto REBUILT = fixture.port.previews;
+        const auto rebuilt = fixture.port.previews;
         fixture.prepare();
-        CHECK(fixture.port.previews == REBUILT);
+        CHECK(fixture.port.previews == rebuilt);
         CHECK(fixture.port.index_reads == 2);
     }
 
@@ -414,8 +414,8 @@ namespace {
     void remote_commands_and_budget() {
         Fixture fixture;
         fixture.add(3);
-        const auto PAPER = std::make_shared<int>(30);
-        fixture.port.facts.back().wallpaper = PAPER;
+        const auto paper = std::make_shared<int>(30);
+        fixture.port.facts.back().wallpaper = paper;
         fixture.port.facts.back().local = false;
         fixture.port.remote_pixels = 16'777'216.0;
         fixture.port.native_count = 1000;
@@ -424,7 +424,7 @@ namespace {
         CHECK(fixture.port.commands.size() == 1);
         const auto &command = fixture.port.commands.front();
         CHECK(command.plan.remote);
-        CHECK(command.wallpaper == PAPER);
+        CHECK(command.wallpaper == paper);
         CHECK(!command.plan.native_background);
         CHECK(command.plan.side == 38);
         CHECK(fixture.port.wallpaper_sides.empty());
@@ -466,33 +466,33 @@ namespace {
         fixture.port.facts.back().name = "name:second";
         fixture.start();
         fixture.prepare();
-        const int FIRST = fixture.port.commands.front().workspace;
+        const int firstValue = fixture.port.commands.front().workspace;
         const auto &first = (*fixture.port.previews)[0];
         const auto &second = (*fixture.port.previews)[1];
-        CHECK(FIRST == (first.endpoint.placement < second.endpoint.placement ? 8 : 9));
+        CHECK(firstValue == (first.endpoint.placement < second.endpoint.placement ? 8 : 9));
         std::ranges::reverse(fixture.port.facts);
         ++fixture.port.inventory_revision;
         fixture.prepare();
-        CHECK(fixture.port.commands.back().workspace == FIRST);
+        CHECK(fixture.port.commands.back().workspace == firstValue);
     }
 
     void privacy_denial_revokes_all_inventory_pixels() {
-        for (const bool REMOTE : {false, true}) {
+        for (const bool remote : {false, true}) {
             Fixture fixture;
             fixture.add(2);
             fixture.add(3);
-            fixture.port.facts.back().local = !REMOTE;
+            fixture.port.facts.back().local = !remote;
             fixture.port.facts.back().wallpaper = std::make_shared<int>(303);
             fixture.start();
             fixture.prepare();
-            const auto RETAINED = fixture.port.previews;
+            const auto retained = fixture.port.previews;
             CHECK(fixture.preview(2).image);
             CHECK(fixture.preview(2).previous_image);
             fixture.port.during_capture = [&] {
                 fixture.port.safety_facts.protected_content = true;
             };
             fixture.prepare();
-            CHECK(RETAINED->empty());
+            CHECK(retained->empty());
             CHECK(fixture.port.commands.size() == 2);
             fixture.port.safety_facts.protected_content = false;
             fixture.port.during_capture = {};
@@ -513,20 +513,20 @@ namespace {
         fixture.port.inventory_current = true;
         fixture.port.during_fallback = {};
         fixture.prepare();
-        const auto RETAINED = fixture.port.previews;
-        CHECK(!RETAINED->empty());
+        const auto retained = fixture.port.previews;
+        CHECK(!retained->empty());
         fixture.port.inventory_current = false;
         fixture.prepare();
-        CHECK(RETAINED->empty());
+        CHECK(retained->empty());
         CHECK(fixture.port.commands.size() == 1);
 
         fixture.port.inventory_current = true;
         fixture.prepare();
-        const auto old_publication = fixture.port.previews;
+        const auto oldPublication = fixture.port.previews;
         ++fixture.port.inventory_revision;
         fixture.port.during_fallback = [&] { fixture.port.inventory_current = false; };
         fixture.prepare();
-        CHECK(old_publication && old_publication->empty());
+        CHECK(oldPublication && oldPublication->empty());
     }
 
     void ownership_changes_revoke_cached_inventory_without_events() {
@@ -537,12 +537,12 @@ namespace {
         fixture.port.facts.back().has_windows = false;
         fixture.start();
         fixture.prepare();
-        const auto RETAINED = fixture.port.previews;
+        const auto retained = fixture.port.previews;
         CHECK(fixture.preview(2).image);
         CHECK(fixture.preview(3).image);
         ++fixture.port.facts.back().endpoint.owner;
         fixture.prepare();
-        CHECK(RETAINED->empty());
+        CHECK(retained->empty());
         CHECK(fixture.port.commands.size() == 1);
         fixture.prepare();
         CHECK(fixture.port.index_reads == 2);
@@ -550,14 +550,14 @@ namespace {
     }
 
     void capture_reentry_rejects_replaced_turn_and_owner() {
-        for (const bool OWNER_CHANGED : {false, true}) {
+        for (const bool ownerChanged : {false, true}) {
             Fixture fixture;
             fixture.add(2);
             fixture.port.facts.back().local = false;
             fixture.port.facts.back().wallpaper = std::make_shared<int>(22);
             fixture.start();
             fixture.port.during_capture = [&] {
-                if (OWNER_CHANGED) {
+                if (ownerChanged) {
                     ++fixture.port.facts.back().endpoint.owner;
                 } else {
                     fixture.port.inventory_current = false;
@@ -623,18 +623,18 @@ namespace {
         Fixture fixture;
         fixture.add(2);
         WorkspaceInventory inventory;
-        const auto OWNS = [&](WorkspaceAssociation workspace, std::uint64_t owner) {
+        const auto ownsValue = [&](WorkspaceAssociation workspace, std::uint64_t owner) {
             return fixture.port.owns(workspace, owner);
         };
-        CHECK(!inventory.current(fixture.port.revision(), OWNS));
+        CHECK(!inventory.current(fixture.port.revision(), ownsValue));
         inventory.prepare(fixture.port, fixture.source.endpoint(), fixture.destination.endpoint());
-        CHECK(inventory.current(fixture.port.revision(), OWNS));
+        CHECK(inventory.current(fixture.port.revision(), ownsValue));
         ++fixture.port.facts.back().endpoint.owner;
-        CHECK(!inventory.current(fixture.port.revision(), OWNS));
+        CHECK(!inventory.current(fixture.port.revision(), ownsValue));
         --fixture.port.facts.back().endpoint.owner;
-        CHECK(inventory.current(fixture.port.revision(), OWNS));
+        CHECK(inventory.current(fixture.port.revision(), ownsValue));
         ++fixture.port.inventory_revision;
-        CHECK(!inventory.current(fixture.port.revision(), OWNS));
+        CHECK(!inventory.current(fixture.port.revision(), ownsValue));
     }
 
     struct HistorySignature {
@@ -652,44 +652,45 @@ namespace {
         using WeakWorkspace = std::weak_ptr<FakeWorkspace>;
         using WeakMonitor = std::weak_ptr<int>;
         WallpaperHistory<WeakWorkspace, WeakMonitor, Image, HistorySignature> history;
-        const auto MONITOR = std::make_shared<int>(1);
-        const auto OTHER_MONITOR = std::make_shared<int>(2);
-        const HistorySignature SIGNATURE{
+        const auto monitorValue = std::make_shared<int>(1);
+        const auto otherMonitor = std::make_shared<int>(2);
+        const HistorySignature signatureValue{
             .allocation = {.width = 1920, .format = 4, .description = 7}, .transform = 0};
-        const auto OBSERVE = [&](const WeakWorkspace &workspace,
+        const auto observe = [&](const WeakWorkspace &workspace,
                                  const HistorySignature &signature,
                                  auto &&copy) {
-            const WallpaperObservation<WeakWorkspace, WeakMonitor, HistorySignature> OBSERVATION{
-                .workspace = workspace, .monitor = MONITOR, .signature = signature};
+            const WallpaperObservation<WeakWorkspace, WeakMonitor, HistorySignature> observation{
+                .workspace = workspace, .monitor = monitorValue, .signature = signature};
             WorkspaceTurn::observe_wallpaper(
-                history, OBSERVATION, std::forward<decltype(copy)>(copy));
+                history, observation, std::forward<decltype(copy)>(copy));
         };
         std::vector<std::shared_ptr<FakeWorkspace>> retained;
         for (int number = 0; number < 64; ++number) {
-            const auto WORKSPACE = std::make_shared<FakeWorkspace>(number);
-            retained.push_back(WORKSPACE);
-            OBSERVE(WeakWorkspace{WORKSPACE}, SIGNATURE, [number](const Image &image) {
+            const auto workspaceValue = std::make_shared<FakeWorkspace>(number);
+            retained.push_back(workspaceValue);
+            observe(WeakWorkspace{workspaceValue}, signatureValue, [number](const Image &image) {
                 CHECK(!image);
                 return std::make_shared<int>(number);
             });
         }
-        const auto FIRST =
-            history.find(WeakWorkspace{retained.front()}, WeakMonitor{MONITOR}, SIGNATURE);
-        OBSERVE(WeakWorkspace{retained.front()}, SIGNATURE, [&](Image image) {
-            CHECK(image == FIRST);
+        const auto first = history.find(
+            WeakWorkspace{retained.front()}, WeakMonitor{monitorValue}, signatureValue);
+        observe(WeakWorkspace{retained.front()}, signatureValue, [&](Image image) {
+            CHECK(image == first);
             return image;
         });
-        const auto EXTRA = std::make_shared<FakeWorkspace>(64);
-        OBSERVE(WeakWorkspace{EXTRA}, SIGNATURE, [](const Image &) {
+        const auto extra = std::make_shared<FakeWorkspace>(64);
+        observe(WeakWorkspace{extra}, signatureValue, [](const Image &) {
             return std::make_shared<int>(64);
         });
-        CHECK(history.find(WeakWorkspace{retained.front()}, WeakMonitor{MONITOR}, SIGNATURE) ==
-              FIRST);
-        CHECK(!history.find(WeakWorkspace{retained[1]}, WeakMonitor{MONITOR}, SIGNATURE));
-        CHECK(
-            !history.find(WeakWorkspace{retained.front()}, WeakMonitor{OTHER_MONITOR}, SIGNATURE));
+        CHECK(history.find(WeakWorkspace{retained.front()},
+                  WeakMonitor{monitorValue},
+                  signatureValue) == first);
+        CHECK(!history.find(WeakWorkspace{retained[1]}, WeakMonitor{monitorValue}, signatureValue));
+        CHECK(!history.find(
+            WeakWorkspace{retained.front()}, WeakMonitor{otherMonitor}, signatureValue));
         for (int field = 0; field < 4; ++field) {
-            auto changed = SIGNATURE;
+            auto changed = signatureValue;
             if (field == 0) {
                 ++changed.allocation.width;
             }
@@ -702,18 +703,21 @@ namespace {
             if (field == 3) {
                 ++changed.transform;
             }
-            CHECK(!history.find(WeakWorkspace{retained.front()}, WeakMonitor{MONITOR}, changed));
+            CHECK(
+                !history.find(WeakWorkspace{retained.front()}, WeakMonitor{monitorValue}, changed));
         }
-        auto rotated = SIGNATURE;
+        auto rotated = signatureValue;
         ++rotated.transform;
-        OBSERVE(WeakWorkspace{retained.front()}, rotated, [&](Image image) {
-            CHECK(image == FIRST);
+        observe(WeakWorkspace{retained.front()}, rotated, [&](Image image) {
+            CHECK(image == first);
             return image;
         });
-        history.remove_monitor(WeakMonitor{MONITOR});
-        CHECK(!history.find(WeakWorkspace{retained.front()}, WeakMonitor{MONITOR}, rotated));
-        OBSERVE(WeakWorkspace{retained.front()}, SIGNATURE, [](const Image &) { return Image{}; });
-        CHECK(!history.find(WeakWorkspace{retained.front()}, WeakMonitor{MONITOR}, SIGNATURE));
+        history.remove_monitor(WeakMonitor{monitorValue});
+        CHECK(!history.find(WeakWorkspace{retained.front()}, WeakMonitor{monitorValue}, rotated));
+        observe(
+            WeakWorkspace{retained.front()}, signatureValue, [](const Image &) { return Image{}; });
+        CHECK(!history.find(
+            WeakWorkspace{retained.front()}, WeakMonitor{monitorValue}, signatureValue));
         history.clear();
     }
 }  // namespace

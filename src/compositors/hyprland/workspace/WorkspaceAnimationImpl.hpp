@@ -479,12 +479,12 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         return m_mutation_session != nullptr ? 1 : 0;
     }
     Composition composition(const PHLMONITOR &monitor, bool ordered = false) {
-        const auto NUMBER = workspace_animation_detail::numbered(monitor->m_activeWorkspace);
+        const auto number = workspace_animation_detail::numbered(monitor->m_activeWorkspace);
         std::uint32_t order = 0;
-        if (ordered && NUMBER) {
+        if (ordered && number) {
             for (const auto &candidate : State::Workspace::state()->workspaces()) {
-                const auto NUMBER_ID = candidate->numberedID();
-                if (NUMBER_ID && *NUMBER_ID < *NUMBER &&
+                const auto numberId = candidate->numberedID();
+                if (numberId && *numberId < *number &&
                     candidate->type() != Workspace::eWorkspaceType::SPECIAL) {
                     ++order;
                 }
@@ -492,21 +492,21 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         }
         std::uint64_t placement = 0;
         if (ordered && monitor->m_activeWorkspace) {
-            if (NUMBER && !monitor->m_activeSpecialWorkspace) {
-                placement = m_placements.get(NUMBER, {}, std::nullopt);
+            if (number && !monitor->m_activeSpecialWorkspace) {
+                placement = m_placements.get(number, {}, std::nullopt);
             } else {
-                const auto NORMAL = monitor->m_activeWorkspace->addressableName();
+                const auto normal = monitor->m_activeWorkspace->addressableName();
                 if (monitor->m_activeSpecialWorkspace) {
                     const auto SPECIAL = monitor->m_activeSpecialWorkspace->addressableName();
                     placement = m_placements.get(std::nullopt, {}, std::string_view{SPECIAL});
                 } else {
-                    placement = m_placements.get(NUMBER, NORMAL, std::nullopt);
+                    placement = m_placements.get(number, normal, std::nullopt);
                 }
             }
         }
         return {.identity = composition_id(monitor),
             .workspace = association_for(monitor->m_activeWorkspace),
-            .numbered = NUMBER,
+            .numbered = number,
             .special = monitor->m_activeSpecialWorkspace != nullptr,
             .logical_order = order,
             .placement = placement,
@@ -522,9 +522,9 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     [[nodiscard]] bool owns_workspace(
         hyprimate::workspace::WorkspaceAssociation workspace, std::uint64_t identity) const {
         const auto WORKSPACE = resolve_workspace(workspace);
-        const auto MONITOR = WORKSPACE ? WORKSPACE->m_monitor.lock() : nullptr;
-        return MONITOR && MONITOR->m_enabled && MONITOR->m_output &&
-               static_cast<std::uint64_t>(MONITOR->m_id) == identity;
+        const auto monitor = WORKSPACE ? WORKSPACE->m_monitor.lock() : nullptr;
+        return monitor && monitor->m_enabled && monitor->m_output &&
+               static_cast<std::uint64_t>(monitor->m_id) == identity;
     }
     std::int64_t composition_id(const PHLMONITOR &monitor) {
         return monitor ? m_compositions.get(

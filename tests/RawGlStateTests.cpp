@@ -27,8 +27,8 @@ namespace {
         return value;
     }
     bool has_extension(std::string_view wanted) {
-        const GLint COUNT = integer(GL_NUM_EXTENSIONS);
-        for (GLint i = 0; i < COUNT; ++i) {
+        const GLint count = integer(GL_NUM_EXTENSIONS);
+        for (GLint i = 0; i < count; ++i) {
             const auto *name = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
             if (name != nullptr &&
                 std::string_view{reinterpret_cast<const char *>(name)} == wanted) {
@@ -207,7 +207,7 @@ namespace {
     void alpha_matte_reads_current_source_and_restores_state() {
         std::array<STarget, 2> sources;
         STarget caller_draw, caller_read, output;
-        constexpr std::array<std::array<Pixel, 4>, 2> PIXELS{{
+        constexpr std::array<std::array<Pixel, 4>, 2> pixels{{
             {{{3, 17, 251, 0}, {19, 200, 32, 71}, {252, 241, 103, 128}, {42, 16, 63, 255}}},
             {{{24, 77, 196, 223}, {255, 1, 160, 159}, {12, 137, 47, 53}, {32, 255, 0, 11}}},
         }};
@@ -215,7 +215,7 @@ namespace {
         for (std::size_t i = 0; i < sources.size(); ++i) {
             glBindTexture(GL_TEXTURE_2D, sources[i].texture);
             glTexSubImage2D(
-                GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, PIXELS[i].data());
+                GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
         }
         glBindTexture(GL_TEXTURE_2D, caller_draw.texture);
         glActiveTexture(GL_TEXTURE1);
@@ -226,13 +226,13 @@ namespace {
         glEnable(GL_SCISSOR_TEST);
         glScissor(0, 0, 0, 0);
         glColorMask(GL_TRUE, GL_FALSE, GL_FALSE, GL_FALSE);
-        const GLuint CALLER_PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
-        CHECK(CALLER_PROGRAM != 0);
-        glUseProgram(CALLER_PROGRAM);
+        const GLuint callerProgram = gl_harness::build_program(VERTEX, FRAGMENT);
+        CHECK(callerProgram != 0);
+        glUseProgram(callerProgram);
         GLuint caller_vao = 0;
         glGenVertexArrays(1, &caller_vao);
         glBindVertexArray(caller_vao);
-        const SSnapshot BEFORE;
+        const SSnapshot before;
         SShadow shadow;
         hyprimate::gl::AlphaMatte matte;
         using MatteGuard = hyprimate::gl::CRawGlState<1, SShadow>;
@@ -240,15 +240,15 @@ namespace {
             CHECK(matte.draw<MatteGuard>(sources[i].texture,
                 {.viewport_width = 2, .viewport_height = 2, .framebuffer = output.framebuffer},
                 shadow));
-            SSnapshot{}.check(BEFORE);
-            check_shadow(shadow.cache, BEFORE.shadow);
+            SSnapshot{}.check(before);
+            check_shadow(shadow.cache, before.shadow);
 
             glBindFramebuffer(GL_READ_FRAMEBUFFER, output.framebuffer);
             std::array<Pixel, 4> actual{};
             glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
             glBindFramebuffer(GL_READ_FRAMEBUFFER, caller_read.framebuffer);
             for (std::size_t p = 0; p < actual.size(); ++p) {
-                const auto alpha = PIXELS[i][p][3];
+                const auto alpha = pixels[i][p][3];
                 const Pixel expected{alpha, alpha, alpha, alpha};
                 CHECK(actual[p] == expected);
             }
@@ -256,7 +256,7 @@ namespace {
         matte.reset(true);
         glDeleteVertexArrays(1, &caller_vao);
         glUseProgram(0);
-        glDeleteProgram(CALLER_PROGRAM);
+        glDeleteProgram(callerProgram);
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glActiveTexture(GL_TEXTURE0);
@@ -265,15 +265,15 @@ namespace {
 
     void hostile_draw_and_early_exit() {
         STarget caller_draw, caller_read, output;
-        const GLuint PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
-        CHECK(PROGRAM != 0);
+        const GLuint program = gl_harness::build_program(VERTEX, FRAGMENT);
+        CHECK(program != 0);
         GLuint texture = 0, volume = 0, sampler = 0, buffer = 0, vao = 0;
         glGenTextures(1, &texture);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);
-        const Pixel PIXEL{65, 129, 193, 255};
-        const std::array<Pixel, 4> PIXELS{PIXEL, PIXEL, PIXEL, PIXEL};
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, PIXELS.data());
+        const Pixel pixel{65, 129, 193, 255};
+        const std::array<Pixel, 4> pixels{pixel, pixel, pixel, pixel};
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
@@ -294,7 +294,7 @@ namespace {
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
-        glUseProgram(PROGRAM);
+        glUseProgram(program);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, caller_draw.framebuffer);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, caller_read.framebuffer);
         glViewport(1, 2, 3, 4);
@@ -318,11 +318,11 @@ namespace {
             glEnable(cap);
         }
         SShadow shadow;
-        const SSnapshot BEFORE;
+        const SSnapshot before;
         CHECK(glGetError() == GL_NO_ERROR);
 
-        const auto DRAW = [&](bool early) {
-            const Guard GUARD{{.viewport_width = 8,
+        const auto draw = [&](bool early) {
+            const Guard guard{{.viewport_width = 8,
                                   .viewport_height = 8,
                                   .framebuffer = output.framebuffer,
                                   .blend = !early},
@@ -347,14 +347,14 @@ namespace {
             if (early) {
                 return;
             }
-            glUseProgram(PROGRAM);
-            glUniform1i(glGetUniformLocation(PROGRAM, "image"), 0);
+            glUseProgram(program);
+            glUniform1i(glGetUniformLocation(program, "image"), 0);
             glBindVertexArray(0);
             glBindTexture(GL_TEXTURE_2D, texture);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             Pixel actual{};
             glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
-            CHECK(actual == PIXEL);
+            CHECK(actual == pixel);
             // Simulate host setters used by work inside the raw bracket as well as raw
             // changes. Exit must not assume the cache is still at the entry baseline.
             auto changed = shadow.cache;
@@ -372,22 +372,22 @@ namespace {
             glBindSampler(1, 0);
             glBindBuffer(GL_ARRAY_BUFFER, 0);
         };
-        DRAW(true);
-        SSnapshot{}.check(BEFORE);
-        check_shadow(shadow.cache, BEFORE.shadow);
-        DRAW(false);
-        SSnapshot{}.check(BEFORE);
-        check_shadow(shadow.cache, BEFORE.shadow);
+        draw(true);
+        SSnapshot{}.check(before);
+        check_shadow(shadow.cache, before.shadow);
+        draw(false);
+        SSnapshot{}.check(before);
+        check_shadow(shadow.cache, before.shadow);
         CHECK(shadow.syncs == 5);
         // These are skip-if-cached calls; neither may change the restored real state.
-        shadow.sync(BEFORE.shadow);
-        SSnapshot{}.check(BEFORE);
+        shadow.sync(before.shadow);
+        SSnapshot{}.check(before);
         CHECK(integer(GL_TEXTURE_BINDING_2D) == static_cast<GLint>(caller_draw.texture));
         CHECK(integer(GL_SAMPLER_BINDING) == static_cast<GLint>(sampler));
         CHECK(glGetError() == GL_NO_ERROR);
 
         glUseProgram(0);
-        glDeleteProgram(PROGRAM);
+        glDeleteProgram(program);
         glDeleteVertexArrays(1, &vao);
         glDeleteBuffers(1, &buffer);
         glDeleteSamplers(1, &sampler);
@@ -408,8 +408,8 @@ namespace {
     void deletion_does_not_resurrect_bindings() {
         STarget draw, read;
         GLuint texture = 0, volume = 0, sampler = 0, buffer = 0, vao = 0;
-        const GLuint PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
-        CHECK(PROGRAM != 0);
+        const GLuint program = gl_harness::build_program(VERTEX, FRAGMENT);
+        CHECK(program != 0);
         glGenTextures(1, &texture);
         glGenTextures(1, &volume);
         glActiveTexture(GL_TEXTURE0);
@@ -421,13 +421,13 @@ namespace {
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
-        glUseProgram(PROGRAM);
+        glUseProgram(program);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw.framebuffer);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, read.framebuffer);
         SShadow shadow;
         {
             // The entry baseline itself is deleted too: exit must never replay it.
-            const Guard GUARD{{.framebuffer = draw.framebuffer}, shadow};
+            const Guard guard{{.framebuffer = draw.framebuffer}, shadow};
             glDeleteTextures(1, &texture);
             glDeleteTextures(1, &volume);
             glDeleteSamplers(1, &sampler);
@@ -436,7 +436,7 @@ namespace {
             hyprimate::gl::delete_framebuffers(1, &draw.framebuffer);
             hyprimate::gl::delete_framebuffers(1, &read.framebuffer);
             // Pending deletion while still current is legal, but cannot be restored.
-            glDeleteProgram(PROGRAM);
+            glDeleteProgram(program);
         }
         CHECK(integer(GL_ACTIVE_TEXTURE) == GL_TEXTURE0);
         CHECK(integer(GL_ARRAY_BUFFER_BINDING) == 0);
@@ -454,7 +454,7 @@ namespace {
         CHECK(glIsVertexArray(vao) == GL_FALSE);
         CHECK(glIsFramebuffer(draw.framebuffer) == GL_FALSE);
         CHECK(glIsFramebuffer(read.framebuffer) == GL_FALSE);
-        CHECK(glIsProgram(PROGRAM) == GL_FALSE);
+        CHECK(glIsProgram(program) == GL_FALSE);
         check_shadow(shadow.cache, shadow_state());
         CHECK(shadow.outer_draw_framebuffer == 0);
         CHECK(shadow.outer_read_framebuffer == 0);
@@ -463,67 +463,67 @@ namespace {
         read.framebuffer = 0;
     }
     void indexed_state_is_restored(bool require_extension = false) {
-        const GLint MAJOR = integer(GL_MAJOR_VERSION);
-        const GLint MINOR = integer(GL_MINOR_VERSION);
-        const bool CORE = !require_extension && (MAJOR > 3 || (MAJOR == 3 && MINOR >= 2));
-        const bool has_ext = has_extension("GL_EXT_draw_buffers_indexed");
-        const bool has_oes = has_extension("GL_OES_draw_buffers_indexed");
-        if (!CORE && !has_ext && !has_oes) {
+        const GLint major = integer(GL_MAJOR_VERSION);
+        const GLint minor = integer(GL_MINOR_VERSION);
+        const bool core = !require_extension && (major > 3 || (major == 3 && minor >= 2));
+        const bool hasExt = has_extension("GL_EXT_draw_buffers_indexed");
+        const bool hasOes = has_extension("GL_OES_draw_buffers_indexed");
+        if (!core && !hasExt && !hasOes) {
             (void)std::fprintf(stderr,
                 "[skip] indexed state: GL ES %d.%d; no EXT/OES draw buffers indexed\n",
-                MAJOR,
-                MINOR);
+                major,
+                minor);
             return;
         }
-        const char *const API =
-            CORE ? "core"
-                 : (has_ext ? "GL_EXT_draw_buffers_indexed" : "GL_OES_draw_buffers_indexed");
-        (void)std::fprintf(stderr, "[run] indexed state: GL ES %d.%d; %s\n", MAJOR, MINOR, API);
-        const auto color_mask = CORE ? &glColorMaski
-                                     : reinterpret_cast<decltype(&glColorMaski)>(eglGetProcAddress(
-                                           has_ext ? "glColorMaskiEXT" : "glColorMaskiOES"));
-        const auto enable = CORE ? &glEnablei
-                                 : reinterpret_cast<decltype(&glEnablei)>(eglGetProcAddress(
-                                       has_ext ? "glEnableiEXT" : "glEnableiOES"));
-        const auto disable = CORE ? &glDisablei
+        const char *const api =
+            core ? "core"
+                 : (hasExt ? "GL_EXT_draw_buffers_indexed" : "GL_OES_draw_buffers_indexed");
+        (void)std::fprintf(stderr, "[run] indexed state: GL ES %d.%d; %s\n", major, minor, api);
+        const auto colorMask = core ? &glColorMaski
+                                    : reinterpret_cast<decltype(&glColorMaski)>(eglGetProcAddress(
+                                          hasExt ? "glColorMaskiEXT" : "glColorMaskiOES"));
+        const auto enable = core ? &glEnablei
+                                 : reinterpret_cast<decltype(&glEnablei)>(
+                                       eglGetProcAddress(hasExt ? "glEnableiEXT" : "glEnableiOES"));
+        const auto disable = core ? &glDisablei
                                   : reinterpret_cast<decltype(&glDisablei)>(eglGetProcAddress(
-                                        has_ext ? "glDisableiEXT" : "glDisableiOES"));
-        const auto is_enabled = CORE ? &glIsEnabledi
-                                     : reinterpret_cast<decltype(&glIsEnabledi)>(eglGetProcAddress(
-                                           has_ext ? "glIsEnablediEXT" : "glIsEnablediOES"));
+                                        hasExt ? "glDisableiEXT" : "glDisableiOES"));
+        const auto isEnabled = core ? &glIsEnabledi
+                                    : reinterpret_cast<decltype(&glIsEnabledi)>(eglGetProcAddress(
+                                          hasExt ? "glIsEnablediEXT" : "glIsEnablediOES"));
         const auto factors =
-            CORE ? &glBlendFuncSeparatei
+            core ? &glBlendFuncSeparatei
                  : reinterpret_cast<decltype(&glBlendFuncSeparatei)>(eglGetProcAddress(
-                       has_ext ? "glBlendFuncSeparateiEXT" : "glBlendFuncSeparateiOES"));
+                       hasExt ? "glBlendFuncSeparateiEXT" : "glBlendFuncSeparateiOES"));
         const auto equation =
-            CORE ? &glBlendEquationSeparatei
+            core ? &glBlendEquationSeparatei
                  : reinterpret_cast<decltype(&glBlendEquationSeparatei)>(eglGetProcAddress(
-                       has_ext ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
-        CHECK(color_mask && enable && disable && is_enabled && factors && equation);
-        if (!color_mask || !enable || !disable || !is_enabled || !factors || !equation) {
+                       hasExt ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
+        CHECK(colorMask && enable && disable && isEnabled && factors && equation);
+        if (!colorMask || !enable || !disable || !isEnabled || !factors || !equation) {
             return;
         }
 
-        const std::array<std::array<GLboolean, 4>, 2> MASKS{
+        const std::array<std::array<GLboolean, 4>, 2> masks{
             {{GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE}, {GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE}}};
         const std::array<std::array<GLenum, 4>, 2> FACTORS{
             {{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ZERO},
                 {GL_ONE, GL_ZERO, GL_ONE_MINUS_DST_ALPHA, GL_SRC_ALPHA}}};
-        const std::array<std::array<GLenum, 2>, 2> EQUATIONS{
+        const std::array<std::array<GLenum, 2>, 2> equations{
             {{GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_ADD},
                 {GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT}}};
-        constexpr std::array<GLboolean, 2> BLEND{GL_TRUE, GL_FALSE};
+        constexpr std::array<GLboolean, 2> blend{GL_TRUE, GL_FALSE};
         for (GLuint i = 0; i < 2; ++i) {
-            color_mask(i, MASKS[i][0], MASKS[i][1], MASKS[i][2], MASKS[i][3]);
-            if (BLEND[i] == GL_TRUE) {
+            colorMask(i, masks[i][0], masks[i][1], masks[i][2], masks[i][3]);
+            if (blend[i] == GL_TRUE) {
                 enable(GL_BLEND, i);
             } else {
                 disable(GL_BLEND, i);
             }
             factors(i, FACTORS[i][0], FACTORS[i][1], FACTORS[i][2], FACTORS[i][3]);
-            equation(i, EQUATIONS[i][0], EQUATIONS[i][1]);
+            equation(i, equations[i][0], equations[i][1]);
         }
-        const auto mask_is = [](GLuint index, const auto &expected) {
+        const auto maskIs = [](GLuint index, const auto &expected) {
             std::array<GLint, 4> actual{};
             glGetIntegeri_v(GL_COLOR_WRITEMASK, index, actual.data());
             return std::equal(actual.begin(), actual.end(), expected.begin());
@@ -531,21 +531,21 @@ namespace {
         {
             const hyprimate::gl::ColorMaskScope scope;
             CHECK(scope);
-            CHECK(mask_is(0, (std::array{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE})));
-            CHECK(mask_is(1, MASKS[1]));
+            CHECK(maskIs(0, (std::array{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE})));
+            CHECK(maskIs(1, masks[1]));
         }
-        CHECK(mask_is(0, MASKS[0]));
-        CHECK(mask_is(1, MASKS[1]));
+        CHECK(maskIs(0, masks[0]));
+        CHECK(maskIs(1, masks[1]));
         SShadow shadow;
         {
-            const Guard GUARD{{}, shadow};
+            const Guard guard{{}, shadow};
             for (GLuint i = 0; i < 2; ++i) {
                 std::array<GLint, 4> mask{};
                 glGetIntegeri_v(GL_COLOR_WRITEMASK, i, mask.data());
                 for (const auto channel : mask) {
                     CHECK(channel == GL_TRUE);
                 }
-                CHECK(is_enabled(GL_BLEND, i) == GL_FALSE);
+                CHECK(isEnabled(GL_BLEND, i) == GL_FALSE);
                 for (const auto property : {GL_BLEND_SRC_RGB, GL_BLEND_SRC_ALPHA}) {
                     GLint value = 0;
                     glGetIntegeri_v(property, i, &value);
@@ -567,9 +567,9 @@ namespace {
             std::array<GLint, 4> mask{};
             glGetIntegeri_v(GL_COLOR_WRITEMASK, i, mask.data());
             for (std::size_t channel = 0; channel < mask.size(); ++channel) {
-                CHECK(mask[channel] == MASKS[i][channel]);
+                CHECK(mask[channel] == masks[i][channel]);
             }
-            CHECK((is_enabled(GL_BLEND, i) == GL_TRUE) == (BLEND[i] == GL_TRUE));
+            CHECK((isEnabled(GL_BLEND, i) == GL_TRUE) == (blend[i] == GL_TRUE));
             GLint factor = 0;
             glGetIntegeri_v(GL_BLEND_SRC_RGB, i, &factor);
             CHECK(static_cast<GLenum>(factor) == FACTORS[i][0]);
@@ -580,13 +580,13 @@ namespace {
             glGetIntegeri_v(GL_BLEND_DST_ALPHA, i, &factor);
             CHECK(static_cast<GLenum>(factor) == FACTORS[i][3]);
             glGetIntegeri_v(GL_BLEND_EQUATION_RGB, i, &factor);
-            CHECK(static_cast<GLenum>(factor) == EQUATIONS[i][0]);
+            CHECK(static_cast<GLenum>(factor) == equations[i][0]);
             glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA, i, &factor);
-            CHECK(static_cast<GLenum>(factor) == EQUATIONS[i][1]);
+            CHECK(static_cast<GLenum>(factor) == equations[i][1]);
         }
         for (GLuint i = 0; i < 2; ++i) {
             disable(GL_BLEND, i);
-            color_mask(i, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            colorMask(i, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         }
         CHECK(glGetError() == GL_NO_ERROR);
     }
@@ -598,18 +598,18 @@ namespace {
         }
         (void)std::fprintf(stderr, "[run] advanced equation: GL_KHR_blend_equation_advanced\n");
         glBlendEquation(GL_MULTIPLY);
-        const GLenum SET_ERROR = glGetError();
-        CHECK(SET_ERROR == GL_NO_ERROR);
+        const GLenum setError = glGetError();
+        CHECK(setError == GL_NO_ERROR);
         CHECK(integer(GL_BLEND_EQUATION_RGB) == GL_MULTIPLY);
         CHECK(integer(GL_BLEND_EQUATION_ALPHA) == GL_MULTIPLY);
-        if (SET_ERROR != GL_NO_ERROR) {
+        if (setError != GL_NO_ERROR) {
             glBlendEquation(GL_FUNC_ADD);
             return;
         }
-        const bool INDEXED = integer(GL_MAJOR_VERSION) > 3 || integer(GL_MINOR_VERSION) >= 2 ||
+        const bool indexed = integer(GL_MAJOR_VERSION) > 3 || integer(GL_MINOR_VERSION) >= 2 ||
                              has_extension("GL_EXT_draw_buffers_indexed") ||
                              has_extension("GL_OES_draw_buffers_indexed");
-        if (INDEXED) {
+        if (indexed) {
             GLint slot_zero = 0;
             glGetIntegeri_v(GL_BLEND_EQUATION_RGB, 0, &slot_zero);
             CHECK(slot_zero == GL_MULTIPLY);
@@ -617,12 +617,12 @@ namespace {
         }
         SShadow shadow;
         {
-            const Guard GUARD{{}, shadow};
+            const Guard guard{{}, shadow};
         }
         CHECK(glGetError() == GL_NO_ERROR);
         CHECK(integer(GL_BLEND_EQUATION_RGB) == GL_MULTIPLY);
         CHECK(integer(GL_BLEND_EQUATION_ALPHA) == GL_MULTIPLY);
-        if (INDEXED) {
+        if (indexed) {
             GLint slot_zero = 0;
             glGetIntegeri_v(GL_BLEND_EQUATION_RGB, 0, &slot_zero);
             CHECK(slot_zero == GL_MULTIPLY);
@@ -631,93 +631,93 @@ namespace {
         glBlendEquation(GL_FUNC_ADD);
     }
     void mixed_advanced_equations_are_restored(bool require_extension = false) {
-        const bool CORE =
+        const bool core =
             !require_extension && (integer(GL_MAJOR_VERSION) > 3 || integer(GL_MINOR_VERSION) >= 2);
-        const bool EXT = has_extension("GL_EXT_draw_buffers_indexed");
-        const bool OES = has_extension("GL_OES_draw_buffers_indexed");
-        if (!has_extension("GL_KHR_blend_equation_advanced") || (!CORE && !EXT && !OES)) {
+        const bool ext = has_extension("GL_EXT_draw_buffers_indexed");
+        const bool oes = has_extension("GL_OES_draw_buffers_indexed");
+        if (!has_extension("GL_KHR_blend_equation_advanced") || (!core && !ext && !oes)) {
             (void)std::fprintf(
                 stderr, "[skip] mixed advanced equations: required extensions unavailable\n");
             return;
         }
-        const char *const API = CORE ? "core" : (EXT ? "EXT" : "OES");
-        (void)std::fprintf(stderr, "[run] mixed advanced equations: %s\n", API);
+        const char *const api = core ? "core" : (ext ? "EXT" : "OES");
+        (void)std::fprintf(stderr, "[run] mixed advanced equations: %s\n", api);
         const auto equation =
-            CORE ? &glBlendEquationSeparatei
+            core ? &glBlendEquationSeparatei
                  : reinterpret_cast<decltype(&glBlendEquationSeparatei)>(eglGetProcAddress(
-                       EXT ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
+                       ext ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
         CHECK(equation != nullptr);
         if (equation == nullptr) {
             return;
         }
         glBlendEquation(GL_MULTIPLY);
-        const GLenum GLOBAL_ERROR = glGetError();
-        CHECK(GLOBAL_ERROR == GL_NO_ERROR);
+        const GLenum globalError = glGetError();
+        CHECK(globalError == GL_NO_ERROR);
         equation(0, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT);
-        const GLenum INDEXED_ERROR = glGetError();
-        CHECK(INDEXED_ERROR == GL_NO_ERROR);
-        if (GLOBAL_ERROR != GL_NO_ERROR || INDEXED_ERROR != GL_NO_ERROR) {
+        const GLenum indexedError = glGetError();
+        CHECK(indexedError == GL_NO_ERROR);
+        if (globalError != GL_NO_ERROR || indexedError != GL_NO_ERROR) {
             glBlendEquation(GL_FUNC_ADD);
             return;
         }
-        const auto check_equations = [] {
-            constexpr std::array<std::array<GLint, 2>, 2> EXPECTED{
+        const auto checkEquations = [] {
+            constexpr std::array<std::array<GLint, 2>, 2> expected{
                 {{GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT}, {GL_MULTIPLY, GL_MULTIPLY}}};
             for (GLuint index = 0; index < 2; ++index) {
                 GLint rgb = 0;
                 GLint alpha = 0;
                 glGetIntegeri_v(GL_BLEND_EQUATION_RGB, index, &rgb);
                 glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA, index, &alpha);
-                CHECK(rgb == EXPECTED[index][0]);
-                CHECK(alpha == EXPECTED[index][1]);
+                CHECK(rgb == expected[index][0]);
+                CHECK(alpha == expected[index][1]);
             }
             CHECK(glGetError() == GL_NO_ERROR);
         };
-        check_equations();
+        checkEquations();
         SShadow shadow;
         {
-            const Guard GUARD{{}, shadow};
+            const Guard guard{{}, shadow};
         }
         CHECK(glGetError() == GL_NO_ERROR);
-        check_equations();
+        checkEquations();
         glBlendEquation(GL_FUNC_ADD);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
     void bound_program_pending_deletion_survives_bracket() {
-        const GLuint PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
-        CHECK(PROGRAM != 0);
-        glUseProgram(PROGRAM);
-        glDeleteProgram(PROGRAM);
+        const GLuint program = gl_harness::build_program(VERTEX, FRAGMENT);
+        CHECK(program != 0);
+        glUseProgram(program);
+        glDeleteProgram(program);
         SShadow shadow;
         {
-            const Guard GUARD{{}, shadow};
+            const Guard guard{{}, shadow};
         }
-        CHECK(integer(GL_CURRENT_PROGRAM) == static_cast<GLint>(PROGRAM));
+        CHECK(integer(GL_CURRENT_PROGRAM) == static_cast<GLint>(program));
         GLint deleted = GL_FALSE;
-        glGetProgramiv(PROGRAM, GL_DELETE_STATUS, &deleted);
+        glGetProgramiv(program, GL_DELETE_STATUS, &deleted);
         CHECK(deleted == GL_TRUE);
         glUseProgram(0);
-        CHECK(glIsProgram(PROGRAM) == GL_FALSE);
+        CHECK(glIsProgram(program) == GL_FALSE);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
     void reused_framebuffer_name_is_not_restored() {
         STarget target;
-        const GLuint SAVED = target.framebuffer;
+        const GLuint saved = target.framebuffer;
         SShadow shadow;
         {
-            const Guard GUARD{{.framebuffer = SAVED}, shadow};
+            const Guard guard{{.framebuffer = saved}, shadow};
             hyprimate::gl::delete_framebuffers(1, &target.framebuffer);
             target.framebuffer = 0;
             // Binding a deleted nonzero name creates a new framebuffer with that name.
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, SAVED);
-            CHECK(glIsFramebuffer(SAVED) == GL_TRUE);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, saved);
+            CHECK(glIsFramebuffer(saved) == GL_TRUE);
         }
         CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == 0);
         CHECK(integer(GL_READ_FRAMEBUFFER_BINDING) == 0);
         CHECK(shadow.outer_draw_framebuffer == 0);
-        glDeleteFramebuffers(1, &SAVED);
+        glDeleteFramebuffers(1, &saved);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
@@ -725,20 +725,20 @@ namespace {
         glActiveTexture(GL_TEXTURE5);
         glViewport(1, 1, 5, 5);
         SShadow shadow;
-        const SSnapshot BEFORE;
+        const SSnapshot before;
         {
-            const hyprimate::gl::CRawGlState<0, SShadow> GUARD{{}, shadow};
+            const hyprimate::gl::CRawGlState<0, SShadow> guard{{}, shadow};
             CHECK(integer(GL_ACTIVE_TEXTURE) == GL_TEXTURE0);
         }
-        SSnapshot{}.check(BEFORE);
-        check_shadow(shadow.cache, BEFORE.shadow);
+        SSnapshot{}.check(before);
+        check_shadow(shadow.cache, before.shadow);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 }  // namespace
 
 int main(int argc, char **argv) {
-    const gl_harness::CContext CONTEXT{8, 8};
-    if (!CONTEXT.valid()) {
+    const gl_harness::CContext context{8, 8};
+    if (!context.valid()) {
         return 77;
     }
     if (argc == 2 && std::string_view{argv[1]} == "--require-indexed-extension") {

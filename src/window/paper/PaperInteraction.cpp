@@ -90,7 +90,7 @@ namespace hyprimate {
             double thickness) {
             constexpr unsigned half = Count / 2;
             const unsigned cycles = 1 + static_cast<unsigned>(std::round(2 * density));
-            const unsigned pleat_cells = cycles * 4;
+            const unsigned pleatCells = cycles * 4;
             for (unsigned side = 0; side < 2; ++side) {
                 const double grow = side == 0 ? grow_left : grow_right;
                 const double shrink = side == 0 ? shrink_left : shrink_right;
@@ -106,8 +106,8 @@ namespace hyprimate {
                     double angle = 0;
                     if (distance < 6)
                         angle += curl * square((6.0 - distance - 0.5) / 6) / (1 + 100 * shrink);
-                    if (distance < pleat_cells) {
-                        const unsigned phase = (pleat_cells - 1 - distance) % 4;
+                    if (distance < pleatCells) {
+                        const unsigned phase = (pleatCells - 1 - distance) % 4;
                         angle += phase < 2 ? peak : -descent;
                     }
                     angles[index] = (side == 0 ? -1 : 1) * std::clamp(angle, -2.8, 2.8);
@@ -182,12 +182,12 @@ namespace hyprimate {
         const auto ok = [](double v, double limit) {
             return std::isfinite(v) && std::abs(v) <= limit;
         };
-        const auto valid_responses = [&](const auto &values) {
+        const auto validResponses = [&](const auto &values) {
             for (const auto &value : values)
                 if (!ok(value.drive, 6.0) || !ok(value.value, 6.0)) return false;
             return true;
         };
-        return state.version == 1 && valid_responses(state.grow) && valid_responses(state.shrink) &&
+        return state.version == 1 && validResponses(state.grow) && validResponses(state.shrink) &&
                ok(state.velocity.x, 20.0) && ok(state.velocity.y, 20.0) &&
                ok(state.acceleration.x, 80.0) && ok(state.acceleration.y, 80.0) &&
                ok(state.theta, 1.0) && ok(state.omega, 40.0) && ok(state.curl_world.x, 12.0) &&
@@ -292,18 +292,18 @@ namespace hyprimate {
                 const double bottom =
                     displacement(current.y + current.h - previous.y - previous.h) /
                     (scale * measured);
-                const double common_x = common_motion(left, right, current.w != previous.w);
-                const double common_y = common_motion(top, bottom, current.h != previous.h);
-                raw_vel = {bounded(common_x, 12.0), bounded(common_y, 12.0)};
-                outward = {bounded(common_x - left, 6.0),
-                    bounded(right - common_x, 6.0),
-                    bounded(common_y - top, 6.0),
-                    bounded(bottom - common_y, 6.0)};
+                const double commonX = common_motion(left, right, current.w != previous.w);
+                const double commonY = common_motion(top, bottom, current.h != previous.h);
+                raw_vel = {bounded(commonX, 12.0), bounded(commonY, 12.0)};
+                outward = {bounded(commonX - left, 6.0),
+                    bounded(right - commonX, 6.0),
+                    bounded(commonY - top, 6.0),
+                    bounded(bottom - commonY, 6.0)};
             }
         }
 
         // Resize response (preserved unchanged)
-        const double resize_rate =
+        const double resizeRate =
             (12 + 24 * unit(params.settle_damping)) / (0.7 + 0.9 * unit(params.inertia));
         double resize_activity = 0;
         const auto respond = [&](Response &response, double target, double rate) {
@@ -312,8 +312,8 @@ namespace hyprimate {
                 std::max({resize_activity, std::abs(response.drive), std::abs(response.value)});
         };
         for (unsigned edge = 0; edge < 4; ++edge) {
-            respond(m_grow[edge], std::max(0.0, outward[edge]), resize_rate);
-            respond(m_shrink[edge], std::max(0.0, -outward[edge]), resize_rate);
+            respond(m_grow[edge], std::max(0.0, outward[edge]), resizeRate);
+            respond(m_shrink[edge], std::max(0.0, -outward[edge]), resizeRate);
         }
 
         // Latch local grab position on mouse-drag start (pointer stays in event-entry
@@ -337,8 +337,8 @@ namespace hyprimate {
         const double flex = paper::math::pow(1.0 - 0.90 * weight, 1.15);
         const double fric = friction <= 0.0 ? 0.0 : paper::math::pow(friction, 0.85);
 
-        const bool raw_moving = paper::math::hypot(raw_vel.x, raw_vel.y) > 0.0;
-        const auto current_move_activity = [&]() {
+        const bool rawMoving = paper::math::hypot(raw_vel.x, raw_vel.y) > 0.0;
+        const auto currentMoveActivity = [&]() {
             return std::max({std::abs(m_velocity.x),
                 std::abs(m_velocity.y),
                 std::abs(m_acceleration.x) * 0.05,
@@ -354,85 +354,83 @@ namespace hyprimate {
         };
 
         // Advance table-slide movement physics only when moving or settling residual movement.
-        if (seconds > 0.0 && (raw_moving || current_move_activity() > 0.0)) {
+        if (seconds > 0.0 && (rawMoving || currentMoveActivity() > 0.0)) {
             const std::uint64_t seed = step.event_seed != 0 ? step.event_seed : 1ULL;
-            const double seed_sign = ((seed & 1ULL) == 0ULL) ? 1.0 : -1.0;
-            const double seed_mag =
-                0.78 + 0.44 * static_cast<double>((seed >> 1) & 0xFFULL) / 255.0;
+            const double seedSign = ((seed & 1ULL) == 0ULL) ? 1.0 : -1.0;
+            const double seedMag = 0.78 + 0.44 * static_cast<double>((seed >> 1) & 0xFFULL) / 255.0;
 
-            constexpr int SUBSTEPS = 4;
-            const double h_dt = seconds / SUBSTEPS;
+            constexpr int substeps = 4;
+            const double hDt = seconds / substeps;
 
-            for (int sub = 0; sub < SUBSTEPS; ++sub) {
-                const double v_alpha = 1.0 - paper::math::exp(-34.0 * h_dt);
-                const Vec2 prev_v = m_velocity;
-                m_velocity.x += (raw_vel.x - m_velocity.x) * v_alpha;
-                m_velocity.y += (raw_vel.y - m_velocity.y) * v_alpha;
+            for (int sub = 0; sub < substeps; ++sub) {
+                const double vAlpha = 1.0 - paper::math::exp(-34.0 * hDt);
+                const Vec2 prevV = m_velocity;
+                m_velocity.x += (raw_vel.x - m_velocity.x) * vAlpha;
+                m_velocity.y += (raw_vel.y - m_velocity.y) * vAlpha;
 
-                const Vec2 inst_accel{bounded((m_velocity.x - prev_v.x) / h_dt, 40.0),
-                    bounded((m_velocity.y - prev_v.y) / h_dt, 40.0)};
-                const double a_alpha = 1.0 - paper::math::exp(-22.0 * h_dt);
-                m_acceleration.x += (inst_accel.x - m_acceleration.x) * a_alpha;
-                m_acceleration.y += (inst_accel.y - m_acceleration.y) * a_alpha;
+                const Vec2 instAccel{bounded((m_velocity.x - prevV.x) / hDt, 40.0),
+                    bounded((m_velocity.y - prevV.y) / hDt, 40.0)};
+                const double aAlpha = 1.0 - paper::math::exp(-22.0 * hDt);
+                m_acceleration.x += (instAccel.x - m_acceleration.x) * aAlpha;
+                m_acceleration.y += (instAccel.y - m_acceleration.y) * aAlpha;
 
                 const double speed = paper::math::hypot(m_velocity.x, m_velocity.y);
-                const double accel_mag = paper::math::hypot(m_acceleration.x, m_acceleration.y);
+                const double accelMag = paper::math::hypot(m_acceleration.x, m_acceleration.y);
 
-                const double hold_target = (held && m_has_grab) ? 1.0 : 0.0;
-                const double hold_rate = held ? 26.0 : 11.0;
+                const double holdTarget = (held && m_has_grab) ? 1.0 : 0.0;
+                const double holdRate = held ? 26.0 : 11.0;
                 m_hold_blend +=
-                    (hold_target - m_hold_blend) * (1.0 - paper::math::exp(-hold_rate * h_dt));
+                    (holdTarget - m_hold_blend) * (1.0 - paper::math::exp(-holdRate * hDt));
 
                 if (m_has_grab) {
-                    const double pv_rate = held ? 28.0 : 2.5;
-                    const Vec2 pv_target = held ? m_grab_local : Vec2{0.0, 0.0};
-                    const double pv_alpha = 1.0 - paper::math::exp(-pv_rate * h_dt);
-                    m_pivot.x += (pv_target.x - m_pivot.x) * pv_alpha;
-                    m_pivot.y += (pv_target.y - m_pivot.y) * pv_alpha;
+                    const double pvRate = held ? 28.0 : 2.5;
+                    const Vec2 pvTarget = held ? m_grab_local : Vec2{0.0, 0.0};
+                    const double pvAlpha = 1.0 - paper::math::exp(-pvRate * hDt);
+                    m_pivot.x += (pvTarget.x - m_pivot.x) * pvAlpha;
+                    m_pivot.y += (pvTarget.y - m_pivot.y) * pvAlpha;
                 } else {
                     m_pivot = {0.0, 0.0};
                 }
 
                 // 1. In-plane yaw rotation driven by table friction, grab offset, and turns
-                const double c_th = paper::math::cos(m_theta);
-                const double s_th = paper::math::sin(m_theta);
+                const double cTh = paper::math::cos(m_theta);
+                const double sTh = paper::math::sin(m_theta);
                 double torque = 0.0;
                 if (fric > 0.0) {
                     if (held && m_has_grab) {
-                        const double rx = c_th * m_grab_local.x - s_th * m_grab_local.y;
-                        const double ry = s_th * m_grab_local.x + c_th * m_grab_local.y;
-                        const double cross_v = rx * m_velocity.y - ry * m_velocity.x;
-                        torque += 17.5 * fric * (cross_v / (1.0 + 0.22 * speed));
-                        const double cross_a = rx * m_acceleration.y - ry * m_acceleration.x;
-                        torque +=
-                            1.65 * (0.25 + 0.75 * fric) * (cross_a / (1.0 + 0.09 * accel_mag));
-                    } else if (speed > 1e-4 || accel_mag > 1e-3) {
-                        const double v_eff = speed / (1.0 + 0.35 * speed);
-                        const double dir_bias =
+                        const double rx = cTh * m_grab_local.x - sTh * m_grab_local.y;
+                        const double ry = sTh * m_grab_local.x + cTh * m_grab_local.y;
+                        const double crossV = rx * m_velocity.y - ry * m_velocity.x;
+                        torque += 17.5 * fric * (crossV / (1.0 + 0.22 * speed));
+                        const double crossA = rx * m_acceleration.y - ry * m_acceleration.x;
+                        torque += 1.65 * (0.25 + 0.75 * fric) * (crossA / (1.0 + 0.09 * accelMag));
+                    } else if (speed > 1e-4 || accelMag > 1e-3) {
+                        const double vEff = speed / (1.0 + 0.35 * speed);
+                        const double dirBias =
                             (m_velocity.x * 0.85 - m_velocity.y * 0.52) / std::max(0.35, speed);
-                        torque += 2.8 * fric * seed_sign * seed_mag * dir_bias * v_eff;
-                        const double decel_bias =
+                        torque += 2.8 * fric * seedSign * seedMag * dirBias * vEff;
+                        const double decelBias =
                             (m_acceleration.x * 0.65 - m_acceleration.y * 0.45) /
-                            (1.0 + 0.15 * accel_mag);
-                        torque += 0.55 * fric * seed_sign * decel_bias;
+                            (1.0 + 0.15 * accelMag);
+                        torque += 0.55 * fric * seedSign * decelBias;
                     }
-                    const double turn_cross =
+                    const double turnCross =
                         m_velocity.x * m_acceleration.y - m_velocity.y * m_acceleration.x;
                     torque +=
-                        2.4 * fric * std::clamp(turn_cross / (0.65 + speed * speed), -4.5, 4.5);
+                        2.4 * fric * std::clamp(turnCross / (0.65 + speed * speed), -4.5, 4.5);
                 }
 
-                const double moving_factor = std::clamp(speed / 1.4, 0.0, 1.0);
-                const double k_restore = held ? (20.0 - 11.5 * moving_factor * (0.4 + 0.6 * fric))
-                                              : (28.0 - 6.0 * moving_factor);
-                const double c_damp = 6.2 + 5.0 * fric + (held ? 0.0 : 2.8);
-                const double max_rad = (28.0 + 12.0 * fric) * PI / 180.0;
-                const double norm_th = m_theta / max_rad;
-                const double wall = k_restore * m_theta * (1.0 + 1.4 * norm_th * norm_th);
+                const double movingFactor = std::clamp(speed / 1.4, 0.0, 1.0);
+                const double kRestore = held ? (20.0 - 11.5 * movingFactor * (0.4 + 0.6 * fric))
+                                             : (28.0 - 6.0 * movingFactor);
+                const double cDamp = 6.2 + 5.0 * fric + (held ? 0.0 : 2.8);
+                const double maxRad = (28.0 + 12.0 * fric) * PI / 180.0;
+                const double normTh = m_theta / maxRad;
+                const double wall = kRestore * m_theta * (1.0 + 1.4 * normTh * normTh);
 
-                const double alpha_ang = torque - wall - c_damp * m_omega;
-                m_omega = bounded(m_omega + alpha_ang * h_dt, 35.0);
-                m_theta = std::clamp(m_theta + m_omega * h_dt, -0.68, 0.68);
+                const double alphaAng = torque - wall - cDamp * m_omega;
+                m_omega = bounded(m_omega + alphaAng * hDt, 35.0);
+                m_theta = std::clamp(m_theta + m_omega * hDt, -0.68, 0.68);
 
                 // 2. Single world-space leading-edge curl momentum vector
                 Vec2 target_curl{0.0, 0.0};
@@ -442,8 +440,8 @@ namespace hyprimate {
                 }
 
                 double brake_target = 0.0;
-                const double curl_mag_now = paper::math::hypot(m_curl_world.x, m_curl_world.y);
-                if (speed > 0.12 && curl_mag_now > 0.02) {
+                const double curlMagNow = paper::math::hypot(m_curl_world.x, m_curl_world.y);
+                if (speed > 0.12 && curlMagNow > 0.02) {
                     const double decel = -(m_acceleration.x * (m_velocity.x / speed) +
                                            m_acceleration.y * (m_velocity.y / speed));
                     if (decel > 0.0) {
@@ -452,33 +450,33 @@ namespace hyprimate {
                 }
 
                 const double wn = 15.5 - 4.8 * flex;
-                constexpr double ZETA = 1.04;
-                const double ax_c = wn * wn * (target_curl.x - m_curl_world.x) -
-                                    2.0 * ZETA * wn * m_curl_world_vel.x;
-                const double ay_c = wn * wn * (target_curl.y - m_curl_world.y) -
-                                    2.0 * ZETA * wn * m_curl_world_vel.y;
-                m_curl_world_vel.x = bounded(m_curl_world_vel.x + ax_c * h_dt, 100.0);
-                m_curl_world_vel.y = bounded(m_curl_world_vel.y + ay_c * h_dt, 100.0);
-                m_curl_world.x = bounded(m_curl_world.x + m_curl_world_vel.x * h_dt, 10.0);
-                m_curl_world.y = bounded(m_curl_world.y + m_curl_world_vel.y * h_dt, 10.0);
+                constexpr double zeta = 1.04;
+                const double axC = wn * wn * (target_curl.x - m_curl_world.x) -
+                                   2.0 * zeta * wn * m_curl_world_vel.x;
+                const double ayC = wn * wn * (target_curl.y - m_curl_world.y) -
+                                   2.0 * zeta * wn * m_curl_world_vel.y;
+                m_curl_world_vel.x = bounded(m_curl_world_vel.x + axC * hDt, 100.0);
+                m_curl_world_vel.y = bounded(m_curl_world_vel.y + ayC * hDt, 100.0);
+                m_curl_world.x = bounded(m_curl_world.x + m_curl_world_vel.x * hDt, 10.0);
+                m_curl_world.y = bounded(m_curl_world.y + m_curl_world_vel.y * hDt, 10.0);
 
-                const double wn_b = 14.0 - 3.5 * flex;
-                const double zeta_b = 0.88 - 0.18 * flex;
-                const double ab = wn_b * wn_b * (brake_target - m_brake_kick) -
-                                  2.0 * zeta_b * wn_b * m_brake_kick_vel;
-                m_brake_kick_vel = bounded(m_brake_kick_vel + ab * h_dt, 100.0);
-                m_brake_kick = std::clamp(m_brake_kick + m_brake_kick_vel * h_dt, 0.0, 10.0);
+                const double wnB = 14.0 - 3.5 * flex;
+                const double zetaB = 0.88 - 0.18 * flex;
+                const double ab = wnB * wnB * (brake_target - m_brake_kick) -
+                                  2.0 * zetaB * wnB * m_brake_kick_vel;
+                m_brake_kick_vel = bounded(m_brake_kick_vel + ab * hDt, 100.0);
+                m_brake_kick = std::clamp(m_brake_kick + m_brake_kick_vel * hDt, 0.0, 10.0);
                 if (m_brake_kick <= 0.0 && m_brake_kick_vel < 0.0) m_brake_kick_vel = 0.0;
 
                 if (speed > 0.15) {
-                    m_phase = std::fmod(m_phase + h_dt * (9.5 + 3.5 * speed), 2.0 * PI);
+                    m_phase = std::fmod(m_phase + hDt * (9.5 + 3.5 * speed), 2.0 * PI);
                     if (m_phase < 0.0) m_phase += 2.0 * PI;
                 }
             }
         }
 
-        double move_activity = current_move_activity();
-        if (!raw_moving && move_activity < 5e-4) {
+        double move_activity = currentMoveActivity();
+        if (!rawMoving && move_activity < 5e-4) {
             m_velocity = {};
             m_acceleration = {};
             m_theta = 0.0;
@@ -518,57 +516,57 @@ namespace hyprimate {
         resize_angles(
             vertical, grow[2], grow[3], shrink[2], shrink[3], density, dy, surface.thickness);
 
-        const auto peak_angle = [](const auto &angles) {
+        const auto peakAngle = [](const auto &angles) {
             double peak = 0;
             for (const double angle : angles) peak = std::max(peak, std::abs(angle));
             return peak;
         };
-        const double ax = peak_angle(horizontal), ay = peak_angle(vertical);
+        const double ax = peakAngle(horizontal), ay = peakAngle(vertical);
         const double budget = 0.012 * (dx / dy + dy / dx);
         if (ax * ay > budget) {
             const double ratio = budget / (ax * ay);
             const double preference = smoothstep(-0.22, 0.02, (ax - ay) / (ax + ay));
-            const double y_scale = paper::math::pow(ratio, preference);
-            for (double &angle : horizontal) angle *= ratio / y_scale;
-            for (double &angle : vertical) angle *= y_scale;
+            const double yScale = paper::math::pow(ratio, preference);
+            for (double &angle : horizontal) angle *= ratio / yScale;
+            for (double &angle : vertical) angle *= yScale;
         }
         std::array<Vec2, SIDE> resize_x{}, resize_y{};
         integrate(horizontal, resize_x, material.x);
         integrate(vertical, resize_y, material.y);
 
         // Rotate world curl vector into paper-local frame so yaw shifts the leading edge.
-        const double c_th = paper::math::cos(m_theta);
-        const double s_th = paper::math::sin(m_theta);
-        const Vec2 c_loc{c_th * m_curl_world.x + s_th * m_curl_world.y,
-            -s_th * m_curl_world.x + c_th * m_curl_world.y};
-        const double base_mag = paper::math::hypot(c_loc.x, c_loc.y);
+        const double cTh = paper::math::cos(m_theta);
+        const double sTh = paper::math::sin(m_theta);
+        const Vec2 cLoc{cTh * m_curl_world.x + sTh * m_curl_world.y,
+            -sTh * m_curl_world.x + cTh * m_curl_world.y};
+        const double baseMag = paper::math::hypot(cLoc.x, cLoc.y);
         const double flex = paper::math::pow(1.0 - 0.90 * unit(params.move.weight), 1.15);
 
         Vec2 lead_dir{1.0, 0.0};
         double total_curl = 0.0;
-        if (base_mag > 1e-5) {
-            lead_dir = {c_loc.x / base_mag, c_loc.y / base_mag};
-            const double flutter_amp = std::max(0.0, flex - 0.55) * 0.16;
-            const double flutter = 1.0 + flutter_amp * paper::math::sin(m_phase);
-            total_curl = (base_mag + m_brake_kick) * flutter;
+        if (baseMag > 1e-5) {
+            lead_dir = {cLoc.x / baseMag, cLoc.y / baseMag};
+            const double flutterAmp = std::max(0.0, flex - 0.55) * 0.16;
+            const double flutter = 1.0 + flutterAmp * paper::math::sin(m_phase);
+            total_curl = (baseMag + m_brake_kick) * flutter;
         }
-        const bool has_curl = total_curl > 1e-5;
-        const bool has_rot = std::abs(m_theta) > 1e-7;
+        const bool hasCurl = total_curl > 1e-5;
+        const bool hasRot = std::abs(m_theta) > 1e-7;
 
-        const double p_max =
+        const double pMax =
             std::abs(lead_dir.x) * (material.x * 0.5) + std::abs(lead_dir.y) * (material.y * 0.5);
-        const double perp_max = std::max(1e-4,
+        const double perpMax = std::max(1e-4,
             std::abs(lead_dir.y) * (material.x * 0.5) + std::abs(lead_dir.x) * (material.y * 0.5));
-        const double diag_factor = 2.0 * std::abs(lead_dir.x * lead_dir.y);
-        const double base_depth = (0.28 + 0.18 * diag_factor) * (0.72 + 0.55 * flex);
-        const double curl_depth = std::min(p_max * 1.15, base_depth * (2.0 * p_max));
+        const double diagFactor = 2.0 * std::abs(lead_dir.x * lead_dir.y);
+        const double baseDepth = (0.28 + 0.18 * diagFactor) * (0.72 + 0.55 * flex);
+        const double curlDepth = std::min(pMax * 1.15, baseDepth * (2.0 * pMax));
 
-        const double finger_sigma2 = 2.0 * 0.22 * 0.22;
-        const auto press_mask = [&](double px, double py) -> double {
+        const double fingerSigma2 = 2.0 * 0.22 * 0.22;
+        const auto pressMask = [&](double px, double py) -> double {
             if (m_hold_blend <= 1e-4) return 1.0;
             const double fx = px - m_grab_local.x;
             const double fy = py - m_grab_local.y;
-            const double g = paper::math::exp(-(fx * fx + fy * fy) / finger_sigma2);
+            const double g = paper::math::exp(-(fx * fx + fy * fy) / fingerSigma2);
             return 1.0 - m_hold_blend * 0.97 * g;
         };
 
@@ -585,20 +583,19 @@ namespace hyprimate {
                 const double x0 = (point.uv.x - 0.5) * material.x;
                 const double y0 = (point.uv.y - 0.5) * material.y;
 
-                if (has_curl && curl_depth > 1e-5) {
+                if (hasCurl && curlDepth > 1e-5) {
                     const double proj = x0 * lead_dir.x + y0 * lead_dir.y;
-                    const double u_in = p_max - proj;
-                    if (u_in < curl_depth) {
-                        const double s = curl_depth - u_in;
-                        const double perp = (-x0 * lead_dir.y + y0 * lead_dir.x) / perp_max;
-                        const double corner_boost =
-                            1.0 + (1.0 - diag_factor) * 0.24 * std::min(1.0, perp * perp);
-                        const double front_x = x0 + u_in * lead_dir.x;
-                        const double front_y = y0 + u_in * lead_dir.y;
-                        const double pm =
-                            std::min(press_mask(x0, y0), press_mask(front_x, front_y));
-                        const double ang = total_curl * corner_boost * pm;
-                        const Vec2 b = bend_integral(s, curl_depth, ang, 1.14);
+                    const double uIn = pMax - proj;
+                    if (uIn < curlDepth) {
+                        const double s = curlDepth - uIn;
+                        const double perp = (-x0 * lead_dir.y + y0 * lead_dir.x) / perpMax;
+                        const double cornerBoost =
+                            1.0 + (1.0 - diagFactor) * 0.24 * std::min(1.0, perp * perp);
+                        const double frontX = x0 + uIn * lead_dir.x;
+                        const double frontY = y0 + uIn * lead_dir.y;
+                        const double pm = std::min(pressMask(x0, y0), pressMask(frontX, frontY));
+                        const double ang = total_curl * cornerBoost * pm;
+                        const Vec2 b = bend_integral(s, curlDepth, ang, 1.14);
                         x += b.x * lead_dir.x;
                         y += b.x * lead_dir.y;
                         z += b.y;
@@ -642,17 +639,17 @@ namespace hyprimate {
         double highest = 0;
         for (auto &point : surface.points) {
             point.position.z = std::max(0.0, point.position.z);
-            if (has_rot) {
+            if (hasRot) {
                 const double rx = point.position.x - m_pivot.x;
                 const double ry = point.position.y - m_pivot.y;
-                point.position.x = m_pivot.x + c_th * rx - s_th * ry;
-                point.position.y = m_pivot.y + s_th * rx + c_th * ry;
+                point.position.x = m_pivot.x + cTh * rx - sTh * ry;
+                point.position.y = m_pivot.y + sTh * rx + cTh * ry;
             }
             point.contact = point.position.z < surface.thickness * 0.25;
             highest = std::max(highest, point.position.z);
         }
 
-        surface.shadow_strength = unit((has_curl ? 14.0 : 12.0) * highest);
+        surface.shadow_strength = unit((hasCurl ? 14.0 : 12.0) * highest);
         const float crease = static_cast<float>(std::min(0.9, resizing));
         for (auto &face : surface.faces) face.crease = {crease, crease, crease};
     }
@@ -664,16 +661,16 @@ namespace hyprimate {
         const double vertical = std::clamp(uv.y, 0.0, 1.0) * CELLS;
         const auto column = std::min(static_cast<unsigned>(horizontal), CELLS - 1);
         const auto row = std::min(static_cast<unsigned>(vertical), CELLS - 1);
-        const double fraction_x = horizontal - column, fraction_y = vertical - row;
+        const double fractionX = horizontal - column, fractionY = vertical - row;
         const unsigned index = row * SIDE + column;
         const auto &first = surface.points[index].position;
         const auto &diagonal = surface.points[index + SIDE + 1].position;
-        const auto &other = surface.points[index + (fraction_y <= fraction_x ? 1 : SIDE)].position;
-        const double first_weight = 1 - std::max(fraction_x, fraction_y);
-        const double diagonal_weight = std::min(fraction_x, fraction_y);
-        const double other_weight = std::abs(fraction_x - fraction_y);
-        return {first.x * first_weight + diagonal.x * diagonal_weight + other.x * other_weight,
-            first.y * first_weight + diagonal.y * diagonal_weight + other.y * other_weight,
-            first.z * first_weight + diagonal.z * diagonal_weight + other.z * other_weight};
+        const auto &other = surface.points[index + (fractionY <= fractionX ? 1 : SIDE)].position;
+        const double firstWeight = 1 - std::max(fractionX, fractionY);
+        const double diagonalWeight = std::min(fractionX, fractionY);
+        const double otherWeight = std::abs(fractionX - fractionY);
+        return {first.x * firstWeight + diagonal.x * diagonalWeight + other.x * otherWeight,
+            first.y * firstWeight + diagonal.y * diagonalWeight + other.y * otherWeight,
+            first.z * firstWeight + diagonal.z * diagonalWeight + other.z * otherWeight};
     }
 }  // namespace hyprimate

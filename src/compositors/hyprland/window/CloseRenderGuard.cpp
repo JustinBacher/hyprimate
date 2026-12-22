@@ -126,26 +126,26 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
         (!port->session_unlocked() || !monitor || ctx.m_data.pMonitor.lock() != monitor)) {
         return deny();
     }
-    const bool CAPTURE = capture_or_replay(ctx);
-    const auto ALLOWED = [&](bool private_content) {
+    const bool capture = capture_or_replay(ctx);
+    const auto allowed = [&](bool private_content) {
         return ctx.shouldRenderContent(private_content) &&
-               (!(is_public_close_only() || CAPTURE) || !private_content);
+               (!(is_public_close_only() || capture) || !private_content);
     };
-    if (!ALLOWED(is_no_screen_share())) {
+    if (!allowed(is_no_screen_share())) {
         return deny();
     }
-    const auto ID = native ? port->fadeout_identity(native) : fadeout;
+    const auto id = native ? port->fadeout_identity(native) : fadeout;
     if (native) {
-        const auto SOURCE = native->source();
-        const auto WORKSPACE = native->workspace().lock();
-        if (!ALLOWED(SOURCE.noScreenShare) || native->monitor().lock() != monitor ||
-            (WORKSPACE && WORKSPACE != workspace) ||
+        const auto sourceValue = native->source();
+        const auto workspaceValue = native->workspace().lock();
+        if (!allowed(sourceValue.noScreenShare) || native->monitor().lock() != monitor ||
+            (workspaceValue && workspaceValue != workspace) ||
             Render::sceneFadeoutPlane(
-                Render::eSceneMode::MONITOR, native->plane(), SOURCE.pinned) != plane) {
+                Render::eSceneMode::MONITOR, native->plane(), sourceValue.pinned) != plane) {
             return deny();
         }
         if (is_public_close_only() &&
-            (WORKSPACE != workspace || !supported_close_effects(native->effects()))) {
+            (workspaceValue != workspace || !supported_close_effects(native->effects()))) {
             return deny();
         }
         if ((is_public_close_only() || pose_route() || bridge_route() || is_centered_close() ||
@@ -155,16 +155,16 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
             return deny();
         }
     }
-    const bool NATIVE_LIVE = native && !native->done() &&
-                             std::ranges::any_of(Desktop::fadingOutState()->fadeouts(),
-                                 [&](const auto &value) { return value.get() == native.get(); });
-    if (require_native && !NATIVE_LIVE) {
+    const bool nativeLive = native && !native->done() &&
+                            std::ranges::any_of(Desktop::fadingOutState()->fadeouts(),
+                                [&](const auto &value) { return value.get() == native.get(); });
+    if (require_native && !nativeLive) {
         return false;
     }
     if (is_centered_close()) {
         const auto facts = port->fadeout_facts(fadeout);
         if ((facts && facts->no_screen_share) ||
-            (NATIVE_LIVE &&
+            (nativeLive &&
                 (!facts || !facts->alive || !facts->image_available || facts->blurred ||
                     facts->pre_blur || facts->monitor != port->monitor_identity(monitor) ||
                     facts->scale != monitor->m_scale ||
@@ -173,25 +173,25 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
     }
     if (native_fallback_kind() == NativeFallbackKind::Pending) {
         const auto view = animations->dying_view_for(fadeout);
-        return NATIVE_LIVE && ID == fadeout && handle && view && view->handle == *handle &&
+        return nativeLive && id == fadeout && handle && view && view->handle == *handle &&
                view->owner_pending && snapshot && snapshot->getTexture() &&
                snapshot->getTexture()->m_texID == snapshot_texture;
     }
     if (native_fallback_kind() == NativeFallbackKind::Denied) {
         const auto view = animations->dying_view_for(fadeout);
-        return NATIVE_LIVE && ID == fadeout && handle &&
+        return nativeLive && id == fadeout && handle &&
                (view ? view->handle == *handle : !animations->suppresses(fadeout)) && snapshot &&
                snapshot->getTexture() && snapshot->getTexture()->m_texID == snapshot_texture;
     }
     if (native_fallback_kind() == NativeFallbackKind::Workspace) {
         const CHyprAnimationCanvas canvas{ctx, port->canvas_resources()};
         return workspace_native_fallback_valid(
-            *animations, handle, fadeout, ID, NATIVE_LIVE, animations->allows_draw(canvas));
+            *animations, handle, fadeout, id, nativeLive, animations->allows_draw(canvas));
     }
-    const bool ALLOWED_ASSOCIATION = close_association_valid(
-        *animations, *port, handle, fadeout, ID, NATIVE_LIVE, [&](const auto &view) {
-            if ((view.ownership != CloseStart::Owned && !NATIVE_LIVE) ||
-                view.monitor != port->monitor_identity(monitor) || !ALLOWED(view.no_screen_share) ||
+    const bool allowedAssociation = close_association_valid(
+        *animations, *port, handle, fadeout, id, nativeLive, [&](const auto &view) {
+            if ((view.ownership != CloseStart::Owned && !nativeLive) ||
+                view.monitor != port->monitor_identity(monitor) || !allowed(view.no_screen_share) ||
                 (is_public_close_only() &&
                     (!view.public_close_only || monitor->m_scale != view.scale ||
                         !same_extent(monitor->m_transformedSize, view.image_size) ||
@@ -199,7 +199,7 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
                 return false;
             }
             if (const auto *bridge = bridge_route()) {
-                return NATIVE_LIVE && native &&
+                return nativeLive && native &&
                        native->source().type == Desktop::eFadeoutSource::WINDOW &&
                        !native->effects().preBlur && !native->effects().textureBlur.enabled &&
                        snapshot && snapshot_texture != 0 && snapshot->getTexture() &&
@@ -237,5 +237,5 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
                            same_box(view.source_device, snapshot_source) &&
                            usable_monitor_image(snapshot, view.image_size)));
         });
-    return ALLOWED_ASSOCIATION || deny();
+    return allowedAssociation || deny();
 }

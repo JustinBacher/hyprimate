@@ -183,16 +183,16 @@ namespace hyprimate::animation {
             fallback = true;
         }
         if (!fallback) {
-            const auto LESS = [](const Item &left, const Item &right) {
+            const auto less = [](const Item &left, const Item &right) {
                 return left.key < right.key;
             };
             if (spilled) {
-                std::ranges::sort(spill, LESS);
+                std::ranges::sort(spill, less);
                 for (const auto &item : spill) {
                     draw(item);
                 }
             } else {
-                std::sort(local.begin(), local.begin() + size, LESS);
+                std::sort(local.begin(), local.begin() + size, less);
                 for (std::size_t index = 0; index < size; ++index) {
                     draw(local[index]);
                 }

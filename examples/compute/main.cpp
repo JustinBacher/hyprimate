@@ -25,7 +25,7 @@ namespace {
     }
 
     void present(hc::Device& device, const hc::Field& field, hc::Type type) {
-        constexpr auto VERTEX = R"(#version 300 es
+        constexpr auto vertex = R"(#version 300 es
             void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
                           gl_Position = vec4(2.0*p - 1.0, 0.0, 1.0); })";
         struct Target {
@@ -46,7 +46,7 @@ namespace {
                 ivec2 p = ivec2(gl_FragCoord.xy) - origin;
                 color = vec4(hc_read_result(ivec3(p, 0)), float(p.x & 1), float(p.y & 1), 1.0);
             })";
-        target.program = gl_harness::build_program(VERTEX, fragment);
+        target.program = gl_harness::build_program(vertex, fragment);
         if (!target.program) throw std::runtime_error("presentation shader did not link");
         glGenTextures(1, &target.image);
         glBindTexture(GL_TEXTURE_2D, target.image);
@@ -71,13 +71,13 @@ namespace {
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glBindTexture(GL_TEXTURE_2D, 0);
 
-        constexpr int X = 5, Y = 2;
+        constexpr int xValue = 5, yValue = 2;
         std::array<GLubyte, 4> pixel{};
-        glReadPixels(ORIGIN_X + X, ORIGIN_Y + Y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
-        const auto red = std::lround((float(X + 2 * Y) / 64.F + STEPS * INCREMENT) * 255.F);
+        glReadPixels(ORIGIN_X + xValue, ORIGIN_Y + yValue, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+        const auto red = std::lround((float(xValue + 2 * yValue) / 64.F + STEPS * INCREMENT) * 255.F);
         if (std::abs(pixel[0] - red) > 1 || pixel[1] != 255 || pixel[2] != 0 || pixel[3] != 255)
             throw std::runtime_error("presentation pixel did not match the logical field coordinate");
-        std::printf("Sampled pixel (%d, %d): [%u, %u, %u, %u]\n", X, Y,
+        std::printf("Sampled pixel (%d, %d): [%u, %u, %u, %u]\n", xValue, yValue,
             static_cast<unsigned>(pixel[0]), static_cast<unsigned>(pixel[1]),
             static_cast<unsigned>(pixel[2]), static_cast<unsigned>(pixel[3]));
     }
@@ -91,17 +91,17 @@ int main(int argc, char** argv) try {
     EGLContext owner = eglGetCurrentContext();
     hc::Device device;
     checked(device.initialize(gl_resolver(owner), backend));
-    constexpr hc::Type TYPE{hc::Element::Float, 1};
-    constexpr hc::FieldDesc DESC{TYPE, {WIDTH, HEIGHT, 1}};
+    constexpr hc::Type type{hc::Element::Float, 1};
+    constexpr hc::FieldDesc desc{type, {WIDTH, HEIGHT, 1}};
     auto step = checked(device.prepare({"increment", R"(
         void kernel(ivec3 id, inout float next) {
             next = hc_read_previous(id) + increment;
-        })", {{"previous", TYPE}}, {{"result", TYPE}}, {{"increment", TYPE}}}));
+        })", {{"previous", type}}, {{"result", type}}, {{"increment", type}}}));
     std::printf("%s / %s: %s\n", device.capabilities().version.c_str(), device.capabilities().renderer.c_str(),
         step.backend() == hc::Backend::Native ? "native" : "SLIBS");
 
-    auto initial = checked(device.allocate(DESC));
-    auto scratch = checked(device.allocate(DESC));
+    auto initial = checked(device.allocate(desc));
+    auto scratch = checked(device.allocate(desc));
     std::array<float, WIDTH * HEIGHT> host{};
     for (unsigned i = 0; i < host.size(); ++i) host[i] = float(i % WIDTH + 2 * (i / WIDTH)) / 64.F;
     checked(device.upload(initial, std::as_bytes(std::span(host))));
@@ -118,7 +118,7 @@ int main(int argc, char** argv) try {
             state.swap();
         }
     }
-    present(device, state.read(), TYPE);
+    present(device, state.read(), type);
 
     // Explicit blocking diagnostic, not a simulation or presentation step.
     std::array<float, WIDTH * HEIGHT> checked_values{};

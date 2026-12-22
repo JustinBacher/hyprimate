@@ -28,7 +28,7 @@ namespace hyprimate::hyprland {
                           value.bottomRight;
                           value.bottomLeft;
                       })
-            return Result{radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft};
+            return Result{radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left};
         else
             // Older compositors only supply uniform radii in the first place.
             return static_cast<Result>(radii.max());

@@ -91,7 +91,7 @@ namespace hyprimate::workspace {
         GLuint candidate = 0;
         bool allocated = false;
         {
-            const gl::ClientPixelUnpack UNPACK;
+            const gl::ClientPixelUnpack unpack;
             glActiveTexture(GL_TEXTURE2);
             glGenTextures(1, &candidate);
             glBindTexture(GL_TEXTURE_2D, candidate);
@@ -124,18 +124,18 @@ namespace hyprimate::workspace {
         }
         // Unknown is an opaque neutral identity material, not another workspace's
         // wallpaper. Respect compositor unpack/PBO state even on this one-pixel upload.
-        const gl::ClientPixelUnpack UNPACK;
+        const gl::ClientPixelUnpack unpack;
         glActiveTexture(GL_TEXTURE2);
         GLuint candidate = 0;
         glGenTextures(1, &candidate);
         glBindTexture(GL_TEXTURE_2D, candidate);
-        const bool ALLOCATED = candidate != 0 && gl::allocate_texture_2d(GL_RGBA8, 1, 1);
-        if (ALLOCATED) {
-            constexpr std::array<unsigned char, 4> NEUTRAL{72, 78, 86, 255};
+        const bool allocated = candidate != 0 && gl::allocate_texture_2d(GL_RGBA8, 1, 1);
+        if (allocated) {
+            constexpr std::array<unsigned char, 4> neutral{72, 78, 86, 255};
             glTexSubImage2D(
-                GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, NEUTRAL.data());
+                GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, neutral.data());
         }
-        if (!ALLOCATED) {
+        if (!allocated) {
             glDeleteTextures(1, &candidate);
             return false;
         }
@@ -150,10 +150,10 @@ namespace hyprimate::workspace {
             m_index_count = mesh.count;
             return true;
         }
-        const int COLUMNS = std::array{24, 40, 64}[static_cast<std::size_t>(quality)];
-        const int ROWS = COLUMNS;
-        const auto VERTICES_PER_SIDE =
-            static_cast<std::size_t>(COLUMNS + 1) * static_cast<std::size_t>(ROWS + 1);
+        const int columns = std::array{24, 40, 64}[static_cast<std::size_t>(quality)];
+        const int rows = columns;
+        const auto verticesPerSide =
+            static_cast<std::size_t>(columns + 1) * static_cast<std::size_t>(rows + 1);
         // Independent front/back vertices share their perimeter positions.
         // Keeping the same total cell count as the previous latitude mesh
         // closes the body without introducing a second high-detail surface.
@@ -161,30 +161,30 @@ namespace hyprimate::workspace {
         std::vector<std::array<float, 3>> vertices;
         std::vector<GLuint> indices;
         try {
-            vertices.reserve(2 * VERTICES_PER_SIDE);
+            vertices.reserve(2 * verticesPerSide);
             indices.reserve(
-                static_cast<std::size_t>(COLUMNS) * static_cast<std::size_t>(ROWS) * 12U);
+                static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows) * 12U);
             for (std::size_t side = 0; side < 2; ++side) {
-                const auto OFFSET = static_cast<GLuint>(side * VERTICES_PER_SIDE);
-                for (int row = 0; row <= ROWS; ++row) {
-                    for (int column = 0; column <= COLUMNS; ++column) {
+                const auto offset = static_cast<GLuint>(side * verticesPerSide);
+                for (int row = 0; row <= rows; ++row) {
+                    for (int column = 0; column <= columns; ++column) {
                         vertices.push_back(
-                            {static_cast<float>(column) / static_cast<float>(COLUMNS),
-                                static_cast<float>(row) / static_cast<float>(ROWS),
+                            {static_cast<float>(column) / static_cast<float>(columns),
+                                static_cast<float>(row) / static_cast<float>(rows),
                                 side == 0 ? 1.F : -1.F});
                     }
                 }
-                for (int row = 0; row < ROWS; ++row) {
-                    for (int column = 0; column < COLUMNS; ++column) {
-                        const auto FIRST =
-                            OFFSET + static_cast<GLuint>((row * (COLUMNS + 1)) + column);
-                        const auto NEXT = FIRST + static_cast<GLuint>(COLUMNS + 1);
+                for (int row = 0; row < rows; ++row) {
+                    for (int column = 0; column < columns; ++column) {
+                        const auto first =
+                            offset + static_cast<GLuint>((row * (columns + 1)) + column);
+                        const auto next = first + static_cast<GLuint>(columns + 1);
                         if (side == 0) {
                             indices.insert(
-                                indices.end(), {FIRST, NEXT, FIRST + 1, FIRST + 1, NEXT, NEXT + 1});
+                                indices.end(), {first, next, first + 1, first + 1, next, next + 1});
                         } else {
                             indices.insert(
-                                indices.end(), {FIRST, FIRST + 1, NEXT, FIRST + 1, NEXT + 1, NEXT});
+                                indices.end(), {first, first + 1, next, first + 1, next + 1, next});
                         }
                     }
                 }
@@ -193,7 +193,7 @@ namespace hyprimate::workspace {
             return false;
         }
         Mesh candidate;
-        const auto DISCARD = [&] {
+        const auto discard = [&] {
             glDeleteVertexArrays(1, &candidate.vao);
             glDeleteBuffers(1, &candidate.vertices);
             glDeleteBuffers(1, &candidate.indices);
@@ -202,7 +202,7 @@ namespace hyprimate::workspace {
         glGenBuffers(1, &candidate.vertices);
         glGenBuffers(1, &candidate.indices);
         if (candidate.vao == 0 || candidate.vertices == 0 || candidate.indices == 0) {
-            DISCARD();
+            discard();
             return false;
         }
         glBindVertexArray(candidate.vao);
@@ -211,7 +211,7 @@ namespace hyprimate::workspace {
                 static_cast<GLsizeiptr>(vertices.size() * sizeof(vertices[0])),
                 vertices.data(),
                 GL_STATIC_DRAW)) {
-            DISCARD();
+            discard();
             return false;
         }
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, candidate.indices);
@@ -219,7 +219,7 @@ namespace hyprimate::workspace {
                 static_cast<GLsizeiptr>(indices.size() * sizeof(indices[0])),
                 indices.data(),
                 GL_STATIC_DRAW)) {
-            DISCARD();
+            discard();
             return false;
         }
         glEnableVertexAttribArray(2);
@@ -268,22 +268,22 @@ namespace hyprimate::workspace {
             glGetIntegerv(GL_RENDERBUFFER_BINDING, &prior);
             glGenRenderbuffers(1, &candidate);
             glBindRenderbuffer(GL_RENDERBUFFER, candidate);
-            const bool ALLOCATED =
+            const bool allocated =
                 candidate != 0 &&
                 gl::allocate_renderbuffer(GL_DEPTH_COMPONENT24, textures.width, textures.height);
             glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(prior));
-            if (!ALLOCATED) {
+            if (!allocated) {
                 glDeleteRenderbuffers(1, &candidate);
                 return false;
             }
         }
         glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-        const GLuint DEPTH = candidate != 0 ? candidate : depth_buffer->id;
-        const bool CHANGED = textures.output != m_output_texture || DEPTH != m_output_depth;
+        const GLuint depth = candidate != 0 ? candidate : depth_buffer->id;
+        const bool changed = textures.output != m_output_texture || depth != m_output_depth;
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures.output, 0);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, DEPTH);
-        const auto ATTACHED = [](GLenum attachment, GLenum type, GLuint name) {
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        const auto attached = [](GLenum attachment, GLenum type, GLuint name) {
             GLint actual_type = 0;
             GLint actual_name = 0;
             glGetFramebufferAttachmentParameteriv(
@@ -295,8 +295,8 @@ namespace hyprimate::workspace {
                 GL_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &actual_name);
             return static_cast<GLuint>(actual_name) == name;
         };
-        if ((CHANGED && (!ATTACHED(GL_COLOR_ATTACHMENT0, GL_TEXTURE, textures.output) ||
-                            !ATTACHED(GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, DEPTH))) ||
+        if ((changed && (!attached(GL_COLOR_ATTACHMENT0, GL_TEXTURE, textures.output) ||
+                            !attached(GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth))) ||
             glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             m_output_texture = m_output_depth = 0;
             glFramebufferRenderbuffer(
@@ -310,7 +310,7 @@ namespace hyprimate::workspace {
             m_next_depth_buffer = (m_next_depth_buffer + 1) % m_depth_buffers.size();
         }
         m_output_texture = textures.output;
-        m_output_depth = DEPTH;
+        m_output_depth = depth;
         glViewport(0, 0, textures.width, textures.height);
         glDisable(GL_SCISSOR_TEST);
         glDisable(GL_STENCIL_TEST);

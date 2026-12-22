@@ -26,15 +26,15 @@
 #include "window/swarm/SwarmSurfaceBody.hpp"
 
 CSwarmSurface::~CSwarmSurface() {
-    const hyprimate::gl::ScopedCompositorContext CONTEXT{m_context};
-    if (!CONTEXT) {
+    const hyprimate::gl::ScopedCompositorContext context{m_context};
+    if (!context) {
         // CShader cannot delete its program without the creating context.
         [[maybe_unused]] const auto *surface = m_surface_shader.release();
         [[maybe_unused]] const auto *field = m_field_shader.release();
         return;
     }
-    const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-    const hyprimate::gl::CRawGlBracket<2> BRACKET{{}};
+    const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+    const hyprimate::gl::CRawGlBracket<2> bracket{{}};
     auto &renderer = *Render::GL::g_pHyprOpenGL;
     m_surface_shader.reset();
     m_field_shader.reset();
@@ -98,11 +98,11 @@ bool CSwarmSurface::initialize() {
         (void)std::fprintf(stderr, "swarm surface: cannot create GPU resources\n");
         return false;
     }
-    constexpr std::array<float, 8> QUAD = {-1, -1, 1, -1, -1, 1, 1, 1};
+    constexpr std::array<float, 8> quad = {-1, -1, 1, -1, -1, 1, 1, 1};
     glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_quad);
     if (!hyprimate::gl::allocate_buffer(
-            GL_ARRAY_BUFFER, sizeof(QUAD), QUAD.data(), GL_STATIC_DRAW)) {
+            GL_ARRAY_BUFFER, sizeof(quad), quad.data(), GL_STATIC_DRAW)) {
         return false;
     }
     glEnableVertexAttribArray(0);
@@ -195,33 +195,33 @@ SP<Render::IFramebuffer> CSwarmSurface::filter(Render::CRenderContext &ctx,
         (void)std::fprintf(stderr, "swarm surface: invalid input or dimensions\n");
         return nullptr;
     }
-    const int STANDING = static_cast<int>(std::ceil(standing_at));
-    const GLsizei WIDTH = static_cast<GLsizei>(size.x) - STANDING;
-    const auto HEIGHT = static_cast<GLsizei>(size.y);
-    if (WIDTH == 0) {
+    const int standing = static_cast<int>(std::ceil(standing_at));
+    const GLsizei width = static_cast<GLsizei>(size.x) - standing;
+    const auto height = static_cast<GLsizei>(size.y);
+    if (width == 0) {
         return input;
     }
     if (!m_context.ensure_current()) {
         return nullptr;
     }
-    const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-    const auto DRAW_STATE = ctx.saveDrawState();
-    const auto OUTPUT = hyprimate::gl::get_work_buffer(ctx, size);
-    if (!OUTPUT || !OUTPUT->getTexture() || (OUTPUT->getTexture()->m_texID == 0U) ||
-        OUTPUT->getTexture()->m_texID == input->getTexture()->m_texID) {
+    const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+    const auto drawState = ctx.saveDrawState();
+    const auto output = hyprimate::gl::get_work_buffer(ctx, size);
+    if (!output || !output->getTexture() || (output->getTexture()->m_texID == 0U) ||
+        output->getTexture()->m_texID == input->getTexture()->m_texID) {
         (void)std::fprintf(stderr, "swarm surface: unable to allocate distinct work buffer\n");
         return nullptr;
     }
 
-    const hyprimate::gl::CRawGlBracket<2> GL_STATE{{
+    const hyprimate::gl::CRawGlBracket<2> glState{{
         .viewport_width = static_cast<GLsizei>(size.x),
-        .viewport_height = HEIGHT,
+        .viewport_height = height,
         .framebuffer = 0,
         .blend = false,
         .blend_src = GL_ONE,
         .blend_dst = GL_ZERO,
     }};
-    constexpr std::array<GLfloat, 4> CLEAR_COLOR{0.F, 0.F, 0.F, 0.F};
+    constexpr std::array<GLfloat, 4> clearColor{0.F, 0.F, 0.F, 0.F};
 
     if (!initialize()) {
         return nullptr;
@@ -232,50 +232,50 @@ SP<Render::IFramebuffer> CSwarmSurface::filter(Render::CRenderContext &ctx,
     glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glActiveTexture(GL_TEXTURE0);
-    if (!bind_field(WIDTH, HEIGHT)) {
+    if (!bind_field(width, height)) {
         return nullptr;
     }
     glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_instances);
-    const std::size_t BYTES = bodies.size_bytes();
-    if (BYTES > m_instance_capacity) {
+    const std::size_t bytes = bodies.size_bytes();
+    if (bytes > m_instance_capacity) {
         // A power-of-two capacity can exceed GLsizeiptr even when BYTES itself fits.
         constexpr auto MAX = static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
-        const auto CAPACITY = BYTES > std::bit_floor(MAX) ? BYTES : std::bit_ceil(BYTES);
+        const auto capacity = bytes > std::bit_floor(MAX) ? bytes : std::bit_ceil(bytes);
         if (!hyprimate::gl::allocate_buffer(
-                GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(CAPACITY), nullptr, GL_STREAM_DRAW)) {
+                GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity), nullptr, GL_STREAM_DRAW)) {
             return nullptr;
         }
-        m_instance_capacity = CAPACITY;
+        m_instance_capacity = capacity;
     }
-    if (BYTES != 0U) {
-        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(BYTES), bodies.data());
+    if (bytes != 0U) {
+        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), bodies.data());
     }
-    const float SMOOTH_RADIUS = static_cast<float>(std::max(radius, 0.5));
-    glViewport(0, 0, WIDTH, HEIGHT);
+    const float smoothRadius = static_cast<float>(std::max(radius, 0.5));
+    glViewport(0, 0, width, height);
     glEnable(GL_SCISSOR_TEST);
-    glScissor(0, 0, WIDTH, HEIGHT);
-    glClearBufferfv(GL_COLOR, 0, CLEAR_COLOR.data());
+    glScissor(0, 0, width, height);
+    glClearBufferfv(GL_COLOR, 0, clearColor.data());
     glDisable(GL_SCISSOR_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
     glBlendEquation(GL_FUNC_ADD);
     glUseProgram(m_field_program);
-    glUniform2f(m_field_size_uniform, static_cast<float>(WIDTH), static_cast<float>(HEIGHT));
-    glUniform1f(m_field_k, SMOOTH_RADIUS);
+    glUniform2f(m_field_size_uniform, static_cast<float>(width), static_cast<float>(height));
+    glUniform1f(m_field_k, smoothRadius);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(bodies.size()));
     glBindFramebuffer(GL_FRAMEBUFFER,
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): RT_GL owns this
         // framebuffer.
-        static_cast<Render::GL::CGLFramebuffer *>(OUTPUT.get())->getFBID());
-    glViewport(0, 0, static_cast<GLsizei>(size.x), HEIGHT);
+        static_cast<Render::GL::CGLFramebuffer *>(output.get())->getFBID());
+    glViewport(0, 0, static_cast<GLsizei>(size.x), height);
     glDisable(GL_BLEND);
     glUseProgram(m_program);
     glUniform1i(m_tex, 0);
     glUniform1i(m_field, 1);
-    glUniform2i(m_size, WIDTH, HEIGHT);
-    glUniform1i(m_standing, STANDING);
-    glUniform1f(m_k, SMOOTH_RADIUS);
+    glUniform2i(m_size, width, height);
+    glUniform1i(m_standing, standing);
+    glUniform1f(m_k, smoothRadius);
     glUniform1f(m_canvas_radius, static_cast<float>(corner_radius));
     glBindSampler(0, 0);
     glBindSampler(1, 0);
@@ -284,7 +284,7 @@ SP<Render::IFramebuffer> CSwarmSurface::filter(Render::CRenderContext &ctx,
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, m_field_texture);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    return OUTPUT;
+    return output;
 } catch (const std::bad_alloc &) {
     return nullptr;
 }

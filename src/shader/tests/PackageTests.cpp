@@ -661,11 +661,11 @@ namespace {
         std::error_code error;
         std::filesystem::create_directories(package / "nested", error);
         check(!error, "create package fixture directories");
-        const std::string fragment_source =
+        const std::string fragmentSource =
             "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); "
             "}\n";
         // Inert assets outside the package directory, one level up.
-        f.file("escape.frag", fragment_source);
+        f.file("escape.frag", fragmentSource);
         f.file("escape.bin", std::string(8, 'x'));
         f.file(
             "escape.glsl", "void kernel(ivec3 id, inout float value) { value = float(id.x); }\n");
@@ -677,8 +677,8 @@ namespace {
             art.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
         }
         // Self-contained nested assets load from package subdirectories.
-        f.file("package/simple.frag", fragment_source);
-        f.file("package/nested/simple.frag", fragment_source);
+        f.file("package/simple.frag", fragmentSource);
+        f.file("package/nested/simple.frag", fragmentSource);
         f.file("package/nested/helper.glsl", "float user_helper(float x) { return x*x; }\n");
         f.file("package/nested/art.png", art);
         f.file("package/nested/data.bin", std::string(8, '\x11'));
@@ -780,7 +780,7 @@ namespace {
         check(!load_at(home_fragment), "fragment cannot expand the home directory");
         std::filesystem::create_directories(f.directory / "manifest-package", error);
         check(!error, "create manifest fixture directory");
-        f.file("manifest-package/simple.frag", fragment_source);
+        f.file("manifest-package/simple.frag", fragmentSource);
         f.file("manifest-package/effect.json", minimal().dump());
         check(bool(load_package("~/manifest-package/effect.json")),
             "manifest selection keeps home expansion");
@@ -1338,10 +1338,10 @@ namespace {
             !loaded->continuations[0].optional, "direct continuation declarations remain required");
         auto diagnostic = manifest;
         diagnostic["continuations"][0]["diagnostic_only"] = true;
-        const auto diagnostic_package = f.load(diagnostic);
-        check(diagnostic_package && diagnostic_package->continuations[0].diagnostic_only,
+        const auto diagnosticPackage = f.load(diagnostic);
+        check(diagnosticPackage && diagnosticPackage->continuations[0].diagnostic_only,
             "diagnostic-only declaration parses");
-        check(diagnostic_package && *diagnostic_package != *loaded,
+        check(diagnosticPackage && *diagnosticPackage != *loaded,
             "diagnostic eligibility participates in generation equality");
         diagnostic["continuations"][0]["diagnostic_only"] = 1;
         check(!f.load(diagnostic), "diagnostic-only requires a boolean");
@@ -1349,11 +1349,11 @@ namespace {
         auto scoped = manifest;
         scoped["continuations"][0]["ingress"] = "approved_prepaint_observation";
         scoped["continuations"][0]["observation_scope"] = "current_output";
-        const auto scoped_package = f.load(scoped);
-        check(scoped_package && scoped_package->continuations[0].observation_scope ==
-                                    ContinuationObservationScope::CurrentOutput,
+        const auto scopedPackage = f.load(scoped);
+        check(scopedPackage && scopedPackage->continuations[0].observation_scope ==
+                                   ContinuationObservationScope::CurrentOutput,
             "current-output observation parses");
-        check(scoped_package && *scoped_package != *loaded,
+        check(scopedPackage && *scopedPackage != *loaded,
             "observation scope participates in equality");
         auto invalid_scope = scoped;
         invalid_scope["continuations"][0]["observation_scope"] = "all_outputs";
@@ -1380,24 +1380,24 @@ namespace {
         wallpaper["continuations"][0]["observation_scope"] = "current_output";
         wallpaper["continuations"][0]["wallpaper"] = "original";
         wallpaper["continuations"][0]["slices"][0]["placement"] = "post_wallpaper";
-        const auto wallpaper_package = f.load(wallpaper);
-        check(wallpaper_package &&
-                  wallpaper_package->continuations[0].wallpaper == ContinuationWallpaper::Original,
+        const auto wallpaperPackage = f.load(wallpaper);
+        check(wallpaperPackage &&
+                  wallpaperPackage->continuations[0].wallpaper == ContinuationWallpaper::Original,
             "original wallpaper continuation is admitted explicitly");
         check(!loaded->continuations[0].wallpaper,
             "legacy continuation has no wallpaper capability by default");
-        check(wallpaper_package && *wallpaper_package != *loaded,
+        check(wallpaperPackage && *wallpaperPackage != *loaded,
             "wallpaper capability participates in package generation equality");
-        if (wallpaper_package) {
-            auto invalid_capability = *wallpaper_package;
+        if (wallpaperPackage) {
+            auto invalid_capability = *wallpaperPackage;
             invalid_capability.environment.original = false;
             check(!validate_package(invalid_capability),
                 "programmatic wallpaper capability requires original environment");
-            invalid_capability = *wallpaper_package;
+            invalid_capability = *wallpaperPackage;
             invalid_capability.continuations[0].observation_scope.reset();
             check(!validate_package(invalid_capability),
                 "programmatic wallpaper capability requires output scope");
-            invalid_capability = *wallpaper_package;
+            invalid_capability = *wallpaperPackage;
             invalid_capability.continuations[0].slices[0].placement =
                 ContinuationPlacement::PostWindows;
             check(!validate_package(invalid_capability),
@@ -1428,12 +1428,12 @@ namespace {
         invalid_wallpaper = wallpaper;
         invalid_wallpaper["continuations"][0]["wallpaper"] = true;
         check(!f.load(invalid_wallpaper), "wallpaper capability requires a string");
-        if (scoped_package) {
-            auto invalid = *scoped_package;
+        if (scopedPackage) {
+            auto invalid = *scopedPackage;
             invalid.continuations[0].observation_scope =
                 static_cast<ContinuationObservationScope>(255);
             check(!validate_package(invalid), "invalid programmatic observation scope rejected");
-            invalid = *scoped_package;
+            invalid = *scopedPackage;
             invalid.continuations[0].ingress =
                 hyprimate::animation::PublicationKind::AcceptedOwnerDraw;
             check(!validate_package(invalid), "programmatic scope requires prepaint ingress");
@@ -1701,9 +1701,9 @@ namespace {
         check(loaded && !loaded->window_lifecycle->fuel_per_quantum,
             "lifecycle fuel defaults to runtime limit");
         {
-            const auto rejects_at = [&](const Json &candidate,
-                                        std::string_view detail,
-                                        std::string_view path) {
+            const auto rejectsAt = [&](const Json &candidate,
+                                       std::string_view detail,
+                                       std::string_view path) {
                 const auto result = f.load(candidate);
                 check(!result && result.error().contains(detail) && result.error().contains(path),
                     "window capability error carries its diagnostic and JSON path");
@@ -1719,42 +1719,40 @@ namespace {
                 "natural timing and mutable parameters resolve by parameter order");
             auto programmatic = *active;
             programmatic.live_parameter_mask |= std::uint64_t{1} << 63;
-            const auto invalid_mask = validate_package(programmatic);
-            check(
-                !invalid_mask && invalid_mask.error().contains("mask exceeds declared parameters"),
+            const auto invalidMask = validate_package(programmatic);
+            check(!invalidMask && invalidMask.error().contains("mask exceeds declared parameters"),
                 "programmatic mutable mask cannot reference undeclared parameters");
 
             auto malformed = options;
             malformed["timing"] = true;
-            rejects_at(malformed, "expected a string", "at timing");
+            rejectsAt(malformed, "expected a string", "at timing");
             malformed["timing"] = "automatic";
-            rejects_at(malformed, "unsupported value", "at timing");
+            rejectsAt(malformed, "unsupported value", "at timing");
             malformed = options;
             malformed["mutable_parameters"] = "alpha";
-            rejects_at(malformed, "invalid array", "at mutable_parameters");
+            rejectsAt(malformed, "invalid array", "at mutable_parameters");
             malformed["mutable_parameters"] = {"omega", 1};
-            rejects_at(malformed, "expected a string", "at mutable_parameters[1]");
+            rejectsAt(malformed, "expected a string", "at mutable_parameters[1]");
             malformed["mutable_parameters"] = {"omega", "missing"};
-            rejects_at(malformed, "unknown mutable parameter", "at mutable_parameters[1]");
+            rejectsAt(malformed, "unknown mutable parameter", "at mutable_parameters[1]");
             malformed["mutable_parameters"] = {"omega", "omega"};
-            rejects_at(malformed, "duplicate mutable parameter", "at mutable_parameters[1]");
+            rejectsAt(malformed, "duplicate mutable parameter", "at mutable_parameters[1]");
 
             auto worker = options;
             worker["window_lifecycle"]["worker"] = {{"version", 3}};
             worker.erase("mutable_parameters");
-            rejects_at(worker, "requires a synchronous v1 window lifecycle", "at timing");
+            rejectsAt(worker, "requires a synchronous v1 window lifecycle", "at timing");
             worker["timing"] = "fixed";
             worker["mutable_parameters"] = {"alpha"};
-            rejects_at(
-                worker, "require a synchronous v1 window lifecycle", "at mutable_parameters");
+            rejectsAt(worker, "require a synchronous v1 window lifecycle", "at mutable_parameters");
 
             auto plain = minimal();
             plain["parameters"] = {{"alpha", scalar}};
             plain["timing"] = "natural";
-            rejects_at(plain, "requires a synchronous v1 window lifecycle", "at timing");
+            rejectsAt(plain, "requires a synchronous v1 window lifecycle", "at timing");
             plain["timing"] = "fixed";
             plain["mutable_parameters"] = {"alpha"};
-            rejects_at(plain, "require a synchronous v1 window lifecycle", "at mutable_parameters");
+            rejectsAt(plain, "require a synchronous v1 window lifecycle", "at mutable_parameters");
             plain["mutable_parameters"] = Json::array();
             const auto defaults = f.load(plain);
             check(defaults && defaults->window_timing == WindowTiming::Fixed &&
@@ -1769,42 +1767,42 @@ namespace {
         check(!f.load(conflicting), "legacy recenter conflicts with capability in manifest");
         auto layout_manifest = manifest;
         layout_manifest["window_lifecycle"]["output_layout"] = true;
-        const auto layout_package = f.load(layout_manifest);
-        check(layout_package && layout_package->window_lifecycle->output_layout,
+        const auto layoutPackage = f.load(layout_manifest);
+        check(layoutPackage && layoutPackage->window_lifecycle->output_layout,
             "synchronous motion output layout parses");
         layout_manifest["window_lifecycle"]["output_layout"] = "true";
         check(!f.load(layout_manifest), "output layout requires a boolean");
         layout_manifest["window_lifecycle"]["output_layout"] = true;
         layout_manifest["events"] = {"open", "close"};
         check(!f.load(layout_manifest), "output layout requires motion event");
-        if (layout_package) {
-            auto invalid = *layout_package;
+        if (layoutPackage) {
+            auto invalid = *layoutPackage;
             invalid.window_lifecycle->worker_version = 3;
             check(!validate_package(invalid), "worker output layout rejected");
         }
         auto partial_manifest = manifest;
         partial_manifest["window_lifecycle"]["partial_close_source"] = true;
-        const auto partial_package = f.load(partial_manifest);
-        check(loaded && !loaded->window_lifecycle->partial_close_source && partial_package &&
-                  partial_package->window_lifecycle->partial_close_source &&
-                  *partial_package != *loaded,
+        const auto partialPackage = f.load(partial_manifest);
+        check(loaded && !loaded->window_lifecycle->partial_close_source && partialPackage &&
+                  partialPackage->window_lifecycle->partial_close_source &&
+                  *partialPackage != *loaded,
             "partial close source is an explicit lifecycle opt-in");
         partial_manifest["window_lifecycle"]["partial_close_source"] = "true";
         check(!f.load(partial_manifest), "partial close source requires a boolean");
         auto fuel_manifest = manifest;
         fuel_manifest["window_lifecycle"]["fuel_per_quantum"] = 128'000'000;
-        const auto fuel_package = f.load(fuel_manifest);
-        check(fuel_package && fuel_package->window_lifecycle->fuel_per_quantum == 128'000'000,
+        const auto fuelPackage = f.load(fuel_manifest);
+        check(fuelPackage && fuelPackage->window_lifecycle->fuel_per_quantum == 128'000'000,
             "lifecycle fuel quantum parses at the ceiling");
-        check(fuel_package && loaded && *fuel_package != *loaded,
+        check(fuelPackage && loaded && *fuelPackage != *loaded,
             "fuel quantum participates in generation equality");
         for (const Json &value :
             {Json(0), Json(128'000'001), Json(-1), Json(1.5), Json("32000000")}) {
             fuel_manifest["window_lifecycle"]["fuel_per_quantum"] = value;
             check(!f.load(fuel_manifest), "invalid lifecycle fuel quantum rejected");
         }
-        if (fuel_package) {
-            auto invalid_fuel = *fuel_package;
+        if (fuelPackage) {
+            auto invalid_fuel = *fuelPackage;
             invalid_fuel.window_lifecycle->fuel_per_quantum = 0;
             check(!validate_package(invalid_fuel), "programmatic zero lifecycle fuel rejected");
             invalid_fuel.window_lifecycle->fuel_per_quantum = 128'000'001;
@@ -1835,9 +1833,9 @@ namespace {
             "main(){color=hypr_sample_source(u_window,hypr_uv);}");
         named_source["passes"][3]["fragment"] = "lifecycle-lowp.frag";
         named_source["passes"][3]["inputs"] = {{"u_window", "source"}};
-        const auto named_source_package = f.load(named_source);
-        check(named_source_package && named_source_package->passes[3].inputs.size() == 1 &&
-                  named_source_package->passes[3].inputs[0].resource.kind == ResourceKind::Source,
+        const auto namedSourcePackage = f.load(named_source);
+        check(namedSourcePackage && namedSourcePackage->passes[3].inputs.size() == 1 &&
+                  namedSourcePackage->passes[3].inputs[0].resource.kind == ResourceKind::Source,
             "lifecycle render accepts named lowp source input");
         auto unbound_source = named_source;
         unbound_source["passes"][3]["inputs"]["u_window"] = "missing";
@@ -1949,12 +1947,12 @@ namespace {
                   typed_edge->window_lifecycle->open_edge->fallback_parameter &&
                   typed_edge->window_lifecycle->close_edge->side_parameter,
             "parameterized edge rules load");
-        for (const auto &[name, maximum] : {std::pair{"bounds", 2}, {"fallback", 4}, {"side", 7}}) {
+        for (const auto &[NAME, MAXIMUM] : {std::pair{"bounds", 2}, {"fallback", 4}, {"side", 7}}) {
             auto invalid = parameterized;
-            invalid["parameters"][name]["max"] = maximum;
+            invalid["parameters"][NAME]["max"] = MAXIMUM;
             check(!f.load(invalid), "edge policy rejects out-of-range parameter");
             invalid = parameterized;
-            invalid["parameters"][name]["type"] = "float";
+            invalid["parameters"][NAME]["type"] = "float";
             check(!f.load(invalid), "edge policy rejects non-integer parameter");
         }
         auto invalid_typed = parameterized;
@@ -2288,17 +2286,16 @@ namespace {
         open_worker["window_lifecycle"]["motion_trigger"] = "selected";
         open_worker["window_lifecycle"]["drive_body"] = true;
         open_worker["window_lifecycle"]["settle_open_fade"] = true;
-        const auto open_loaded = f.load(open_worker);
-        check(bool(open_loaded), "Open-only v1 worker accepts host drive and open fade");
-        if (open_loaded) {
-            check(
-                bool(validate_package(*open_loaded)), "programmatic Open-only v1 worker accepted");
-            for (const auto event : {Event::Move, Event::Resize, Event::Close}) {
-                auto package = *open_loaded;
-                package.events = {event};
+        const auto openLoaded = f.load(open_worker);
+        check(bool(openLoaded), "Open-only v1 worker accepts host drive and open fade");
+        if (openLoaded) {
+            check(bool(validate_package(*openLoaded)), "programmatic Open-only v1 worker accepted");
+            for (const auto eventValue : {Event::Move, Event::Resize, Event::Close}) {
+                auto package = *openLoaded;
+                package.events = {eventValue};
                 check(!validate_package(package),
                     "programmatic Open worker options reject non-Open event");
-                package.events = {Event::Open, event};
+                package.events = {Event::Open, eventValue};
                 check(!validate_package(package), "programmatic Open worker rejects mixed events");
             }
         }
@@ -2320,9 +2317,9 @@ namespace {
         loaded = f.load(declared);
         check(bool(loaded) && loaded->window_lifecycle->worker_fuel_per_quantum == 64'000'000,
             "worker fuel quantum parses");
-        for (const Json value : {Json(0), Json(128'000'001), Json("64000000"), Json(1.5)}) {
+        for (const Json valueValue : {Json(0), Json(128'000'001), Json("64000000"), Json(1.5)}) {
             auto invalid_fuel = worker;
-            invalid_fuel["window_lifecycle"]["worker"]["fuel_per_quantum"] = value;
+            invalid_fuel["window_lifecycle"]["worker"]["fuel_per_quantum"] = valueValue;
             check(!f.load(invalid_fuel), "invalid worker fuel quantum rejected");
         }
         auto invalid = worker;
@@ -2362,45 +2359,45 @@ namespace {
         invalid["buffers"]["positions"]["bytes"] = 7502;
         check(!f.load(invalid), "worker output capacity requires F32 alignment");
         invalid = worker;
-        invalid["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes + 4;
+        invalid["buffers"]["positions"]["bytes"] = hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES + 4;
         check(!f.load(invalid), "worker output payload capacity is bounded");
         auto handoff_worker = worker;
         handoff_worker["window_lifecycle"]["worker"]["version"] = 3;
         handoff_worker["window_lifecycle"]["handoff_bytes"] = 16'384;
         handoff_worker["buffers"]["positions"]["bytes"] =
-            hyprimate::wasm::WorkerMaxPayloadBytes - 16'384 + 4;
+            hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES - 16'384 + 4;
         for (const char *event : {"move", "resize"}) {
             handoff_worker["events"] = {event};
             check(!f.load(handoff_worker), "v3 producer output and handoff must fit packet");
             handoff_worker["buffers"]["positions"]["bytes"] =
-                hyprimate::wasm::WorkerMaxPayloadBytes - 16'384;
+                hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES - 16'384;
             const auto exact = f.load(handoff_worker);
             check(bool(exact), "v3 producer accepts exact output and handoff packet capacity");
             if (exact) {
                 auto package = *exact;
-                package.buffers[0].bytes = hyprimate::wasm::WorkerMaxPayloadBytes - 16'384 + 4;
+                package.buffers[0].bytes = hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES - 16'384 + 4;
                 check(!validate_package(package),
                     "programmatic v3 producer rejects excess handoff capacity");
             }
             handoff_worker["buffers"]["positions"]["bytes"] =
-                hyprimate::wasm::WorkerMaxPayloadBytes - 16'384 + 4;
+                hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES - 16'384 + 4;
         }
         handoff_worker["events"] = {"close"};
-        const auto close_consumer = f.load(handoff_worker);
-        check(bool(close_consumer) && bool(validate_package(*close_consumer)),
+        const auto closeConsumer = f.load(handoff_worker);
+        check(bool(closeConsumer) && bool(validate_package(*closeConsumer)),
             "v3 Close consumer does not reserve outgoing handoff capacity");
         handoff_worker["events"] = {"open", "close"};
         handoff_worker["window_lifecycle"]["motion_trigger"] = "selected";
         handoff_worker["window_lifecycle"]["worker"]["continue_open_to_close"] = true;
-        const auto continuation_consumer = f.load(handoff_worker);
-        check(bool(continuation_consumer) && bool(validate_package(*continuation_consumer)),
+        const auto continuationConsumer = f.load(handoff_worker);
+        check(bool(continuationConsumer) && bool(validate_package(*continuationConsumer)),
             "v3 Open-to-Close consumer does not reserve outgoing handoff capacity");
         auto checkpoints = handoff_worker;
         checkpoints["buffers"]["positions"]["bytes"] = 4;
         checkpoints["window_lifecycle"]["presentation_checkpoints"] = 8;
-        const auto checkpoint_package = f.load(checkpoints);
-        check(checkpoint_package &&
-                  checkpoint_package->window_lifecycle->presentation_checkpoints == 8,
+        const auto checkpointPackage = f.load(checkpoints);
+        check(
+            checkpointPackage && checkpointPackage->window_lifecycle->presentation_checkpoints == 8,
             "v3 presentation checkpoint capacity parses");
         for (const Json &value :
             {Json(0), Json(1), Json(2), Json(9), Json(-1), Json(1.5), Json("8")}) {
@@ -2410,8 +2407,8 @@ namespace {
         checkpoints["window_lifecycle"]["presentation_checkpoints"] = 3;
         checkpoints["window_lifecycle"]["worker"]["version"] = 1;
         check(!f.load(checkpoints), "presentation checkpoints require v3");
-        if (checkpoint_package) {
-            auto invalid_checkpoint = *checkpoint_package;
+        if (checkpointPackage) {
+            auto invalid_checkpoint = *checkpointPackage;
             invalid_checkpoint.window_lifecycle->presentation_checkpoints = 9;
             check(!validate_package(invalid_checkpoint),
                 "programmatic invalid checkpoint capacity rejected");
@@ -2428,8 +2425,8 @@ namespace {
         resize_worker["events"] = {"resize"};
         resize_worker["window_lifecycle"]["worker"]["version"] = 2;
         check(bool(f.load(resize_worker)), "normalized resize worker contract accepted");
-        const auto implicit_v2 = f.load(resize_worker);
-        check(implicit_v2 && implicit_v2->window_lifecycle->normalized_worker(),
+        const auto implicitV2 = f.load(resize_worker);
+        check(implicitV2 && implicitV2->window_lifecycle->normalized_worker(),
             "v2 remains implicitly normalized");
         auto mapped_resize_worker = resize_worker;
         mapped_resize_worker["blur_mask"] = true;
@@ -2444,8 +2441,8 @@ namespace {
         v3_motion["window_lifecycle"]["worker"]["normalized"] = true;
         for (const char *event : {"move", "resize"}) {
             v3_motion["events"] = {event};
-            const auto normalized_v3 = f.load(v3_motion);
-            check(normalized_v3 && normalized_v3->window_lifecycle->normalized_worker(),
+            const auto normalizedV3 = f.load(v3_motion);
+            check(normalizedV3 && normalizedV3->window_lifecycle->normalized_worker(),
                 "explicit v3 normalized motion is accepted");
             auto mapped_normalized = v3_motion;
             mapped_normalized["blur_mask"] = true;
@@ -2500,10 +2497,12 @@ namespace {
                 "worker rejects a mesh index consumer without its producer");
 
             auto exact_cap = indexed_worker;
-            exact_cap["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes - 8;
+            exact_cap["buffers"]["positions"]["bytes"] =
+                hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES - 8;
             check(bool(f.load(exact_cap)),
                 "worker buffer and U16 index capacities may exactly fill aggregate cap");
-            exact_cap["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes - 4;
+            exact_cap["buffers"]["positions"]["bytes"] =
+                hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES - 4;
             check(!f.load(exact_cap),
                 "worker buffer and index capacities share aggregate payload cap");
 
@@ -2570,7 +2569,7 @@ namespace {
             package.passes[0].iterations = 2;
             check(!validate_package(package), "programmatic worker quantum count rejected");
             package = *loaded;
-            package.buffers[0].bytes = hyprimate::wasm::WorkerMaxPayloadBytes + 4;
+            package.buffers[0].bytes = hyprimate::wasm::WORKER_MAX_PAYLOAD_BYTES + 4;
             check(!validate_package(package), "programmatic worker payload capacity rejected");
         }
     }
@@ -2789,9 +2788,9 @@ namespace {
         check(loaded && gpu_update_descriptor(*loaded),
             "first_owner extent and GPU update descriptors are exposed to package consumers");
         const auto &gpu = *loaded->window_lifecycle->gpu_update;
-        const auto [width, height] = *gpu.extent_parameters;
-        check(loaded->parameters.at(width).name == "grid_width" &&
-                  loaded->parameters.at(height).name == "grid_height" &&
+        const auto [WIDTH, HEIGHT] = *gpu.extent_parameters;
+        check(loaded->parameters.at(WIDTH).name == "grid_width" &&
+                  loaded->parameters.at(HEIGHT).name == "grid_height" &&
                   loaded->parameters.at(*gpu.run_parameter).name == "advance",
             "extent axes and run gate resolve by declared name");
 
@@ -2837,10 +2836,10 @@ namespace {
 
         auto package = *loaded;
         package.window_lifecycle->gpu_update->extent_parameters =
-            std::array<unsigned, 2>{width, width};
+            std::array<unsigned, 2>{WIDTH, WIDTH};
         check(!validate_package(package), "programmatic duplicate extent indices rejected");
         package = *loaded;
-        package.parameters.at(width).maximum = 9000;
+        package.parameters.at(WIDTH).maximum = 9000;
         check(!validate_package(package), "programmatic extent cap enforced");
         package = *loaded;
         package.textures[0].lifetime = Lifetime::Transient;
@@ -2950,12 +2949,12 @@ namespace {
             "isolated captures include shell layers by default");
         auto live = j;
         live["workspace_capture"] = {{"profile", "scene_stack"}, {"live_layers", true}};
-        const auto live_package = f.load(live);
-        check(live_package && live_package->workspace_capture.live_layers,
+        const auto livePackage = f.load(live);
+        check(livePackage && livePackage->workspace_capture.live_layers,
             "scene stack can opt in to compositor-owned live layers");
         live["workspace_capture"].erase("live_layers");
-        const auto baked_package = f.load(live);
-        check(baked_package && baked_package->workspace_capture != live_package->workspace_capture,
+        const auto bakedPackage = f.load(live);
+        check(bakedPackage && bakedPackage->workspace_capture != livePackage->workspace_capture,
             "changing layer ownership invalidates capture policy identity");
         live["workspace_capture"]["live_layers"] = "true";
         check(!f.load(live), "live layer selection is strictly boolean");
@@ -3195,9 +3194,9 @@ namespace {
         auto programmatic = f.load(minimal());
         check(bool(programmatic), "programmatic fixture loads");
         programmatic->passes[0].iterations = 0;
-        const auto invalid_programmatic = validate_package(*programmatic);
-        check(!invalid_programmatic && contains(invalid_programmatic.error(), "passes[0]") &&
-                  contains(invalid_programmatic.error(), "invalid pass iterations"),
+        const auto invalidProgrammatic = validate_package(*programmatic);
+        check(!invalidProgrammatic && contains(invalidProgrammatic.error(), "passes[0]") &&
+                  contains(invalidProgrammatic.error(), "invalid pass iterations"),
             "programmatic pass error carries JSON path");
         check(bool(f.load(minimal())), "unchanged minimal manifest still loads");
     }

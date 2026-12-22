@@ -13,8 +13,8 @@ int main() {
     const std::array payload{std::byte{0x42}};
     // Copying a physical monitor for screencopy/mirroring is not an offscreen
     // draw; capture, snapshot, read-only and workspace targets remain private.
-    for (const bool output_copied : {false, true}) {
-        const auto eligible = [output_copied](bool capture,
+    for (const bool outputCopied : {false, true}) {
+        const auto eligible = [outputCopied](bool capture,
                                   bool snapshot,
                                   bool read_only,
                                   bool workspace_source,
@@ -22,7 +22,7 @@ int main() {
             return PresentationTracker::monitor_draw_eligible(
                 PresentationTracker::capture_target(
                     capture, snapshot, read_only, workspace_source, workspace_destination),
-                output_copied);
+                outputCopied);
         };
         CHECK(eligible(false, false, false, false, false));
         PresentationTracker copied_monitor;

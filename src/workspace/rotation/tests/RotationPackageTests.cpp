@@ -110,8 +110,8 @@ namespace {
             result[channel] =
                 static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.F, 1.F) * 255.F));
         }
-        const float alpha_out = alpha + backdrop[3] / 255.F * (1.F - alpha);
-        result[3] = static_cast<std::uint8_t>(std::lround(alpha_out * 255.F));
+        const float alphaOut = alpha + backdrop[3] / 255.F * (1.F - alpha);
+        result[3] = static_cast<std::uint8_t>(std::lround(alphaOut * 255.F));
         return result;
     }
 
@@ -174,10 +174,10 @@ namespace {
 
                 // Three non-aliasing coverage masks. RGB is premultiplied at each
                 // stage, as in the compositor's accumulated workspace captures.
-                const bool bottom_covered = x > 8 && x < 53 && y > 9 && y < 56;
-                const bool window_covered =
+                const bool bottomCovered = x > 8 && x < 53 && y > 9 && y < 56;
+                const bool windowCovered =
                     x > 31 && x < 83 && y > 17 && y < 49 && ((x + y) % 5 != 0);
-                const bool shell_covered = x > 61 && x < 91 && y > 4 && y < 22;
+                const bool shellCovered = x > 61 && x < 91 && y > 4 && y < 22;
                 const auto layer = [](bool covered, Pixel color, std::uint8_t alpha) {
                     if (!covered) return Pixel{0, 0, 0, 0};
                     const float a = alpha / 255.F;
@@ -189,9 +189,9 @@ namespace {
                 const auto red = destination ? Pixel{35, 215, 55, 0} : Pixel{235, 40, 25, 0};
                 const auto green = destination ? Pixel{40, 210, 225, 0} : Pixel{30, 225, 205, 0};
                 const auto blue = destination ? Pixel{225, 55, 210, 0} : Pixel{220, 205, 35, 0};
-                const Pixel bottom = layer(bottom_covered, red, 177);
-                const Pixel window = layer(window_covered, green, 151);
-                const Pixel shell = layer(shell_covered, blue, 199);
+                const Pixel bottom = layer(bottomCovered, red, 177);
+                const Pixel window = layer(windowCovered, green, 151);
+                const Pixel shell = layer(shellCovered, blue, 199);
                 // Package capture planes contain the accumulated scene color
                 // over wallpaper, but alpha records only the last stage.
                 endpoint.bottom[index] = over(bottom, wall);
@@ -290,15 +290,15 @@ namespace {
         }
         std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> views() const {
             std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> result{};
-            for (const bool is_destination : {false, true}) {
-                const std::size_t base = is_destination ? 4 : 0;
-                result[shader::workspace_view_index(is_destination, WorkspaceView::Wallpaper)] =
+            for (const bool isDestination : {false, true}) {
+                const std::size_t base = isDestination ? 4 : 0;
+                result[shader::workspace_view_index(isDestination, WorkspaceView::Wallpaper)] =
                     textures[base];
-                result[shader::workspace_view_index(is_destination, WorkspaceView::BeforeWindows)] =
+                result[shader::workspace_view_index(isDestination, WorkspaceView::BeforeWindows)] =
                     textures[base + 1];
-                result[shader::workspace_view_index(is_destination, WorkspaceView::AfterWindows)] =
+                result[shader::workspace_view_index(isDestination, WorkspaceView::AfterWindows)] =
                     textures[base + 2];
-                result[shader::workspace_view_index(is_destination, WorkspaceView::AfterShell)] =
+                result[shader::workspace_view_index(isDestination, WorkspaceView::AfterShell)] =
                     textures[base + 3];
             }
             return result;
@@ -360,10 +360,10 @@ namespace {
         bool matching,
         bool include_effects,
         bool hud) {
-        constexpr std::array<float, 4> STRAIGHT_COLOR{0.42F, 0.18F, 0.08F, 0.4F};
-        constexpr std::array<float, 4> PREMULTIPLIED_COLOR{0.168F, 0.072F, 0.032F, 0.4F};
+        constexpr std::array<float, 4> straightColor{0.42F, 0.18F, 0.08F, 0.4F};
+        constexpr std::array<float, 4> premultipliedColor{0.168F, 0.072F, 0.032F, 0.4F};
         const float blur = include_effects ? 13.F : 0.F;
-        const auto values = values_for(package, style, STRAIGHT_COLOR, blur);
+        const auto values = values_for(package, style, straightColor, blur);
         CHECK(!values.empty());
         std::string error;
         shader::Program program;
@@ -382,7 +382,7 @@ namespace {
             .texture = pair.package_output.texture,
             .width = WIDTH,
             .height = HEIGHT};
-        const GapFill gap{.style = style, .color = PREMULTIPLIED_COLOR, .blur = blur};
+        const GapFill gap{.style = style, .color = premultipliedColor, .blur = blur};
         std::vector<std::vector<Pixel>> raw_candidates;
         for (const double phase : PHASES) {
             pair.output.clear();
@@ -430,16 +430,15 @@ namespace {
             const bool exact = phase == 0.0 || phase == 1.0;
             CHECK(pixels_match(reference, candidate, exact, label));
             if (hud) {
-                const std::string hud_label = std::string(label) + " hud-replay";
-                const auto replayed_reference = replay_hud(reference);
-                const auto replayed_candidate = replay_hud(candidate);
-                CHECK(
-                    pixels_match(replayed_reference, replayed_candidate, exact, hud_label.c_str()));
+                const std::string hudLabel = std::string(label) + " hud-replay";
+                const auto replayedReference = replay_hud(reference);
+                const auto replayedCandidate = replay_hud(candidate);
+                CHECK(pixels_match(replayedReference, replayedCandidate, exact, hudLabel.c_str()));
                 if (exact) {
                     const auto &settled =
                         phase == 0.0 ? pair.source.aggregate : pair.destination.aggregate;
                     CHECK(pixels_match(
-                        settled_with_hud(settled), replayed_candidate, true, hud_label.c_str()));
+                        settled_with_hud(settled), replayedCandidate, true, hudLabel.c_str()));
                 }
                 raw_candidates.push_back(candidate);
             }
@@ -497,13 +496,13 @@ namespace {
 }  // namespace
 
 int main(int argc, char **argv) {
-    const bool require_es30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
-    if (argc > 2 || (argc == 2 && !require_es30)) return 2;
+    const bool requireEs30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
+    if (argc > 2 || (argc == 2 && !requireEs30)) return 2;
     const gl_harness::CContext context{WIDTH, HEIGHT};
     if (!context.valid()) return 77;
     const auto version = std::string_view{reinterpret_cast<const char *>(glGetString(GL_VERSION))};
     std::printf("%s | %s\n", version.data(), glGetString(GL_RENDERER));
-    if (require_es30 && !version.starts_with("OpenGL ES 3.0 ")) return 1;
+    if (requireEs30 && !version.starts_with("OpenGL ES 3.0 ")) return 1;
     auto package = shader::load_package(HYPRIMATE_ROTATION_PACKAGE);
     if (!package) {
         std::fprintf(stderr, "rotation package load: %s\n", package.error().c_str());

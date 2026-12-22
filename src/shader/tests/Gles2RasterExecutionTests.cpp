@@ -409,7 +409,7 @@ namespace {
             if (display == EGL_NO_DISPLAY || eglInitialize(display, &major, &minor) == EGL_FALSE ||
                 eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
                 return;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 EGL_OPENGL_ES2_BIT,
@@ -424,17 +424,17 @@ namespace {
                 EGL_NONE};
             EGLConfig config{};
             EGLint count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &count) == EGL_FALSE ||
+            if (eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_FALSE ||
                 count != 1)
                 return;
-            const EGLint surface_attributes[] = {EGL_WIDTH,
+            const EGLint surfaceAttributes[] = {EGL_WIDTH,
                 static_cast<EGLint>(WIDTH),
                 EGL_HEIGHT,
                 static_cast<EGLint>(HEIGHT),
                 EGL_NONE};
-            const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surface_attributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
             valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
                     eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
         }
@@ -625,31 +625,31 @@ namespace {
         check(static_cast<bool>(prepared), prepared ? "" : prepared.error());
 
         // Distinctive caller state around the draws.
-        const GLuint caller_program = glCreateProgram();
-        check(caller_program != 0, "caller program creation failed");
-        const char *const caller_vertex =
+        const GLuint callerProgram = glCreateProgram();
+        check(callerProgram != 0, "caller program creation failed");
+        const char *const callerVertex =
             "attribute float a_caller;\nvoid main() { gl_Position = vec4(a_caller); }";
-        const char *const caller_fragment = "void main() { gl_FragColor = vec4(1.0); }";
-        const GLuint caller_shader_vertex = glCreateShader(GL_VERTEX_SHADER);
-        const GLuint caller_shader_fragment = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(caller_shader_vertex, 1, &caller_vertex, nullptr);
-        glShaderSource(caller_shader_fragment, 1, &caller_fragment, nullptr);
-        glCompileShader(caller_shader_vertex);
-        glCompileShader(caller_shader_fragment);
-        glAttachShader(caller_program, caller_shader_vertex);
-        glAttachShader(caller_program, caller_shader_fragment);
-        glLinkProgram(caller_program);
-        glDeleteShader(caller_shader_vertex);
-        glDeleteShader(caller_shader_fragment);
+        const char *const callerFragment = "void main() { gl_FragColor = vec4(1.0); }";
+        const GLuint callerShaderVertex = glCreateShader(GL_VERTEX_SHADER);
+        const GLuint callerShaderFragment = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(callerShaderVertex, 1, &callerVertex, nullptr);
+        glShaderSource(callerShaderFragment, 1, &callerFragment, nullptr);
+        glCompileShader(callerShaderVertex);
+        glCompileShader(callerShaderFragment);
+        glAttachShader(callerProgram, callerShaderVertex);
+        glAttachShader(callerProgram, callerShaderFragment);
+        glLinkProgram(callerProgram);
+        glDeleteShader(callerShaderVertex);
+        glDeleteShader(callerShaderFragment);
         GLint linked = GL_FALSE;
-        glGetProgramiv(caller_program, GL_LINK_STATUS, &linked);
+        glGetProgramiv(callerProgram, GL_LINK_STATUS, &linked);
         check(linked == GL_TRUE, "caller program link failed");
 
         GLuint caller_buffer = 0, caller_texture0 = 0, caller_texture1 = 0;
         glGenBuffers(1, &caller_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, caller_buffer);
-        const std::array<float, 4> caller_data{0.25F, 0.5F, 0.75F, 1.0F};
-        glBufferData(GL_ARRAY_BUFFER, sizeof(caller_data), caller_data.data(), GL_STATIC_DRAW);
+        const std::array<float, 4> callerData{0.25F, 0.5F, 0.75F, 1.0F};
+        glBufferData(GL_ARRAY_BUFFER, sizeof(callerData), callerData.data(), GL_STATIC_DRAW);
         glGenTextures(1, &caller_texture0);
         glBindTexture(GL_TEXTURE_2D, caller_texture0);
         glTexImage2D(
@@ -660,7 +660,7 @@ namespace {
         glTexImage2D(
             GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glActiveTexture(GL_TEXTURE1);
-        glUseProgram(caller_program);
+        glUseProgram(callerProgram);
         glEnable(GL_CULL_FACE);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -711,14 +711,14 @@ namespace {
         glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
         glClear(GL_COLOR_BUFFER_BIT);
         before.capture(caps);
-        const auto drawn_closing =
+        const auto drawnClosing =
             prepared->draw(fade_frame(0.25F, Event::Close), source, target, tint_values());
-        check(static_cast<bool>(drawn_closing), drawn_closing ? "" : drawn_closing.error());
-        const auto closing_pixels = read_pixels();
+        check(static_cast<bool>(drawnClosing), drawnClosing ? "" : drawnClosing.error());
+        const auto closingPixels = read_pixels();
         for (unsigned y = 0; y < HEIGHT; ++y) {
             for (unsigned x = 0; x < WIDTH; ++x) {
                 const auto expected = expected_fade_pixel(x, y, 0.75F, TINT, false);
-                const auto actual = pixel_at(closing_pixels, x, y);
+                const auto actual = pixel_at(closingPixels, x, y);
                 CHECK(std::equal(actual.begin(), actual.end(), expected.begin()));
             }
         }
@@ -729,14 +729,14 @@ namespace {
         target.blur_mask = true;
         glClear(GL_COLOR_BUFFER_BIT);
         before.capture(caps);
-        const auto drawn_blurred =
+        const auto drawnBlurred =
             prepared->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
-        check(static_cast<bool>(drawn_blurred), drawn_blurred ? "" : drawn_blurred.error());
-        const auto blurred_pixels = read_pixels();
+        check(static_cast<bool>(drawnBlurred), drawnBlurred ? "" : drawnBlurred.error());
+        const auto blurredPixels = read_pixels();
         for (unsigned y = 0; y < HEIGHT; ++y) {
             for (unsigned x = 0; x < WIDTH; ++x) {
                 const auto expected = expected_fade_pixel(x, y, 0.5F, TINT, true);
-                const auto actual = pixel_at(blurred_pixels, x, y);
+                const auto actual = pixel_at(blurredPixels, x, y);
                 CHECK(std::equal(actual.begin(), actual.end(), expected.begin()));
             }
         }
@@ -747,31 +747,31 @@ namespace {
         // Premultiplied blending over a cleared backdrop: src + dst * (1 - srcA).
         Pass premultiplied = pass;
         premultiplied.blend = BlendMode::Premultiplied;
-        const auto blended_pass =
+        const auto blendedPass =
             Gles2RasterPass::prepare(caps, package, premultiplied, vertex, fragment);
-        check(static_cast<bool>(blended_pass), blended_pass ? "" : blended_pass.error());
+        check(static_cast<bool>(blendedPass), blendedPass ? "" : blendedPass.error());
         glDisable(GL_BLEND);
         constexpr std::array<float, 4> backdrop{0.0F, 64.0F / 255.0F, 102.0F / 255.0F, 1.0F};
         glClearColor(backdrop[0], backdrop[1], backdrop[2], backdrop[3]);
         glClear(GL_COLOR_BUFFER_BIT);
         before.capture(caps);
-        const auto drawn_blended =
-            blended_pass->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
-        check(static_cast<bool>(drawn_blended), drawn_blended ? "" : drawn_blended.error());
-        const auto blended_pixels = read_pixels();
+        const auto drawnBlended =
+            blendedPass->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
+        check(static_cast<bool>(drawnBlended), drawnBlended ? "" : drawnBlended.error());
+        const auto blendedPixels = read_pixels();
         for (unsigned y = 0; y < HEIGHT; ++y) {
             for (unsigned x = 0; x < WIDTH; ++x) {
                 const Texel texel = source_texel(x, y);
                 const float coverage = 0.5F;
-                const Texel source_pixel{texel.r * TINT[0] * coverage,
+                const Texel sourcePixel{texel.r * TINT[0] * coverage,
                     texel.g * TINT[1] * coverage,
                     texel.b * TINT[2] * coverage,
                     texel.a * coverage};
-                const auto actual = pixel_at(blended_pixels, x, y);
-                CHECK(actual[0] == byte(source_pixel.r + backdrop[0] * (1.0F - source_pixel.a)));
-                CHECK(actual[1] == byte(source_pixel.g + backdrop[1] * (1.0F - source_pixel.a)));
-                CHECK(actual[2] == byte(source_pixel.b + backdrop[2] * (1.0F - source_pixel.a)));
-                CHECK(actual[3] == byte(source_pixel.a + backdrop[3] * (1.0F - source_pixel.a)));
+                const auto actual = pixel_at(blendedPixels, x, y);
+                CHECK(actual[0] == byte(sourcePixel.r + backdrop[0] * (1.0F - sourcePixel.a)));
+                CHECK(actual[1] == byte(sourcePixel.g + backdrop[1] * (1.0F - sourcePixel.a)));
+                CHECK(actual[2] == byte(sourcePixel.b + backdrop[2] * (1.0F - sourcePixel.a)));
+                CHECK(actual[3] == byte(sourcePixel.a + backdrop[3] * (1.0F - sourcePixel.a)));
             }
         }
         after.capture(caps);
@@ -785,9 +785,9 @@ namespace {
         const auto sampled =
             prepared->draw(fade_frame(1.0F, Event::Open), shifted, target, tint_values());
         check(static_cast<bool>(sampled), sampled ? "" : sampled.error());
-        constexpr float next_weight = 0.25F;  // First tap clamps to the crop’s half-texel edge.
-        CHECK(pixel_at(read_pixels(), 0, 0)[0] == byte(source_texel(0, 0).r * (1.0F - next_weight) +
-                                                       source_texel(1, 0).r * next_weight));
+        constexpr float nextWeight = 0.25F;  // First tap clamps to the crop’s half-texel edge.
+        CHECK(pixel_at(read_pixels(), 0, 0)[0] ==
+              byte(source_texel(0, 0).r * (1.0F - nextWeight) + source_texel(1, 0).r * nextWeight));
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, source_texture);
         GLint caller_filter = 0;
@@ -825,9 +825,9 @@ namespace {
         after.capture(caps);
         check_restored(before, after);
 
-        const Values wrong_type{Value{ValueType::Int, {}, 1}};
+        const Values wrongType{Value{ValueType::Int, {}, 1}};
         before.capture(caps);
-        CHECK(!prepared->draw(fade_frame(0.25F, Event::Open), source, target, wrong_type));
+        CHECK(!prepared->draw(fade_frame(0.25F, Event::Open), source, target, wrongType));
         after.capture(caps);
         check_restored(before, after);
 
@@ -845,9 +845,9 @@ namespace {
         if (caps.vertex_array_object.available) {
             auto rebinding_caps = caps;
             rebinding_caps.vertex_array_object.available = false;
-            const auto rebinding_pass =
+            const auto rebindingPass =
                 Gles2RasterPass::prepare(rebinding_caps, package, pass, vertex, fragment);
-            check(static_cast<bool>(rebinding_pass), rebinding_pass ? "" : rebinding_pass.error());
+            check(static_cast<bool>(rebindingPass), rebindingPass ? "" : rebindingPass.error());
             glClear(GL_COLOR_BUFFER_BIT);
             glBindBuffer(GL_ARRAY_BUFFER, caller_buffer);
             glVertexAttribPointer(0, 2, GL_FLOAT, GL_TRUE, 8, nullptr);
@@ -856,15 +856,14 @@ namespace {
             CallerSnapshot rebinding_before{};
             rebinding_before.track_attrib = true;
             rebinding_before.capture(rebinding_caps);
-            const auto drawn_rebinding =
-                rebinding_pass->draw(fade_frame(0.25F, Event::Open), source, target, tint_values());
-            check(
-                static_cast<bool>(drawn_rebinding), drawn_rebinding ? "" : drawn_rebinding.error());
-            const auto rebinding_pixels = read_pixels();
+            const auto drawnRebinding =
+                rebindingPass->draw(fade_frame(0.25F, Event::Open), source, target, tint_values());
+            check(static_cast<bool>(drawnRebinding), drawnRebinding ? "" : drawnRebinding.error());
+            const auto rebindingPixels = read_pixels();
             for (unsigned y = 0; y < HEIGHT; ++y) {
                 for (unsigned x = 0; x < WIDTH; ++x) {
                     const auto expected = expected_fade_pixel(x, y, 0.25F, TINT, false);
-                    const auto actual = pixel_at(rebinding_pixels, x, y);
+                    const auto actual = pixel_at(rebindingPixels, x, y);
                     CHECK(actual[0] == expected[0]);
                     CHECK(actual[1] == expected[1]);
                     CHECK(actual[2] == expected[2]);
@@ -899,8 +898,8 @@ namespace {
             hyprimate::shader::Program program;
             hyprimate::shader::Instance instance;
             std::string error;
-            const bool prepared_program = program.initialize(package, tint_values(), error);
-            check(prepared_program, error);
+            const bool preparedProgram = program.initialize(package, tint_values(), error);
+            check(preparedProgram, error);
             const bool initialized = instance.initialize(program, WIDTH, HEIGHT, error);
             check(initialized, error);
             auto frame = fade_frame(0.25F, Event::Open);
@@ -929,7 +928,7 @@ namespace {
             after.capture(caps);
             check_restored(before, after);
 
-            const auto check_render = [&](bool live, float coverage, bool opaque = false) {
+            const auto checkRender = [&](bool live, float coverage, bool opaque = false) {
                 submitted = false;
                 const bool rendered = instance.render(source, offscreen, live, error);
                 check(rendered, error);
@@ -950,12 +949,12 @@ namespace {
                     }
                 }
             };
-            check_render(true, 0.25F);
+            checkRender(true, 0.25F);
             frame.tick = 2;
             frame.event = Event::Close;
             instance.advance(frame);
-            check_render(false, 0.25F);
-            check_render(true, 0.75F);
+            checkRender(false, 0.25F);
+            checkRender(true, 0.75F);
 
             // A direct composite must add Fade over opaque host pixels rather
             // than clearing alpha or replacing it with the source coverage.
@@ -967,7 +966,7 @@ namespace {
             glEnable(GL_SCISSOR_TEST);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             offscreen.composite = true;
-            check_render(false, 0.75F, true);
+            checkRender(false, 0.75F, true);
 
             glDeleteFramebuffers(1, &framebuffer);
             glDeleteTextures(1, &output);
@@ -1002,8 +1001,8 @@ void main() {
             hyprimate::shader::Instance instance;
             std::string error;
             before.capture(caps);
-            const bool prepared_volume = program.initialize(volume_package, {}, error);
-            check(prepared_volume, error);
+            const bool preparedVolume = program.initialize(volume_package, {}, error);
+            check(preparedVolume, error);
             const bool initialized = instance.initialize(program, WIDTH, HEIGHT, error);
             check(initialized, error);
             CHECK(!instance.fits_ancillary(MAX_INSTANCE_BYTES));
@@ -1021,7 +1020,7 @@ void main() {
         }
 
         glUseProgram(0);
-        glDeleteProgram(caller_program);
+        glDeleteProgram(callerProgram);
         glDeleteBuffers(1, &caller_buffer);
         glDeleteTextures(1, &caller_texture0);
         glDeleteTextures(1, &caller_texture1);
@@ -1095,10 +1094,10 @@ void main() {
         Program program;
         Instance instance;
         std::string error;
-        const bool program_ready = program.initialize(package, {}, error);
-        check(program_ready, error);
-        const bool instance_ready = instance.initialize(program, WIDTH, HEIGHT, error);
-        check(instance_ready, error);
+        const bool programReady = program.initialize(package, {}, error);
+        check(programReady, error);
+        const bool instanceReady = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(instanceReady, error);
         Frame frame;
         frame.tick = 1;
         frame.width = WIDTH;
@@ -1154,14 +1153,14 @@ void main() {
         state.size.width = WIDTH;
         state.size.height = HEIGHT;
         package.textures = {state};
-        constexpr Ref read_state{ResourceKind::Texture, 0, Side::Read};
-        constexpr Ref write_state{ResourceKind::Texture, 0, Side::Write};
+        constexpr Ref readState{ResourceKind::Texture, 0, Side::Read};
+        constexpr Ref writeState{ResourceKind::Texture, 0, Side::Write};
 
         Pass seed;
         seed.name = "seed";
         seed.phase = Phase::Initialize;
         seed.vertex = default_vertex();
-        seed.outputs = {write_state};
+        seed.outputs = {writeState};
         seed.fragment = R"GLSL(
 layout(location = 0) out vec4 color;
 void main() { color = vec4(0.4, 0.4, 0.4, 1.0); }
@@ -1172,8 +1171,8 @@ void main() { color = vec4(0.4, 0.4, 0.4, 1.0); }
         step.vertex = default_vertex();
         step.iterations = 2;
         step.clear = false;
-        step.inputs = {{"previous", read_state}};
-        step.outputs = {write_state};
+        step.inputs = {{"previous", readState}};
+        step.outputs = {writeState};
         step.fragment = R"GLSL(
 uniform sampler2D previous;
 layout(location = 0) out vec4 color;
@@ -1185,7 +1184,7 @@ void main() {
         Pass present;
         present.name = "present";
         present.vertex = default_vertex();
-        present.inputs = {{"state", read_state}};
+        present.inputs = {{"state", readState}};
         present.outputs = {{ResourceKind::Output}};
         present.fragment = R"GLSL(
 uniform sampler2D state;
@@ -1208,10 +1207,10 @@ void main() { color = texture(state, hypr_window_uv()); }
         Program program;
         Instance instance;
         std::string error;
-        const bool program_ready = program.initialize(package, {}, error);
-        check(program_ready, error);
-        const bool instance_ready = instance.initialize(program, WIDTH, HEIGHT, error);
-        check(instance_ready, error);
+        const bool programReady = program.initialize(package, {}, error);
+        check(programReady, error);
+        const bool instanceReady = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(instanceReady, error);
 
         Source source;
         source.texture = source_texture;
@@ -1222,7 +1221,7 @@ void main() { color = texture(state, hypr_window_uv()); }
         target.width = WIDTH;
         target.height = HEIGHT;
         target.domain = {0, 0, 1, 1};
-        const auto expect_gray = [&](std::uint8_t value, const char *label) {
+        const auto expectGray = [&](std::uint8_t value, const char *label) {
             const auto pixels = read_pixels();
             const std::array<std::uint8_t, 4> expected{value, value, value, 255};
             for (unsigned y = 0; y < HEIGHT; ++y)
@@ -1245,7 +1244,7 @@ void main() { color = texture(state, hypr_window_uv()); }
         instance.advance(frame);
         const bool first = instance.render(source, target, true, error);
         check(first, error);
-        expect_gray(89, "first tick");
+        expectGray(89, "first tick");
         CHECK(instance.statistics().initialize_passes == 1);
         CHECK(instance.statistics().update_passes == 2);
         CHECK(instance.statistics().render_passes == 1);
@@ -1254,7 +1253,7 @@ void main() { color = texture(state, hypr_window_uv()); }
         // Without a new tick the persistent state does not advance.
         const bool repeat = instance.render(source, target, true, error);
         check(repeat, error);
-        expect_gray(89, "repeated render");
+        expectGray(89, "repeated render");
         CHECK(instance.statistics().update_passes == 2);
 
         // Tick 2: 89 -> 76 -> 86; the seed does not run again.
@@ -1262,7 +1261,7 @@ void main() { color = texture(state, hypr_window_uv()); }
         instance.advance(frame);
         const bool second = instance.render(source, target, true, error);
         check(second, error);
-        expect_gray(86, "second tick");
+        expectGray(86, "second tick");
         CHECK(instance.statistics().initialize_passes == 1);
         CHECK(instance.statistics().update_passes == 4);
 
@@ -1309,7 +1308,7 @@ void main() { color = texture(state, hypr_window_uv()); }
         // NDC depth so the ordering is the fixture's, not the driver's. The
         // UV decomposition avoids '%': the ES2 sidecar does not lower integer
         // modulo, and floor-based arithmetic is ES2-core either way.
-        constexpr const char *NEAR_VERTEX = R"GLSL(
+        constexpr const char *nearVertex = R"GLSL(
 out vec2 hypr_uv;
 void main() {
     float id = float(gl_VertexID);
@@ -1318,7 +1317,7 @@ void main() {
     gl_Position = vec4(hypr_uv * 2.0 - 1.0, -0.5, 1.0);
 }
 )GLSL";
-        constexpr const char *FAR_VERTEX = R"GLSL(
+        constexpr const char *farVertex = R"GLSL(
 out vec2 hypr_uv;
 void main() {
     float id = float(gl_VertexID);
@@ -1327,19 +1326,19 @@ void main() {
     gl_Position = vec4(hypr_uv * 2.0 - 1.0, 0.5, 1.0);
 }
 )GLSL";
-        constexpr const char *NEAR_FRAGMENT = R"GLSL(
+        constexpr const char *nearFragment = R"GLSL(
 layout(location = 0) out vec4 color;
 void main() { color = vec4(1.0, 0.0, 0.0, 1.0); }
 )GLSL";
-        constexpr const char *FAR_FRAGMENT = R"GLSL(
+        constexpr const char *farFragment = R"GLSL(
 layout(location = 0) out vec4 color;
 void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }
 )GLSL";
-        constexpr const char *AGAIN_FRAGMENT = R"GLSL(
+        constexpr const char *againFragment = R"GLSL(
 layout(location = 0) out vec4 color;
 void main() { color = vec4(0.0, 0.0, 1.0, 1.0); }
 )GLSL";
-        constexpr const char *PRESENT_FRAGMENT = R"GLSL(
+        constexpr const char *presentFragment = R"GLSL(
 uniform sampler2D scene;
 layout(location = 0) out vec4 color;
 void main() { color = texture(scene, hypr_uv); }
@@ -1347,8 +1346,8 @@ void main() { color = texture(scene, hypr_uv); }
 
         Pass depth_near;
         depth_near.name = "depth_near";
-        depth_near.vertex = NEAR_VERTEX;
-        depth_near.fragment = NEAR_FRAGMENT;
+        depth_near.vertex = nearVertex;
+        depth_near.fragment = nearFragment;
         depth_near.mesh = 0;
         depth_near.outputs = {{ResourceKind::Texture, 0}};
         depth_near.depth_test = DepthTest::Less;
@@ -1356,8 +1355,8 @@ void main() { color = texture(scene, hypr_uv); }
         depth_near.clear = true;
         Pass depth_far;
         depth_far.name = "depth_far";
-        depth_far.vertex = FAR_VERTEX;
-        depth_far.fragment = FAR_FRAGMENT;
+        depth_far.vertex = farVertex;
+        depth_far.fragment = farFragment;
         depth_far.mesh = 1;
         depth_far.outputs = {{ResourceKind::Texture, 0}};
         depth_far.depth_test = DepthTest::Less;
@@ -1365,8 +1364,8 @@ void main() { color = texture(scene, hypr_uv); }
         depth_far.clear = false;
         Pass depth_again;
         depth_again.name = "depth_again";
-        depth_again.vertex = NEAR_VERTEX;
-        depth_again.fragment = AGAIN_FRAGMENT;
+        depth_again.vertex = nearVertex;
+        depth_again.fragment = againFragment;
         depth_again.mesh = 0;
         depth_again.outputs = {{ResourceKind::Texture, 0}};
         depth_again.depth_test = DepthTest::Less;
@@ -1375,7 +1374,7 @@ void main() { color = texture(scene, hypr_uv); }
         Pass present;
         present.name = "present";
         present.vertex = default_vertex();
-        present.fragment = PRESENT_FRAGMENT;
+        present.fragment = presentFragment;
         present.inputs = {{"scene", {ResourceKind::Texture, 0}}};
         present.outputs = {{ResourceKind::Output}};
         package.passes = {depth_near, depth_far, depth_again, present};
@@ -1413,10 +1412,10 @@ void main() { color = texture(scene, hypr_uv); }
         Program program;
         Instance instance;
         std::string error;
-        const bool program_ready = program.initialize(package, {}, error);
-        check(program_ready, error);
-        const bool instance_ready = instance.initialize(program, WIDTH, HEIGHT, error);
-        check(instance_ready, error);
+        const bool programReady = program.initialize(package, {}, error);
+        check(programReady, error);
+        const bool instanceReady = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(instanceReady, error);
         Frame frame;
         frame.tick = 1;
         frame.width = WIDTH;
@@ -1508,7 +1507,7 @@ void main() { color = texture(scene, hypr_uv); }
     //  4. Two-pass shared depth where pass 1 has clear=true, write=false does not
     //     occlude pass 2's farther geometry.
     void run_p0_depth_regressions() {
-        constexpr const char *SINGLE_PASS_VERTEX = R"GLSL(
+        constexpr const char *singlePassVertex = R"GLSL(
 out vec4 v_color;
 void main() {
     float id = float(gl_VertexID);
@@ -1521,7 +1520,7 @@ void main() {
     v_color = is_far ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
 }
 )GLSL";
-        constexpr const char *SINGLE_PASS_FRAGMENT = R"GLSL(
+        constexpr const char *singlePassFragment = R"GLSL(
 in vec4 v_color;
 layout(location = 0) out vec4 color;
 void main() { color = v_color; }
@@ -1536,8 +1535,8 @@ void main() { color = v_color; }
         single_pass.meshes = {triangles};
         Pass only_pass;
         only_pass.name = "depth_only";
-        only_pass.vertex = SINGLE_PASS_VERTEX;
-        only_pass.fragment = SINGLE_PASS_FRAGMENT;
+        only_pass.vertex = singlePassVertex;
+        only_pass.fragment = singlePassFragment;
         only_pass.mesh = 0;
         only_pass.outputs = {{ResourceKind::Output}};
         only_pass.depth_test = DepthTest::Less;
@@ -1576,18 +1575,18 @@ void main() { color = v_color; }
 
         GLuint tex_small = 0, fbo_small = 0;
         GLuint tex_large = 0, fbo_large = 0;
-        const unsigned large_w = WIDTH * 2;
-        const unsigned large_h = HEIGHT * 2;
+        const unsigned largeW = WIDTH * 2;
+        const unsigned largeH = HEIGHT * 2;
         make_fbo(WIDTH, HEIGHT, tex_small, fbo_small);
-        make_fbo(large_w, large_h, tex_large, fbo_large);
+        make_fbo(largeW, largeH, tex_large, fbo_large);
 
         Program program;
         Instance instance;
         std::string error;
-        const bool prog_ok = program.initialize(std::move(single_pass), {}, error);
-        check(prog_ok, "1-pass depth program init: " + error);
-        const bool inst_ok = instance.initialize(program, WIDTH, HEIGHT, error);
-        check(inst_ok, "1-pass depth instance init: " + error);
+        const bool progOk = program.initialize(std::move(single_pass), {}, error);
+        check(progOk, "1-pass depth program init: " + error);
+        const bool instOk = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(instOk, "1-pass depth instance init: " + error);
 
         Source source;
         source.texture = source_texture;
@@ -1610,39 +1609,39 @@ void main() { color = v_color; }
         check(instance.render(source, small_target, true, error),
             "1-pass depth small render: " + error);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo_small);
-        const auto small_pixels = read_pixels();
+        const auto smallPixels = read_pixels();
         for (unsigned y = 0; y < HEIGHT; ++y)
             for (unsigned x = 0; x < WIDTH; ++x) {
-                const auto px = pixel_at(small_pixels, x, y);
+                const auto px = pixel_at(smallPixels, x, y);
                 CHECK(px[0] == 255 && px[1] == 0 && px[2] == 0 && px[3] == 255);
             }
 
         // Resize the same single-pass depth instance to 2x extent.
-        check(instance.initialize(program, large_w, large_h, error),
+        check(instance.initialize(program, largeW, largeH, error),
             "1-pass depth instance resize: " + error);
         frame.tick = 2;
-        frame.width = large_w;
-        frame.height = large_h;
+        frame.width = largeW;
+        frame.height = largeH;
         instance.advance(frame);
         Target large_target;
         large_target.framebuffer = fbo_large;
         large_target.texture = tex_large;
-        large_target.width = large_w;
-        large_target.height = large_h;
+        large_target.width = largeW;
+        large_target.height = largeH;
         large_target.domain = {0, 0, 1, 1};
         check(instance.render(source, large_target, true, error),
             "1-pass depth large render: " + error);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo_large);
-        std::vector<std::uint8_t> large_pixels(std::size_t{large_w} * large_h * 4);
+        std::vector<std::uint8_t> large_pixels(std::size_t{largeW} * largeH * 4);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0,
             0,
-            static_cast<GLsizei>(large_w),
-            static_cast<GLsizei>(large_h),
+            static_cast<GLsizei>(largeW),
+            static_cast<GLsizei>(largeH),
             GL_RGBA,
             GL_UNSIGNED_BYTE,
             large_pixels.data());
-        for (std::size_t i = 0; i < std::size_t{large_w} * large_h; ++i) {
+        for (std::size_t i = 0; i < std::size_t{largeW} * largeH; ++i) {
             CHECK(large_pixels[i * 4 + 0] == 255 && large_pixels[i * 4 + 1] == 0 &&
                   large_pixels[i * 4 + 2] == 0 && large_pixels[i * 4 + 3] == 255);
         }
@@ -1694,10 +1693,10 @@ void main() { color = v_color; }
             p2_inst.advance(f2);
             check(p2_inst.render(source, small_target, true, error), "p0-2 render: " + error);
             glBindFramebuffer(GL_FRAMEBUFFER, fbo_small);
-            const auto p2_pixels = read_pixels();
+            const auto p2Pixels = read_pixels();
             for (unsigned y = 0; y < HEIGHT; ++y)
                 for (unsigned x = 0; x < WIDTH; ++x) {
-                    const auto px = pixel_at(p2_pixels, x, y);
+                    const auto px = pixel_at(p2Pixels, x, y);
                     CHECK(px[0] == 0 && px[1] == 255 && px[2] == 0 && px[3] == 255);
                 }
         }
@@ -1733,11 +1732,11 @@ void main() { color = v_color; }
         }
         CHECK(updated);
 
-        const auto pass_loc0 = Gles2RasterPass::prepare(sw_caps, package, pass, vertex, fragment);
-        check(static_cast<bool>(pass_loc0), pass_loc0 ? "" : pass_loc0.error());
-        const auto pass_loc1 =
+        const auto passLoc0 = Gles2RasterPass::prepare(sw_caps, package, pass, vertex, fragment);
+        check(static_cast<bool>(passLoc0), passLoc0 ? "" : passLoc0.error());
+        const auto passLoc1 =
             Gles2RasterPass::prepare(sw_caps, package, pass, vertex_loc1, fragment);
-        check(static_cast<bool>(pass_loc1), pass_loc1 ? "" : pass_loc1.error());
+        check(static_cast<bool>(passLoc1), passLoc1 ? "" : passLoc1.error());
 
         GLuint source_tex = 0, out_tex = 0, fbo = 0, caller_vbo = 0;
         std::array<std::uint8_t, PIXEL_BYTES> src_bytes{};
@@ -1792,22 +1791,22 @@ void main() { color = v_color; }
         glClearColor(0, 0, 0, 0);
         glClear(GL_COLOR_BUFFER_BIT);
         const auto d0 =
-            pass_loc0->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
+            passLoc0->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
         check(static_cast<bool>(d0), d0 ? "" : d0.error());
-        const auto pixels_loc0 = read_pixels();
+        const auto pixelsLoc0 = read_pixels();
 
         // Set distinctive caller state on attribute slot 1 and verify it survives draw().
         glGenBuffers(1, &caller_vbo);
         glBindBuffer(GL_ARRAY_BUFFER, caller_vbo);
         glEnableVertexAttribArray(1);
-        void *const sentinel_ptr = reinterpret_cast<void *>(std::uintptr_t{16});
-        glVertexAttribPointer(1, 2, GL_SHORT, GL_TRUE, 8, sentinel_ptr);
+        void *const sentinelPtr = reinterpret_cast<void *>(std::uintptr_t{16});
+        glVertexAttribPointer(1, 2, GL_SHORT, GL_TRUE, 8, sentinelPtr);
         glClear(GL_COLOR_BUFFER_BIT);
         const auto d1 =
-            pass_loc1->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
+            passLoc1->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
         check(static_cast<bool>(d1), d1 ? "" : d1.error());
-        const auto pixels_loc1 = read_pixels();
-        CHECK(pixels_loc0 == pixels_loc1);
+        const auto pixelsLoc1 = read_pixels();
+        CHECK(pixelsLoc0 == pixelsLoc1);
 
         GLint enabled = 0, size = 0, type = 0, normalized = 0, stride = 0, vbo = 0;
         void *ptr = nullptr;
@@ -1824,7 +1823,7 @@ void main() { color = v_color; }
         CHECK(normalized == GL_TRUE);
         CHECK(stride == 8);
         CHECK(static_cast<GLuint>(vbo) == caller_vbo);
-        CHECK(ptr == sentinel_ptr);
+        CHECK(ptr == sentinelPtr);
 
         glDisableVertexAttribArray(1);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1939,36 +1938,36 @@ void main() { color = v_color; }
     void run_packed_field_draws() {
         // Non-multiple prime width and odd height so physical widths (7, 14, 21, 28)
         // never align to powers of two or lane counts.
-        constexpr unsigned FW = 7, FH = 3;
-        constexpr std::size_t ELEMENTS = FW * FH;
+        constexpr unsigned fw = 7, fh = 3;
+        constexpr std::size_t elements = fw * fh;
         // Distinct per-element, per-lane values across all four lane widths.
         // The first four values exercise all four bytes and the lo/hi split
         // (0x00FFFFFF -> lo 0xFFFF, hi 0x00).
-        constexpr std::array<std::uint32_t, 4> EDGE_CONSTANTS{
+        constexpr std::array<std::uint32_t, 4> edgeConstants{
             0x01020304U, 0x80FF00AAU, 0xDEADBEEFU, 0x00FFFFFFU};
-        const auto cell_value = [&](unsigned lanes, unsigned x, unsigned y, unsigned lane) {
-            const std::uint32_t idx = y * FW + x;
-            if (idx == 0 && lane < EDGE_CONSTANTS.size()) return EDGE_CONSTANTS[lane];
-            if (idx == 1 && lanes == 1) return EDGE_CONSTANTS[1];
-            if (idx == 2 && lanes == 1) return EDGE_CONSTANTS[2];
-            if (idx == 3 && lanes == 1) return EDGE_CONSTANTS[3];
+        const auto cellValue = [&](unsigned lanes, unsigned x, unsigned y, unsigned lane) {
+            const std::uint32_t idx = y * fw + x;
+            if (idx == 0 && lane < edgeConstants.size()) return edgeConstants[lane];
+            if (idx == 1 && lanes == 1) return edgeConstants[1];
+            if (idx == 2 && lanes == 1) return edgeConstants[2];
+            if (idx == 3 && lanes == 1) return edgeConstants[3];
             return ((lanes * 0x11U + lane * 0x23U + 1U) << 24) |
                    ((y * 0x37U + x * 0x13U + lane * 0x07U) << 16) |
                    ((x * 0x29U + lane * 0x41U + lanes) << 8) |
                    ((idx * 0x1DU + lane * 0x53U + 0x0AU) & 0xFFU);
         };
         auto fill_field = [&](unsigned lanes) {
-            std::vector<std::uint32_t> data(ELEMENTS * lanes);
-            for (unsigned y = 0; y < FH; ++y)
-                for (unsigned x = 0; x < FW; ++x)
+            std::vector<std::uint32_t> data(elements * lanes);
+            for (unsigned y = 0; y < fh; ++y)
+                for (unsigned x = 0; x < fw; ++x)
                     for (unsigned l = 0; l < lanes; ++l)
-                        data[(y * FW + x) * lanes + l] = cell_value(lanes, x, y, l);
+                        data[(y * fw + x) * lanes + l] = cellValue(lanes, x, y, l);
             return data;
         };
-        const auto V1 = fill_field(1);
-        const auto V2 = fill_field(2);
-        const auto V3 = fill_field(3);
-        const auto V4 = fill_field(4);
+        const auto v1 = fill_field(1);
+        const auto v2 = fill_field(2);
+        const auto v3 = fill_field(3);
+        const auto v4 = fill_field(4);
 
         auto pack = [](const std::span<const std::uint32_t> values) {
             std::vector<std::byte> bytes(values.size() * 4);
@@ -1989,21 +1988,21 @@ void main() { color = v_color; }
             packed_field_resolve, packed_field_is_current, &context.context};
         check(device.initialize(resolver, compute::Backend::Auto).has_value(), "device initialize");
         auto f1 = device.allocate(compute::FieldDesc{
-            compute::Type{compute::Element::Uint, 1}, compute::Domain{FW, FH, 1}});
+            compute::Type{compute::Element::Uint, 1}, compute::Domain{fw, fh, 1}});
         auto f2 = device.allocate(compute::FieldDesc{
-            compute::Type{compute::Element::Uint, 2}, compute::Domain{FW, FH, 1}});
+            compute::Type{compute::Element::Uint, 2}, compute::Domain{fw, fh, 1}});
         auto f3 = device.allocate(compute::FieldDesc{
-            compute::Type{compute::Element::Uint, 3}, compute::Domain{FW, FH, 1}});
+            compute::Type{compute::Element::Uint, 3}, compute::Domain{fw, fh, 1}});
         auto f4 = device.allocate(compute::FieldDesc{
-            compute::Type{compute::Element::Uint, 4}, compute::Domain{FW, FH, 1}});
+            compute::Type{compute::Element::Uint, 4}, compute::Domain{fw, fh, 1}});
         check(bool(f1), f1 ? "" : f1.error());
         check(bool(f2), f2 ? "" : f2.error());
         check(bool(f3), f3 ? "" : f3.error());
         check(bool(f4), f4 ? "" : f4.error());
-        check(device.upload(*f1, pack(V1)).has_value(), "upload field1");
-        check(device.upload(*f2, pack(V2)).has_value(), "upload field2");
-        check(device.upload(*f3, pack(V3)).has_value(), "upload field3");
-        check(device.upload(*f4, pack(V4)).has_value(), "upload field4");
+        check(device.upload(*f1, pack(v1)).has_value(), "upload field1");
+        check(device.upload(*f2, pack(v2)).has_value(), "upload field2");
+        check(device.upload(*f3, pack(v3)).has_value(), "upload field3");
+        check(device.upload(*f4, pack(v4)).has_value(), "upload field4");
         auto s1 = device.sample(*f1);
         auto s2 = device.sample(*f2);
         auto s3 = device.sample(*f3);
@@ -2018,7 +2017,7 @@ void main() { color = v_color; }
         Field field1, field2, field3, field4;
         field1.name = "packed1";
         field1.type = compute::Type{compute::Element::Uint, 1};
-        field1.domain = compute::Domain{FW, FH, 1};
+        field1.domain = compute::Domain{fw, fh, 1};
         field1.lifetime = Lifetime::Persistent;
         field2 = field1;
         field2.name = "packed2";
@@ -2040,20 +2039,20 @@ void main() { color = v_color; }
                 "    uvec3 a3 = texelFetch(hc_tex_packed3, p, 0).xyz;\n"
                 "    uvec4 a4 = texelFetch(hc_tex_packed4, p, 0);\n"
                 "    bool ok = false;\n";
-            for (unsigned y = 0; y < FH; ++y)
-                for (unsigned x = 0; x < FW; ++x) {
-                    const std::size_t e = y * FW + x;
-                    const std::uint32_t l2_0 = swap_lanes ? V2[2 * e + 1] : V2[2 * e];
-                    const std::uint32_t l2_1 = swap_lanes ? V2[2 * e] : V2[2 * e + 1];
+            for (unsigned y = 0; y < fh; ++y)
+                for (unsigned x = 0; x < fw; ++x) {
+                    const std::size_t e = y * fw + x;
+                    const std::uint32_t l20 = swap_lanes ? v2[2 * e + 1] : v2[2 * e];
+                    const std::uint32_t l21 = swap_lanes ? v2[2 * e] : v2[2 * e + 1];
                     fragment += "    if (p == ivec2(" + std::to_string(x) + ", " +
-                                std::to_string(y) + ")) ok = a1 == " + std::to_string(V1[e]) +
-                                "u && a2 == uvec2(" + std::to_string(l2_0) + "u, " +
-                                std::to_string(l2_1) + "u) && a3 == uvec3(" +
-                                std::to_string(V3[3 * e]) + "u, " + std::to_string(V3[3 * e + 1]) +
-                                "u, " + std::to_string(V3[3 * e + 2]) + "u) && a4 == uvec4(" +
-                                std::to_string(V4[4 * e]) + "u, " + std::to_string(V4[4 * e + 1]) +
-                                "u, " + std::to_string(V4[4 * e + 2]) + "u, " +
-                                std::to_string(V4[4 * e + 3]) + "u);\n";
+                                std::to_string(y) + ")) ok = a1 == " + std::to_string(v1[e]) +
+                                "u && a2 == uvec2(" + std::to_string(l20) + "u, " +
+                                std::to_string(l21) + "u) && a3 == uvec3(" +
+                                std::to_string(v3[3 * e]) + "u, " + std::to_string(v3[3 * e + 1]) +
+                                "u, " + std::to_string(v3[3 * e + 2]) + "u) && a4 == uvec4(" +
+                                std::to_string(v4[4 * e]) + "u, " + std::to_string(v4[4 * e + 1]) +
+                                "u, " + std::to_string(v4[4 * e + 2]) + "u, " +
+                                std::to_string(v4[4 * e + 3]) + "u);\n";
                 }
             fragment +=
                 "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
@@ -2065,7 +2064,7 @@ void main() { color = v_color; }
         glBindTexture(GL_TEXTURE_2D, output);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, FW, FH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fw, fh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glGenFramebuffers(1, &framebuffer);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
@@ -2075,7 +2074,7 @@ void main() { color = v_color; }
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 
         auto render_into = [&](const std::string &fragment,
-                               std::array<std::uint8_t, FW * FH * 4> &out) {
+                               std::array<std::uint8_t, fw * fh * 4> &out) {
             Pass pass;
             pass.name = "render";
             pass.vertex = default_vertex();
@@ -2096,12 +2095,12 @@ void main() { color = v_color; }
             check(program.bind_field("packed4", *s4, error), error);
             const bool initialized = program.initialize(pkg, {}, error);
             check(initialized, error);
-            const bool instance_ready = instance.initialize(program, FW, FH, error);
-            check(instance_ready, error);
+            const bool instanceReady = instance.initialize(program, fw, fh, error);
+            check(instanceReady, error);
             Frame frame;
             frame.tick = 1;
-            frame.width = FW;
-            frame.height = FH;
+            frame.width = fw;
+            frame.height = fh;
             instance.advance(frame);
             Source source;
             source.texture = source_texture;
@@ -2110,33 +2109,33 @@ void main() { color = v_color; }
             Target target;
             target.framebuffer = framebuffer;
             target.texture = output;
-            target.width = FW;
-            target.height = FH;
+            target.width = fw;
+            target.height = fh;
             target.domain = {0, 0, 1, 1};
             const bool rendered = instance.render(source, target, true, error);
             check(rendered, error);
             glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
-            glReadPixels(0, 0, FW, FH, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+            glReadPixels(0, 0, fw, fh, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             check(glGetError() == GL_NO_ERROR, "readback");
         };
 
         // (a) every texel passes with the exact expected uints across uvec1/uvec2/uvec3/uvec4.
-        std::array<std::uint8_t, FW * FH * 4> good{};
+        std::array<std::uint8_t, fw * fh * 4> good{};
         render_into(make_fragment(false), good);
-        for (unsigned y = 0; y < FH; ++y)
-            for (unsigned x = 0; x < FW; ++x) {
-                const std::size_t off = (y * FW + x) * 4;
+        for (unsigned y = 0; y < fh; ++y)
+            for (unsigned x = 0; x < fw; ++x) {
+                const std::size_t off = (y * fw + x) * 4;
                 CHECK(good[off] == 255 && good[off + 1] == 0 && good[off + 2] == 0);
             }
 
         // (b) negative: a swapped lane order fails at the same texels.
-        std::array<std::uint8_t, FW * FH * 4> swapped{};
+        std::array<std::uint8_t, fw * fh * 4> swapped{};
         render_into(make_fragment(true), swapped);
-        for (unsigned y = 0; y < FH; ++y)
-            for (unsigned x = 0; x < FW; ++x) {
-                const std::size_t off = (y * FW + x) * 4;
+        for (unsigned y = 0; y < fh; ++y)
+            for (unsigned x = 0; x < fw; ++x) {
+                const std::size_t off = (y * fw + x) * 4;
                 CHECK(swapped[off] == 0 && swapped[off + 1] == 255 && swapped[off + 2] == 0);
             }
 
@@ -2181,7 +2180,7 @@ void main() { color = v_color; }
             Program program;
             std::string error;
             auto wrong_extent = *s2;
-            wrong_extent.width = FW + 1;
+            wrong_extent.width = fw + 1;
             check(program.bind_field("packed1", *s1, error), error);
             check(program.bind_field("packed2", wrong_extent, error), error);
             check(program.bind_field("packed3", *s3, error), error);
@@ -2196,7 +2195,7 @@ void main() { color = v_color; }
             Field float_field;
             float_field.name = "floats";
             float_field.type = compute::Type{compute::Element::Float, 1};
-            float_field.domain = compute::Domain{FW, FH, 1};
+            float_field.domain = compute::Domain{fw, fh, 1};
             float_field.lifetime = Lifetime::Persistent;
             float_package.fields.push_back(float_field);
             Pass pass;
@@ -2219,152 +2218,150 @@ void main() { color = v_color; }
         // (e) hc_read_* bounds guard (linear and 3D) and texelFetch clamping
         // hold for every lane count (1, 2, 3, 4) without bleeding across lanes.
         {
-            const std::size_t last = ELEMENTS - 1;
-            const std::size_t row0_end = FW - 1;
-            const std::size_t col0_end = (FH - 1) * FW;
+            const std::size_t last = elements - 1;
+            const std::size_t row0End = fw - 1;
+            const std::size_t col0End = (fh - 1) * fw;
             std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
                 "    bool ok1 =\n"
                 "        hc_read_packed1(-1) == 0u &&\n"
                 "        hc_read_packed1(" +
-                std::to_string(ELEMENTS) +
+                std::to_string(elements) +
                 ") == 0u &&\n"
                 "        hc_read_packed1(ivec3(-1, 0, 0)) == 0u &&\n"
                 "        hc_read_packed1(ivec3(" +
-                std::to_string(FW) +
+                std::to_string(fw) +
                 ", 0, 0)) == 0u &&\n"
                 "        hc_read_packed1(ivec3(0, " +
-                std::to_string(FH) +
+                std::to_string(fh) +
                 ", 0)) == 0u &&\n"
                 "        hc_read_packed1(ivec3(0, 0, 1)) == 0u &&\n"
                 "        hc_read_packed1(0) == " +
-                std::to_string(V1[0]) +
+                std::to_string(v1[0]) +
                 "u &&\n"
                 "        hc_read_packed1(ivec3(" +
-                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) +
-                ", 0)) == " + std::to_string(V1[last]) +
+                std::to_string(fw - 1) + ", " + std::to_string(fh - 1) +
+                ", 0)) == " + std::to_string(v1[last]) +
                 "u &&\n"
                 "        texelFetch(hc_tex_packed1, ivec2(-3, 0), 0).x == " +
-                std::to_string(V1[0]) +
+                std::to_string(v1[0]) +
                 "u &&\n"
                 "        texelFetch(hc_tex_packed1, ivec2(" +
-                std::to_string(FW + 3) + ", 0), 0).x == " + std::to_string(V1[row0_end]) +
+                std::to_string(fw + 3) + ", 0), 0).x == " + std::to_string(v1[row0End]) +
                 "u &&\n"
                 "        texelFetch(hc_tex_packed1, ivec2(0, " +
-                std::to_string(FH + 2) + "), 0).x == " + std::to_string(V1[col0_end]) +
+                std::to_string(fh + 2) + "), 0).x == " + std::to_string(v1[col0End]) +
                 "u;\n"
                 "    bool ok2 =\n"
                 "        hc_read_packed2(-1) == uvec2(0u) &&\n"
                 "        hc_read_packed2(" +
-                std::to_string(ELEMENTS) +
+                std::to_string(elements) +
                 ") == uvec2(0u) &&\n"
                 "        hc_read_packed2(ivec3(-1, 0, 0)) == uvec2(0u) &&\n"
                 "        hc_read_packed2(ivec3(" +
-                std::to_string(FW) +
+                std::to_string(fw) +
                 ", 0, 0)) == uvec2(0u) &&\n"
                 "        hc_read_packed2(ivec3(0, " +
-                std::to_string(FH) +
+                std::to_string(fh) +
                 ", 0)) == uvec2(0u) &&\n"
                 "        hc_read_packed2(ivec3(0, 0, 1)) == uvec2(0u) &&\n"
                 "        hc_read_packed2(0) == uvec2(" +
-                std::to_string(V2[0]) + "u, " + std::to_string(V2[1]) +
+                std::to_string(v2[0]) + "u, " + std::to_string(v2[1]) +
                 "u) &&\n"
                 "        hc_read_packed2(ivec3(" +
-                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) + ", 0)) == uvec2(" +
-                std::to_string(V2[2 * last]) + "u, " + std::to_string(V2[2 * last + 1]) +
+                std::to_string(fw - 1) + ", " + std::to_string(fh - 1) + ", 0)) == uvec2(" +
+                std::to_string(v2[2 * last]) + "u, " + std::to_string(v2[2 * last + 1]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed2, ivec2(-3, 0), 0).xy == uvec2(" +
-                std::to_string(V2[0]) + "u, " + std::to_string(V2[1]) +
+                std::to_string(v2[0]) + "u, " + std::to_string(v2[1]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed2, ivec2(" +
-                std::to_string(FW + 3) + ", 0), 0).xy == uvec2(" +
-                std::to_string(V2[2 * row0_end]) + "u, " + std::to_string(V2[2 * row0_end + 1]) +
+                std::to_string(fw + 3) + ", 0), 0).xy == uvec2(" + std::to_string(v2[2 * row0End]) +
+                "u, " + std::to_string(v2[2 * row0End + 1]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed2, ivec2(0, " +
-                std::to_string(FH + 2) + "), 0).xy == uvec2(" + std::to_string(V2[2 * col0_end]) +
-                "u, " + std::to_string(V2[2 * col0_end + 1]) +
+                std::to_string(fh + 2) + "), 0).xy == uvec2(" + std::to_string(v2[2 * col0End]) +
+                "u, " + std::to_string(v2[2 * col0End + 1]) +
                 "u);\n"
                 "    bool ok3 =\n"
                 "        hc_read_packed3(-1) == uvec3(0u) &&\n"
                 "        hc_read_packed3(" +
-                std::to_string(ELEMENTS) +
+                std::to_string(elements) +
                 ") == uvec3(0u) &&\n"
                 "        hc_read_packed3(ivec3(-1, 0, 0)) == uvec3(0u) &&\n"
                 "        hc_read_packed3(ivec3(" +
-                std::to_string(FW) +
+                std::to_string(fw) +
                 ", 0, 0)) == uvec3(0u) &&\n"
                 "        hc_read_packed3(ivec3(0, " +
-                std::to_string(FH) +
+                std::to_string(fh) +
                 ", 0)) == uvec3(0u) &&\n"
                 "        hc_read_packed3(ivec3(0, 0, 1)) == uvec3(0u) &&\n"
                 "        hc_read_packed3(0) == uvec3(" +
-                std::to_string(V3[0]) + "u, " + std::to_string(V3[1]) + "u, " +
-                std::to_string(V3[2]) +
+                std::to_string(v3[0]) + "u, " + std::to_string(v3[1]) + "u, " +
+                std::to_string(v3[2]) +
                 "u) &&\n"
                 "        hc_read_packed3(ivec3(" +
-                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) + ", 0)) == uvec3(" +
-                std::to_string(V3[3 * last]) + "u, " + std::to_string(V3[3 * last + 1]) + "u, " +
-                std::to_string(V3[3 * last + 2]) +
+                std::to_string(fw - 1) + ", " + std::to_string(fh - 1) + ", 0)) == uvec3(" +
+                std::to_string(v3[3 * last]) + "u, " + std::to_string(v3[3 * last + 1]) + "u, " +
+                std::to_string(v3[3 * last + 2]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed3, ivec2(-3, 0), 0).xyz == uvec3(" +
-                std::to_string(V3[0]) + "u, " + std::to_string(V3[1]) + "u, " +
-                std::to_string(V3[2]) +
+                std::to_string(v3[0]) + "u, " + std::to_string(v3[1]) + "u, " +
+                std::to_string(v3[2]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed3, ivec2(" +
-                std::to_string(FW + 3) + ", 0), 0).xyz == uvec3(" +
-                std::to_string(V3[3 * row0_end]) + "u, " + std::to_string(V3[3 * row0_end + 1]) +
-                "u, " + std::to_string(V3[3 * row0_end + 2]) +
+                std::to_string(fw + 3) + ", 0), 0).xyz == uvec3(" +
+                std::to_string(v3[3 * row0End]) + "u, " + std::to_string(v3[3 * row0End + 1]) +
+                "u, " + std::to_string(v3[3 * row0End + 2]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed3, ivec2(0, " +
-                std::to_string(FH + 2) + "), 0).xyz == uvec3(" + std::to_string(V3[3 * col0_end]) +
-                "u, " + std::to_string(V3[3 * col0_end + 1]) + "u, " +
-                std::to_string(V3[3 * col0_end + 2]) +
+                std::to_string(fh + 2) + "), 0).xyz == uvec3(" + std::to_string(v3[3 * col0End]) +
+                "u, " + std::to_string(v3[3 * col0End + 1]) + "u, " +
+                std::to_string(v3[3 * col0End + 2]) +
                 "u);\n"
                 "    bool ok4 =\n"
                 "        hc_read_packed4(-1) == uvec4(0u) &&\n"
                 "        hc_read_packed4(" +
-                std::to_string(ELEMENTS) +
+                std::to_string(elements) +
                 ") == uvec4(0u) &&\n"
                 "        hc_read_packed4(ivec3(-1, 0, 0)) == uvec4(0u) &&\n"
                 "        hc_read_packed4(ivec3(" +
-                std::to_string(FW) +
+                std::to_string(fw) +
                 ", 0, 0)) == uvec4(0u) &&\n"
                 "        hc_read_packed4(ivec3(0, " +
-                std::to_string(FH) +
+                std::to_string(fh) +
                 ", 0)) == uvec4(0u) &&\n"
                 "        hc_read_packed4(ivec3(0, 0, 1)) == uvec4(0u) &&\n"
                 "        hc_read_packed4(0) == uvec4(" +
-                std::to_string(V4[0]) + "u, " + std::to_string(V4[1]) + "u, " +
-                std::to_string(V4[2]) + "u, " + std::to_string(V4[3]) +
+                std::to_string(v4[0]) + "u, " + std::to_string(v4[1]) + "u, " +
+                std::to_string(v4[2]) + "u, " + std::to_string(v4[3]) +
                 "u) &&\n"
                 "        hc_read_packed4(ivec3(" +
-                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) + ", 0)) == uvec4(" +
-                std::to_string(V4[4 * last]) + "u, " + std::to_string(V4[4 * last + 1]) + "u, " +
-                std::to_string(V4[4 * last + 2]) + "u, " + std::to_string(V4[4 * last + 3]) +
+                std::to_string(fw - 1) + ", " + std::to_string(fh - 1) + ", 0)) == uvec4(" +
+                std::to_string(v4[4 * last]) + "u, " + std::to_string(v4[4 * last + 1]) + "u, " +
+                std::to_string(v4[4 * last + 2]) + "u, " + std::to_string(v4[4 * last + 3]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed4, ivec2(-3, 0), 0) == uvec4(" +
-                std::to_string(V4[0]) + "u, " + std::to_string(V4[1]) + "u, " +
-                std::to_string(V4[2]) + "u, " + std::to_string(V4[3]) +
+                std::to_string(v4[0]) + "u, " + std::to_string(v4[1]) + "u, " +
+                std::to_string(v4[2]) + "u, " + std::to_string(v4[3]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed4, ivec2(" +
-                std::to_string(FW + 3) + ", 0), 0) == uvec4(" + std::to_string(V4[4 * row0_end]) +
-                "u, " + std::to_string(V4[4 * row0_end + 1]) + "u, " +
-                std::to_string(V4[4 * row0_end + 2]) + "u, " +
-                std::to_string(V4[4 * row0_end + 3]) +
+                std::to_string(fw + 3) + ", 0), 0) == uvec4(" + std::to_string(v4[4 * row0End]) +
+                "u, " + std::to_string(v4[4 * row0End + 1]) + "u, " +
+                std::to_string(v4[4 * row0End + 2]) + "u, " + std::to_string(v4[4 * row0End + 3]) +
                 "u) &&\n"
                 "        texelFetch(hc_tex_packed4, ivec2(0, " +
-                std::to_string(FH + 2) + "), 0) == uvec4(" + std::to_string(V4[4 * col0_end]) +
-                "u, " + std::to_string(V4[4 * col0_end + 1]) + "u, " +
-                std::to_string(V4[4 * col0_end + 2]) + "u, " +
-                std::to_string(V4[4 * col0_end + 3]) +
+                std::to_string(fh + 2) + "), 0) == uvec4(" + std::to_string(v4[4 * col0End]) +
+                "u, " + std::to_string(v4[4 * col0End + 1]) + "u, " +
+                std::to_string(v4[4 * col0End + 2]) + "u, " + std::to_string(v4[4 * col0End + 3]) +
                 "u);\n"
                 "    bool ok = ok1 && ok2 && ok3 && ok4;\n"
                 "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
-            std::array<std::uint8_t, FW * FH * 4> out{};
+            std::array<std::uint8_t, fw * fh * 4> out{};
             render_into(fragment, out);
-            for (unsigned y = 0; y < FH; ++y)
-                for (unsigned x = 0; x < FW; ++x) {
-                    const std::size_t off = (y * FW + x) * 4;
+            for (unsigned y = 0; y < fh; ++y)
+                for (unsigned x = 0; x < fw; ++x) {
+                    const std::size_t off = (y * fw + x) * 4;
                     CHECK(out[off] == 255 && out[off + 1] == 0 && out[off + 2] == 0);
                 }
         }
@@ -2375,26 +2372,26 @@ void main() { color = v_color; }
             std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
                 "    ivec3 want = ivec3(" +
-                std::to_string(FW) + ", " + std::to_string(FH) +
+                std::to_string(fw) + ", " + std::to_string(fh) +
                 ", 1);\n"
                 "    bool logical = hc_size_packed1 == want && hc_size_packed2 == want &&\n"
                 "                   hc_size_packed3 == want && hc_size_packed4 == want;\n"
                 "    bool physical = hc_size_packed2 == ivec3(" +
-                std::to_string(2 * FW) + ", " + std::to_string(FH) +
+                std::to_string(2 * fw) + ", " + std::to_string(fh) +
                 ", 1) ||\n"
                 "                    hc_size_packed3 == ivec3(" +
-                std::to_string(3 * FW) + ", " + std::to_string(FH) +
+                std::to_string(3 * fw) + ", " + std::to_string(fh) +
                 ", 1) ||\n"
                 "                    hc_size_packed4 == ivec3(" +
-                std::to_string(4 * FW) + ", " + std::to_string(FH) +
+                std::to_string(4 * fw) + ", " + std::to_string(fh) +
                 ", 1);\n"
                 "    bool ok = logical && !physical;\n"
                 "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
-            std::array<std::uint8_t, FW * FH * 4> out{};
+            std::array<std::uint8_t, fw * fh * 4> out{};
             render_into(fragment, out);
-            for (unsigned y = 0; y < FH; ++y)
-                for (unsigned x = 0; x < FW; ++x) {
-                    const std::size_t off = (y * FW + x) * 4;
+            for (unsigned y = 0; y < fh; ++y)
+                for (unsigned x = 0; x < fw; ++x) {
+                    const std::size_t off = (y * fw + x) * 4;
                     CHECK(out[off] == 255 && out[off + 1] == 0 && out[off + 2] == 0);
                 }
         }
@@ -2407,7 +2404,7 @@ void main() { color = v_color; }
     }
 
     void run_packed_field_lifetime_tests() {
-        constexpr unsigned FW = 3, FH = 2;
+        constexpr unsigned fw = 3, fh = 2;
         EglContext context{2};
         check(context.valid, "packed field lifetime EGL context");
         const compute::GlResolver resolver{
@@ -2418,7 +2415,7 @@ void main() { color = v_color; }
         Field field_decl;
         field_decl.name = "packed";
         field_decl.type = compute::Type{compute::Element::Uint, 1};
-        field_decl.domain = compute::Domain{FW, FH, 1};
+        field_decl.domain = compute::Domain{fw, fh, 1};
         field_decl.lifetime = Lifetime::Persistent;
         package.fields = {field_decl};
         Pass pass;
@@ -2437,7 +2434,7 @@ void main() { color = v_color; }
         glBindTexture(GL_TEXTURE_2D, output);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, FW, FH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fw, fh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glGenFramebuffers(1, &framebuffer);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
@@ -2454,16 +2451,16 @@ void main() { color = v_color; }
         Target target;
         target.framebuffer = framebuffer;
         target.texture = output;
-        target.width = FW;
-        target.height = FH;
+        target.width = fw;
+        target.height = fh;
         target.domain = {0, 0, 1, 1};
         Frame frame;
         frame.tick = 1;
-        frame.width = FW;
-        frame.height = FH;
+        frame.width = fw;
+        frame.height = fh;
 
         const compute::FieldDesc desc{
-            compute::Type{compute::Element::Uint, 1}, compute::Domain{FW, FH, 1}};
+            compute::Type{compute::Element::Uint, 1}, compute::Domain{fw, fh, 1}};
 
         {
             compute::Device device;
@@ -2493,9 +2490,9 @@ void main() { color = v_color; }
             {
                 compute::SampledField forged;
                 forged.texture = expired.texture;
-                forged.width = FW;
-                forged.height = FH;
-                forged.physical_width = FW;
+                forged.width = fw;
+                forged.height = fh;
+                forged.physical_width = fw;
                 forged.lanes = 1;
                 forged.desc = desc;
                 CHECK(!forged.alive());
@@ -2519,7 +2516,7 @@ void main() { color = v_color; }
                     CHECK(program.bind_field("packed", *s, error));
                     CHECK(program.initialize(package, {}, error));
                 }
-                CHECK(!instance.initialize(program, FW, FH, error));
+                CHECK(!instance.initialize(program, fw, fh, error));
                 CHECK(error.find("expired or released") != std::string::npos);
             }
 
@@ -2530,13 +2527,13 @@ void main() { color = v_color; }
                 check(bool(f), f ? "" : f.error());
                 auto s = device.sample(*f);
                 check(bool(s), s ? "" : s.error());
-                const unsigned original_texture = s->texture;
+                const unsigned originalTexture = s->texture;
                 Program program;
                 Instance instance;
                 std::string error;
                 CHECK(program.bind_field("packed", *s, error));
                 CHECK(program.initialize(package, {}, error));
-                CHECK(instance.initialize(program, FW, FH, error));
+                CHECK(instance.initialize(program, fw, fh, error));
                 instance.advance(frame);
                 CHECK(instance.render(source, target, true, error));
 
@@ -2547,8 +2544,8 @@ void main() { color = v_color; }
                 check(bool(f_reused), f_reused ? "" : f_reused.error());
                 auto s_reused = device.sample(*f_reused);
                 check(bool(s_reused), s_reused ? "" : s_reused.error());
-                CHECK(s_reused->texture == original_texture);
-                CHECK(device.owns_texture(original_texture));
+                CHECK(s_reused->texture == originalTexture);
+                CHECK(device.owns_texture(originalTexture));
                 CHECK(!s->alive());
                 CHECK(!instance.render(source, target, true, error));
                 CHECK(error.find("expired or released") != std::string::npos);
@@ -2565,7 +2562,7 @@ void main() { color = v_color; }
                 std::string error;
                 CHECK(program.bind_field("packed", *s, error));
                 CHECK(program.initialize(package, {}, error));
-                CHECK(instance.initialize(program, FW, FH, error));
+                CHECK(instance.initialize(program, fw, fh, error));
                 f->abandon();
                 CHECK(!s->alive());
                 CHECK(!instance.render(source, target, true, error));
@@ -2589,7 +2586,7 @@ void main() { color = v_color; }
             std::string error;
             CHECK(program.bind_field("packed", *s, error));
             CHECK(program.initialize(package, {}, error));
-            CHECK(instance.initialize(program, FW, FH, error));
+            CHECK(instance.initialize(program, fw, fh, error));
             check(device.release().has_value(), "device release");
             CHECK(!s->alive());
             CHECK(!instance.render(source, target, true, error));
@@ -2625,11 +2622,11 @@ void main() { color = v_color; }
         if (!values) throw std::runtime_error(manifest + ": " + values.error());
         Program program;
         std::string error;
-        const bool program_ready = program.initialize(*package, *values, error, eglGetProcAddress);
-        check(program_ready, manifest + ": " + error);
+        const bool programReady = program.initialize(*package, *values, error, eglGetProcAddress);
+        check(programReady, manifest + ": " + error);
         Instance instance;
-        const bool instance_ready = instance.initialize(program, PARITY_SIZE, PARITY_SIZE, error);
-        check(instance_ready, manifest + ": " + error);
+        const bool instanceReady = instance.initialize(program, PARITY_SIZE, PARITY_SIZE, error);
+        check(instanceReady, manifest + ": " + error);
 
         std::vector<std::uint8_t> texels(PARITY_FRAME_BYTES);
         for (unsigned y = 0; y < PARITY_SIZE; ++y)
@@ -2703,18 +2700,18 @@ void main() { color = v_color; }
     // with the identical integer progression on GLES 2.0) for PARITY_TICKS ticks.
     std::vector<std::uint8_t> render_packed_reveal_frames(
         const std::filesystem::path &repo_root, bool es2, EGLContext egl_context) {
-        constexpr unsigned GRID = 64;
-        constexpr int FRONT = 400;
-        constexpr int SEED_OFFSET = 7;
-        const auto example_dir = repo_root / "examples" / "shaders" / "window-compute";
-        const auto read_text = [](const std::filesystem::path &path) {
+        constexpr unsigned grid = 64;
+        constexpr int front = 400;
+        constexpr int seedOffset = 7;
+        const auto exampleDir = repo_root / "examples" / "shaders" / "window-compute";
+        const auto readText = [](const std::filesystem::path &path) {
             std::ifstream in(path);
             check(static_cast<bool>(in), "cannot open authored shader " + path.string());
             return std::string{
                 std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         };
-        const std::string reveal_frag = read_text(example_dir / "reveal.frag");
-        const std::string advance_glsl = read_text(example_dir / "advance.glsl");
+        const std::string revealFrag = readText(exampleDir / "reveal.frag");
+        const std::string advanceGlsl = readText(exampleDir / "advance.glsl");
 
         std::vector<std::uint8_t> texels(PARITY_FRAME_BYTES);
         for (unsigned y = 0; y < PARITY_SIZE; ++y)
@@ -2770,16 +2767,16 @@ void main() { color = v_color; }
             Parameter front_param;
             front_param.name = "front";
             front_param.initial.type = ValueType::Int;
-            front_param.initial.integer = FRONT;
+            front_param.initial.integer = front;
             Parameter seed_param;
             seed_param.name = "seed_offset";
             seed_param.initial.type = ValueType::Int;
-            seed_param.initial.integer = SEED_OFFSET;
+            seed_param.initial.integer = seedOffset;
             pkg.parameters = {front_param, seed_param};
             Field veil;
             veil.name = "veil";
             veil.type = compute::Type{compute::Element::Uint, 2};
-            veil.domain = compute::Domain{GRID, GRID, 1};
+            veil.domain = compute::Domain{grid, grid, 1};
             veil.ping_pong = true;
             veil.lifetime = Lifetime::Persistent;
             pkg.fields = {veil};
@@ -2788,30 +2785,30 @@ void main() { color = v_color; }
             adv.phase = Phase::Update;
             adv.compute = true;
             adv.clear = false;
-            adv.kernel = advance_glsl;
+            adv.kernel = advanceGlsl;
             adv.inputs = {{"history", {ResourceKind::Field, 0, Side::Read}}};
             adv.outputs = {{ResourceKind::Field, 0, Side::Write}};
             Pass rev;
             rev.name = "reveal";
             rev.phase = Phase::Render;
             rev.vertex = default_vertex();
-            rev.fragment = reveal_frag;
+            rev.fragment = revealFrag;
             rev.inputs = {{"mask", {ResourceKind::Field, 0, Side::Read}}};
             rev.outputs = {{ResourceKind::Output}};
             pkg.passes = {adv, rev};
 
             const auto values = parameter_values(pkg);
             check(bool(values), values ? "" : values.error());
-            const compute::GlResolver compute_resolver{
+            const compute::GlResolver computeResolver{
                 packed_field_resolve, packed_field_is_current, &egl_context};
             Program program;
-            const bool program_ready =
-                program.initialize(pkg, *values, error, eglGetProcAddress, compute_resolver);
-            check(program_ready, "ES3 packed reveal program: " + error);
+            const bool programReady =
+                program.initialize(pkg, *values, error, eglGetProcAddress, computeResolver);
+            check(programReady, "ES3 packed reveal program: " + error);
             Instance instance;
-            const bool instance_ready =
+            const bool instanceReady =
                 instance.initialize(program, PARITY_SIZE, PARITY_SIZE, error);
-            check(instance_ready, "ES3 packed reveal instance: " + error);
+            check(instanceReady, "ES3 packed reveal instance: " + error);
             for (unsigned tick = 1; tick <= PARITY_TICKS; ++tick) {
                 Frame frame;
                 frame.tick = tick;
@@ -2836,7 +2833,7 @@ void main() { color = v_color; }
             check(device.initialize(resolver, compute::Backend::Auto).has_value(),
                 "ES2 packed reveal device initialize");
             auto veil_field = device.allocate(compute::FieldDesc{
-                compute::Type{compute::Element::Uint, 2}, compute::Domain{GRID, GRID, 1}});
+                compute::Type{compute::Element::Uint, 2}, compute::Domain{grid, grid, 1}});
             check(bool(veil_field), veil_field ? "" : veil_field.error());
             auto sampled = device.sample(*veil_field);
             check(bool(sampled), sampled ? "" : sampled.error());
@@ -2846,14 +2843,14 @@ void main() { color = v_color; }
             Field mask;
             mask.name = "mask";
             mask.type = compute::Type{compute::Element::Uint, 2};
-            mask.domain = compute::Domain{GRID, GRID, 1};
+            mask.domain = compute::Domain{grid, grid, 1};
             mask.lifetime = Lifetime::Persistent;
             pkg.fields = {mask};
             Pass rev;
             rev.name = "reveal";
             rev.phase = Phase::Render;
             rev.vertex = default_vertex();
-            rev.fragment = reveal_frag;
+            rev.fragment = revealFrag;
             rev.inputs = {{"mask", {ResourceKind::Field, 0}}};
             rev.outputs = {{ResourceKind::Output}};
             pkg.passes = {rev};
@@ -2866,21 +2863,20 @@ void main() { color = v_color; }
             check(instance.initialize(program, PARITY_SIZE, PARITY_SIZE, error),
                 "ES2 packed reveal instance: " + error);
 
-            std::vector<std::uint32_t> state(GRID * GRID * 2, 0U);
+            std::vector<std::uint32_t> state(grid * grid * 2, 0U);
             std::vector<std::byte> bytes(state.size() * 4);
             for (unsigned tick = 1; tick <= PARITY_TICKS; ++tick) {
-                for (unsigned y = 0; y < GRID; ++y)
-                    for (unsigned x = 0; x < GRID; ++x) {
-                        const std::size_t idx = (y * GRID + x) * 2;
+                for (unsigned y = 0; y < grid; ++y)
+                    for (unsigned x = 0; x < grid; ++x) {
+                        const std::size_t idx = (y * grid + x) * 2;
                         std::uint32_t jitter = state[idx + 1];
                         if (jitter == 0U)
-                            jitter =
-                                1U +
-                                ((x * 17U + y * 23U + static_cast<unsigned>(SEED_OFFSET)) % 13U);
+                            jitter = 1U + ((x * 17U + y * 23U + static_cast<unsigned>(seedOffset)) %
+                                              13U);
                         const int edge = static_cast<int>(x) * 12 + static_cast<int>(y) * 2 +
                                          static_cast<int>(jitter) * 2;
                         const std::uint32_t goal =
-                            static_cast<std::uint32_t>(std::clamp((FRONT - edge) * 6, 0, 255));
+                            static_cast<std::uint32_t>(std::clamp((front - edge) * 6, 0, 255));
                         state[idx] = std::min(goal, state[idx] + 40U);
                         state[idx + 1] = jitter;
                     }
@@ -2939,9 +2935,9 @@ void main() { color = v_color; }
             // Also verify Program::initialize on ES3 declines if a field binding was queued
             // while no GL context was current.
             const EGLDisplay display = eglGetCurrentDisplay();
-            const EGLSurface draw_surface = eglGetCurrentSurface(EGL_DRAW);
-            const EGLSurface read_surface = eglGetCurrentSurface(EGL_READ);
-            const EGLContext saved_context = eglGetCurrentContext();
+            const EGLSurface drawSurface = eglGetCurrentSurface(EGL_DRAW);
+            const EGLSurface readSurface = eglGetCurrentSurface(EGL_READ);
+            const EGLContext savedContext = eglGetCurrentContext();
             check(
                 eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE,
                 "unbind ES3 context");
@@ -2950,13 +2946,13 @@ void main() { color = v_color; }
             const compute::SampledField dummy{};
             check(program.bind_field("packed", dummy, error),
                 "bind_field without a current context should queue");
-            check(eglMakeCurrent(display, draw_surface, read_surface, saved_context) == EGL_TRUE,
+            check(eglMakeCurrent(display, drawSurface, readSurface, savedContext) == EGL_TRUE,
                 "restore ES3 context");
             const auto fade = load_package((effects / "fade" / "effect.json").string());
             check(bool(fade), fade ? "" : fade.error());
-            const auto fade_values = parameter_values(*fade);
-            check(bool(fade_values), fade_values ? "" : fade_values.error());
-            check(!program.initialize(*fade, *fade_values, error, eglGetProcAddress),
+            const auto fadeValues = parameter_values(*fade);
+            check(bool(fadeValues), fadeValues ? "" : fadeValues.error());
+            check(!program.initialize(*fade, *fadeValues, error, eglGetProcAddress),
                 "ES3 Program::initialize must decline queued field bindings");
             check(error.find("only supported on GLES 2.0 contexts") != std::string::npos,
                 "unexpected ES3 initialize error: " + error);
@@ -2967,9 +2963,9 @@ void main() { color = v_color; }
             reference.insert(reference.end(), frames.begin(), frames.end());
         }
         {
-            const auto reveal_frames =
+            const auto revealFrames =
                 render_packed_reveal_frames(effects.parent_path(), false, context.context);
-            reference.insert(reference.end(), reveal_frames.begin(), reveal_frames.end());
+            reference.insert(reference.end(), revealFrames.begin(), revealFrames.end());
         }
         std::ofstream file(output, std::ios::binary);
         file.write(reinterpret_cast<const char *>(reference.data()),
@@ -3021,22 +3017,22 @@ void main() { color = v_color; }
         // Authored window-compute/reveal.frag reading a packed uvec2 field
         // on the GLES 2.0 path must match the GLES 3.0 compute+raster reference.
         {
-            const auto reveal_frames =
+            const auto revealFrames =
                 render_packed_reveal_frames(effects.parent_path(), true, context.context);
             int worst = 0;
-            for (std::size_t i = 0; i < reveal_frames.size(); ++i)
+            for (std::size_t i = 0; i < revealFrames.size(); ++i)
                 worst =
-                    std::max(worst, std::abs(int{reveal_frames[i]} - int{reference[offset + i]}));
+                    std::max(worst, std::abs(int{revealFrames[i]} - int{reference[offset + i]}));
             check(worst <= 1,
                 "window-compute/reveal.frag: GLES 2.0 packed-field output differs from the "
                 "GLES 3.0 reference by " +
                     std::to_string(worst) + " LSB");
-            CHECK(!std::equal(reveal_frames.begin(),
-                reveal_frames.begin() + PARITY_FRAME_BYTES,
-                reveal_frames.end() - PARITY_FRAME_BYTES));
+            CHECK(!std::equal(revealFrames.begin(),
+                revealFrames.begin() + PARITY_FRAME_BYTES,
+                revealFrames.end() - PARITY_FRAME_BYTES));
             bool visible = false;
-            for (std::size_t i = 0; i < reveal_frames.size(); ++i)
-                visible = visible || (i % 4 != 3 && reveal_frames[i] != 0);
+            for (std::size_t i = 0; i < revealFrames.size(); ++i)
+                visible = visible || (i % 4 != 3 && revealFrames[i] != 0);
             check(visible, "window-compute/reveal.frag rendered only black");
         }
         return EXIT_SUCCESS;
@@ -3047,9 +3043,9 @@ void main() { color = v_color; }
         if (!context.valid) return 77;
         // Real-context tests report the driver version so a harness can tell a
         // genuine GLES 2.0 result from a fallback skip.
-        const char *const gl_version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
-        std::cerr << "GL_VERSION: " << (gl_version ? gl_version : "?") << '\n';
-        if (!gl_version || !std::string_view{gl_version}.starts_with("OpenGL ES 2.")) return 77;
+        const char *const glVersion = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        std::cerr << "GL_VERSION: " << (glVersion ? glVersion : "?") << '\n';
+        if (!glVersion || !std::string_view{glVersion}.starts_with("OpenGL ES 2.")) return 77;
         const auto caps = hyprimate::gl::current_gles2_capabilities();
         if (!caps.gles2_admitted) return 77;
 
@@ -3110,17 +3106,17 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
     int status = EXIT_SUCCESS;
-    const auto flag_value = [&](std::string_view flag) -> const char * {
+    const auto flagValue = [&](std::string_view flag) -> const char * {
         for (int i = 2; i + 1 < argc; ++i)
             if (std::string_view{argv[i]} == flag) return argv[i + 1];
         return nullptr;
     };
-    const auto effects_directory = std::filesystem::path(argv[1]).parent_path().parent_path();
+    const auto effectsDirectory = std::filesystem::path(argv[1]).parent_path().parent_path();
     try {
-        if (const char *output = flag_value("--parity-reference"))
-            return parity_reference(effects_directory, output);
-        if (const char *reference = flag_value("--parity")) {
-            const int result = parity_check(effects_directory, reference);
+        if (const char *output = flagValue("--parity-reference"))
+            return parity_reference(effectsDirectory, output);
+        if (const char *reference = flagValue("--parity")) {
+            const int result = parity_check(effectsDirectory, reference);
             return g_failures != 0 ? EXIT_FAILURE : result;
         }
     } catch (const std::exception &error) {

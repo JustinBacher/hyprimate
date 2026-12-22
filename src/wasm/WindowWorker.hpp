@@ -14,7 +14,7 @@ namespace hyprimate::wasm {
     // Includes the adapter's bounded handoff copies as well as receipt metadata.
     inline constexpr std::size_t WindowWorkerAdapterBytes = 64 * 1024;
     inline constexpr std::size_t WindowWorkerContinuationMetadataBytes =
-        4 * WorkerMaxContinuations * sizeof(std::vector<std::byte>);
+        4 * WORKER_MAX_CONTINUATIONS * sizeof(std::vector<std::byte>);
 
     // One pool per plugin lifetime; only its lanes touch Stores. Admission, offers,
     // cutoff selection, pin release and revocation all run on one compositor thread.
@@ -156,7 +156,7 @@ namespace hyprimate::wasm {
             std::shared_ptr<const Module> module,
             std::span<const HyprimateParameterV1> parameters,
             std::span<const WorkerOutputSpec> output_specs,
-            std::uint64_t fuel_per_quantum = FuelPerTick,
+            std::uint64_t fuel_per_quantum = FUEL_PER_TICK,
             std::uint32_t handoff_bytes = 0,
             std::span<const std::byte> handoff = {},
             bool continuation = false,

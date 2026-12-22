@@ -163,8 +163,8 @@ void CAnimationCloseRenderer::drain_expired_fadeouts() {
 #endif
 
 void CAnimationCloseRenderer::prune_records() {
-    const auto CALLBACK = callback_ticket();
-    const auto MODEL = m_animations.callback_ticket();
+    const auto callback = callback_ticket();
+    const auto model = m_animations.callback_ticket();
     // Copy before native_finished: it can end an animation and synchronously reenter us.
     // Newly appended records belong to a later prune, not this invocation.
     std::optional<std::uint64_t> before;
@@ -179,30 +179,30 @@ void CAnimationCloseRenderer::prune_records() {
         if (!selected) {
             return;
         }
-        const auto RECORD = *selected;
-        before = RECORD.fadeout;  // Port IDs are monotonic; growth cannot enter this prune.
-        const auto NATIVE = RECORD.native.lock();
-        if (RECORD.binding_renderer.valid() && RECORD.binding_model.valid()) {
+        const auto recordValue = *selected;
+        before = recordValue.fadeout;  // Port IDs are monotonic; growth cannot enter this prune.
+        const auto nativeValue = recordValue.native.lock();
+        if (recordValue.binding_renderer.valid() && recordValue.binding_model.valid()) {
             continue;
         }
-        if (!NATIVE || NATIVE->done()) {
-            m_animations.native_finished(RECORD.fadeout);
-            if (!CALLBACK.valid() || !MODEL.valid()) {
+        if (!nativeValue || nativeValue->done()) {
+            m_animations.native_finished(recordValue.fadeout);
+            if (!callback.valid() || !model.valid()) {
                 return;
             }
         }
-        if (!m_animations.dying_view_for(RECORD.fadeout) &&
-            !m_animations.suppresses(RECORD.fadeout)) {
+        if (!m_animations.dying_view_for(recordValue.fadeout) &&
+            !m_animations.suppresses(recordValue.fadeout)) {
             std::erase_if(m_state.records,
-                [&](const Record &value) { return value.fadeout == RECORD.fadeout; });
+                [&](const Record &value) { return value.fadeout == recordValue.fadeout; });
         }
     }
 }
 
 void CAnimationCloseRenderer::clear_awaiting_physical_queue(std::uint64_t id) {
-    const auto RECORD = std::ranges::find(m_state.records, id, &Record::fadeout);
-    if (RECORD != m_state.records.end()) {
-        RECORD->awaiting_physical_queue = false;
+    const auto record = std::ranges::find(m_state.records, id, &Record::fadeout);
+    if (record != m_state.records.end()) {
+        record->awaiting_physical_queue = false;
     }
 }
 
@@ -220,10 +220,10 @@ void CAnimationCloseRenderer::begin_monitor_frame(
         if (record.monitor.lock() != monitor) {
             continue;
         }
-        const auto VIEW = m_animations.dying_view_for(record.fadeout);
+        const auto view = m_animations.dying_view_for(record.fadeout);
         record.awaiting_physical_queue =
-            VIEW && VIEW->public_close_only &&
-            (!VIEW->owner_pending || (VIEW->bridge && bridge_physical_monitor(ctx, monitor)));
+            view && view->public_close_only &&
+            (!view->owner_pending || (view->bridge && bridge_physical_monitor(ctx, monitor)));
     }
 }
 
@@ -232,22 +232,22 @@ void CAnimationCloseRenderer::finish_monitor_frame(
     if (!bridge_physical_monitor(ctx, monitor)) {
         return;
     }
-    const auto CALLBACK = callback_ticket();
-    const auto MODEL = m_animations.callback_ticket();
-    while (CALLBACK.valid() && MODEL.valid()) {
-        const auto FOUND = std::ranges::find_if(m_state.records, [&](const Record &record) {
+    const auto callback = callback_ticket();
+    const auto model = m_animations.callback_ticket();
+    while (callback.valid() && model.valid()) {
+        const auto found = std::ranges::find_if(m_state.records, [&](const Record &record) {
             return record.awaiting_physical_queue && record.monitor.lock() == monitor;
         });
-        if (FOUND == m_state.records.end()) {
+        if (found == m_state.records.end()) {
             return;
         }
-        FOUND->awaiting_physical_queue = false;
-        const auto VIEW = m_animations.dying_view_for(FOUND->fadeout);
+        found->awaiting_physical_queue = false;
+        const auto view = m_animations.dying_view_for(found->fadeout);
         // A deliberate workspace fallback is not a failed physical submission.
-        if (hyprimate::animation::missing_public_close_plane_failed(VIEW && VIEW->public_close_only,
+        if (hyprimate::animation::missing_public_close_plane_failed(view && view->public_close_only,
                 !ctx.m_data.finalDamage.empty(),
                 m_animations.allows_draw(CHyprAnimationCanvas{ctx, m_port.canvas_resources()}))) {
-            m_animations.interrupt_public_close(VIEW->handle);
+            m_animations.interrupt_public_close(view->handle);
         }
     }
 }
@@ -256,23 +256,23 @@ bool CAnimationCloseRenderer::has_record_for(
     const PHLMONITOR &monitor, Desktop::eFadeoutPlane plane, const PHLWORKSPACE &workspace) const {
     // Lookup returns a value without touching shared view scratch or allocating.
     return std::ranges::any_of(m_state.records, [&](const Record &record) {
-        const auto VIEW = m_animations.dying_view_for(record.fadeout);
-        if (!VIEW && !m_animations.suppresses(record.fadeout)) {
+        const auto view = m_animations.dying_view_for(record.fadeout);
+        if (!view && !m_animations.suppresses(record.fadeout)) {
             return false;
         }
         // Native weak workspaces that expire are global in the host's current scene scope.
-        const auto NATIVE = record.native.lock();
-        if (NATIVE && !NATIVE->done()) {
-            const auto WORKSPACE = NATIVE->workspace().lock();
-            return NATIVE->monitor().lock() == monitor &&
+        const auto nativeValue = record.native.lock();
+        if (nativeValue && !nativeValue->done()) {
+            const auto WORKSPACE = nativeValue->workspace().lock();
+            return nativeValue->monitor().lock() == monitor &&
                    Render::sceneFadeoutPlane(Render::eSceneMode::MONITOR,
-                       NATIVE->plane(),
-                       NATIVE->source().pinned) == plane &&
+                       nativeValue->plane(),
+                       nativeValue->source().pinned) == plane &&
                    (!WORKSPACE || WORKSPACE == workspace);
         }
         // Retained pixels keep their original workspace authorization; expiration is not global.
         const auto WORKSPACE = record.workspace.lock();
-        return VIEW && VIEW->ownership == hyprimate::animation::CloseStart::Owned &&
+        return view && view->ownership == hyprimate::animation::CloseStart::Owned &&
                record.monitor.lock() == monitor && record.plane == plane &&
                (!record.workspace_bound || (WORKSPACE && WORKSPACE == workspace));
     });
@@ -298,15 +298,15 @@ void CAnimationCloseRenderer::render_batch(Render::CRenderContext &ctx,
         }
     }
     const auto CALLBACK = callback_ticket();
-    const auto MODEL = m_animations.callback_ticket();
+    const auto model = m_animations.callback_ticket();
     draw_close_batch<BatchItem>(
         [&](auto &&emit) {
-            if (CALLBACK.valid() && MODEL.valid()) {
+            if (CALLBACK.valid() && model.valid()) {
                 collect_batch(ctx, monitor, plane, workspace, emit);
             }
         },
         [&](const BatchItem &item) {
-            if (!CALLBACK.valid() || !MODEL.valid()) {
+            if (!CALLBACK.valid() || !model.valid()) {
                 return;
             }
             try {
@@ -325,37 +325,36 @@ void CAnimationCloseRenderer::collect_batch(Render::CRenderContext &ctx,
     const PHLWORKSPACE &workspace,
     Emit &&emit) {
     using namespace hyprimate::animation;
-    const auto MATCHES = [&](const Record &record) {
-        const auto WORKSPACE = record.workspace.lock();
+    const auto matches = [&](const Record &record) {
+        const auto workspaceValue = record.workspace.lock();
         return record.monitor.lock() == monitor && record.plane == plane &&
-               (!record.workspace_bound || (WORKSPACE && WORKSPACE == workspace));
+               (!record.workspace_bound || (workspaceValue && workspaceValue == workspace));
     };
     for (const auto &fadeout : Desktop::fadingOutState()->fadeouts()) {
         if (!fadeout || fadeout->monitor().lock() != monitor) {
             continue;
         }
-        const auto SOURCE = fadeout->source();
-        if (!ctx.shouldRenderContent(SOURCE.noScreenShare) ||
+        const auto sourceValue = fadeout->source();
+        if (!ctx.shouldRenderContent(sourceValue.noScreenShare) ||
             Render::sceneFadeoutPlane(
-                Render::eSceneMode::MONITOR, fadeout->plane(), SOURCE.pinned) != plane) {
+                Render::eSceneMode::MONITOR, fadeout->plane(), sourceValue.pinned) != plane) {
             continue;
         }
-        const auto NATIVE_WORKSPACE = fadeout->workspace().lock();
-        if (NATIVE_WORKSPACE && NATIVE_WORKSPACE != workspace) {
+        const auto nativeWorkspace = fadeout->workspace().lock();
+        if (nativeWorkspace && nativeWorkspace != workspace) {
             continue;
         }
-        const auto FADEOUT_ID = m_port.fadeout_identity(fadeout);
-        const auto FOUND = std::ranges::find(m_state.records, FADEOUT_ID, &Record::fadeout);
-        const bool ASSOCIATED =
-            FADEOUT_ID != 0 && FOUND != m_state.records.end() && MATCHES(*FOUND);
-        const bool SUPPRESSED = FADEOUT_ID != 0 && m_animations.suppresses(FADEOUT_ID);
+        const auto fadeoutId = m_port.fadeout_identity(fadeout);
+        const auto found = std::ranges::find(m_state.records, fadeoutId, &Record::fadeout);
+        const bool associated = fadeoutId != 0 && found != m_state.records.end() && matches(*found);
+        const bool suppressedValue = fadeoutId != 0 && m_animations.suppresses(fadeoutId);
         if (fadeout->done()) {
             continue;
         }
         emit(BatchItem{.fadeout = fadeout,
-            .fadeout_id = ASSOCIATED ? FADEOUT_ID : 0,
-            .view = ASSOCIATED ? m_animations.dying_view_for(FADEOUT_ID) : std::nullopt,
-            .suppressed = SUPPRESSED,
+            .fadeout_id = associated ? fadeoutId : 0,
+            .view = associated ? m_animations.dying_view_for(fadeoutId) : std::nullopt,
+            .suppressed = suppressedValue,
             .workspace = workspace,
             .plane = plane,
             .key = {.z_index = fadeout->zIndex(),
@@ -363,18 +362,18 @@ void CAnimationCloseRenderer::collect_batch(Render::CRenderContext &ctx,
                 .identity = reinterpret_cast<std::uintptr_t>(fadeout.get())}});
     }
     for (const auto &record : m_state.records) {
-        const auto VIEW = m_animations.dying_view_for(record.fadeout);
-        if (!VIEW || VIEW->ownership != CloseStart::Owned || !MATCHES(record) ||
+        const auto viewValue = m_animations.dying_view_for(record.fadeout);
+        if (!viewValue || viewValue->ownership != CloseStart::Owned || !matches(record) ||
             !ctx.shouldRenderContent(record.no_screen_share)) {
             continue;
         }
-        const auto NATIVE = record.native.lock();
-        if (NATIVE && !NATIVE->done()) {
+        const auto nativeValue = record.native.lock();
+        if (nativeValue && !nativeValue->done()) {
             continue;
         }
         emit(BatchItem{.fadeout = nullptr,
             .fadeout_id = record.fadeout,
-            .view = VIEW,
+            .view = viewValue,
             .suppressed = m_animations.suppresses(record.fadeout),
             .workspace = workspace,
             .plane = plane,
@@ -398,21 +397,21 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_owne
         return plan;
     }
     // The bridge is a physical-only predecessor, never a replay or native fallback.
-    const auto RECORD = std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
-    const auto IMAGE = m_port.fadeout_image(view->handle);
+    const auto record = std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
+    const auto imageValue = m_port.fadeout_image(view->handle);
     guard.route = CloseRenderGuard::BridgeRoute{*view->bridge};
     const auto &bridge = std::get<CloseRenderGuard::BridgeRoute>(guard.route).receipt;
-    if (RECORD == m_state.records.end() || RECORD->producer.lock() != IMAGE ||
-        RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform) || !item.fadeout ||
-        !usable_monitor_image(IMAGE, view->image_size)) {
+    if (record == m_state.records.end() || record->producer.lock() != imageValue ||
+        record->transform != static_cast<std::uint32_t>(monitor->m_transform) || !item.fadeout ||
+        !usable_monitor_image(imageValue, view->image_size)) {
         guard.physical_failure(ctx);
         plan.kind = RetainedClosePlan::Kind::NativeFallbackDenied;
         return plan;
     }
-    guard.snapshot = IMAGE;
-    guard.snapshot_texture = IMAGE->getTexture()->m_texID;
+    guard.snapshot = imageValue;
+    guard.snapshot_texture = imageValue->getTexture()->m_texID;
     guard.snapshot_source = view->source_device;
-    guard.monitor_transform = RECORD->transform;
+    guard.monitor_transform = record->transform;
     const auto bounds = detail::clip_output_bounds(bridge.bounds_device, view->image_size);
     const auto stable = detail::stable_canvas(bridge.bounds_device, view->image_size);
     if (!hyprimate::is_usable(bounds) || !hyprimate::is_usable(stable)) {
@@ -431,7 +430,7 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_owne
         return plan;
     }
     plan.kind = RetainedClosePlan::Kind::SubmitBridge;
-    plan.image = IMAGE;
+    plan.image = imageValue;
     plan.source = bridge.presentation;
     plan.output = bounds;
     plan.canvas_box = stable;
@@ -453,19 +452,19 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_reta
     CloseRenderGuard &guard) {
     using namespace hyprimate::animation;
     RetainedClosePlan plan;
-    const auto IMAGE = m_port.fadeout_image(view.handle);
-    const auto RECORD = std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
+    const auto imageValue = m_port.fadeout_image(view.handle);
+    const auto record = std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
     if ((view.public_close_only || view.staged || view.retained_close_recenter) &&
-        (RECORD == m_state.records.end() || RECORD->producer.lock() != IMAGE ||
-            RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform))) {
+        (record == m_state.records.end() || record->producer.lock() != imageValue ||
+            record->transform != static_cast<std::uint32_t>(monitor->m_transform))) {
         guard.physical_failure(ctx);
         plan.kind = RetainedClosePlan::Kind::NativeFallbackDenied;
         return plan;
     }
     if (view.staged) {
-        const bool pose_is_owner = bridge_physical_monitor(ctx, monitor);
-        const auto pose_receipt = pose_is_owner ? view.staged : view.committed;
-        if (!pose_receipt) {
+        const bool poseIsOwner = bridge_physical_monitor(ctx, monitor);
+        const auto poseReceipt = poseIsOwner ? view.staged : view.committed;
+        if (!poseReceipt) {
             // No committed pose on a non-physical (non-owner) route: show the
             // already-authorized native fadeout, never the private plugin
             // image and never a receipt. The recenter route is intended to
@@ -475,17 +474,19 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_reta
                             : RetainedClosePlan::Kind::NativeFallbackDenied;
             return plan;
         }
-        guard.route = CloseRenderGuard::PoseRoute{*pose_receipt, pose_is_owner};
-        guard.snapshot = IMAGE;
-        guard.snapshot_texture = IMAGE && IMAGE->getTexture() ? IMAGE->getTexture()->m_texID : 0;
+        guard.route = CloseRenderGuard::PoseRoute{*poseReceipt, poseIsOwner};
+        guard.snapshot = imageValue;
+        guard.snapshot_texture =
+            imageValue && imageValue->getTexture() ? imageValue->getTexture()->m_texID : 0;
         guard.snapshot_source = view.source_device;
-        guard.monitor_transform = RECORD->transform;
+        guard.monitor_transform = record->transform;
     }
     if ((view.public_close_only || view.retained_close_recenter) && !view.staged) {
-        guard.snapshot = IMAGE;
-        guard.snapshot_texture = IMAGE && IMAGE->getTexture() ? IMAGE->getTexture()->m_texID : 0;
+        guard.snapshot = imageValue;
+        guard.snapshot_texture =
+            imageValue && imageValue->getTexture() ? imageValue->getTexture()->m_texID : 0;
         guard.snapshot_source = view.source_device;
-        guard.monitor_transform = RECORD->transform;
+        guard.monitor_transform = record->transform;
     }
     guard.centered = view.retained_close_recenter ? CloseRenderGuard::CenteredClose::Centered
                                                   : CloseRenderGuard::CenteredClose::Ordinary;
@@ -494,12 +495,12 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_reta
         plan.kind = RetainedClosePlan::Kind::CenteredNative;
         return plan;
     }
-    const auto draw_bounds =
+    const auto drawBounds =
         guard.pose_receipt() ? guard.pose_receipt()->bounds_device : view.bounds_device;
     const auto bounds = view.public_close_only
-                            ? detail::clip_output_bounds(draw_bounds, view.image_size)
-                            : draw_bounds;
-    if (view.public_close_only && !usable_monitor_image(IMAGE, view.image_size)) {
+                            ? detail::clip_output_bounds(drawBounds, view.image_size)
+                            : drawBounds;
+    if (view.public_close_only && !usable_monitor_image(imageValue, view.image_size)) {
         guard.physical_failure(ctx);
         plan.kind = RetainedClosePlan::Kind::NativeFallbackDenied;
         return plan;
@@ -511,7 +512,7 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_reta
         // and capture/replay of the committed empty pose stays blank.
         // A finite, raster-safe pose wholly beyond the capture is
         // allowed; the committed gate is the physical presentation.
-        if (!view.committed || !detail::raster_safe(draw_bounds, 1)) {
+        if (!view.committed || !detail::raster_safe(drawBounds, 1)) {
             guard.physical_failure(ctx);
             // Degenerate bounds with no committed pose: the recenter
             // helper is a no-op here, so show the authorized native
@@ -526,19 +527,19 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_reta
                                           : RetainedClosePlan::Kind::HandledNoop;
         return plan;
     }
-    if (!IMAGE || !IMAGE->getTexture()) {
+    if (!imageValue || !imageValue->getTexture()) {
         plan.kind = RetainedClosePlan::Kind::Fallthrough;
         return plan;
     }
-    const bool NATIVE_BLUR = view.public_close_only && view.native_close_blur;
+    const bool nativeBlur = view.public_close_only && view.native_close_blur;
     Desktop::SFadeoutRenderEffects EFFECTS;
     if (item.fadeout && !view.public_close_only) {
         EFFECTS = item.fadeout->effects();
-    } else if (item.fadeout && NATIVE_BLUR && !guard.pose_route()) {
+    } else if (item.fadeout && nativeBlur && !guard.pose_route()) {
         // A plain package has no posed receipt; Hyprland keeps blurring the native
         // rectangle.
         EFFECTS.preBlur = item.fadeout->effects().preBlur;
-    } else if (item.fadeout && NATIVE_BLUR && guard.pose_route() &&
+    } else if (item.fadeout && nativeBlur && guard.pose_route() &&
                guard.pose_route()->receipt.pre_blur) {
         // Replay the blur parameters belonging to this exact candidate or
         // committed pose, not a newer native fadeout observation.
@@ -554,19 +555,19 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_reta
     }
     // A posed Close prepares color and coverage together in its guarded
     // pass. Only the explicit unwarped policy queues a native rectangle.
-    const hyprimate::Box SNAPPED{.x = std::floor(bounds.x),
+    const hyprimate::Box snapped{.x = std::floor(bounds.x),
         .y = std::floor(bounds.y),
         .w = std::ceil(bounds.x + bounds.w) - std::floor(bounds.x),
         .h = std::ceil(bounds.y + bounds.h) - std::floor(bounds.y)};
-    const hyprimate::Box STABLE = view.public_close_only
-                                      ? detail::stable_canvas(draw_bounds, view.image_size)
+    const hyprimate::Box stable = view.public_close_only
+                                      ? detail::stable_canvas(drawBounds, view.image_size)
                                       : hyprimate::Box{};
-    const hyprimate::Box CANVAS = hyprimate::is_usable(STABLE) ? STABLE : SNAPPED;
+    const hyprimate::Box canvas = hyprimate::is_usable(stable) ? stable : snapped;
     plan.kind = RetainedClosePlan::Kind::SubmitRetained;
-    plan.image = IMAGE;
+    plan.image = imageValue;
     plan.source = guard.pose_receipt() ? guard.pose_receipt()->presentation : view.render_box;
     plan.output = bounds;
-    plan.canvas_box = CANVAS;
+    plan.canvas_box = canvas;
     plan.image_size = view.image_size;
     plan.scale = view.scale;
     plan.window_rounding = view.window_rounding;
@@ -574,9 +575,9 @@ CAnimationCloseRenderer::RetainedClosePlan CAnimationCloseRenderer::prepare_reta
     plan.alpha = view.public_close_only ? 1.F : view.alpha;
     plan.monitor = view.monitor;
     plan.effects = EFFECTS;
-    plan.posed_blur = view.public_close_only && !NATIVE_BLUR && guard.pose_route() &&
+    plan.posed_blur = view.public_close_only && !nativeBlur && guard.pose_route() &&
                       guard.pose_route()->receipt.pre_blur.has_value();
-    plan.draw_backdrop = !view.public_close_only || NATIVE_BLUR;
+    plan.draw_backdrop = !view.public_close_only || nativeBlur;
     plan.recenter_after_submit = view.retained_close_recenter;
     plan.public_close_only = view.public_close_only;
     return plan;
@@ -609,11 +610,11 @@ void CAnimationCloseRenderer::draw_item(
     if (item.view && (!FOUND || FOUND->handle != item.view->handle)) {
         return;
     }
-    const auto SUBMIT = [&](UP<IPassElement> content) {
+    const auto submit = [&](UP<IPassElement> content) {
         Render::IHyprRenderer::addPassElement(ctx, std::move(content));
     };
     const CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
-    const auto queue_centered_native = [&] {
+    const auto queueCenteredNative = [&] {
         if (!FOUND || !FOUND->retained_close_recenter || !item.fadeout ||
             (FOUND->retained_close_presented && !physical_monitor(ctx, monitor)))
             return;
@@ -623,10 +624,10 @@ void CAnimationCloseRenderer::draw_item(
         const auto effects = item.fadeout->effects();
         if (effects.preBlur || effects.dimAroundAlpha > 0.F)
             native.draw_backdrop(effects, native_guard);
-        SUBMIT(native.prepare_texture(
+        submit(native.prepare_texture(
             *item.fadeout, framebuffer->getTexture(), effects, native_guard));
     };
-    const auto queue_native_fallback = [&](bool pending) {
+    const auto queueNativeFallback = [&](bool pending) {
         if (!item.fadeout) return;
         const auto framebuffer = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
         if (!framebuffer || !framebuffer->getTexture()) return;
@@ -642,7 +643,7 @@ void CAnimationCloseRenderer::draw_item(
                         *item.fadeout, framebuffer->getTexture(), effects, native_guard);
                 },
                 [&] { native.draw_backdrop(effects, native_guard); },
-                SUBMIT);
+                submit);
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) || defined(HYPRIMATE_DIAGNOSTICS)
         if (pending && QUEUED && physical_monitor(ctx, monitor)) {
             const char *witness = std::getenv("HYPRIMATE_CLOSE_WORKER_WITNESS_HOLD");
@@ -657,15 +658,15 @@ void CAnimationCloseRenderer::draw_item(
 #endif
     };
     {
-        const auto bridge_plan = prepare_owner_pending_bridge(ctx, monitor, item, FOUND, guard);
-        switch (bridge_plan.kind) {
+        const auto bridgePlan = prepare_owner_pending_bridge(ctx, monitor, item, FOUND, guard);
+        switch (bridgePlan.kind) {
             case RetainedClosePlan::Kind::NotApplicable:
                 break;
             case RetainedClosePlan::Kind::NativeFallbackPending:
-                queue_native_fallback(true);
+                queueNativeFallback(true);
                 return;
             case RetainedClosePlan::Kind::NativeFallbackDenied:
-                queue_native_fallback(false);
+                queueNativeFallback(false);
                 return;
             case RetainedClosePlan::Kind::BridgeEmptyPresented:
                 clear_awaiting_physical_queue(item.fadeout_id);
@@ -681,25 +682,25 @@ void CAnimationCloseRenderer::draw_item(
                                 CWindowAnimationPass::SData{.resources = &m_port.canvas_resources(),
                                     .animations = &m_animations,
                                     .handle = FOUND->handle,
-                                    .image = bridge_plan.image,
+                                    .image = bridgePlan.image,
                                     .image_owner = m_port.visual_cache(FOUND->handle).fadeout_owner,
-                                    .source = bridge_plan.source,
-                                    .output = bridge_plan.output,
-                                    .canvas_box = bridge_plan.canvas_box,
+                                    .source = bridgePlan.source,
+                                    .output = bridgePlan.output,
+                                    .canvas_box = bridgePlan.canvas_box,
                                     .image_origin = {},
-                                    .image_size = bridge_plan.image_size,
-                                    .scale = bridge_plan.scale,
-                                    .window_rounding = bridge_plan.window_rounding,
-                                    .window_rounding_power = bridge_plan.window_rounding_power,
-                                    .alpha = bridge_plan.alpha,
-                                    .frame = bridge_plan.frame,
-                                    .monitor = bridge_plan.monitor,
+                                    .image_size = bridgePlan.image_size,
+                                    .scale = bridgePlan.scale,
+                                    .window_rounding = bridgePlan.window_rounding,
+                                    .window_rounding_power = bridgePlan.window_rounding_power,
+                                    .alpha = bridgePlan.alpha,
+                                    .frame = bridgePlan.frame,
+                                    .monitor = bridgePlan.monitor,
                                     .native_monitor = guard.monitor,
                                     .damage = native.damage(),
                                     .close_guard = guard});
                         },
                         [] {},
-                        SUBMIT);
+                        submit);
                 } catch (const std::bad_alloc &) {
                     guard.physical_failure(ctx);
                     return;
@@ -717,7 +718,7 @@ void CAnimationCloseRenderer::draw_item(
     if (!m_animations.allows_draw(canvas) && !item.fadeout) {
         return;  // A retained-only plugin close has no native fadeout to show.
     }
-    const auto try_workspace_fallback = [&]() -> bool {
+    const auto tryWorkspaceFallback = [&]() -> bool {
         if (m_animations.allows_draw(canvas) || !(item.view || item.suppressed)) return false;
         // The native fadeout remains owned by the compositor. Bypass plugin
         // suppression only during the switch, without changing the live close.
@@ -725,16 +726,16 @@ void CAnimationCloseRenderer::draw_item(
         guard.authorization = CloseRenderGuard::Authorization::Native;
         guard.route =
             CloseRenderGuard::NativeFallbackRoute{CloseRenderGuard::NativeFallbackKind::Workspace};
-        const auto FRAMEBUFFER = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
-        if (FRAMEBUFFER && FRAMEBUFFER->getTexture()) {
-            const auto EFFECTS = item.fadeout->effects();
+        const auto framebufferValue = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
+        if (framebufferValue && framebufferValue->getTexture()) {
+            const auto effectsValue = item.fadeout->effects();
             const bool QUEUED = submit_close([&] { return guard.valid(ctx, true); },
                 [&] {
                     return native.prepare_texture(
-                        *item.fadeout, FRAMEBUFFER->getTexture(), EFFECTS, guard);
+                        *item.fadeout, framebufferValue->getTexture(), effectsValue, guard);
                 },
-                [&] { native.draw_backdrop(EFFECTS, guard); },
-                SUBMIT);
+                [&] { native.draw_backdrop(effectsValue, guard); },
+                submit);
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (QUEUED && hyprimate::smoke_evidence::enabled() && physical_monitor(ctx, monitor))
                 std::fprintf(stderr,
@@ -755,15 +756,15 @@ void CAnimationCloseRenderer::draw_item(
         }
         return true;
     };
-    if (try_workspace_fallback()) return;
+    if (tryWorkspaceFallback()) return;
     if (FOUND) {
         const auto plan = prepare_retained_close(ctx, monitor, item, *FOUND, guard);
         switch (plan.kind) {
             case RetainedClosePlan::Kind::CenteredNative:
-                queue_centered_native();
+                queueCenteredNative();
                 return;
             case RetainedClosePlan::Kind::NativeFallbackDenied:
-                queue_native_fallback(false);
+                queueNativeFallback(false);
                 return;
             case RetainedClosePlan::Kind::EmptyPresented:
                 guard.physical_presented(ctx, true);
@@ -804,10 +805,10 @@ void CAnimationCloseRenderer::draw_item(
                             native.draw_backdrop(plan.effects, guard);
                         }
                     },
-                    SUBMIT);
+                    submit);
                 if (plan.recenter_after_submit) {
                     if (!QUEUED) guard.physical_failure(ctx);
-                    queue_centered_native();
+                    queueCenteredNative();
                 }
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (QUEUED && guard.renderer.valid() && guard.model.valid() &&
@@ -850,12 +851,12 @@ void CAnimationCloseRenderer::draw_item(
 #endif
                 if (plan.public_close_only && QUEUED && guard.renderer.valid() &&
                     guard.model.valid() && bridge_physical_monitor(ctx, monitor)) {
-                    const auto RECORD =
+                    const auto recordValue =
                         std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
-                    if (RECORD != m_state.records.end()) {
-                        RECORD->awaiting_physical_queue = false;
-                        if (!RECORD->close_blur_reported && plan.effects.preBlur.has_value()) {
-                            RECORD->close_blur_reported = true;
+                    if (recordValue != m_state.records.end()) {
+                        recordValue->awaiting_physical_queue = false;
+                        if (!recordValue->close_blur_reported && plan.effects.preBlur.has_value()) {
+                            recordValue->close_blur_reported = true;
                             LOG(Log::DEBUG,
                                 "[hyprimate] shader close blur queued: native_unwarped");
                         }
@@ -870,11 +871,11 @@ void CAnimationCloseRenderer::draw_item(
     if (item.suppressed || m_animations.suppresses(item.fadeout_id) || !item.fadeout) {
         return;
     }
-    const auto FRAMEBUFFER = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
-    if (!FRAMEBUFFER || !FRAMEBUFFER->getTexture()) {
+    const auto framebufferValue2 = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
+    if (!framebufferValue2 || !framebufferValue2->getTexture()) {
         return;
     }
-    const auto EFFECTS = item.fadeout->effects();
+    const auto effectsValue2 = item.fadeout->effects();
     guard.handle.reset();
 #ifdef HYPRIMATE_DIAGNOSTICS
     const bool QUEUED =
@@ -882,10 +883,10 @@ void CAnimationCloseRenderer::draw_item(
         submit_close([&] { return guard.valid(ctx); },
             [&] {
                 return native.prepare_texture(
-                    *item.fadeout, FRAMEBUFFER->getTexture(), EFFECTS, guard);
+                    *item.fadeout, framebufferValue2->getTexture(), effectsValue2, guard);
             },
-            [&] { native.draw_backdrop(EFFECTS, guard); },
-            SUBMIT);
+            [&] { native.draw_backdrop(effectsValue2, guard); },
+            submit);
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (QUEUED && hyprimate::smoke_evidence::enabled() && physical_monitor(ctx, monitor))
         std::fprintf(stderr,

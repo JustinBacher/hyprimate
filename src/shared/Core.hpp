@@ -88,8 +88,8 @@ namespace hyprimate {
     // the paper mesh (1e-15) and planet scene (1e-12) uses.
     template <typename V>
     [[nodiscard]] inline V vec_normalized(V value, double minimum_length, V fallback) noexcept {
-        const double LENGTH = vec_length(value);
-        return LENGTH > minimum_length ? vec_scale(value, 1 / LENGTH) : fallback;
+        const double length = vec_length(value);
+        return length > minimum_length ? vec_scale(value, 1 / length) : fallback;
     }
     template <typename V>
     [[nodiscard]] constexpr V vec_mix(V first, V second, double progress) noexcept {
@@ -97,8 +97,8 @@ namespace hyprimate {
     }
     template <typename V>
     [[nodiscard]] inline V vec_limit(V value, double maximum) noexcept {
-        const double LENGTH = vec_length(value);
-        return LENGTH > maximum ? vec_scale(value, maximum / LENGTH) : value;
+        const double length = vec_length(value);
+        return length > maximum ? vec_scale(value, maximum / length) : value;
     }
 
     enum class Transition { Open, Close };
@@ -191,9 +191,9 @@ namespace hyprimate {
         if (lower_bound == upper_bound) {
             return value < lower_bound ? 0.0 : 1.0;
         }
-        const double FRACTION =
+        const double fraction =
             std::clamp((value - lower_bound) / (upper_bound - lower_bound), 0.0, 1.0);
-        return FRACTION * FRACTION * (3.0 - (2.0 * FRACTION));
+        return fraction * fraction * (3.0 - (2.0 * fraction));
     }
 
 }  // namespace hyprimate

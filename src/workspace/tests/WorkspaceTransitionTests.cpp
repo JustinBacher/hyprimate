@@ -11,14 +11,14 @@ using hyprimate::workspace::Transition;
 
 namespace {
     void positive_durations_are_not_clamped() {
-        constexpr double SHORTEST = std::numeric_limits<float>::denorm_min() / 1000.0;
-        constexpr double LONGEST = std::numeric_limits<float>::max() / 1000.0;
-        for (const double SECONDS : {SHORTEST, LONGEST}) {
+        constexpr double shortest = std::numeric_limits<float>::denorm_min() / 1000.0;
+        constexpr double longest = std::numeric_limits<float>::max() / 1000.0;
+        for (const double seconds : {shortest, longest}) {
             Transition motion;
-            CHECK(motion.begin(Direction::Forward, SECONDS, [](double time) { return time; }));
-            motion.advance(SECONDS * .5);
+            CHECK(motion.begin(Direction::Forward, seconds, [](double time) { return time; }));
+            motion.advance(seconds * .5);
             CHECK(motion.active() && motion.progress() == .5);
-            motion.advance(SECONDS * .5);
+            motion.advance(seconds * .5);
             CHECK(!motion.active() && motion.progress() == 1.0);
         }
     }
@@ -37,38 +37,38 @@ namespace {
     }
 
     void linear_returns_scale_with_angular_displacement() {
-        constexpr std::array POSITIONS{0., .001, .006, .05, .25, .50, .90, .95, .99, 1.};
-        constexpr std::array SECONDS{0., .0008, .0048, .04, .20, .40, .72, .76, .792, .80};
-        for (std::size_t i = 0; i < POSITIONS.size(); ++i) {
+        constexpr std::array positions{0., .001, .006, .05, .25, .50, .90, .95, .99, 1.};
+        constexpr std::array seconds{0., .0008, .0048, .04, .20, .40, .72, .76, .792, .80};
+        for (std::size_t i = 0; i < positions.size(); ++i) {
             Transition motion;
             CHECK(motion.begin(Direction::Backward, .8, [](double time) { return time; }));
-            if (SECONDS[i] != 0) {
-                motion.advance(SECONDS[i]);
+            if (seconds[i] != 0) {
+                motion.advance(seconds[i]);
             }
-            const auto OUTBOUND = motion.motion();
-            CHECK(std::abs(OUTBOUND.position - POSITIONS[i]) < 1e-12);
-            motion.retarget(false, .8, OUTBOUND);
-            CHECK(motion.motion().position == OUTBOUND.position);
-            CHECK(motion.motion().velocity == OUTBOUND.velocity);
+            const auto outbound = motion.motion();
+            CHECK(std::abs(outbound.position - positions[i]) < 1e-12);
+            motion.retarget(false, .8, outbound);
+            CHECK(motion.motion().position == outbound.position);
+            CHECK(motion.motion().velocity == outbound.velocity);
             CHECK(motion.direction() == Direction::Backward);
-            if (SECONDS[i] == 0) {
+            if (seconds[i] == 0) {
                 CHECK(!motion.active());
                 continue;
             }
-            constexpr int FRAMES = 128;
-            double previous = OUTBOUND.position;
+            constexpr int frames = 128;
+            double previous = outbound.position;
             bool heading_back = false;
-            for (int frame = 1; frame < FRAMES; ++frame) {
-                motion.advance(SECONDS[i] / FRAMES);
-                const double POSITION = motion.progress();
-                CHECK(motion.active() && POSITION > 0 && POSITION <= 1);
-                CHECK(OUTBOUND.position == 1 || POSITION < 1);  // No wrong-endpoint flash.
-                CHECK(!heading_back || POSITION <= previous);
-                heading_back = heading_back || POSITION < previous;
-                previous = POSITION;
+            for (int frame = 1; frame < frames; ++frame) {
+                motion.advance(seconds[i] / frames);
+                const double positionValue = motion.progress();
+                CHECK(motion.active() && positionValue > 0 && positionValue <= 1);
+                CHECK(outbound.position == 1 || positionValue < 1);  // No wrong-endpoint flash.
+                CHECK(!heading_back || positionValue <= previous);
+                heading_back = heading_back || positionValue < previous;
+                previous = positionValue;
             }
             CHECK(heading_back);
-            motion.advance((SECONDS[i] / FRAMES) + 1e-12);
+            motion.advance((seconds[i] / frames) + 1e-12);
             CHECK(!motion.active() && motion.progress() == 0 && motion.velocity() == 0);
         }
     }
@@ -95,16 +95,16 @@ namespace {
         CHECK(RETURN.position > 0 && RETURN.velocity < 0);
         motion.retarget(true, .8, RETURN);
         CHECK(motion.motion().position == RETURN.position && motion.velocity() == RETURN.velocity);
-        constexpr double STEP = 1e-7;
-        motion.advance(STEP);
-        CHECK(std::abs(((motion.progress() - RETURN.position) / STEP) - RETURN.velocity) < .00001);
+        constexpr double step = 1e-7;
+        motion.advance(step);
+        CHECK(std::abs(((motion.progress() - RETURN.position) / step) - RETURN.velocity) < .00001);
         motion.advance(.2);
-        const auto FORWARD = motion.motion();
-        CHECK(FORWARD.velocity > 0);
-        motion.retarget(false, .8, FORWARD);
-        motion.advance(STEP);
+        const auto forward = motion.motion();
+        CHECK(forward.velocity > 0);
+        motion.retarget(false, .8, forward);
+        motion.advance(step);
         CHECK(
-            std::abs(((motion.progress() - FORWARD.position) / STEP) - FORWARD.velocity) < .00001);
+            std::abs(((motion.progress() - forward.position) / step) - forward.velocity) < .00001);
         motion.advance(.8);
         CHECK(!motion.active() && motion.progress() == 0);
     }
@@ -132,10 +132,10 @@ int main() {
     overshooting_configuration_does_not_land_early_on_return();
     Transition first;
     Transition second;
-    const auto LINEAR = [](double time) { return time; };
-    const auto QUADRATIC = [](double time) { return time * time; };
+    const auto linear = [](double time) { return time; };
+    const auto quadratic = [](double time) { return time * time; };
     Transition shaped;
-    CHECK(shaped.begin(Direction::Forward, 1.0, QUADRATIC));
+    CHECK(shaped.begin(Direction::Forward, 1.0, quadratic));
     shaped.advance(0.25);
     CHECK(std::abs(shaped.progress() - 0.0625) < 1e-6);
     CHECK(shaped.active());
@@ -149,17 +149,17 @@ int main() {
     CHECK(overshoot.velocity() == 0.0);
     CHECK(overshoot.active());
     Transition uniform;
-    CHECK(uniform.begin(Direction::Forward, 2.0, LINEAR));
+    CHECK(uniform.begin(Direction::Forward, 2.0, linear));
     uniform.advance(0.25);
     uniform.advance(0.25);
     CHECK(std::abs(uniform.progress() - 0.25) < 1e-6);
-    const double BEFORE_REVERSE = uniform.progress();
-    const double BEFORE_VELOCITY = uniform.velocity();
+    const double beforeReverse = uniform.progress();
+    const double beforeVelocity = uniform.velocity();
     uniform.retarget(false, 1.0, uniform.motion());
-    CHECK(uniform.progress() == BEFORE_REVERSE);
-    CHECK(uniform.velocity() == BEFORE_VELOCITY);
+    CHECK(uniform.progress() == beforeReverse);
+    CHECK(uniform.velocity() == beforeVelocity);
     uniform.advance(0.001);
-    CHECK(uniform.progress() > BEFORE_REVERSE);
+    CHECK(uniform.progress() > beforeReverse);
     for (int i = 0; i < 200 && uniform.active(); ++i) {
         uniform.advance(0.01);
         CHECK(uniform.progress() >= 0.0 && uniform.progress() <= 1.0);
@@ -172,13 +172,13 @@ int main() {
     CHECK(first.progress() > 0.0 && first.progress() < 1.0);
     CHECK(first.velocity() > 0.0);
     CHECK(second.progress() == 0.0);
-    const double POSITION = first.progress();
-    const double VELOCITY = first.velocity();
+    const double position = first.progress();
+    const double velocityValue = first.velocity();
     first.retarget(false, 0.6, first.motion());
-    CHECK(first.progress() == POSITION);
-    CHECK(first.velocity() == VELOCITY);
+    CHECK(first.progress() == position);
+    CHECK(first.velocity() == velocityValue);
     first.advance(0.001);
-    CHECK(first.progress() > POSITION);
+    CHECK(first.progress() > position);
     for (int i = 0; i < 100 && first.active(); ++i) {
         first.advance(0.01);
         CHECK(first.progress() >= 0.0 && first.progress() <= 1.0);
@@ -192,11 +192,11 @@ int main() {
     first.advance(0.2);
     first.retarget(false, 0.6, first.motion());
     first.advance(0.2);
-    const double REVERSED_POSITION = first.progress();
-    const double REVERSED_VELOCITY = first.velocity();
+    const double reversedPosition = first.progress();
+    const double reversedVelocity = first.velocity();
     first.retarget(true, 0.6, first.motion());
-    CHECK(first.progress() == REVERSED_POSITION);
-    CHECK(first.velocity() == REVERSED_VELOCITY);
+    CHECK(first.progress() == reversedPosition);
+    CHECK(first.velocity() == reversedVelocity);
     for (int i = 0; i < 100 && first.active(); ++i) {
         first.advance(0.01);
         CHECK(first.progress() >= 0.0 && first.progress() <= 1.0);

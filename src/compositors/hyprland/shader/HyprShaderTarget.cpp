@@ -15,10 +15,10 @@ namespace hyprimate::shader::hyprland {
 
     }  // namespace
     bool encloses(const Box &outer, const Box &inner) noexcept {
-        constexpr double EPS = 1e-4;
-        return inner.x >= outer.x - EPS && inner.y >= outer.y - EPS &&
-               inner.x + inner.w <= outer.x + outer.w + EPS &&
-               inner.y + inner.h <= outer.y + outer.h + EPS;
+        constexpr double eps = 1e-4;
+        return inner.x >= outer.x - eps && inner.y >= outer.y - eps &&
+               inner.x + inner.w <= outer.x + outer.w + eps &&
+               inner.y + inner.h <= outer.y + outer.h + eps;
     }
 
     std::optional<Extent> extent(double width, double height, unsigned max_pixels) noexcept {

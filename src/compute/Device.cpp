@@ -94,8 +94,8 @@ namespace hyprimate::compute {
         }
         if (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED))
             return std::unexpected("compute cannot run during active unpaused transform feedback");
-        constexpr GLenum pipeline_binding = 0x825A, primitives_generated = 0x8C87;
-        if ((caps.major > 3 || caps.minor >= 1) && integer(pipeline_binding))
+        constexpr GLenum pipelineBinding = 0x825A, primitivesGenerated = 0x8C87;
+        if ((caps.major > 3 || caps.minor >= 1) && integer(pipelineBinding))
             return std::unexpected("compute cannot borrow a context with a bound program pipeline");
         const auto program = integer(GL_CURRENT_PROGRAM);
         if (program) {
@@ -119,7 +119,7 @@ namespace hyprimate::compute {
         glGetQueryiv(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_CURRENT_QUERY, &query);
         if (query) return std::unexpected("compute cannot contaminate a transform feedback query");
         if (primitives_query) {
-            glGetQueryiv(primitives_generated, GL_CURRENT_QUERY, &query);
+            glGetQueryiv(primitivesGenerated, GL_CURRENT_QUERY, &query);
             if (query) return std::unexpected("compute cannot contaminate a primitive count query");
         }
         return {};
@@ -247,13 +247,13 @@ namespace hyprimate::compute {
         if (inputs.size() > scope.samplers ||
             outputs.size() > (native ? scope.native_outputs : scope.raster_outputs))
             return fail("bindings exceed the declared batch limits");
-        const auto valid_field = [&](const Field *field, Type type) {
+        const auto validField = [&](const Field *field, Type type) {
             return field && field->storage_ && !field->storage_->faulted &&
                    field->desc_.type == type && field->state_.lock() == state;
         };
         GLbitfield barriers{};
         for (std::size_t i = 0; i < inputs.size(); ++i) {
-            if (!valid_field(inputs[i], program.desc.inputs[i].type))
+            if (!validField(inputs[i], program.desc.inputs[i].type))
                 return fail("invalid input field type, ownership or liveness");
             if (program.gles2 || program.inputs[i].sampler >= 0)
                 barriers |= state->write_hazard(*inputs[i]->storage_, FETCH_BARRIER);
@@ -268,7 +268,7 @@ namespace hyprimate::compute {
         }
         for (std::size_t i = 0; i < outputs.size(); ++i) {
             const auto *field = outputs[i];
-            if (!valid_field(field, program.desc.outputs[i].type))
+            if (!validField(field, program.desc.outputs[i].type))
                 return fail("invalid output field type, ownership or liveness");
             if (i && field->desc_.domain != outputs[0]->desc_.domain)
                 return fail("outputs must have an equal logical domain");
@@ -414,9 +414,9 @@ namespace hyprimate::compute {
                 begin = end + 1;
             }
         } else {
-            const auto extension_count = std::max(integer(GL_NUM_EXTENSIONS), 0);
-            extensions.reserve(static_cast<std::size_t>(extension_count));
-            for (GLint i = 0; i < extension_count; ++i) {
+            const auto extensionCount = std::max(integer(GL_NUM_EXTENSIONS), 0);
+            extensions.reserve(static_cast<std::size_t>(extensionCount));
+            for (GLint i = 0; i < extensionCount; ++i) {
                 const auto *ext = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
                 if (ext) extensions.emplace_back(reinterpret_cast<const char *>(ext));
             }
@@ -589,7 +589,7 @@ namespace hyprimate::compute {
         if (!validation)
             return std::unexpected(
                 "kernel '" + desc.name + "': ES 3.00 portability check: " + error);
-        const auto try_backend = [&](Backend route) -> Result<GLuint> {
+        const auto tryBackend = [&](Backend route) -> Result<GLuint> {
             const auto &stage = route == Backend::Native ? state.caps.native : state.caps.slibs;
             if (auto limit = candidate_limit(stage, desc); !limit.empty())
                 return std::unexpected(std::move(limit));
@@ -601,18 +601,18 @@ namespace hyprimate::compute {
 
         std::string fallback;
         Backend route = state.preference == Backend::Slibs ? Backend::Slibs : Backend::Native;
-        auto compiled = try_backend(route);
+        auto compiled = tryBackend(route);
         if (!compiled && state.preference == Backend::Auto) {
             fallback = std::move(compiled.error());
             route = Backend::Slibs;
-            compiled = try_backend(route);
+            compiled = tryBackend(route);
         }
         glDeleteShader(validation);
         if (!compiled) {
-            const std::string route_label = route == Backend::Native ? "native: " : "SLIBS: ";
+            const std::string routeLabel = route == Backend::Native ? "native: " : "SLIBS: ";
             return std::unexpected("kernel '" + desc.name +
                                    "': " + (fallback.empty() ? "" : "native: " + fallback + "; ") +
-                                   route_label + compiled.error());
+                                   routeLabel + compiled.error());
         }
         auto program = std::make_shared<Program>();
         program->desc = desc;
@@ -652,12 +652,12 @@ namespace hyprimate::compute {
             if (!kernel.program_ || kernel.state_.lock() != state_)
                 return std::unexpected("batch kernel belongs to another device generation");
             const auto &program = *kernel.program_;
-            const auto input_count =
+            const auto inputCount =
                 program.gles2 ? program.desc.inputs.size() : program.inputs.size();
-            scope.samplers = std::max(scope.samplers, static_cast<unsigned>(input_count));
+            scope.samplers = std::max(scope.samplers, static_cast<unsigned>(inputCount));
             if (program.gles2) {
-                for (unsigned i = 0; i < input_count; ++i) scope.units[i].used = true;
-                scope.uses_samplers |= input_count != 0;
+                for (unsigned i = 0; i < inputCount; ++i) scope.units[i].used = true;
+                scope.uses_samplers |= inputCount != 0;
             }
             for (std::size_t i = 0; i < program.inputs.size(); ++i) {
                 if (program.inputs[i].sampler < 0) continue;

@@ -59,21 +59,21 @@ namespace {
         unsigned char coverage) {
         const unsigned inverse = 255U - coverage;
         for (std::size_t channel = 0; channel != 3; ++channel) {
-            const unsigned old_value = image[offset + channel];
-            const unsigned new_value = color[channel];
+            const unsigned oldValue = image[offset + channel];
+            const unsigned newValue = color[channel];
             image[offset + channel] = static_cast<unsigned char>(
-                (old_value * inverse + new_value * coverage + 127U) / 255U);
+                (oldValue * inverse + newValue * coverage + 127U) / 255U);
         }
-        const unsigned old_coverage = image[offset + 3];
+        const unsigned oldCoverage = image[offset + 3];
         image[offset + 3] =
-            static_cast<unsigned char>(coverage + (old_coverage * inverse + 127U) / 255U);
+            static_cast<unsigned char>(coverage + (oldCoverage * inverse + 127U) / 255U);
     }
 
     Capture make_capture(bool destination) {
         Capture capture;
-        const std::size_t byte_count = static_cast<std::size_t>(WIDTH) * HEIGHT * 4;
-        capture.before_windows.resize(byte_count);
-        capture.after_windows.resize(byte_count);
+        const std::size_t byteCount = static_cast<std::size_t>(WIDTH) * HEIGHT * 4;
+        capture.before_windows.resize(byteCount);
+        capture.after_windows.resize(byteCount);
         for (int y = 0; y != HEIGHT; ++y) {
             for (int x = 0; x != WIDTH; ++x) {
                 const std::size_t offset =
@@ -96,17 +96,17 @@ namespace {
         const int right = destination ? 111 : 83;
         const int top = destination ? 12 : 19;
         const int bottom = destination ? 68 : 73;
-        const int second_left = destination ? 13 : 57;
-        const int second_right = destination ? 61 : 104;
-        const int second_top = destination ? 47 : 39;
-        const int second_bottom = destination ? 85 : 82;
+        const int secondLeft = destination ? 13 : 57;
+        const int secondRight = destination ? 61 : 104;
+        const int secondTop = destination ? 47 : 39;
+        const int secondBottom = destination ? 85 : 82;
         for (int y = 0; y != HEIGHT; ++y) {
             for (int x = 0; x != WIDTH; ++x) {
                 const std::size_t offset =
                     (static_cast<std::size_t>(y) * WIDTH + static_cast<std::size_t>(x)) * 4;
-                const bool first_window = x >= left && x < right && y >= top && y < bottom &&
-                                          !(x == left + 12 && y > top + 5 && y < bottom - 4);
-                if (first_window) {
+                const bool firstWindow = x >= left && x < right && y >= top && y < bottom &&
+                                         !(x == left + 12 && y > top + 5 && y < bottom - 4);
+                if (firstWindow) {
                     const std::array<unsigned char, 3> dark{
                         static_cast<unsigned char>(8 + ((x + y) % 9)),
                         static_cast<unsigned char>(11 + ((2 * x + y) % 11)),
@@ -116,10 +116,10 @@ namespace {
                         over(capture.after_windows, offset, {51, 43, 36}, 164);
                     }
                 }
-                const bool second_window =
-                    x >= second_left && x < second_right && y >= second_top && y < second_bottom &&
-                    (x < second_left + 29 || y < second_top + 14 || (x + y) % 7 != 0);
-                if (second_window) {
+                const bool secondWindow =
+                    x >= secondLeft && x < secondRight && y >= secondTop && y < secondBottom &&
+                    (x < secondLeft + 29 || y < secondTop + 14 || (x + y) % 7 != 0);
+                if (secondWindow) {
                     const std::array<unsigned char, 3> dark{
                         16, 20, static_cast<unsigned char>(26 + ((x + y) % 8))};
                     over(capture.after_windows, offset, dark, 137);
@@ -131,18 +131,18 @@ namespace {
         for (std::size_t offset = 3; offset < capture.after_shell.size(); offset += 4) {
             capture.after_shell[offset] = 0;
         }
-        const int shield_y = destination ? 48 : 31;
-        const int shield_left = destination ? 22 : 12;
-        const int shield_right = destination ? 116 : 94;
-        for (int x = shield_left; x < shield_right; ++x) {
+        const int shieldY = destination ? 48 : 31;
+        const int shieldLeft = destination ? 22 : 12;
+        const int shieldRight = destination ? 116 : 94;
+        for (int x = shieldLeft; x < shieldRight; ++x) {
             const std::size_t offset =
-                (static_cast<std::size_t>(shield_y) * WIDTH + static_cast<std::size_t>(x)) * 4;
+                (static_cast<std::size_t>(shieldY) * WIDTH + static_cast<std::size_t>(x)) * 4;
             over(capture.after_shell, offset, {198, 164, 91}, 255);
         }
-        const int shell_left = destination ? 77 : 36;
-        const int shell_top = destination ? 20 : 51;
-        for (int y = shell_top; y < shell_top + 9; ++y) {
-            for (int x = shell_left; x < shell_left + 12; ++x) {
+        const int shellLeft = destination ? 77 : 36;
+        const int shellTop = destination ? 20 : 51;
+        for (int y = shellTop; y < shellTop + 9; ++y) {
+            for (int x = shellLeft; x < shellLeft + 12; ++x) {
                 const std::size_t offset =
                     (static_cast<std::size_t>(y) * WIDTH + static_cast<std::size_t>(x)) * 4;
                 over(capture.after_shell, offset, {92, 137, 174}, 178);
@@ -259,7 +259,7 @@ namespace {
         const Material &material,
         int variant) {
         bool matched = true;
-        const auto check_float = [&](std::string_view name, float expected) {
+        const auto checkFloat = [&](std::string_view name, float expected) {
             const auto parameter = std::find_if(package.parameters.begin(),
                 package.parameters.end(),
                 [&](const auto &item) { return item.name == name; });
@@ -273,18 +273,18 @@ namespace {
             CHECK(values[index].type == ValueType::Float);
             CHECK(std::abs(values[index].numbers[0] - expected) < 0.000001F);
         };
-        const auto variant_parameter = std::find_if(package.parameters.begin(),
+        const auto variantParameter = std::find_if(package.parameters.begin(),
             package.parameters.end(),
             [](const auto &item) { return item.name == "variant"; });
-        if (variant_parameter == package.parameters.end() ||
+        if (variantParameter == package.parameters.end() ||
             values.size() != package.parameters.size()) {
             CHECK(false);
             return false;
         }
-        const auto variant_index =
-            static_cast<std::size_t>(variant_parameter - package.parameters.begin());
-        CHECK(values[variant_index].type == ValueType::Int);
-        CHECK(values[variant_index].integer == variant);
+        const auto variantIndex =
+            static_cast<std::size_t>(variantParameter - package.parameters.begin());
+        CHECK(values[variantIndex].type == ValueType::Int);
+        CHECK(values[variantIndex].integer == variant);
         const std::array<std::pair<std::string_view, float>, 8> common{
             {{"viscosity", material.sharedA[0]},
                 {"cooling_rate", material.sharedA[1]},
@@ -295,9 +295,9 @@ namespace {
                 {"edge_drip", material.sharedB[2]},
                 {"ash_amount", material.sharedB[3]}}};
         for (const auto &[name, expected] : common) {
-            check_float(name, expected);
+            checkFloat(name, expected);
         }
-        constexpr std::array<std::array<std::string_view, 4>, 4> SPECIAL_NAMES{{
+        constexpr std::array<std::array<std::string_view, 4>, 4> specialNames{{
             {{"cooling_flow_leading_bulge",
                 "cooling_flow_trailing_stretch",
                 "cooling_flow_molten_turbulence",
@@ -315,15 +315,15 @@ namespace {
                 "crust_plates_seam_glow",
                 "crust_plates_plate_drift"}},
         }};
-        for (std::size_t i = 0; i < SPECIAL_NAMES[static_cast<std::size_t>(variant)].size(); ++i) {
-            const auto name = SPECIAL_NAMES[static_cast<std::size_t>(variant)][i];
+        for (std::size_t i = 0; i < specialNames[static_cast<std::size_t>(variant)].size(); ++i) {
+            const auto name = specialNames[static_cast<std::size_t>(variant)][i];
             if (!name.empty()) {
-                check_float(name, material.specialA[i]);
+                checkFloat(name, material.specialA[i]);
             }
         }
         if (variant == 3) {
-            check_float("crust_plates_plate_compression", material.specialB[0]);
-            check_float("crust_plates_submelt_visibility", material.specialB[1]);
+            checkFloat("crust_plates_plate_compression", material.specialB[0]);
+            checkFloat("crust_plates_submelt_visibility", material.specialB[1]);
         }
         return matched;
     }
@@ -486,7 +486,7 @@ namespace {
         WorkspacePair &pair,
         Target &target,
         Renderer &renderer) {
-        constexpr std::size_t WITNESS_PHASE = 2;
+        constexpr std::size_t witnessPhase = 2;
         ModeImages native_witnesses{};
         bool valid = true;
         for (std::size_t mode = 0; mode != MODE_COUNT; ++mode) {
@@ -502,9 +502,9 @@ namespace {
                     continue;
                 }
                 material.burn_up = burn;
-                const GLuint source_image =
+                const GLuint sourceImage =
                     pair.view(false, burn ? WorkspaceView::AfterShell : WorkspaceView::Composite);
-                const GLuint destination_image =
+                const GLuint destinationImage =
                     pair.view(true, burn ? WorkspaceView::AfterShell : WorkspaceView::Composite);
                 for (std::size_t direction_index = 0; direction_index != DIRECTION_COUNT;
                     ++direction_index) {
@@ -513,8 +513,8 @@ namespace {
                     for (std::size_t phase_index = 0; phase_index != PHASES.size(); ++phase_index) {
                         const double progress = PHASES[phase_index];
                         if (!lava_renderer_tests::draw(renderer,
-                                source_image,
-                                destination_image,
+                                sourceImage,
+                                destinationImage,
                                 target.texture,
                                 target.framebuffer,
                                 WIDTH,
@@ -584,7 +584,7 @@ namespace {
                             CHECK(difference.maximum <= 2);
                             CHECK(difference.mean <= 0.25);
                         }
-                        if (phase_index == WITNESS_PHASE)
+                        if (phase_index == witnessPhase)
                             native_witnesses[mode][static_cast<std::size_t>(variant)]
                                             [direction_index] = std::move(native);
                     }
@@ -667,25 +667,25 @@ namespace {
                     !render_package(old_instance, pair, target, 0.43, Direction::Forward, 1, error))
                     return false;
             }
-            const EglContextId old_owner{display, old_context};
+            const EglContextId oldOwner{display, old_context};
             if (!eglMakeCurrent(display, draw, read, replacement)) return false;
             const EGLBoolean destroyed = eglDestroyContext(display, old_context);
             CHECK(destroyed == EGL_TRUE);
             if (destroyed) old_context = EGL_NO_CONTEXT;
             const EglContextId current{display, replacement};
-            CHECK(classify_context_owner(old_owner, current, false) == ContextOwnerState::replaced);
-            CHECK(!old_owner.current());
+            CHECK(classify_context_owner(oldOwner, current, false) == ContextOwnerState::replaced);
+            CHECK(!oldOwner.current());
             WorkspacePair pair;
             Target target;
             const Pixels sentinel = read_output(target.framebuffer, WIDTH, HEIGHT);
-            const GLuint sentinel_program = gl_harness::build_program(
+            const GLuint sentinelProgram = gl_harness::build_program(
                 "#version 300 es\nvoid main(){gl_Position=vec4(0.0);}",
                 "#version 300 es\nprecision mediump float; out vec4 c; void main(){c=vec4(1.0);}");
             GLuint sentinel_vao = 0;
             glGenVertexArrays(1, &sentinel_vao);
             glBindVertexArray(sentinel_vao);
             glBindVertexArray(0);
-            CHECK(sentinel_program != 0 && sentinel_vao != 0);
+            CHECK(sentinelProgram != 0 && sentinel_vao != 0);
             CHECK(!old_renderer.initialize());
             CHECK(!lava_renderer_tests::draw(old_renderer,
                 pair.view(false, WorkspaceView::Composite),
@@ -705,11 +705,11 @@ namespace {
             old_renderer.release();
             CHECK(glIsTexture(target.texture) == GL_TRUE);
             CHECK(glIsFramebuffer(target.framebuffer) == GL_TRUE);
-            CHECK(glIsProgram(sentinel_program) == GL_TRUE);
+            CHECK(glIsProgram(sentinelProgram) == GL_TRUE);
             CHECK(glIsVertexArray(sentinel_vao) == GL_TRUE);
             CHECK(read_output(target.framebuffer, WIDTH, HEIGHT) == sentinel);
             glDeleteVertexArrays(1, &sentinel_vao);
-            glDeleteProgram(sentinel_program);
+            glDeleteProgram(sentinelProgram);
 
             Renderer fresh_renderer;
             if (!fresh_renderer.initialize()) return false;
@@ -768,10 +768,10 @@ namespace {
     }
 
     int run(int argc, char **argv) {
-        const bool package_only_es30 =
+        const bool packageOnlyEs30 =
             argc == 4 && std::string_view(argv[3]) == "--package-only-es30";
         const bool recreate = argc == 4 && std::string_view(argv[3]) == "--context-recreate";
-        if (argc != 3 && !package_only_es30 && !recreate) {
+        if (argc != 3 && !packageOnlyEs30 && !recreate) {
             std::fprintf(stderr,
                 "usage: lava-package-tests MELT.json BURN-UP.json "
                 "[--package-only-es30|--context-recreate]\n");
@@ -787,7 +787,7 @@ namespace {
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);
         std::printf("Lava package tests: GLES %d.%d\n", major, minor);
-        if (package_only_es30) {
+        if (packageOnlyEs30) {
             if (major != 3 || minor != 0) {
                 std::fprintf(stderr, "package-only ES3.0 lane requires exactly GLES 3.0\n");
                 return 1;
@@ -805,16 +805,16 @@ namespace {
             return 1;
         }
         if (recreate) {
-            const bool native_burn = major > 3 || (major == 3 && minor >= 1);
-            if (!native_burn)
+            const bool nativeBurn = major > 3 || (major == 3 && minor >= 1);
+            if (!nativeBurn)
                 std::puts(
                     "GLES 3.0: fresh native melt and both package modes; native burn requires GLES "
                     "3.1");
-            return context_recreation(packages, native_burn) && g_failures == 0 ? 0 : 1;
+            return context_recreation(packages, nativeBurn) && g_failures == 0 ? 0 : 1;
         }
         WorkspacePair pair;
         Target target;
-        if (package_only_es30) {
+        if (packageOnlyEs30) {
             const bool melt = verify_package_endpoints(packages[0], false, pair, target);
             const bool burn = verify_package_endpoints(packages[1], true, pair, target);
             if (melt && burn) {

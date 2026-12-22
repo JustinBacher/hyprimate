@@ -76,7 +76,7 @@ namespace hyprimate::workspace {
                     const planet_hop::Vec3 center{pos.x - scene.world_origin.x,
                         pos.y - scene.world_origin.y,
                         pos.z - scene.world_origin.z};
-                    const double owner_aspect =
+                    const double ownerAspect =
                         preview.endpoint.monitor_height > 0
                             ? preview.endpoint.monitor_width / preview.endpoint.monitor_height
                             : 1;
@@ -85,7 +85,7 @@ namespace hyprimate::workspace {
                     if (radius <= 0 ||
                         !planet_hop::neighbor_visible(scene,
                             center,
-                            radius * std::max(1.0, owner_aspect) / std::max(1.0, scene.aspect)))
+                            radius * std::max(1.0, ownerAspect) / std::max(1.0, scene.aspect)))
                         continue;
                     shader::WorkspaceSceneItem item{};
                     item.textures[0] = texture(preview.image);
@@ -109,7 +109,7 @@ namespace hyprimate::workspace {
                                         (.3F * phase + .08F * static_cast<float>(std::sin(
                                                                   progress * 3.141592653589793)));
                     item.geometry = vec(center, radius);
-                    item.material = {static_cast<float>(owner_aspect),
+                    item.material = {static_cast<float>(ownerAspect),
                         angle,
                         preview.live_mix,
                         static_cast<float>(preview.endpoint.placement % 3)};
@@ -152,11 +152,11 @@ namespace hyprimate::workspace {
                 const float width = std::clamp(settings.fade, .02F, 1.F);
                 const float f = std::clamp(d / width, 0.F, 1.F);
                 const float fade = 1.F - f * f * (3.F - 2.F * f);
-                const float shell_opacity =
+                const float shellOpacity =
                     settings.overlay_mode == config::PlanetHopOverlayMode::Fade ? fade : 1.F;
                 if (!frame.native_hud &&
                     !layer(
-                        capture.bottom, old ? &old->bottom : nullptr, 0, side, shell_opacity, mix))
+                        capture.bottom, old ? &old->bottom : nullptr, 0, side, shellOpacity, mix))
                     return false;
                 if (settings.window_mode != config::PlanetHopWindowMode::Floating &&
                     !layer(capture.windows,
@@ -193,7 +193,7 @@ namespace hyprimate::workspace {
                             side == 0 ? scene.source_rotation : scene.destination_rotation;
                         const double curve =
                             side == 0 ? scene.source_curvature : scene.destination_curvature;
-                        const auto window_frame = planet_hop::floating_window_frame({.u = u,
+                        const auto windowFrame = planet_hop::floating_window_frame({.u = u,
                             .v = v,
                             .aspect = aspect,
                             .radius = scene.radius,
@@ -205,10 +205,10 @@ namespace hyprimate::workspace {
                                 (settings.depth_enabled ? std::abs(settings.depth_strength) * .5
                                                         : 0) +
                                 std::max(0.F, static_cast<float>(settings.scene.elevation))});
-                        if (!window_frame) continue;
-                        const auto &right = window_frame->right;
-                        const auto &up = window_frame->up;
-                        const auto &anchor = window_frame->anchor;
+                        if (!windowFrame) continue;
+                        const auto &right = windowFrame->right;
+                        const auto &up = windowFrame->up;
+                        const auto &anchor = windowFrame->anchor;
                         const float w = static_cast<float>(2 * aspect * window.rect.w),
                                     h = static_cast<float>(2 * window.rect.h);
                         item.transform = {float(right.x) * w,
@@ -237,7 +237,7 @@ namespace hyprimate::workspace {
                         foreground.push_back(item);
                     }
                 if (!frame.native_hud &&
-                    !layer(capture.top, old ? &old->top : nullptr, 3, side, shell_opacity, mix))
+                    !layer(capture.top, old ? &old->top : nullptr, 3, side, shellOpacity, mix))
                     return false;
                 return true;
             };

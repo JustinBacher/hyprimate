@@ -13,28 +13,27 @@
 namespace {
     using namespace paper_render_mesh_math;
     double segment_distance(Vec3 point, Vec3 begin, Vec3 end) {
-        const auto EDGE = subtract(end, begin);
-        const double LENGTH = dot(EDGE, EDGE);
-        const double PARAM =
-            LENGTH > 1e-24 ? std::clamp(dot(subtract(point, begin), EDGE) / LENGTH, 0.0, 1.0) : 0;
-        const auto DELTA = subtract(point, add(begin, scale(EDGE, PARAM)));
-        return dot(DELTA, DELTA);
+        const auto edge = subtract(end, begin);
+        const double length = dot(edge, edge);
+        const double param =
+            length > 1e-24 ? std::clamp(dot(subtract(point, begin), edge) / length, 0.0, 1.0) : 0;
+        const auto delta = subtract(point, add(begin, scale(edge, param)));
+        return dot(delta, delta);
     }
     double triangle_distance(Vec3 point, Vec3 first, Vec3 second, Vec3 third) {
-        const auto EDGE_A = subtract(second, first), EDGE_B = subtract(third, first);
-        const auto NORMAL = cross(EDGE_A, EDGE_B);
-        const double AREA = dot(NORMAL, NORMAL);
-        if (AREA > 1e-24) {
-            const double HEIGHT = dot(subtract(point, first), NORMAL) / AREA;
-            const auto PROJECTED = subtract(point, scale(NORMAL, HEIGHT));
-            const auto RELATIVE = subtract(PROJECTED, first);
-            const double AA = dot(EDGE_A, EDGE_A), AB = dot(EDGE_A, EDGE_B),
-                         BB = dot(EDGE_B, EDGE_B);
-            const double RA = dot(RELATIVE, EDGE_A), RB = dot(RELATIVE, EDGE_B);
-            const double DENOMINATOR = AA * BB - AB * AB;
-            const double U = (BB * RA - AB * RB) / DENOMINATOR,
-                         V = (AA * RB - AB * RA) / DENOMINATOR;
-            if (U >= 0 && V >= 0 && U + V <= 1) return HEIGHT * HEIGHT * AREA;
+        const auto edgeA = subtract(second, first), edgeB = subtract(third, first);
+        const auto normal = cross(edgeA, edgeB);
+        const double area = dot(normal, normal);
+        if (area > 1e-24) {
+            const double height = dot(subtract(point, first), normal) / area;
+            const auto projected = subtract(point, scale(normal, height));
+            const auto relative = subtract(projected, first);
+            const double aa = dot(edgeA, edgeA), ab = dot(edgeA, edgeB), bb = dot(edgeB, edgeB);
+            const double ra = dot(relative, edgeA), rb = dot(relative, edgeB);
+            const double denominator = aa * bb - ab * ab;
+            const double u = (bb * ra - ab * rb) / denominator,
+                         v = (aa * rb - ab * ra) / denominator;
+            if (u >= 0 && v >= 0 && u + v <= 1) return height * height * area;
         }
         return std::min({segment_distance(point, first, second),
             segment_distance(point, second, third),
@@ -44,15 +43,15 @@ namespace {
         return {vertex.nx, vertex.ny, vertex.nz};
     }
     SPaperVertex midpoint(const SPaperVertex &first, const SPaperVertex &second, Vec3 point) {
-        const auto NORMAL = normalized(add(normal(first), normal(second)));
+        const auto normalValue = normalized(add(normal(first), normal(second)));
         return {static_cast<float>(point.x),
             static_cast<float>(point.y),
             static_cast<float>(point.z),
             (first.u + second.u) * .5F,
             (first.v + second.v) * .5F,
-            static_cast<float>(NORMAL.x),
-            static_cast<float>(NORMAL.y),
-            static_cast<float>(NORMAL.z)};
+            static_cast<float>(normalValue.x),
+            static_cast<float>(normalValue.y),
+            static_cast<float>(normalValue.z)};
     }
     bool finite(Vec3 p) {
         return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
@@ -62,12 +61,12 @@ namespace {
     }
     double transmission(
         const hyprimate::PaperSurface &surface, std::size_t edge, std::size_t other_edge) {
-        const double CREASE =
+        const double creaseValue =
             std::clamp(static_cast<double>(std::max(surface.faces[edge / 3].crease[edge % 3],
                            surface.faces[other_edge / 3].crease[other_edge % 3])),
                 0.0,
                 1.0);
-        return 1 - hyprimate::smoothstep(0, 1, CREASE);
+        return 1 - hyprimate::smoothstep(0, 1, creaseValue);
     }
 }  // namespace
 
@@ -75,19 +74,19 @@ void CPaperRenderMesh::topology(const hyprimate::PaperSurface &surface) {
     // Invalidate before any allocating mutation: a failed rebuild must never hit
     // the previous key with partially replaced adjacency on the next frame.
     m_faces.clear();
-    const auto COUNT = surface.faces.size() * 3;
-    m_neighbors.assign(COUNT, std::array<Neighbor, 2>{});
+    const auto count = surface.faces.size() * 3;
+    m_neighbors.assign(count, std::array<Neighbor, 2>{});
     m_heads.assign(surface.points.size(), SIZE_MAX);
-    m_next.resize(COUNT);
+    m_next.resize(count);
     for (std::size_t face = 0; face < surface.faces.size(); ++face)
         for (std::size_t corner = 0; corner < 3; ++corner) {
-            const auto INDEX = face * 3 + corner;
-            const auto VERTEX = surface.faces[face].vertex[corner];
-            m_next[INDEX] = m_heads[VERTEX];
-            m_heads[VERTEX] = INDEX;
+            const auto index = face * 3 + corner;
+            const auto vertexValue = surface.faces[face].vertex[corner];
+            m_next[index] = m_heads[vertexValue];
+            m_heads[vertexValue] = index;
         }
     m_edges.clear();
-    m_edges.reserve(COUNT);
+    m_edges.reserve(count);
     for (std::size_t f = 0; f < surface.faces.size(); ++f) {
         const auto &FACE = surface.faces[f];
         for (std::size_t e = 0; e < 3; ++e) {
@@ -111,16 +110,16 @@ void CPaperRenderMesh::topology(const hyprimate::PaperSurface &surface) {
         // transmission weights, not binary smoothing islands, control its normals.
         if (end - begin == 2) {
             const auto &FIRST = m_edges[begin], &SECOND = m_edges[begin + 1];
-            const auto LINK =
+            const auto link =
                 [&](std::size_t from, std::size_t to, std::size_t edge, std::size_t other) {
                     auto &neighbors = m_neighbors[from];
                     auto &slot = neighbors[0].corner == SIZE_MAX ? neighbors[0] : neighbors[1];
                     slot = {to, edge, other};
                 };
-            LINK(FIRST.first, SECOND.first, FIRST.edge, SECOND.edge);
-            LINK(SECOND.first, FIRST.first, SECOND.edge, FIRST.edge);
-            LINK(FIRST.second, SECOND.second, FIRST.edge, SECOND.edge);
-            LINK(SECOND.second, FIRST.second, SECOND.edge, FIRST.edge);
+            link(FIRST.first, SECOND.first, FIRST.edge, SECOND.edge);
+            link(SECOND.first, FIRST.first, SECOND.edge, FIRST.edge);
+            link(FIRST.second, SECOND.second, FIRST.edge, SECOND.edge);
+            link(SECOND.second, FIRST.second, SECOND.edge, FIRST.edge);
         }
         begin = end;
     }
@@ -141,8 +140,8 @@ bool CPaperRenderMesh::build(const hyprimate::PaperSurface &surface)
         for (const auto v : FACE.vertex)
             if (v >= surface.points.size()) return false;
     for (const auto &FACE : surface.faces)
-        for (const auto CREASE : FACE.crease)
-            if (!std::isfinite(CREASE)) return false;
+        for (const auto creaseValue : FACE.crease)
+            if (!std::isfinite(creaseValue)) return false;
     for (const auto &POINT : surface.points)
         if (!finite(POINT.position) || !finite(POINT.uv)) return false;
     bool changed =
@@ -153,14 +152,14 @@ bool CPaperRenderMesh::build(const hyprimate::PaperSurface &surface)
         }
     }
     if (changed) topology(surface);
-    const auto COUNT = surface.faces.size() * 3;
+    const auto count = surface.faces.size() * 3;
     m_normals.resize(surface.faces.size());
     if (surface.interaction_mesh) {
-        m_vertices.resize(COUNT);
+        m_vertices.resize(count);
     } else {
-        m_weights.resize(COUNT);
-        m_visited.resize(COUNT);
-        m_corners.resize(COUNT);
+        m_weights.resize(count);
+        m_visited.resize(count);
+        m_corners.resize(count);
     }
     for (std::size_t face = 0; face < surface.faces.size(); ++face)
         m_normals[face] = face_normal(surface, face);
@@ -236,41 +235,41 @@ catch (const std::bad_alloc &) {
 
 std::size_t CPaperRenderMesh::build_bounds(
     const hyprimate::PaperSurface &surface, std::size_t first, std::size_t count) {
-    const auto INDEX = m_bounds.size();
-    const double INF = std::numeric_limits<double>::infinity();
-    Bounds bounds{{INF, INF, INF}, {-INF, -INF, -INF}, first, count, 0, 0};
+    const auto index = m_bounds.size();
+    const double inf = std::numeric_limits<double>::infinity();
+    Bounds bounds{{inf, inf, inf}, {-inf, -inf, -inf}, first, count, 0, 0};
     for (std::size_t item = first; item < first + count; ++item)
         for (const auto vertex : surface.faces[m_order[item]].vertex) {
-            const auto POINT = surface.points[vertex].position;
-            bounds.low.x = std::min(bounds.low.x, POINT.x);
-            bounds.low.y = std::min(bounds.low.y, POINT.y);
-            bounds.low.z = std::min(bounds.low.z, POINT.z);
-            bounds.high.x = std::max(bounds.high.x, POINT.x);
-            bounds.high.y = std::max(bounds.high.y, POINT.y);
-            bounds.high.z = std::max(bounds.high.z, POINT.z);
+            const auto point = surface.points[vertex].position;
+            bounds.low.x = std::min(bounds.low.x, point.x);
+            bounds.low.y = std::min(bounds.low.y, point.y);
+            bounds.low.z = std::min(bounds.low.z, point.z);
+            bounds.high.x = std::max(bounds.high.x, point.x);
+            bounds.high.y = std::max(bounds.high.y, point.y);
+            bounds.high.z = std::max(bounds.high.z, point.z);
         }
     m_bounds.push_back(bounds);
     if (count > 8) {
-        const auto SPAN = subtract(bounds.high, bounds.low);
-        const int AXIS = SPAN.x >= SPAN.y && SPAN.x >= SPAN.z ? 0 : (SPAN.y >= SPAN.z ? 1 : 2);
+        const auto span = subtract(bounds.high, bounds.low);
+        const int axis = span.x >= span.y && span.x >= span.z ? 0 : (span.y >= span.z ? 1 : 2);
         // Face normals are no longer needed after corners are built; their storage
         // holds the identical centroid sums throughout hierarchy construction.
-        const auto COORDINATE = [&](std::size_t face) {
+        const auto coordinate = [&](std::size_t face) {
             const auto centroid = m_normals[face];
-            return AXIS == 0 ? centroid.x : (AXIS == 1 ? centroid.y : centroid.z);
+            return axis == 0 ? centroid.x : (axis == 1 ? centroid.y : centroid.z);
         };
-        const auto HALF = count / 2;
+        const auto half = count / 2;
         std::nth_element(m_order.begin() + static_cast<std::ptrdiff_t>(first),
-            m_order.begin() + static_cast<std::ptrdiff_t>(first + HALF),
+            m_order.begin() + static_cast<std::ptrdiff_t>(first + half),
             m_order.begin() + static_cast<std::ptrdiff_t>(first + count),
-            [&](std::size_t lhs, std::size_t rhs) { return COORDINATE(lhs) < COORDINATE(rhs); });
-        const auto LEFT = build_bounds(surface, first, HALF);
-        const auto RIGHT = build_bounds(surface, first + HALF, count - HALF);
-        m_bounds[INDEX].left = LEFT;
-        m_bounds[INDEX].right = RIGHT;
-        m_bounds[INDEX].count = 0;
+            [&](std::size_t lhs, std::size_t rhs) { return coordinate(lhs) < coordinate(rhs); });
+        const auto leftValue = build_bounds(surface, first, half);
+        const auto rightValue = build_bounds(surface, first + half, count - half);
+        m_bounds[index].left = leftValue;
+        m_bounds[index].right = rightValue;
+        m_bounds[index].count = 0;
     }
-    return INDEX;
+    return index;
 }
 
 double CPaperRenderMesh::clearance(const hyprimate::PaperSurface &surface,
@@ -280,11 +279,11 @@ double CPaperRenderMesh::clearance(const hyprimate::PaperSurface &surface,
     double limit,
     std::size_t branch) const {
     const auto &BOX = m_bounds[branch];
-    const Vec3 NEAREST{std::clamp(point.x, BOX.low.x, BOX.high.x),
+    const Vec3 nearest{std::clamp(point.x, BOX.low.x, BOX.high.x),
         std::clamp(point.y, BOX.low.y, BOX.high.y),
         std::clamp(point.z, BOX.low.z, BOX.high.z)};
-    const auto DELTA = subtract(point, NEAREST);
-    if (dot(DELTA, DELTA) >= limit) return limit;
+    const auto delta = subtract(point, nearest);
+    if (dot(delta, delta) >= limit) return limit;
     if (BOX.count == 0) {
         limit = clearance(surface, point, endpoint_a, endpoint_b, limit, BOX.left);
         return clearance(surface, point, endpoint_a, endpoint_b, limit, BOX.right);
@@ -314,44 +313,44 @@ void CPaperRenderMesh::reconstruct(const hyprimate::PaperSurface &surface) {
                m_edges[end].b == m_edges[begin].b)
             ++end;
         const auto &EDGE = m_edges[begin];
-        const auto FIRST = surface.points[EDGE.a].position;
-        const auto SECOND = surface.points[EDGE.b].position;
-        const auto VECTOR = subtract(SECOND, FIRST);
-        const double LENGTH = std::sqrt(dot(VECTOR, VECTOR));
-        const auto MIDDLE = scale(add(FIRST, SECOND), .5);
+        const auto firstValue = surface.points[EDGE.a].position;
+        const auto secondValue = surface.points[EDGE.b].position;
+        const auto vector = subtract(secondValue, firstValue);
+        const double length = std::sqrt(dot(vector, vector));
+        const auto middle = scale(add(firstValue, secondValue), .5);
         bool constrained = end - begin > 2;
         double smooth = 1;
         Vec3 normal_a{}, normal_b{};
-        double radius = std::min(hyprimate::PAPER_PATCH_BULGE, LENGTH * .08);
+        double radius = std::min(hyprimate::PAPER_PATCH_BULGE, length * .08);
         for (std::size_t item = begin; item < end; ++item) {
             const auto &RECORD = m_edges[item];
             smooth = std::min(smooth, transmission(surface, RECORD.edge, RECORD.edge));
             normal_a = add(normal_a, normal(m_corners[RECORD.first]));
             normal_b = add(normal_b, normal(m_corners[RECORD.second]));
-            const auto FACE_INDEX = RECORD.first / 3;
-            const auto &FACE = surface.faces[FACE_INDEX];
+            const auto faceIndex = RECORD.first / 3;
+            const auto &FACE = surface.faces[faceIndex];
             for (const auto vertex : FACE.vertex)
                 constrained = constrained || surface.points[vertex].contact;
-            Vec3 third = FIRST;
+            Vec3 third = firstValue;
             for (const auto vertex : FACE.vertex)
                 if (vertex != EDGE.a && vertex != EDGE.b) third = surface.points[vertex].position;
             // Sliver-safe: a curved edge cannot move far enough to invert a subtriangle.
-            const auto AREA = cross(VECTOR, subtract(third, FIRST));
-            if (LENGTH > 1e-15)
-                radius = std::min(radius, .08 * std::sqrt(dot(AREA, AREA)) / LENGTH);
+            const auto area = cross(vector, subtract(third, firstValue));
+            if (length > 1e-15)
+                radius = std::min(radius, .08 * std::sqrt(dot(area, area)) / length);
         }
         radius *= smooth;
-        Vec3 reconstructed = MIDDLE;
+        Vec3 reconstructed = middle;
         if (!constrained && radius > 1e-12) {
-            const auto NORMAL_A = normalized(normal_a);
-            const auto NORMAL_B = normalized(normal_b);
+            const auto normalA = normalized(normal_a);
+            const auto normalB = normalized(normal_b);
             // Cubic PN edge at t=.5. Both incident patches borrow this one position,
             // while a ridge retains independent normals on its two sides.
-            auto offset = scale(subtract(scale(NORMAL_B, dot(VECTOR, NORMAL_B)),
-                                    scale(NORMAL_A, dot(VECTOR, NORMAL_A))),
+            auto offset = scale(subtract(scale(normalB, dot(vector, normalB)),
+                                    scale(normalA, dot(vector, normalA))),
                 .125);
-            const double DISPLACEMENT = std::sqrt(dot(offset, offset));
-            if (DISPLACEMENT > 1e-12) {
+            const double displacement = std::sqrt(dot(offset, offset));
+            if (displacement > 1e-12) {
                 if (!bounds_ready) {
                     for (std::size_t face = 0; face < surface.faces.size(); ++face) {
                         Vec3 centroid{};
@@ -366,21 +365,21 @@ void CPaperRenderMesh::reconstruct(const hyprimate::PaperSurface &surface) {
                     (void)build_bounds(surface, 0, surface.faces.size());
                     bounds_ready = true;
                 }
-                radius = std::min(radius, DISPLACEMENT);
-                const double GAP_SQUARED =
-                    clearance(surface, MIDDLE, EDGE.a, EDGE.b, radius * radius * 25);
-                radius = std::min(radius, .2 * std::sqrt(GAP_SQUARED));
-                offset = scale(offset, radius / DISPLACEMENT);
-                reconstructed = add(MIDDLE, offset);
+                radius = std::min(radius, displacement);
+                const double gapSquared =
+                    clearance(surface, middle, EDGE.a, EDGE.b, radius * radius * 25);
+                radius = std::min(radius, .2 * std::sqrt(gapSquared));
+                offset = scale(offset, radius / displacement);
+                reconstructed = add(middle, offset);
             }
         }
         for (std::size_t item = begin; item < end; ++item) {
             const auto &RECORD = m_edges[item];
-            const auto FACE = RECORD.first / 3;
-            const auto CORNER_A = RECORD.first % 3;
-            const auto CORNER_B = RECORD.second % 3;
-            const auto EDGE_CORNER = (CORNER_A + 1) % 3 == CORNER_B ? CORNER_A : CORNER_B;
-            m_midpoints[FACE * 3 + EDGE_CORNER] =
+            const auto faceValue = RECORD.first / 3;
+            const auto cornerA = RECORD.first % 3;
+            const auto cornerB = RECORD.second % 3;
+            const auto edgeCorner = (cornerA + 1) % 3 == cornerB ? cornerA : cornerB;
+            m_midpoints[faceValue * 3 + edgeCorner] =
                 midpoint(m_corners[RECORD.first], m_corners[RECORD.second], reconstructed);
         }
         begin = end;
@@ -389,7 +388,7 @@ void CPaperRenderMesh::reconstruct(const hyprimate::PaperSurface &surface) {
     for (std::size_t face = 0; face < surface.faces.size(); ++face) {
         const auto *corners = m_corners.data() + face * 3;
         const auto *midpoints = m_midpoints.data() + face * 3;
-        const std::array PATCH{corners[0],
+        const std::array patch{corners[0],
             midpoints[0],
             midpoints[2],
             midpoints[0],
@@ -401,8 +400,8 @@ void CPaperRenderMesh::reconstruct(const hyprimate::PaperSurface &surface) {
             midpoints[0],
             midpoints[1],
             midpoints[2]};
-        std::copy(PATCH.begin(),
-            PATCH.end(),
+        std::copy(patch.begin(),
+            patch.end(),
             m_vertices.begin() + static_cast<std::ptrdiff_t>(face * 12));
     }
 }

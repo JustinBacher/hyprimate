@@ -48,8 +48,8 @@ namespace hyprimate::animation {
         if (starting_motion)
             return hooks.can_begin_motion(kind, *starting_motion, hooks.blur_required)
                 .value_or(false);
-        const auto draws_under_blur = hooks.draws_mapped_under_blur(kind);
-        if (draws_under_blur && !*draws_under_blur && hooks.blur_required())
+        const auto drawsUnderBlur = hooks.draws_mapped_under_blur(kind);
+        if (drawsUnderBlur && !*drawsUnderBlur && hooks.blur_required())
             return hooks.supports_open_blur(kind).value_or(false);
         return true;
     }
@@ -94,16 +94,16 @@ namespace hyprimate::animation {
         plan.open_override = plan.opening && facts.policy_opening && facts.policy_enabled &&
                              !facts.policy_inert && facts.open_style.has_value();
         plan.active_motion = facts.active_motion;
-        const bool has_handle = facts.current_handle.has_value();
+        const bool hasHandle = facts.current_handle.has_value();
         bool lifecycle = false;
-        if (has_handle) {
+        if (hasHandle) {
             auto *phase = hooks.mapped_phase();
-            const auto lifecycle_value = hooks.current_is_lifecycle();
-            if (!phase || !lifecycle_value) {
+            const auto lifecycleValue = hooks.current_is_lifecycle();
+            if (!phase || !lifecycleValue) {
                 plan.aborted = true;
                 return plan;
             }
-            lifecycle = *lifecycle_value;
+            lifecycle = *lifecycleValue;
             if (lifecycle && plan.active_motion && phase->mapped_motion != plan.active_motion) {
                 const auto latched = phase->mapped_motion;
                 auto retained_kind = *plan.active_motion;
@@ -123,10 +123,10 @@ namespace hyprimate::animation {
                         retained_style = facts.policy_style;
                     }
                 }
-                const bool split_switch =
+                const bool splitSwitch =
                     latched && (*latched == MotionKind::ConfiguredMove ||
                                    retained_kind == MotionKind::ConfiguredMove);
-                if (!split_switch && retained_style) {
+                if (!splitSwitch && retained_style) {
                     const auto handle = hooks.current_handle();
                     if (!hooks.still_current() || !handle) {
                         plan.aborted = true;
@@ -165,7 +165,7 @@ namespace hyprimate::animation {
             plan.active_motion ? policy_motion_style(facts, *plan.active_motion) : std::nullopt;
         if (plan.active_motion && facts.motion_style_override)
             plan.motion_style = facts.motion_style_override;
-        if (has_handle && plan.active_motion) {
+        if (hasHandle && plan.active_motion) {
             auto *phase = hooks.mapped_phase();
             if (!phase) {
                 plan.aborted = true;
@@ -191,7 +191,7 @@ namespace hyprimate::animation {
         }
         if (plan.active_motion && plan.motion_style && !plan.pending_handoff) {
             bool probe = true;
-            if (has_handle) {
+            if (hasHandle) {
                 auto *phase = hooks.mapped_phase();
                 if (!phase) {
                     plan.aborted = true;
@@ -210,7 +210,7 @@ namespace hyprimate::animation {
                 plan.eligible_motion = selection.accepts_sample.value_or(true);
             }
         }
-        if (has_handle && lifecycle && plan.active_motion && plan.motion_style) {
+        if (hasHandle && lifecycle && plan.active_motion && plan.motion_style) {
             auto *phase = hooks.mapped_phase();
             if (!phase) {
                 plan.aborted = true;
@@ -268,7 +268,7 @@ namespace hyprimate::animation {
             plan.aborted = true;
             return false;
         }
-        const bool has_handle = facts.current_handle.has_value();
+        const bool hasHandle = facts.current_handle.has_value();
         if (plan.open_override) {
             plan.exclusive_open = hooks.exclusive_open(plan.open_kind).value_or(false);
             if (!hooks.still_current()) {
@@ -277,7 +277,7 @@ namespace hyprimate::animation {
                 return false;
             }
             bool lifecycle_handoff = false;
-            if (has_handle && plan.compatible_handoff) {
+            if (hasHandle && plan.compatible_handoff) {
                 const auto lifecycle = hooks.current_is_lifecycle();
                 if (!hooks.still_current() || !lifecycle) {
                     plan.aborted = true;
@@ -317,7 +317,7 @@ namespace hyprimate::animation {
                 }
             }
         }
-        if (!has_handle) return true;
+        if (!hasHandle) return true;
         const auto lifecycle = hooks.current_is_lifecycle();
         if (!hooks.still_current() || !lifecycle) {
             plan.aborted = true;
@@ -353,20 +353,20 @@ namespace hyprimate::animation {
             plan.aborted = true;
             return false;
         }
-        const auto fresh_handle = hooks.current_handle();
+        const auto freshHandle = hooks.current_handle();
         phase = hooks.mapped_phase();
         auto *state = hooks.admission();
-        if (!fresh_handle || !phase || !state) {
+        if (!freshHandle || !phase || !state) {
             plan.aborted = true;
             return false;
         }
         plan.interrupt_current =
             !plan.current_allowed ||
-            (plan.motion_style && fresh_handle->style != *plan.motion_style) ||
+            (plan.motion_style && freshHandle->style != *plan.motion_style) ||
             (plan.opening && facts.open_style && !plan.active_motion &&
-                fresh_handle->style != *facts.open_style) ||
+                freshHandle->style != *facts.open_style) ||
             (plan.motion_handoff && !plan.keep_open && !plan.handoff) ||
-            (plan.open_override && (fresh_handle->style != plan.open_kind || phase->mapped_motion));
+            (plan.open_override && (freshHandle->style != plan.open_kind || phase->mapped_motion));
         if (plan.interrupt_current) return true;
         if (state->exclusive_open_goal) {
             const bool independent = hooks.independent_motion(*state->exclusive_open_goal);

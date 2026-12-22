@@ -76,11 +76,11 @@ namespace {
         c.edge = count;
         c.event_seed = 0x53a9;
         c.requested_duration_s = -1;
-        const double capture[]{380, 180, 940, 640}, body[]{400, 200, 900, 600},
-            screen[]{0, 0, 1920, 1080};
-        std::memcpy(c.capture, capture, sizeof capture);
-        std::memcpy(c.body, body, sizeof body);
-        std::memcpy(c.screen, screen, sizeof screen);
+        const double captureValue[]{380, 180, 940, 640}, bodyValue[]{400, 200, 900, 600},
+            screenValue[]{0, 0, 1920, 1080};
+        std::memcpy(c.capture, captureValue, sizeof captureValue);
+        std::memcpy(c.body, bodyValue, sizeof bodyValue);
+        std::memcpy(c.screen, screenValue, sizeof screenValue);
         c.work_area[0] = 1400;
         c.work_area[1] = 0.15;
         c.work_area[2] = 1;
@@ -112,19 +112,19 @@ namespace {
             ExecutionStatistics sample{};
             const auto start = std::chrono::steady_clock::now();
             auto result = instance.run_window(1, host, &state, &sample);
-            const auto end = std::chrono::steady_clock::now();
+            const auto endValue = std::chrono::steady_clock::now();
             if (!result) {
                 std::cerr << result.error() << '\n';
                 return false;
             }
             timings.push_back(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
+                std::chrono::duration_cast<std::chrono::nanoseconds>(endValue - start).count());
             total.math_calls += sample.math_calls;
             total.math_host_calls += sample.math_host_calls;
             total.host_ns += sample.host_ns;
             if (!call(instance, 2, state)) return false;
-            const auto snapshot = SwarmTestAccess::snapshot(native);
-            const auto expected = std::as_bytes(std::span(snapshot));
+            const auto snapshotValue = SwarmTestAccess::snapshot(native);
+            const auto expected = std::as_bytes(std::span(snapshotValue));
             if (state.snapshot.size() != expected.size() ||
                 !std::equal(expected.begin(), expected.end(), state.snapshot.begin())) {
                 std::cerr << "snapshot mismatch in benchmark at frame " << frame << '\n';

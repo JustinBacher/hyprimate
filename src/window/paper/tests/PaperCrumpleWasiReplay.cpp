@@ -253,7 +253,7 @@ namespace {
         std::array<std::vector<Face>, 3> faces;
         std::array<std::uint64_t, 3> previous_fuel{};
         std::array<std::uint64_t, 3> max_preparation_fuel{};
-        const auto call_all = [&](std::size_t entry) {
+        const auto callAll = [&](std::size_t entry) {
             for (std::size_t i = 0; i < instances.size(); ++i) {
                 if (i) hosts[i].observation = o;
                 if (invoke(instances[i],
@@ -289,10 +289,10 @@ namespace {
         };
         PaperCrumple native;
         if (!native.setup_open(params(o), o.event_seed, {o.capture[2], o.capture[3]}, cursor(o)) ||
-            !call_all(0) || !compare_pending(headers[0], native, 56))
+            !callAll(0) || !compare_pending(headers[0], native, 56))
             return false;
         for (unsigned step = 0; step < 56; ++step) {
-            if (!call_all(1)) {
+            if (!callAll(1)) {
                 std::cerr << "packing step " << step + 1 << " failed\n";
                 return false;
             }
@@ -301,15 +301,14 @@ namespace {
         }
         if (!native.finalize_open()) return false;
         double max_error = 0, max_fold = 0;
-        if (!call_all(2) ||
-            !compare(headers[0], points[0], faces[0], native, max_error, max_fold) ||
+        if (!callAll(2) || !compare(headers[0], points[0], faces[0], native, max_error, max_fold) ||
             headers[0].opacity != 0)
             return false;
         bool visible = false;
         o.delta_s = 1.0 / 60;
         unsigned advances = 0;
         for (; advances < 1200 && native.active(); ++advances) {
-            if (!call_all(3)) return false;
+            if (!callAll(3)) return false;
             native.advance(o.delta_s);
             // Freeze the native sparse trace at the refinement tie that used to
             // diverge. Bucketing rounding noise must not change this native choice.

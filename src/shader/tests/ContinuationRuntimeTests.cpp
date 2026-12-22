@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
     std::ifstream file(argv[1], std::ios::binary);
     std::string wasm{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     check(!wasm.empty(), "guest fixture loaded");
-    const auto guest_wasm = wasm;
+    const auto guestWasm = wasm;
     auto spec = package(std::move(wasm));
     check(bool(validate_package(spec)), "continuation package validates");
     auto values = parameter_values(spec);
@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
         .scope_tag = 1,
         .kind = HYPRIMATE_CONTINUATION_INTERRUPTED,
         .progress = 0.5F};
-    const auto notice_span = std::span(&notice, 1);
+    const auto noticeSpan = std::span(&notice, 1);
     for (const std::size_t count : {511U, 512U, 513U, 768U}) {
         Instance bounded;
         check(bounded.initialize_continuation(program, 0, 32, 32, error),
@@ -208,7 +208,7 @@ int main(int argc, char **argv) {
               result,
               draws,
               error,
-              notice_span),
+              noticeSpan),
         "non-finite notice rejected without mutation");
     notice.progress = 0.5F;
     auto invalid_output = output;
@@ -223,7 +223,7 @@ int main(int argc, char **argv) {
               result,
               draws,
               error,
-              notice_span),
+              noticeSpan),
         "candidate update with ordered interruption notice");
     check(result.draw_count == 1 && draws[0].count == 3, "bounded result returned");
     check(!consumer.accept_continuation(1), "unaccounted candidate cannot commit");
@@ -292,19 +292,19 @@ int main(int argc, char **argv) {
     check(!bad_draw.accept_continuation(screen.tick), "failed candidate cannot promote");
     // A special-only or pinned partition must accept its own records and notices,
     // but must reject a regular tag before the guest can see it.
-    for (const auto special_tag : {0U, 2U}) {
+    for (const auto specialTag : {0U, 2U}) {
         Instance scoped;
         check(
             scoped.initialize_continuation(program, 0, 32, 32, error), "scoped Store initializes");
         auto facts = output;
         facts.regular_scope = 0;
-        facts.special_scope = special_tag;
+        facts.special_scope = specialTag;
         check(!scoped.update_continuation(
                   screen, facts, std::span(&input, 1), scratch.target(), result, draws, error),
             "out-of-scope regular record rejected");
         auto scoped_input = input;
         auto scoped_notice = notice;
-        scoped_input.scope_tag = scoped_notice.scope_tag = special_tag;
+        scoped_input.scope_tag = scoped_notice.scope_tag = specialTag;
         check(!scoped.update_continuation(screen,
                   facts,
                   std::span(&scoped_input, 1),
@@ -312,7 +312,7 @@ int main(int argc, char **argv) {
                   result,
                   draws,
                   error,
-                  notice_span),
+                  noticeSpan),
             "out-of-scope regular notice rejected");
         check(scoped.update_continuation(screen,
                   facts,
@@ -327,7 +327,7 @@ int main(int argc, char **argv) {
     // Per-buffer vertex prefixes: two buffers with unequal requirements,
     // uploaded in both orders, plus an unrelated short upload.
     {
-        auto vertex_spec = package(guest_wasm);
+        auto vertex_spec = package(guestWasm);
         vertex_spec.buffers = {{.name = "vertices", .bytes = 48},
             {.name = "offset_vertices", .bytes = 96},
             {.name = "unrelated", .bytes = 16}};
@@ -362,12 +362,12 @@ void main() {
         check(bool(validate_package(vertex_spec)), "vertex prefix package validates");
         auto vertex_values = parameter_values(vertex_spec);
         Program vertex_program;
-        const bool vertex_program_ok =
+        const bool vertexProgramOk =
             vertex_values && vertex_program.initialize_window(
                                  std::move(vertex_spec), *vertex_values, error, eglGetProcAddress);
-        if (!vertex_program_ok)
+        if (!vertexProgramOk)
             std::fprintf(stderr, "FAIL: vertex prefix program initializes: %s\n", error.c_str());
-        check(vertex_program_ok, "vertex prefix program initializes");
+        check(vertexProgramOk, "vertex prefix program initializes");
         struct Scenario {
             float record;
             bool accepted;

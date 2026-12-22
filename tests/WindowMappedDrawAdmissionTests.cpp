@@ -176,50 +176,50 @@ int main() {
         CHECK(!scene.query().handoff_replay);
         record->mapped().mapped_motion = MotionKind::Move;
         scene.facts.mapped_blur_pair = true;
-        const auto good_facts = scene.facts;
+        const auto goodFacts = scene.facts;
         const auto admitted = scene.query();
         CHECK(admitted.allowed && admitted.handoff_replay && !admitted.capture_observation);
 
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
         scene.facts.queued_source->capture.x += 1;
         CHECK(!scene.query().allowed);
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
 
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
         ++scene.facts.source.x;
         CHECK(!scene.query().allowed);
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
 
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
         scene.facts.includes_desktop_pixels = true;
         CHECK(!scene.query().allowed);
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
 
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
         ++scene.facts.output_transform;
         CHECK(!scene.query().allowed);
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
 
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
         scene.facts.queued_source = std::nullopt;
         CHECK(!scene.query().allowed);
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
 
         scene.captures = true;
         CHECK(!scene.query().allowed);
         scene.captures = false;
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
 
         scene.pass = PassKind::WorkspaceSource;
         CHECK(!scene.query().allowed);
         scene.pass = PassKind::Live;
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
 
         scene.advance_on_output = true;
         const auto stale = scene.query();
         CHECK(!stale.allowed && stale.denial == DrawAdmission::Denial::StaleOwner);
         scene.advance_on_output = false;
-        scene.facts = good_facts;
+        scene.facts = goodFacts;
     }
     {
         // A cloth envelope around a wide window exceeds the surface limits.

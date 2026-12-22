@@ -240,9 +240,9 @@ namespace {
     }
 
     KernelDesc copy_kernel(Type type, std::string name = "copy") {
-        const std::string glsl_type(type_name(type));
+        const std::string glslType(type_name(type));
         return {std::move(name),
-            "void kernel(ivec3 id, inout " + glsl_type + " result) { result = hc_read_src(id); }",
+            "void kernel(ivec3 id, inout " + glslType + " result) { result = hc_read_src(id); }",
             {{"src", type}},
             {{"result", type}},
             {}};
@@ -345,9 +345,9 @@ namespace {
                     expected[i] = a[i] + b[i] * gain_values[lane];
                 }
             }
-            const std::string glsl_type(type_name(type));
+            const std::string glslType(type_name(type));
             KernelDesc desc{"float_arithmetic_" + std::to_string(lanes),
-                "void kernel(ivec3 id, inout " + glsl_type +
+                "void kernel(ivec3 id, inout " + glslType +
                     " result) { result = hc_read_a(id) + hc_read_b(id) * gain; }",
                 {{"a", type}, {"b", type}},
                 {{"result", type}},
@@ -377,14 +377,14 @@ namespace {
         }
 
         const Type scalar{Element::Float, 1};
-        const Domain output_domain{11, 1, 1};
-        const Domain shorter_input{7, 1, 1};
+        const Domain outputDomain{11, 1, 1};
+        const Domain shorterInput{7, 1, 1};
         Field a, b, output;
-        REQUIRE(allocate<float>(device, {scalar, output_domain}, a),
+        REQUIRE(allocate<float>(device, {scalar, outputDomain}, a),
             "could not allocate differently sized input a");
-        REQUIRE(allocate<float>(device, {scalar, shorter_input}, b),
+        REQUIRE(allocate<float>(device, {scalar, shorterInput}, b),
             "could not allocate differently sized input b");
-        REQUIRE(allocate<float>(device, {scalar, output_domain}, output),
+        REQUIRE(allocate<float>(device, {scalar, outputDomain}, output),
             "could not allocate differently sized output");
         std::vector<float> av(11), bv(7), expected(11), actual(11);
         for (unsigned i = 0; i < av.size(); ++i) av[i] = 1.0F + static_cast<float>(i);
@@ -449,19 +449,19 @@ namespace {
     }
 
     bool mixed_integer_mrt_case(Device &device, const Capabilities &caps, Backend preference) {
-        const Type signed_type{Element::Int, 4};
-        const Type unsigned_type{Element::Uint, 4};
+        const Type signedType{Element::Int, 4};
+        const Type unsignedType{Element::Uint, 4};
         const Domain domain{3, 1, 1};
         Field signed_in, unsigned_in, signed_out, unsigned_out;
-        REQUIRE(allocate<std::int32_t>(device, {signed_type, domain}, signed_in),
+        REQUIRE(allocate<std::int32_t>(device, {signedType, domain}, signed_in),
             "could not allocate signed MRT input");
-        REQUIRE(allocate<std::uint32_t>(device, {unsigned_type, domain}, unsigned_in),
+        REQUIRE(allocate<std::uint32_t>(device, {unsignedType, domain}, unsigned_in),
             "could not allocate unsigned MRT input");
-        REQUIRE(allocate<std::int32_t>(device, {signed_type, domain}, signed_out),
+        REQUIRE(allocate<std::int32_t>(device, {signedType, domain}, signed_out),
             "could not allocate signed MRT output");
-        REQUIRE(allocate<std::uint32_t>(device, {unsigned_type, domain}, unsigned_out),
+        REQUIRE(allocate<std::uint32_t>(device, {unsignedType, domain}, unsigned_out),
             "could not allocate unsigned MRT output");
-        const std::vector<std::int32_t> signed_values{std::numeric_limits<std::int32_t>::min(),
+        const std::vector<std::int32_t> signedValues{std::numeric_limits<std::int32_t>::min(),
             std::numeric_limits<std::int32_t>::max(),
             -1,
             0,
@@ -473,7 +473,7 @@ namespace {
             10,
             std::numeric_limits<std::int32_t>::min(),
             std::numeric_limits<std::int32_t>::max()};
-        const std::vector<std::uint32_t> unsigned_values{0U,
+        const std::vector<std::uint32_t> unsignedValues{0U,
             1U,
             std::numeric_limits<std::uint32_t>::max(),
             std::numeric_limits<std::uint32_t>::max() - 1,
@@ -485,15 +485,14 @@ namespace {
             11U,
             13U,
             17U};
-        REQUIRE(upload(device, signed_in, signed_values), "could not upload signed MRT input");
-        REQUIRE(
-            upload(device, unsigned_in, unsigned_values), "could not upload unsigned MRT input");
+        REQUIRE(upload(device, signed_in, signedValues), "could not upload signed MRT input");
+        REQUIRE(upload(device, unsigned_in, unsignedValues), "could not upload unsigned MRT input");
         KernelDesc desc{"mixed_integer_mrt",
             "void kernel(ivec3 id, inout ivec4 signedResult, inout uvec4 unsignedResult) { "
             "signedResult = hc_read_s(id); unsignedResult = hc_read_u(id) + increment; }",
-            {{"s", signed_type}, {"u", unsigned_type}},
-            {{"signedResult", signed_type}, {"unsignedResult", unsigned_type}},
-            {{"increment", unsigned_type}}};
+            {{"s", signedType}, {"u", unsignedType}},
+            {{"signedResult", signedType}, {"unsignedResult", unsignedType}},
+            {{"increment", unsignedType}}};
         auto prepared = device.prepare(desc);
         REQUIRE_RESULT(prepared, "prepare mixed signed/unsigned MRT kernel");
         REQUIRE(check_backend(*prepared, preference, caps), "mixed MRT route check failed");
@@ -503,15 +502,15 @@ namespace {
         const std::array<ParameterValue, 1> parameters{increment};
         REQUIRE(
             dispatch(device, *prepared, inputs, outputs, parameters), "mixed MRT dispatch failed");
-        std::vector<std::int32_t> signed_actual(signed_values.size());
-        std::vector<std::uint32_t> unsigned_actual(unsigned_values.size());
+        std::vector<std::int32_t> signed_actual(signedValues.size());
+        std::vector<std::uint32_t> unsigned_actual(unsignedValues.size());
         REQUIRE(readback(device, signed_out, signed_actual), "signed MRT readback failed");
         REQUIRE(readback(device, unsigned_out, unsigned_actual), "unsigned MRT readback failed");
-        REQUIRE(signed_actual == signed_values, "signed extrema/vector MRT result differs");
-        std::vector<std::uint32_t> unsigned_expected(unsigned_values.size());
+        REQUIRE(signed_actual == signedValues, "signed extrema/vector MRT result differs");
+        std::vector<std::uint32_t> unsigned_expected(unsignedValues.size());
         for (std::size_t i = 0; i < unsigned_expected.size(); ++i)
             unsigned_expected[i] =
-                unsigned_values[i] + std::array<std::uint32_t, 4>{1U, 2U, 3U, 4U}[i % 4];
+                unsignedValues[i] + std::array<std::uint32_t, 4>{1U, 2U, 3U, 4U}[i % 4];
         REQUIRE(unsigned_actual == unsigned_expected, "unsigned wrap/vector MRT result differs");
         return true;
     }
@@ -529,9 +528,9 @@ namespace {
             std::numeric_limits<std::uint32_t>::max(),
             std::numeric_limits<std::uint32_t>::max() - 1,
             0x80000000U};
-        constexpr std::uint32_t increment_value = 3;
+        constexpr std::uint32_t incrementValue = 3;
         std::vector<std::uint32_t> expected(values.size()), actual(values.size());
-        for (std::size_t i = 0; i < values.size(); ++i) expected[i] = values[i] + increment_value;
+        for (std::size_t i = 0; i < values.size(); ++i) expected[i] = values[i] + incrementValue;
         REQUIRE(upload(device, input, values), "could not upload unsigned wrap input");
         KernelDesc desc{"unsigned_wrap",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_src(id) + increment; }",
@@ -541,7 +540,7 @@ namespace {
         auto prepared = device.prepare(desc);
         REQUIRE_RESULT(prepared, "prepare unsigned wrap kernel");
         REQUIRE(check_backend(*prepared, preference, caps), "unsigned wrap route check failed");
-        ParameterValue increment{std::array<std::uint32_t, 4>{increment_value, 0U, 0U, 0U}, 1};
+        ParameterValue increment{std::array<std::uint32_t, 4>{incrementValue, 0U, 0U, 0U}, 1};
         const std::array<const Field *, 1> inputs{&input};
         const std::array<Field *, 1> outputs{&output};
         const std::array<ParameterValue, 1> parameters{increment};
@@ -603,19 +602,19 @@ namespace {
                     "unsigned_volume_7x5x3"),
             "unsigned integer volume case failed");
 
-        const unsigned long_count = caps.width + 1;
-        REQUIRE(long_count <= 16'777'216U,
+        const unsigned longCount = caps.width + 1;
+        REQUIRE(longCount <= 16'777'216U,
             "effective texture width is not representable for tiled one-dimensional test");
-        std::vector<float> long_values(long_count);
-        for (unsigned i = 0; i < long_count; ++i)
+        std::vector<float> long_values(longCount);
+        for (unsigned i = 0; i < longCount; ++i)
             long_values[i] = static_cast<float>((i * 17U) % 997U) * 0.001F;
         Field input, output;
-        const Domain long_domain{long_count, 1, 1};
-        REQUIRE(allocate<float>(device, {{Element::Float, 1}, long_domain}, input),
+        const Domain longDomain{longCount, 1, 1};
+        REQUIRE(allocate<float>(device, {{Element::Float, 1}, longDomain}, input),
             "could not allocate tiled 1D input");
-        REQUIRE(allocate<float>(device, {{Element::Float, 1}, long_domain}, output),
+        REQUIRE(allocate<float>(device, {{Element::Float, 1}, longDomain}, output),
             "could not allocate tiled 1D output");
-        REQUIRE(input.layout().width < long_count && input.layout().height > 1,
+        REQUIRE(input.layout().width < longCount && input.layout().height > 1,
             "long 1D field was not tiled across physical rows");
         REQUIRE(upload(device, input, long_values), "could not upload tiled 1D input");
         auto prepared = device.prepare(copy_kernel({Element::Float, 1}, "tiled_1d"));
@@ -626,7 +625,7 @@ namespace {
         const std::array<ParameterValue, 0> parameters{};
         REQUIRE(
             dispatch(device, *prepared, inputs, outputs, parameters), "tiled 1D dispatch failed");
-        std::vector<float> actual(long_count);
+        std::vector<float> actual(longCount);
         REQUIRE(readback(device, output, actual), "tiled 1D readback failed");
         REQUIRE(close_enough(actual, long_values, "tiled 1D copy", 0.0F, 0.0F),
             "tiled 1D values differ");
@@ -718,17 +717,17 @@ namespace {
         REQUIRE(readback(device, *current_field, actual), "stencil result readback failed");
         REQUIRE(close_enough(actual, cpu, "seven Jacobi steps"),
             "stencil result differs from CPU oracle");
-        const auto after_readback = device.statistics();
+        const auto afterReadback = device.statistics();
         if (prepared->backend() == Backend::Native) {
-            REQUIRE(after_readback.fetch_barriers > before.fetch_barriers,
+            REQUIRE(afterReadback.fetch_barriers > before.fetch_barriers,
                 "native sampler dependency did not issue a fetch barrier");
-            REQUIRE(after_readback.framebuffer_barriers > before.framebuffer_barriers,
+            REQUIRE(afterReadback.framebuffer_barriers > before.framebuffer_barriers,
                 "native readback dependency did not issue a framebuffer barrier");
-            REQUIRE(after_readback.image_barriers > before.image_barriers,
+            REQUIRE(afterReadback.image_barriers > before.image_barriers,
                 "native prior-access to next image write did not issue an image barrier");
         }
-        const unsigned sample_x = width / 2, sample_y = height / 2;
-        rendered_value = cpu[sample_x + width * sample_y];
+        const unsigned sampleX = width / 2, sampleY = height / 2;
+        rendered_value = cpu[sampleX + width * sampleY];
         rendered_field = std::move(*current_field);
         return true;
     }
@@ -849,16 +848,16 @@ namespace {
         auto helper = sample_source(alias, field.descriptor().type);
         REQUIRE_RESULT(helper, "generate typed sampled-field helper");
         const std::string function = "hc_read_" + std::string(alias);
-        const std::string sampled_value = function + "(ivec3(" + std::to_string(coordinate[0]) +
-                                          "," + std::to_string(coordinate[1]) + "," +
-                                          std::to_string(coordinate[2]) + "))" +
-                                          (field.descriptor().type.lanes == 1 ? "" : ".x");
+        const std::string sampledValue = function + "(ivec3(" + std::to_string(coordinate[0]) +
+                                         "," + std::to_string(coordinate[1]) + "," +
+                                         std::to_string(coordinate[2]) + "))" +
+                                         (field.descriptor().type.lanes == 1 ? "" : ".x");
         const std::string vertex =
             "#version 300 es\nprecision highp float;\nprecision highp int;\n" + *helper +
             "out highp float sampledValue;\nvoid main(){highp vec2 "
             "p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));"
             "gl_Position=vec4(p*2.0-1.0,0.0,1.0);sampledValue=float(" +
-            sampled_value + ");}\n";
+            sampledValue + ");}\n";
         const std::string fragment =
             "#version 300 es\nprecision highp float;\nin highp float sampledValue;\n"
             "layout(location=0) out highp vec4 color;\nvoid "
@@ -902,10 +901,10 @@ namespace {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, sampled.texture);
         glBindSampler(0, 0);
-        const auto sampler_name = "hc_tex_" + std::string(alias);
-        const auto size_name = "hc_size_" + std::string(alias);
-        glUniform1i(glGetUniformLocation(resources.program, sampler_name.c_str()), 0);
-        glUniform3i(glGetUniformLocation(resources.program, size_name.c_str()),
+        const auto samplerName = "hc_tex_" + std::string(alias);
+        const auto sizeName = "hc_size_" + std::string(alias);
+        glUniform1i(glGetUniformLocation(resources.program, samplerName.c_str()), 0);
+        glUniform3i(glGetUniformLocation(resources.program, sizeName.c_str()),
             static_cast<GLint>(sampled.desc.domain.x),
             static_cast<GLint>(sampled.desc.domain.y),
             static_cast<GLint>(sampled.desc.domain.z));
@@ -913,9 +912,9 @@ namespace {
         std::array<std::uint8_t, 4> pixel{}, untouched{};
         glReadPixels(2, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
         glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, untouched.data());
-        const auto expected_byte =
+        const auto expectedByte =
             static_cast<int>(std::lround(std::clamp(expected, 0.0F, 1.0F) * 255.0F));
-        REQUIRE(std::abs(static_cast<int>(pixel[0]) - expected_byte) <= 1 && pixel[1] == 0 &&
+        REQUIRE(std::abs(static_cast<int>(pixel[0]) - expectedByte) <= 1 && pixel[1] == 0 &&
                     pixel[2] == 0 && pixel[3] == 255,
             "off-origin vertex-sampled draw pixel differs from expected field value");
         REQUIRE(untouched[0] == 0 && untouched[1] == 0 && untouched[2] == 0 && untouched[3] == 0,
@@ -964,8 +963,8 @@ namespace {
         const std::string fragment =
             "#version 300 es\nprecision highp float;\nout vec4 color;\nvoid "
             "main(){color=vec4(1.0);}\n";
-        const GLuint sentinel_program = gl_harness::build_program(vertex, fragment);
-        REQUIRE(sentinel_program != 0, "could not build caller sentinel program");
+        const GLuint sentinelProgram = gl_harness::build_program(vertex, fragment);
+        REQUIRE(sentinelProgram != 0, "could not build caller sentinel program");
         GLuint sentinel_texture0 = 0, sentinel_texture = 0, sentinel_sampler0 = 0,
                sentinel_sampler = 0, caller_draw = 0, caller_read = 0;
         glGenTextures(1, &sentinel_texture0);
@@ -985,8 +984,8 @@ namespace {
         glGenFramebuffers(1, &caller_draw);
         glGenFramebuffers(1, &caller_read);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, caller_draw);
-        const GLenum no_draw_buffer = GL_NONE;
-        glDrawBuffers(1, &no_draw_buffer);
+        const GLenum noDrawBuffer = GL_NONE;
+        glDrawBuffers(1, &noDrawBuffer);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, caller_read);
         glReadBuffer(GL_NONE);
         glViewport(3, 4, 11, 13);
@@ -995,7 +994,7 @@ namespace {
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_BLEND);
         glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
-        glUseProgram(sentinel_program);
+        glUseProgram(sentinelProgram);
 
         GLuint image_texture = 0, image_array = 0;
         using BindImage =
@@ -1120,7 +1119,7 @@ namespace {
         if (caller_read) glDeleteFramebuffers(1, &caller_read);
         if (sentinel_sampler0) glDeleteSamplers(1, &sentinel_sampler0);
         if (sentinel_texture0) glDeleteTextures(1, &sentinel_texture0);
-        glDeleteProgram(sentinel_program);
+        glDeleteProgram(sentinelProgram);
         return true;
     }
 
@@ -1147,13 +1146,13 @@ namespace {
         glPixelStorei(GL_PACK_ROW_LENGTH, 7);
         glPixelStorei(GL_PACK_SKIP_PIXELS, 1);
         glPixelStorei(GL_PACK_SKIP_ROWS, 1);
-        const bool reverse_rows = has_extension("GL_ANGLE_pack_reverse_row_order");
-        if (reverse_rows) glPixelStorei(0x93A4, GL_TRUE);
+        const bool reverseRows = has_extension("GL_ANGLE_pack_reverse_row_order");
+        if (reverseRows) glPixelStorei(0x93A4, GL_TRUE);
         glActiveTexture(GL_TEXTURE3);
         glBindTexture(GL_TEXTURE_2D, sentinel_texture);
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 2, 2);
         REQUIRE(glGetError() == GL_NO_ERROR, "pixel-state fixture left a GL error");
-        const auto texture_state_restored = [&](const char *operation) {
+        const auto textureStateRestored = [&](const char *operation) {
             GLint actual = 0;
             glGetIntegerv(GL_ACTIVE_TEXTURE, &actual);
             if (actual != GL_TEXTURE3) {
@@ -1176,7 +1175,7 @@ namespace {
         Field field;
         REQUIRE(allocate<std::uint32_t>(device, {type, domain}, field),
             "could not allocate pixel-state field");
-        REQUIRE(texture_state_restored("allocation"), "allocation changed caller texture state");
+        REQUIRE(textureStateRestored("allocation"), "allocation changed caller texture state");
         REQUIRE(upload(device, field, values), "upload under hostile pixel state failed");
         GLint restored = 0;
         glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &restored);
@@ -1190,7 +1189,7 @@ namespace {
         REQUIRE(restored == 1, "upload did not restore GL_UNPACK_SKIP_PIXELS");
         glGetIntegerv(GL_UNPACK_SKIP_ROWS, &restored);
         REQUIRE(restored == 1, "upload did not restore GL_UNPACK_SKIP_ROWS");
-        REQUIRE(texture_state_restored("upload"), "upload changed caller texture state");
+        REQUIRE(textureStateRestored("upload"), "upload changed caller texture state");
         std::vector<std::uint32_t> actual(values.size());
         REQUIRE(readback(device, field, actual), "readback under hostile pixel state failed");
         REQUIRE(actual == values, "hostile pixel state corrupted transferred rows");
@@ -1205,11 +1204,11 @@ namespace {
         REQUIRE(restored == 1, "readback did not restore GL_PACK_SKIP_PIXELS");
         glGetIntegerv(GL_PACK_SKIP_ROWS, &restored);
         REQUIRE(restored == 1, "readback did not restore GL_PACK_SKIP_ROWS");
-        if (reverse_rows) {
+        if (reverseRows) {
             glGetIntegerv(0x93A4, &restored);
             REQUIRE(restored == GL_TRUE, "readback did not restore pack reverse row order");
         }
-        REQUIRE(texture_state_restored("readback"), "readback changed caller texture state");
+        REQUIRE(textureStateRestored("readback"), "readback changed caller texture state");
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -1220,7 +1219,7 @@ namespace {
         glPixelStorei(GL_PACK_ROW_LENGTH, 0);
         glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
         glPixelStorei(GL_PACK_SKIP_ROWS, 0);
-        if (reverse_rows) glPixelStorei(0x93A4, GL_FALSE);
+        if (reverseRows) glPixelStorei(0x93A4, GL_FALSE);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0);
         glDeleteBuffers(1, &unpack_pbo);
@@ -1237,29 +1236,29 @@ namespace {
         const std::string fragment =
             "#version 300 es\nprecision highp float;\nout vec4 color;\nvoid main(){ "
             "color=vec4(0.0); }\n";
-        const GLuint vertex_shader = gl_harness::detail::compile(GL_VERTEX_SHADER, vertex);
-        const GLuint fragment_shader = gl_harness::detail::compile(GL_FRAGMENT_SHADER, fragment);
-        if (!vertex_shader || !fragment_shader) {
-            if (vertex_shader) glDeleteShader(vertex_shader);
-            if (fragment_shader) glDeleteShader(fragment_shader);
+        const GLuint vertexShader = gl_harness::detail::compile(GL_VERTEX_SHADER, vertex);
+        const GLuint fragmentShader = gl_harness::detail::compile(GL_FRAGMENT_SHADER, fragment);
+        if (!vertexShader || !fragmentShader) {
+            if (vertexShader) glDeleteShader(vertexShader);
+            if (fragmentShader) glDeleteShader(fragmentShader);
             return 0;
         }
         const GLuint program = glCreateProgram();
         if (!program) {
-            glDeleteShader(vertex_shader);
-            glDeleteShader(fragment_shader);
+            glDeleteShader(vertexShader);
+            glDeleteShader(fragmentShader);
             return 0;
         }
-        glAttachShader(program, vertex_shader);
-        glAttachShader(program, fragment_shader);
+        glAttachShader(program, vertexShader);
+        glAttachShader(program, fragmentShader);
         glBindAttribLocation(program, 0, "inputValue");
         const GLchar *varyings[]{"captured"};
         glTransformFeedbackVaryings(program, 1, varyings, GL_INTERLEAVED_ATTRIBS);
         glLinkProgram(program);
         GLint linked = GL_FALSE;
         glGetProgramiv(program, GL_LINK_STATUS, &linked);
-        glDeleteShader(vertex_shader);
-        glDeleteShader(fragment_shader);
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
         if (linked == GL_FALSE) {
             std::array<char, 1024> log{};
             glGetProgramInfoLog(program, static_cast<GLsizei>(log.size()), nullptr, log.data());
@@ -1343,16 +1342,16 @@ namespace {
             "could not allocate transform-feedback fixture objects");
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, input_buffer);
-        constexpr float input_value = 0.25F;
+        constexpr float inputValue = 0.25F;
         glBufferData(GL_ARRAY_BUFFER,
-            static_cast<GLsizeiptr>(sizeof(input_value)),
-            &input_value,
+            static_cast<GLsizeiptr>(sizeof(inputValue)),
+            &inputValue,
             GL_STATIC_DRAW);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(
             0, 1, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(float)), nullptr);
         glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback);
-        const auto reset_capture = [&] {
+        const auto resetCapture = [&] {
             constexpr std::array<float, 4> initial{-17.0F, -17.0F, -17.0F, -17.0F};
             glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, capture_buffer);
             glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER,
@@ -1362,15 +1361,15 @@ namespace {
             glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, capture_buffer);
             return glGetError() == GL_NO_ERROR;
         };
-        REQUIRE(reset_capture(), "could not initialize transform-feedback capture buffer");
+        REQUIRE(resetCapture(), "could not initialize transform-feedback capture buffer");
         REQUIRE(glGetError() == GL_NO_ERROR, "GL error after transform-feedback fixture setup");
 
         const std::array<std::reference_wrapper<const Kernel>, 1> kernels{std::cref(kernel)};
-        const std::array<const Field *, 0> no_inputs{};
-        const std::array<ParameterValue, 0> no_parameters{};
-        const FieldDesc output_desc{{Element::Uint, 1}, {4, 1, 1}};
+        const std::array<const Field *, 0> noInputs{};
+        const std::array<ParameterValue, 0> noParameters{};
+        const FieldDesc outputDesc{{Element::Uint, 1}, {4, 1, 1}};
         Field compute_output;
-        REQUIRE(allocate<std::uint32_t>(device, output_desc, compute_output),
+        REQUIRE(allocate<std::uint32_t>(device, outputDesc, compute_output),
             "could not allocate paused-transform-feedback compute output");
         const std::array<Field *, 1> outputs{&compute_output};
 
@@ -1394,7 +1393,7 @@ namespace {
         REQUIRE(feedback_buffer_matches(capture_buffer),
             "active-unpaused rejection changed caller capture");
 
-        REQUIRE(reset_capture(), "could not reset paused-transform-feedback capture buffer");
+        REQUIRE(resetCapture(), "could not reset paused-transform-feedback capture buffer");
         glBeginTransformFeedback(GL_POINTS);
         glPauseTransformFeedback();
         REQUIRE(glGetError() == GL_NO_ERROR, "could not pause transform feedback");
@@ -1402,7 +1401,7 @@ namespace {
             "paused transform-feedback setup mismatch");
         auto batch = device.begin(kernels);
         REQUIRE_RESULT(batch, "compute begin with paused transform feedback and no query");
-        REQUIRE_RESULT(batch->dispatch(kernel, no_inputs, outputs, no_parameters),
+        REQUIRE_RESULT(batch->dispatch(kernel, noInputs, outputs, noParameters),
             "compute dispatch with paused transform feedback and no query");
         batch = Batch{};
         REQUIRE(glGetError() == GL_NO_ERROR, "paused-transform-feedback compute left a GL error");
@@ -1422,7 +1421,7 @@ namespace {
             REQUIRE(compute_values[i] == i,
                 "paused-transform-feedback compute produced an incorrect field value");
 
-        REQUIRE(reset_capture(), "could not reset query-isolation capture buffer");
+        REQUIRE(resetCapture(), "could not reset query-isolation capture buffer");
         glBeginQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, query);
         glBeginTransformFeedback(GL_POINTS);
         glPauseTransformFeedback();
@@ -1535,10 +1534,10 @@ namespace {
 
         GLuint query = 0;
         glGenQueries(1, &query);
-        constexpr GLenum conservative_query = 0x8D6A;
-        glBeginQuery(conservative_query, query);
+        constexpr GLenum conservativeQuery = 0x8D6A;
+        glBeginQuery(conservativeQuery, query);
         auto occlusion = device.begin(kernels);
-        glEndQuery(conservative_query);
+        glEndQuery(conservativeQuery);
         REQUIRE(!occlusion &&
                     occlusion.error().find("conservative visibility query") != std::string::npos,
             "compute did not reject an active conservative occlusion query");
@@ -1555,12 +1554,12 @@ namespace {
         auto sampled = device.sample(retired);
         REQUIRE_RESULT(sampled, "sample off-owner retirement fixture");
         const auto name = static_cast<GLuint>(sampled->texture);
-        const auto retired_bytes = retired.layout().storage_bytes;
+        const auto retiredBytes = retired.layout().storage_bytes;
         const auto before = device.statistics();
         std::thread worker([field = std::move(retired)]() mutable { field = Field{}; });
         worker.join();
         const auto queued = device.statistics();
-        REQUIRE(queued.live_bytes + retired_bytes == before.live_bytes &&
+        REQUIRE(queued.live_bytes + retiredBytes == before.live_bytes &&
                     queued.idle_bytes == before.idle_bytes,
             "off-owner field destruction did not release logical live bytes while preserving "
             "idle accounting");
@@ -1604,24 +1603,24 @@ namespace {
         const std::array<ParameterValue, 0> parameters{};
         REQUIRE(dispatch(device, *prepared, inputs, outputs, parameters),
             "first dependency dispatch failed");
-        const auto after_write = device.statistics();
+        const auto afterWrite = device.statistics();
         REQUIRE(success(device.upload(first, std::as_bytes(std::span(replacement))),
                     "overwrite image-written field with upload"),
             "post-dispatch upload failed");
-        const auto after_upload = device.statistics();
+        const auto afterUpload = device.statistics();
         if (prepared->backend() == Backend::Native)
-            REQUIRE(after_upload.update_barriers > after_write.update_barriers,
+            REQUIRE(afterUpload.update_barriers > afterWrite.update_barriers,
                 "native image-to-upload dependency did not issue update barrier");
-        const std::array<const Field *, 1> second_inputs{&first};
-        const std::array<Field *, 1> second_outputs{&second};
-        REQUIRE(dispatch(device, *prepared, second_inputs, second_outputs, parameters),
+        const std::array<const Field *, 1> secondInputs{&first};
+        const std::array<Field *, 1> secondOutputs{&second};
+        REQUIRE(dispatch(device, *prepared, secondInputs, secondOutputs, parameters),
             "sampler dependency dispatch failed");
         REQUIRE(readback(device, second, actual), "dependency result readback failed");
         REQUIRE(actual == replacement, "upload-to-sampler dependency result differs");
-        const auto before_copy = device.statistics();
+        const auto beforeCopy = device.statistics();
         REQUIRE(success(device.copy(second, first), "copy equal fields"), "field copy failed");
-        const auto after_copy = device.statistics();
-        REQUIRE(after_copy.copy_bytes > before_copy.copy_bytes,
+        const auto afterCopy = device.statistics();
+        REQUIRE(afterCopy.copy_bytes > beforeCopy.copy_bytes,
             "copy statistics did not count a successful field copy");
         REQUIRE(readback(device, first, actual), "copied field readback failed");
         REQUIRE(actual == replacement, "copied field contents differ");
@@ -1637,18 +1636,18 @@ namespace {
         Field field;
         REQUIRE(allocate<std::int32_t>(device, desc, field), "could not allocate pool fixture");
         REQUIRE(upload(device, field, nonzero), "could not dirty pool fixture");
-        const auto before_release = device.statistics();
+        const auto beforeRelease = device.statistics();
         field = Field{};
         const auto pooled = device.statistics();
-        REQUIRE(pooled.live_bytes < before_release.live_bytes,
+        REQUIRE(pooled.live_bytes < beforeRelease.live_bytes,
             "field destruction did not release live allocation accounting");
         REQUIRE(pooled.idle_bytes <= 16U * 1024U * 1024U, "idle pool exceeded its byte bound");
-        const auto hits_before = pooled.pool_hits;
+        const auto hitsBefore = pooled.pool_hits;
         Field reused;
         REQUIRE(allocate<std::int32_t>(device, desc, reused), "could not reacquire pooled field");
-        const auto after_reuse = device.statistics();
-        REQUIRE(after_reuse.pool_hits > hits_before,
-            "same-sized field did not reuse an idle allocation");
+        const auto afterReuse = device.statistics();
+        REQUIRE(
+            afterReuse.pool_hits > hitsBefore, "same-sized field did not reuse an idle allocation");
         REQUIRE(readback(device, reused, cleared), "could not read newly leased field");
         REQUIRE(std::ranges::all_of(cleared, [](std::int32_t value) { return value == 0; }),
             "pooled field exposed stale contents instead of typed zero");
@@ -1771,21 +1770,21 @@ namespace {
         const std::array<std::reference_wrapper<const Kernel>, 1> kernels{std::cref(*prepared)};
         auto batch = device.begin(kernels);
         REQUIRE_RESULT(batch, "begin dispatch-failure batch");
-        const std::array<const Field *, 1> alias_inputs{&field};
-        const std::array<Field *, 1> alias_outputs{&field};
-        const std::array<ParameterValue, 1> correct_parameters{
+        const std::array<const Field *, 1> aliasInputs{&field};
+        const std::array<Field *, 1> aliasOutputs{&field};
+        const std::array<ParameterValue, 1> correctParameters{
             ParameterValue{std::array<float, 4>{1, 0, 0, 0}, 1}};
-        auto alias = batch->dispatch(*prepared, alias_inputs, alias_outputs, correct_parameters);
+        auto alias = batch->dispatch(*prepared, aliasInputs, aliasOutputs, correctParameters);
         REQUIRE(!alias && alias.error().find("alias") != std::string::npos,
             "read/write field alias was not rejected");
         const std::array<Field *, 1> outputs{&other};
-        const std::array<ParameterValue, 1> wrong_parameters{
+        const std::array<ParameterValue, 1> wrongParameters{
             ParameterValue{std::array<std::uint32_t, 4>{1, 0, 0, 0}, 1}};
-        auto wrong_type = batch->dispatch(*prepared, alias_inputs, outputs, wrong_parameters);
+        auto wrong_type = batch->dispatch(*prepared, aliasInputs, outputs, wrongParameters);
         REQUIRE(!wrong_type && wrong_type.error().find("parameter type") != std::string::npos,
             "wrong typed parameter was not rejected");
-        const std::array<ParameterValue, 0> missing_parameters{};
-        auto missing = batch->dispatch(*prepared, alias_inputs, outputs, missing_parameters);
+        const std::array<ParameterValue, 0> missingParameters{};
+        auto missing = batch->dispatch(*prepared, aliasInputs, outputs, missingParameters);
         REQUIRE(!missing && missing.error().find("arity") != std::string::npos,
             "wrong dispatch arity was not rejected");
         batch = Batch{};
@@ -1798,19 +1797,19 @@ namespace {
             {}};
         auto two = device.prepare(two_outputs);
         REQUIRE_RESULT(two, "prepare duplicate output fixture");
-        const std::array<std::reference_wrapper<const Kernel>, 1> two_kernels{std::cref(*two)};
-        auto two_batch = device.begin(two_kernels);
+        const std::array<std::reference_wrapper<const Kernel>, 1> twoKernels{std::cref(*two)};
+        auto two_batch = device.begin(twoKernels);
         REQUIRE_RESULT(two_batch, "begin duplicate output fixture");
-        const std::array<const Field *, 0> no_inputs{};
+        const std::array<const Field *, 0> noInputs{};
         const std::array<Field *, 2> duplicate{&field, &field};
-        const std::array<ParameterValue, 0> no_parameters{};
-        auto duplicate_result = two_batch->dispatch(*two, no_inputs, duplicate, no_parameters);
+        const std::array<ParameterValue, 0> noParameters{};
+        auto duplicate_result = two_batch->dispatch(*two, noInputs, duplicate, noParameters);
         REQUIRE(!duplicate_result && duplicate_result.error().find("alias") != std::string::npos,
             "duplicate output field was accepted");
 
         const std::array<Field *, 2> mismatched{&field, &wrong_domain};
 
-        auto mismatched_result = two_batch->dispatch(*two, no_inputs, mismatched, no_parameters);
+        auto mismatched_result = two_batch->dispatch(*two, noInputs, mismatched, noParameters);
         REQUIRE(!mismatched_result &&
                     mismatched_result.error().find("equal logical domain") != std::string::npos,
             "mismatched output domains were accepted");
@@ -1893,22 +1892,21 @@ namespace {
         REQUIRE(allocate<std::uint32_t>(peer, {type, domain}, peer_input),
             "allocate peer ownership input");
         {
-            const std::array<std::reference_wrapper<const Kernel>, 1> local_set{
+            const std::array<std::reference_wrapper<const Kernel>, 1> localSet{
                 std::cref(*local_kernel)};
-            auto batch = stale_device.begin(local_set);
+            auto batch = stale_device.begin(localSet);
             REQUIRE_RESULT(batch, "begin local ownership batch");
-            const std::array<const Field *, 1> foreign_inputs{&peer_input};
+            const std::array<const Field *, 1> foreignInputs{&peer_input};
             const std::array<Field *, 1> outputs{&local_output};
             const std::array<ParameterValue, 0> parameters{};
-            auto foreign_field =
-                batch->dispatch(*local_kernel, foreign_inputs, outputs, parameters);
+            auto foreign_field = batch->dispatch(*local_kernel, foreignInputs, outputs, parameters);
             REQUIRE(!foreign_field && foreign_field.error().find("ownership") != std::string::npos,
                 "field from another live device was accepted");
         }
-        const std::array<std::reference_wrapper<const Kernel>, 1> foreign_kernel_set{
+        const std::array<std::reference_wrapper<const Kernel>, 1> foreignKernelSet{
             std::cref(*peer_kernel)};
-        REQUIRE(!stale_device.begin(foreign_kernel_set),
-            "kernel from another live device was accepted");
+        REQUIRE(
+            !stale_device.begin(foreignKernelSet), "kernel from another live device was accepted");
 
         KernelDesc desc{"stale_generation",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_previous(id); }",
@@ -1926,20 +1924,20 @@ namespace {
         Field fresh_output;
         REQUIRE(allocate<std::uint32_t>(stale_device, {type, domain}, fresh_output),
             "allocate replacement output");
-        const std::array<std::reference_wrapper<const Kernel>, 1> old_kernels{
+        const std::array<std::reference_wrapper<const Kernel>, 1> oldKernels{
             std::cref(*old_kernel)};
-        REQUIRE(!stale_device.begin(old_kernels),
+        REQUIRE(!stale_device.begin(oldKernels),
             "old kernel was accepted in a replacement device generation");
         auto fresh_kernel = stale_device.prepare(desc);
         REQUIRE_RESULT(fresh_kernel, "prepare replacement kernel");
-        const std::array<std::reference_wrapper<const Kernel>, 1> fresh_kernels{
+        const std::array<std::reference_wrapper<const Kernel>, 1> freshKernels{
             std::cref(*fresh_kernel)};
-        auto batch = stale_device.begin(fresh_kernels);
+        auto batch = stale_device.begin(freshKernels);
         REQUIRE_RESULT(batch, "begin replacement generation batch");
-        const std::array<const Field *, 1> stale_inputs{&old_field};
+        const std::array<const Field *, 1> staleInputs{&old_field};
         const std::array<Field *, 1> outputs{&fresh_output};
         const std::array<ParameterValue, 0> parameters{};
-        auto stale_dispatch = batch->dispatch(*fresh_kernel, stale_inputs, outputs, parameters);
+        auto stale_dispatch = batch->dispatch(*fresh_kernel, staleInputs, outputs, parameters);
         REQUIRE(!stale_dispatch && stale_dispatch.error().find("ownership") != std::string::npos,
             "field from an expired device generation was accepted");
         REQUIRE_RESULT(stale_device.release(), "release replacement generation");
@@ -1991,22 +1989,22 @@ namespace {
                 "UNVERIFIED texture-storage failure recovery: R32UI allocation unsupported\n");
             return true;
         }
-        const FieldDesc seed_desc{{Element::Uint, 1}, {4, 1, 1}};
-        const FieldDesc recovery_desc{{Element::Uint, 1}, {11, 3, 1}};
+        const FieldDesc seedDesc{{Element::Uint, 1}, {4, 1, 1}};
+        const FieldDesc recoveryDesc{{Element::Uint, 1}, {11, 3, 1}};
         Field seed, recovered;
-        REQUIRE(allocate<std::uint32_t>(device, seed_desc, seed),
-            "allocate seeded texture-fault field");
-        const std::vector<std::uint32_t> seed_values{0x12345678U, 0x80000000U, 17U, 0xffffffffU};
-        REQUIRE(upload(device, seed, seed_values), "upload seeded texture-fault field");
+        REQUIRE(
+            allocate<std::uint32_t>(device, seedDesc, seed), "allocate seeded texture-fault field");
+        const std::vector<std::uint32_t> seedValues{0x12345678U, 0x80000000U, 17U, 0xffffffffU};
+        REQUIRE(upload(device, seed, seedValues), "upload seeded texture-fault field");
         const auto before = device.statistics();
         g_texture_storage_fault_texture = 0;
 
         g_texture_storage_fault_triggered = false;
         g_fail_next_texture_storage = true;
-        auto failed = device.allocate(recovery_desc);
-        const bool fault_triggered = g_texture_storage_fault_triggered;
+        auto failed = device.allocate(recoveryDesc);
+        const bool faultTriggered = g_texture_storage_fault_triggered;
         g_fail_next_texture_storage = false;
-        REQUIRE(fault_triggered, "texture-storage fault did not reach the real storage call");
+        REQUIRE(faultTriggered, "texture-storage fault did not reach the real storage call");
         REQUIRE(!failed, "field allocation succeeded after the injected driver allocation error");
         REQUIRE(glGetError() == GL_INVALID_VALUE,
             "invalid storage extent did not produce GL_INVALID_VALUE");
@@ -2016,16 +2014,16 @@ namespace {
             "texture-storage fault did not record a bound texture");
         REQUIRE(glIsTexture(g_texture_storage_fault_texture) == GL_FALSE,
             "failed texture storage left its newly created GL texture object alive");
-        const auto after_failure = device.statistics();
-        REQUIRE(after_failure.live_bytes == before.live_bytes,
+        const auto afterFailure = device.statistics();
+        REQUIRE(afterFailure.live_bytes == before.live_bytes,
             "failed texture allocation leaked live field-byte accounting");
 
-        std::vector<std::uint32_t> actual_seed(seed_values.size());
+        std::vector<std::uint32_t> actual_seed(seedValues.size());
         REQUIRE(readback(device, seed, actual_seed),
             "seeded field became unreadable after storage failure");
-        REQUIRE(actual_seed == seed_values, "seeded field contents changed after storage failure");
+        REQUIRE(actual_seed == seedValues, "seeded field contents changed after storage failure");
 
-        auto allocation = device.allocate(recovery_desc);
+        auto allocation = device.allocate(recoveryDesc);
         REQUIRE_RESULT(allocation, "retry field allocation after injected storage failure");
         recovered = std::move(*allocation);
         std::vector<std::uint32_t> cleared(33, 0xdeadbeefU);
@@ -2035,7 +2033,7 @@ namespace {
         REQUIRE(readback(device, seed, actual_seed),
             "seeded field became unreadable after allocation recovery");
         REQUIRE(
-            actual_seed == seed_values, "seeded field contents changed during allocation recovery");
+            actual_seed == seedValues, "seeded field contents changed during allocation recovery");
         REQUIRE(glGetError() == GL_NO_ERROR, "texture-storage recovery left a GL error");
         return true;
     }
@@ -2086,9 +2084,9 @@ namespace {
 
         g_fail_next_native_shader_creation = true;
         auto middle = device.prepare(middle_desc);
-        const bool native_creation_was_intercepted = !g_fail_next_native_shader_creation;
+        const bool nativeCreationWasIntercepted = !g_fail_next_native_shader_creation;
         g_fail_next_native_shader_creation = false;
-        REQUIRE(native_creation_was_intercepted,
+        REQUIRE(nativeCreationWasIntercepted,
             "test did not intercept the middle kernel's native shader creation");
         REQUIRE_RESULT(middle, "prepare middle Auto/SLIBS fallback kernel");
         REQUIRE(middle->backend() == Backend::Slibs && !middle->fallback_reason().empty(),
@@ -2109,19 +2107,19 @@ namespace {
             std::cref(*first), std::cref(*middle), std::cref(*last)};
         auto batch = device.begin(kernels);
         REQUIRE_RESULT(batch, "begin mixed-backend ordering batch");
-        const std::array<const Field *, 0> no_inputs{};
-        const std::array<const Field *, 1> first_input{&first_field};
-        const std::array<const Field *, 1> middle_input{&middle_field};
-        const std::array<Field *, 1> first_output{&first_field};
-        const std::array<Field *, 1> middle_output{&middle_field};
-        const std::array<Field *, 1> final_output{&final_field};
-        const std::array<ParameterValue, 0> no_parameters{};
+        const std::array<const Field *, 0> noInputs{};
+        const std::array<const Field *, 1> firstInput{&first_field};
+        const std::array<const Field *, 1> middleInput{&middle_field};
+        const std::array<Field *, 1> firstOutput{&first_field};
+        const std::array<Field *, 1> middleOutput{&middle_field};
+        const std::array<Field *, 1> finalOutput{&final_field};
+        const std::array<ParameterValue, 0> noParameters{};
         const auto before = device.statistics();
-        REQUIRE_RESULT(batch->dispatch(*first, no_inputs, first_output, no_parameters),
+        REQUIRE_RESULT(batch->dispatch(*first, noInputs, firstOutput, noParameters),
             "dispatch Native first kernel");
-        REQUIRE_RESULT(batch->dispatch(*middle, first_input, middle_output, no_parameters),
+        REQUIRE_RESULT(batch->dispatch(*middle, firstInput, middleOutput, noParameters),
             "dispatch SLIBS middle kernel");
-        REQUIRE_RESULT(batch->dispatch(*last, middle_input, final_output, no_parameters),
+        REQUIRE_RESULT(batch->dispatch(*last, middleInput, finalOutput, noParameters),
             "dispatch Native final kernel");
         batch = Batch{};
         const auto after = device.statistics();
@@ -2376,10 +2374,10 @@ int main(int argc, char **argv) {
             version);
         return 77;
     }
-    const bool float_render = has_extension("GL_EXT_color_buffer_float");
+    const bool floatRender = has_extension("GL_EXT_color_buffer_float");
     std::printf("float-render-extension GL_EXT_color_buffer_float=%s\n",
-        float_render ? "present" : "absent");
-    if (options.without_float_render && float_render) {
+        floatRender ? "present" : "absent");
+    if (options.without_float_render && floatRender) {
         std::fprintf(stderr,
             "compute test requires GL_EXT_color_buffer_float to be absent; constrain Mesa "
             "extensions for this lane\n");

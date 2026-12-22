@@ -31,9 +31,9 @@ namespace {
         auto locations = std::span{uniforms}.subspan(13, 4 * 6);
         for (const auto &hole :
             std::span{shape.holes}.first(std::min(shape.hole_count, hyprimate::K_BUBBLE_HOLES))) {
-            const auto LOCATIONS = locations.template first<6>();
+            const auto locationsValue = locations.template first<6>();
             locations = locations.template subspan<6>();
-            auto location = LOCATIONS.begin();
+            auto location = locationsValue.begin();
             glUniform3f(*location++,
                 static_cast<float>(hole.centre.x),
                 static_cast<float>(hole.centre.y),
@@ -134,7 +134,7 @@ void CBubbleMaterial::draw_membranes(
         glUseProgram(m_membrane);
         glBindVertexArray(m_vao);
     }
-    const auto ACTIVE = [](const hyprimate::BubbleSurface &current) {
+    const auto active = [](const hyprimate::BubbleSurface &current) {
         if (current.visibility <= 0 || current.aureole <= 0) {
             return false;
         }
@@ -146,16 +146,16 @@ void CBubbleMaterial::draw_membranes(
         }
         return false;
     };
-    const std::array<const hyprimate::BubbleSurface *, 2> SURFACES{&frame.window, &frame.shell};
+    const std::array<const hyprimate::BubbleSurface *, 2> surfaces{&frame.window, &frame.shell};
     std::array<std::array<hyprimate::BubbleSheet, hyprimate::K_BUBBLE_MAX_SHEETS>, 2> sheets;
     std::array<std::size_t, 2> counts{};
     std::array<bool, 2> visible{};
-    for (std::size_t surface_index = 0; surface_index < SURFACES.size(); ++surface_index) {
+    for (std::size_t surface_index = 0; surface_index < surfaces.size(); ++surface_index) {
         counts.at(surface_index) =
-            hyprimate::bubble_sheets(*SURFACES.at(surface_index), sheets.at(surface_index));
+            hyprimate::bubble_sheets(*surfaces.at(surface_index), sheets.at(surface_index));
         visible.at(surface_index) =
-            ACTIVE(*SURFACES.at(surface_index)) ||
-            (SURFACES.at(surface_index)->rupture_visibility > 0 &&
+            active(*surfaces.at(surface_index)) ||
+            (surfaces.at(surface_index)->rupture_visibility > 0 &&
                 std::any_of(sheets.at(surface_index).begin(),
                     sheets.at(surface_index).begin() + counts.at(surface_index),
                     [](const hyprimate::BubbleSheet &sheet) { return sheet.scale > 0; }));
@@ -191,13 +191,13 @@ void CBubbleMaterial::draw_membranes(
     glUniform1i(std::get<12>(curl_uniforms), 0);
     glUniform1i(std::get<13>(curl_uniforms), 1);
     glUniform1i(std::get<14>(curl_uniforms), 2);
-    for (std::size_t surface_index = 0; surface_index < SURFACES.size(); ++surface_index) {
+    for (std::size_t surface_index = 0; surface_index < surfaces.size(); ++surface_index) {
         if (!visible.at(surface_index)) {
             continue;
         }
-        const auto *current_surface = SURFACES.at(surface_index);
-        const auto COUNT = counts.at(surface_index);
-        for (std::size_t sheet_index = 0; sheet_index < COUNT; ++sheet_index) {
+        const auto *current_surface = surfaces.at(surface_index);
+        const auto count = counts.at(surface_index);
+        for (std::size_t sheet_index = 0; sheet_index < count; ++sheet_index) {
             const auto &piece = sheets.at(surface_index)[sheet_index];
             const auto &mask_uniforms = m_sheet_mask_uniforms[sheet_index];
             glUniform4f(std::get<0>(mask_uniforms),
@@ -217,9 +217,9 @@ void CBubbleMaterial::draw_membranes(
                 static_cast<float>(std::get<3>(piece.onsets)));
         }
         glUniform1i(std::get<0>(m_sheet_uniforms), 0);
-        glUniform1i(std::get<1>(m_sheet_uniforms), static_cast<int>(COUNT));
+        glUniform1i(std::get<1>(m_sheet_uniforms), static_cast<int>(count));
         surface(m_curl_surface_uniforms, *current_surface);
-        if (ACTIVE(*current_surface)) {
+        if (active(*current_surface)) {
             glDrawArraysInstanced(GL_TRIANGLES,
                 0,
                 96 * 12 * 6,
@@ -229,7 +229,7 @@ void CBubbleMaterial::draw_membranes(
         // Detached material outlives its consumed parent; only the sheet's own contraction ends it.
         glUniform1f(std::get<6>(m_curl_surface_uniforms),
             static_cast<float>(current_surface->rupture_visibility));
-        for (std::size_t sheet_index = 0; sheet_index < COUNT; ++sheet_index) {
+        for (std::size_t sheet_index = 0; sheet_index < count; ++sheet_index) {
             const auto &piece = sheets.at(surface_index)[sheet_index];
             if (piece.scale <= 0) {
                 continue;
@@ -237,12 +237,12 @@ void CBubbleMaterial::draw_membranes(
             for (std::size_t hole_index = 0; hole_index < hyprimate::K_BUBBLE_HOLES; ++hole_index) {
                 glUniform1f(m_curl_surface_uniforms.at(14 + (hole_index * 6)),
                     static_cast<float>(piece.radii.at(hole_index)));
-                const auto ONSET = static_cast<float>(piece.onsets.at(hole_index));
+                const auto onset = static_cast<float>(piece.onsets.at(hole_index));
                 glUniform4f(m_curl_surface_uniforms.at(17 + (hole_index * 6)),
-                    ONSET * .014F,
-                    ONSET * .012F,
-                    ONSET * .010F,
-                    ONSET * .008F);
+                    onset * .014F,
+                    onset * .012F,
+                    onset * .010F,
+                    onset * .008F);
             }
             glUniform1i(std::get<0>(m_sheet_uniforms), 1);
             glUniform1i(std::get<1>(m_sheet_uniforms), static_cast<int>(sheet_index));
@@ -267,20 +267,20 @@ void CBubbleMaterial::draw_membranes(
             glUniform1f(std::get<9>(m_sheet_uniforms),
                 static_cast<float>(std::clamp(1.0 - (piece.age / .05), 0.0, 1.0)));
             // Preserve the attached mesh's vertices when a sector becomes a free sheet.
-            constexpr double TWO_PI = 6.283185307179586;
-            constexpr int SLICES = 96;
-            constexpr int VERTICES_PER_SLICE = 12 * 6;
-            const double PHI = std::fmod(piece.phi + TWO_PI, TWO_PI);
-            const int FIRST =
-                static_cast<int>(std::floor((PHI - piece.half_angle) * SLICES / TWO_PI));
-            const int LAST =
-                static_cast<int>(std::ceil((PHI + piece.half_angle) * SLICES / TWO_PI));
-            const int START = (FIRST + SLICES) % SLICES;
-            const int LENGTH = LAST - FIRST;
-            const int HEAD = std::min(LENGTH, SLICES - START);
-            glDrawArrays(GL_TRIANGLES, START * VERTICES_PER_SLICE, HEAD * VERTICES_PER_SLICE);
-            if (HEAD < LENGTH) {
-                glDrawArrays(GL_TRIANGLES, 0, (LENGTH - HEAD) * VERTICES_PER_SLICE);
+            constexpr double twoPi = 6.283185307179586;
+            constexpr int slices = 96;
+            constexpr int verticesPerSlice = 12 * 6;
+            const double phiValue = std::fmod(piece.phi + twoPi, twoPi);
+            const int firstValue =
+                static_cast<int>(std::floor((phiValue - piece.half_angle) * slices / twoPi));
+            const int last =
+                static_cast<int>(std::ceil((phiValue + piece.half_angle) * slices / twoPi));
+            const int start = (firstValue + slices) % slices;
+            const int length = last - firstValue;
+            const int head = std::min(length, slices - start);
+            glDrawArrays(GL_TRIANGLES, start * verticesPerSlice, head * verticesPerSlice);
+            if (head < length) {
+                glDrawArrays(GL_TRIANGLES, 0, (length - head) * verticesPerSlice);
             }
         }
     }

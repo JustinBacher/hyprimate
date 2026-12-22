@@ -198,9 +198,9 @@ namespace hyprimate::perf {
             m_removed =
                 Event::bus()->m_events.monitor.preRemoved.listen([this](const PHLMONITOR &monitor) {
                     if (!monitor) return;
-                    const auto session = m_output_pair.session();
+                    const auto sessionValue = m_output_pair.session();
                     if (m_output_pair.remove(monitor_identity(m_port, monitor))) {
-                        output_drop(session, OutputDrop::Removed);
+                        output_drop(sessionValue, OutputDrop::Removed);
                         clear_output();
                     }
                     remove_monitor(m_port.monitor_identity(monitor));
@@ -230,29 +230,29 @@ namespace hyprimate::perf {
         }
         void output_pre(const PHLMONITOR &monitor) noexcept {
             HYPRIMATE_TRACE_ZONE("Hyprland output render pre");
-            if (!m_output_enabled || !enabled() || !monitor) return;
-            const auto previous_session = m_output_pair.session();
+            if (!M_OUTPUT_ENABLED || !enabled() || !monitor) return;
+            const auto previousSession = m_output_pair.session();
             if (m_output_pair.preempt()) {
-                output_drop(previous_session, OutputDrop::Preempted);
+                output_drop(previousSession, OutputDrop::Preempted);
                 clear_output();
             }
-            const auto session = generation();
+            const auto sessionValue = generation();
             const auto id = monitor_identity(m_port, monitor);
             if (!id) {
-                output_drop(session, OutputDrop::Unmatched);
+                output_drop(sessionValue, OutputDrop::Unmatched);
                 return;
             }
-            const auto total_wall = output_clock(CLOCK_MONOTONIC);
-            const auto total_cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
+            const auto totalWall = output_clock(CLOCK_MONOTONIC);
+            const auto totalCpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
             output_interval(true);
             gl::ScopedCompositorContext context;
             gl::CompositorContextOwner owner;
             if (!context || !owner.ensure_current()) {
-                output_drop(session, OutputDrop::Context);
+                output_drop(sessionValue, OutputDrop::Context);
                 output_interval(false);
                 return;
             }
-            const auto initial_start = output_clock(CLOCK_MONOTONIC);
+            const auto initialStart = output_clock(CLOCK_MONOTONIC);
             hyprimate::trace::ensure_gpu_context();
             {
                 HYPRIMATE_TRACE_GPU_ZONE("Hyprland output pre finish");
@@ -260,33 +260,32 @@ namespace hyprimate::perf {
             }
             const auto wall = output_clock(CLOCK_MONOTONIC);
             const auto cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
-            if (!total_wall || !total_cpu || !initial_start || wall < initial_start ||
-                cpu < total_cpu) {
-                output_drop(session, OutputDrop::Clock);
+            if (!totalWall || !totalCpu || !initialStart || wall < initialStart || cpu < totalCpu) {
+                output_drop(sessionValue, OutputDrop::Clock);
                 output_interval(false);
                 return;
             }
             m_output_owner = std::move(owner);
-            m_output_pair.start(id, session);
+            m_output_pair.start(id, sessionValue);
             m_output_wall = wall;
             m_output_cpu = cpu;
-            m_total_wall = total_wall;
-            m_total_cpu = total_cpu;
-            m_initial_finish = wall - initial_start;
+            m_total_wall = totalWall;
+            m_total_cpu = totalCpu;
+            m_initial_finish = wall - initialStart;
         }
         void output_begin(const PHLMONITOR &monitor, bool normal) noexcept {
-            if (!m_output_enabled || !enabled() || !m_output_pair.monitor()) return;
-            const auto session = m_output_pair.session();
+            if (!M_OUTPUT_ENABLED || !enabled() || !m_output_pair.monitor()) return;
+            const auto sessionValue = m_output_pair.session();
             const auto result =
                 m_output_pair.begin(monitor_identity(m_port, monitor), generation(), normal);
             if (result == OutputTimingPair::Result::NonNormal)
-                output_drop(session, OutputDrop::NonNormal);
+                output_drop(sessionValue, OutputDrop::NonNormal);
             if (result != OutputTimingPair::Result::Ready) clear_output();
         }
         void output_post(const PHLMONITOR &monitor) noexcept {
             HYPRIMATE_TRACE_ZONE("Hyprland output render post");
-            if (!m_output_enabled || !enabled() || !monitor) return;
-            const auto session = m_output_pair.session();
+            if (!M_OUTPUT_ENABLED || !enabled() || !monitor) return;
+            const auto sessionValue = m_output_pair.session();
             const auto id = m_output_pair.monitor();
             const auto result = m_output_pair.post(monitor_identity(m_port, monitor), generation());
             if (result == OutputTimingPair::Result::Ignored) return;
@@ -294,7 +293,7 @@ namespace hyprimate::perf {
                 if (result == OutputTimingPair::Result::Empty)
                     output_drop(generation(), OutputDrop::Unmatched);
                 else if (result == OutputTimingPair::Result::Unmatched)
-                    output_drop(session, OutputDrop::Unmatched);
+                    output_drop(sessionValue, OutputDrop::Unmatched);
                 clear_output();
                 return;
             }
@@ -303,7 +302,7 @@ namespace hyprimate::perf {
                 gl::ScopedCompositorContext context{m_output_owner};
                 if (m_output_pair.finish(context && m_output_owner.ensure_current()) !=
                     OutputTimingPair::Result::Ready) {
-                    output_drop(session, OutputDrop::Context);
+                    output_drop(sessionValue, OutputDrop::Context);
                     clear_output();
                     return;
                 }
@@ -316,22 +315,22 @@ namespace hyprimate::perf {
                 cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
             }
             m_output_owner.reset();
-            const auto total_end = output_clock(CLOCK_MONOTONIC);
-            const auto total_cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
+            const auto totalEnd = output_clock(CLOCK_MONOTONIC);
+            const auto totalCpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
             if (!finish_start || wall < finish_start || wall < m_output_wall ||
-                cpu < m_output_cpu || total_end < m_total_wall || total_cpu < m_total_cpu) {
-                output_drop(session, OutputDrop::Clock);
+                cpu < m_output_cpu || totalEnd < m_total_wall || totalCpu < m_total_cpu) {
+                output_drop(sessionValue, OutputDrop::Clock);
                 clear_output();
                 return;
             }
-            output_sample(session,
+            output_sample(sessionValue,
                 id,
                 wall - m_output_wall,
                 cpu - m_output_cpu,
                 wall - finish_start,
                 m_total_wall,
-                total_end - m_total_wall,
-                total_cpu - m_total_cpu,
+                totalEnd - m_total_wall,
+                totalCpu - m_total_cpu,
                 m_initial_finish);
             clear_output();
         }
@@ -400,8 +399,8 @@ namespace hyprimate::perf {
             if (request == "stop") {
                 discard_output(OutputDrop::Unmatched);
                 if (enabled()) {
-                    const gl::ScopedCompositorContext context{};
-                    if (context) poll_gpu();
+                    const gl::ScopedCompositorContext CONTEXT{};
+                    if (CONTEXT) poll_gpu();
                     release_gpu();
                     stop();
                 }
@@ -409,8 +408,8 @@ namespace hyprimate::perf {
             }
             if (request.empty() || request == "report") {
                 if (enabled()) {
-                    const gl::ScopedCompositorContext context{};
-                    if (context) poll_gpu();
+                    const gl::ScopedCompositorContext CONTEXT{};
+                    if (CONTEXT) poll_gpu();
                 }
                 return report();
             }
@@ -422,7 +421,7 @@ namespace hyprimate::perf {
         std::shared_ptr<PresentationCallback> m_presented;
         CHyprSignalListener m_stage, m_added, m_removed;
         std::vector<Output> m_outputs;
-        const bool m_output_enabled = [] {
+        const bool M_OUTPUT_ENABLED = [] {
             const char *value = std::getenv("HYPRIMATE_OUTPUT_TIMING");
             return value && std::strcmp(value, "1") == 0;
         }();

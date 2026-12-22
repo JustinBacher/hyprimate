@@ -18,12 +18,12 @@ class BurnGroundModel {
         using namespace hyprimate;
         using namespace hyprimate::animation;
         const auto box = [](const float *p) { return Box{p[0], p[1], p[2], p[3]}; };
-        const auto front_box = box(r.capture), from = box(r.from_capture), to = box(r.to_capture);
+        const auto frontBox = box(r.capture), from = box(r.from_capture), to = box(r.to_capture);
         constexpr auto forbidden = HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
             HYPRIMATE_WINDOW_WORKSPACE_MOVING;
         if (!owner || r.event > HYPRIMATE_RESIZE || (r.flags & ~0x1FFFU) ||
             (r.motion_flags & ~0xFFU) || (r.flags & forbidden) ||
-            !(r.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) || !is_usable(front_box) ||
+            !(r.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) || !is_usable(frontBox) ||
             !std::isfinite(r.progress) || r.progress < 0 || r.progress > 1 ||
             !std::isfinite(r.sample_s) || r.sample_s < 0 || !std::isfinite(r.elapsed_s) || r.elapsed_s < 0 ||
             !std::isfinite(r.variation) || r.variation < 0 || r.variation > 1 ||
@@ -51,7 +51,7 @@ class BurnGroundModel {
         p.wind_strength = r.wind_strength; p.gravity_strength = r.gravity_strength;
         p.scorch_lifetime = r.scorch_lifetime; p.healing_duration = r.healing_duration;
         Step step{};
-        step.elapsed = r.elapsed_s; step.capture = front_box; step.screen = screen.screen;
+        step.elapsed = r.elapsed_s; step.capture = frontBox; step.screen = screen.screen;
         step.monitor = screen.monitor; step.workspace = scope; step.pinned = scope == 0;
         step.window = owner; step.workspace_visible = true;
         step.movement_enabled = r.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
@@ -62,7 +62,7 @@ class BurnGroundModel {
             motion.resized = r.motion_flags & HYPRIMATE_WINDOW_RESIZED;
             motion.sample_seconds = r.sample_s; step.motion = motion;
         }
-        ground.stamp_routed({front_box, r.progress, r.event == HYPRIMATE_CLOSE, seed}, p, step, !moving);
+        ground.stamp_routed({frontBox, r.progress, r.event == HYPRIMATE_CLOSE, seed}, p, step, !moving);
         return true;
     }
 };

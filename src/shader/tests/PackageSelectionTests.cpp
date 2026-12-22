@@ -158,22 +158,22 @@ namespace {
         const auto split = entry.find('=');
         check(split != std::string_view::npos, "generated package argument must be name=build-dir");
         const std::string name{entry.substr(0, split)};
-        const fs::path build_dir{std::string{entry.substr(split + 1)}};
-        const auto installed_dir = root / name;
+        const fs::path buildDir{std::string{entry.substr(split + 1)}};
+        const auto installedDir = root / name;
         const auto resolved = resolve_package_selection("bundled:" + name, root);
         if (!resolved) throw std::runtime_error(name + ": not installed");
         auto package = load_package(*resolved);
         if (!package) throw std::runtime_error(name + ": " + package.error());
-        if (!build_dir.empty()) {
-            for (const auto &asset : fs::directory_iterator(build_dir)) {
+        if (!buildDir.empty()) {
+            for (const auto &asset : fs::directory_iterator(buildDir)) {
                 // Older build trees can still contain Smoke's former compile input.
                 if (name == "smoke" && asset.path().filename() == "parameter_indices.hpp") {
-                    check(!fs::exists(installed_dir / asset.path().filename()),
+                    check(!fs::exists(installedDir / asset.path().filename()),
                         "Smoke header must not be installed");
                     continue;
                 }
                 if (fs::file_size(asset.path()) == 0 ||
-                    !same_bytes(asset.path(), installed_dir / asset.path().filename()))
+                    !same_bytes(asset.path(), installedDir / asset.path().filename()))
                     throw std::runtime_error(name + ": installed generated asset differs: " +
                                              asset.path().filename().string());
             }
@@ -184,7 +184,7 @@ namespace {
             check(package->supports(Event::Open) && package->supports(Event::Move) &&
                       package->supports(Event::Close),
                 "installed Liquid supports Open, Move and Close");
-            if (!build_dir.empty())
+            if (!buildDir.empty())
                 check(lifecycle && lifecycle->close_placement == WindowClosePlacement::Fixed,
                     "built Liquid uses the qualified fixed Close placement");
         } else if (name == "cloth-gpu") {
@@ -196,14 +196,14 @@ namespace {
             // lifecycle through one instance.
             check(package->supports(Event::Open),
                 "installed Construction default manifest supports Open");
-            for (const auto &entry : fs::directory_iterator(installed_dir)) {
+            for (const auto &entry : fs::directory_iterator(installedDir)) {
                 if (entry.path().extension() != ".json") continue;
                 check(bool(load_package(entry.path().string())), "construction manifest loads");
             }
-            const auto unified_path =
+            const auto unifiedPath =
                 resolve_package_selection("bundled:construction/effect-unified", root);
-            check(bool(unified_path), "construction unified selector resolution");
-            const auto unified = load_package(*unified_path);
+            check(bool(unifiedPath), "construction unified selector resolution");
+            const auto unified = load_package(*unifiedPath);
             check(unified && unified->supports(Event::Open) && unified->supports(Event::Move) &&
                       unified->supports(Event::Resize) && unified->supports(Event::Close),
                 "construction unified supports Open, Move, Resize and Close");
@@ -229,7 +229,7 @@ namespace {
             check(package->supports(Event::Open) && package->supports(Event::Close) &&
                       package->supports(Event::Move) && package->supports(Event::Resize),
                 "installed Smoke supports all window events");
-            if (!build_dir.empty())
+            if (!buildDir.empty())
                 check(lifecycle && lifecycle->capture_projection,
                     "built Smoke provides capture projection");
         } else if (name == "swarm") {
@@ -265,7 +265,7 @@ namespace {
         // and a copy without its fragment shaders fails instead of finding them elsewhere.
         Fixture external;
         const auto copy = external.directory / name;
-        fs::copy(installed_dir, copy, fs::copy_options::recursive);
+        fs::copy(installedDir, copy, fs::copy_options::recursive);
         auto copied = load_package((copy / "effect.json").string());
         if (!copied) throw std::runtime_error(name + " copy: " + copied.error());
         package->path.clear();
@@ -275,7 +275,7 @@ namespace {
             fs::resize_file(copy / "topology.u32le", 16);
             check(!load_package((copy / "effect.json").string()),
                 "truncated GPU topology must fail to load");
-            fs::copy_file(installed_dir / "topology.u32le",
+            fs::copy_file(installedDir / "topology.u32le",
                 copy / "topology.u32le",
                 fs::copy_options::overwrite_existing);
         }

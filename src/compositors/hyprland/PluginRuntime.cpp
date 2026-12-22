@@ -71,17 +71,17 @@ namespace {
     backend_shader_requests(const hyprimate::config::SConfig &config) {
         using namespace hyprimate::backend;
         auto requests = PackageRouteModule::requests(config);
-        constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
-        for (std::size_t i = 0; i < CASES.size(); ++i) {
+        constexpr std::array cases{Case::Open, Case::Close, Case::Move, Case::Resize};
+        for (std::size_t i = 0; i < cases.size(); ++i) {
             if (!requests[i].path.empty()) continue;
-            const auto selector = bundled_package_selector(config.style, CASES[i]);
+            const auto selector = bundled_package_selector(config.style, cases[i]);
             if (!selector) continue;
             requests[i].path = std::string{*selector};
             // Bundled cases only: map existing-config values onto the request;
             // the explicit JSON keeps per-key precedence at selection time.
-            requests[i].mapped = window_parameters(config, config.style, CASES[i]);
+            requests[i].mapped = window_parameters(config, config.style, cases[i]);
             requests[i].duration =
-                window_backend_duration_ms(config, config.style, CASES[i], requests[i].duration);
+                window_backend_duration_ms(config, config.style, cases[i], requests[i].duration);
         }
         hyprimate::window::apply_configured_window_package_defaults(config, requests);
         return requests;
@@ -423,7 +423,7 @@ void CPluginRuntime::Impl::shutdown() noexcept {
             "recheckSolitary monitor",
             false,
             [&entry] {
-                if (const auto MONITOR = entry.lock()) MONITOR->recheckSolitary();
+                if (const auto monitor = entry.lock()) monitor->recheckSolitary();
             },
             fatal_failure);
     }
@@ -446,12 +446,12 @@ CPluginRuntime::Impl::event_styles() const {
     std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT> styles{};
     const auto &resources = m_resources.get<PackageRouteModule>();
     const auto overrides = PackageRouteModule::event_overrides(resources);
-    constexpr auto MOVE = static_cast<std::size_t>(hyprimate::backend::Case::Move);
+    constexpr auto move = static_cast<std::size_t>(hyprimate::backend::Case::Move);
     for (std::size_t index = 0; index < overrides.size(); ++index) {
         // Configured Open/Close are fallbacks, but configured Move participates
         // in motion routing even if package preparation failed.
         const bool claimed = resources.prepared[index].configured_style
-                                 ? index == MOVE && m_config.movement.enabled
+                                 ? index == move && m_config.movement.enabled
                                  : overrides[index];
         if (claimed) styles[index] = PackageRouteModule::KIND;
     }
@@ -483,10 +483,10 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
     // Re-arm warning suppression only on an actual backend request change
     // (or a forced reload), never on an unchanged props refresh. Compare
     // in place and copy the key only on a change.
-    const bool request_unchanged = !refresh_effects && m_backend_request &&
-                                   m_backend_request->style == m_config.style &&
-                                   m_backend_request->requests == shader_requests;
-    if (!request_unchanged) {
+    const bool requestUnchanged = !refresh_effects && m_backend_request &&
+                                  m_backend_request->style == m_config.style &&
+                                  m_backend_request->requests == shader_requests;
+    if (!requestUnchanged) {
         m_backend_warnings.clear();
         m_backend_request = BackendRequestKey{m_config.style, shader_requests};
     }
@@ -501,8 +501,8 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
                     EVENT_NAMES[index],
                     errors[index].c_str());
 #endif
-            const std::string warning_key = std::string{EVENT_NAMES[index]} + errors[index];
-            if (m_backend_warnings.insert(warning_key).second) {
+            const std::string warningKey = std::string{EVENT_NAMES[index]} + errors[index];
+            if (m_backend_warnings.insert(warningKey).second) {
                 LOG(Log::WARN,
                     "[hyprimate] package backend for {} unavailable, leaving normal "
                     "compositor presentation: {}",
@@ -532,11 +532,11 @@ void CPluginRuntime::Impl::configure_wallpaper(bool force) {
 }
 
 void CPluginRuntime::Impl::update_inert() {
-    const bool INERT = m_config.enabled && *m_wobble != 0;
-    if (INERT && !m_inert) {
+    const bool inert = m_config.enabled && *m_wobble != 0;
+    if (inert && !m_inert) {
         notify(WOBBLE_MESSAGE);
     }
-    m_inert = INERT;
+    m_inert = inert;
 }
 
 void CPluginRuntime::Impl::reload() {
@@ -636,14 +636,14 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
                 hyprimate::shader::ContinuationPlanStage::PostWallpaper);
     } else if (event.stage == RENDER_PRE_WINDOW && event.context) {
         auto &ctx = event.context->get();
-        if (const auto WINDOW = ctx.m_data.currentWindow.lock()) {
+        if (const auto window = ctx.m_data.currentWindow.lock()) {
             if (m_close_available && ctx.m_renderingSnapshot) {
-                m_close->note_monitor_snapshot(WINDOW, event.monitor, ctx);
+                m_close->note_monitor_snapshot(window, event.monitor, ctx);
             }
             CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
             m_animations.before_window(
-                m_port.identity(PHLWINDOWREF{WINDOW}), canvas, MONITOR, m_frame);
-            if (m_continuation) m_continuation->before_window(event.monitor, ctx, WINDOW);
+                m_port.identity(PHLWINDOWREF{window}), canvas, MONITOR, m_frame);
+            if (m_continuation) m_continuation->before_window(event.monitor, ctx, window);
         }
     } else if (event.stage == RENDER_POST_WINDOWS && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
@@ -669,14 +669,14 @@ bool CPluginRuntime::Impl::needs_frame(hyprimate::animation::MonitorId monitor) 
 
 void CPluginRuntime::Impl::restore_scanout() {
     std::erase_if(m_inhibited, [this](const auto &entry) {
-        const auto MONITOR = entry.lock();
-        if (!MONITOR) {
+        const auto monitor = entry.lock();
+        if (!monitor) {
             return true;
         }
-        if (needs_frame(m_port.monitor_identity(MONITOR))) {
+        if (needs_frame(m_port.monitor_identity(monitor))) {
             return false;
         }
-        MONITOR->recheckSolitary();
+        monitor->recheckSolitary();
         return true;
     });
 }

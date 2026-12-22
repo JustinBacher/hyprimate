@@ -30,36 +30,35 @@ namespace hyprimate {
 
     double bubble_box_reach(Vec2 half, double corner, Vec2 n) {
         // Ray/rounded-box intersection, including the circular corner.
-        const double ABS_X = std::abs(n.x);
-        const double ABS_Y = std::abs(n.y);
-        double distance =
-            std::min(half.x / std::max(ABS_X, 1e-12), half.y / std::max(ABS_Y, 1e-12));
-        const double CORNER_X = half.x - corner;
-        const double CORNER_Y = half.y - corner;
-        if (ABS_X * distance > CORNER_X && ABS_Y * distance > CORNER_Y) {
-            const double PROJECTION = (ABS_X * CORNER_X) + (ABS_Y * CORNER_Y);
-            distance = PROJECTION + std::sqrt(std::max(0.0,
-                                        (PROJECTION * PROJECTION) - (CORNER_X * CORNER_X) -
-                                            (CORNER_Y * CORNER_Y) + (corner * corner)));
+        const double absX = std::abs(n.x);
+        const double absY = std::abs(n.y);
+        double distance = std::min(half.x / std::max(absX, 1e-12), half.y / std::max(absY, 1e-12));
+        const double cornerX = half.x - corner;
+        const double cornerY = half.y - corner;
+        if (absX * distance > cornerX && absY * distance > cornerY) {
+            const double projection = (absX * cornerX) + (absY * cornerY);
+            distance = projection + std::sqrt(std::max(0.0,
+                                        (projection * projection) - (cornerX * cornerX) -
+                                            (cornerY * cornerY) + (corner * corner)));
         }
         return distance;
     }
 
     Vec2 BubbleFoamFlow::velocity(Vec2 point) const {
         Vec2 result = drift;
-        const Vec2 DELTA = vec_subtract(point, source);
+        const Vec2 delta = vec_subtract(point, source);
         // A 2D source: outflow spreads over circles around it; the core keeps it finite.
-        const double RADIUS_SQUARED = vec_dot(DELTA, DELTA) + (.04 * .04);
-        result = vec_add(result, vec_scale(DELTA, outflow / (2 * PI_VALUE * RADIUS_SQUARED)));
+        const double radiusSquared = vec_dot(delta, delta) + (.04 * .04);
+        result = vec_add(result, vec_scale(delta, outflow / (2 * PI_VALUE * radiusSquared)));
         for (const auto &eddy : eddies) {
             if (eddy.circulation == 0) {
                 continue;
             }
-            const Vec2 OFFSET = vec_subtract(point, eddy.centre);
-            const double STRENGTH =
+            const Vec2 offset = vec_subtract(point, eddy.centre);
+            const double strength =
                 eddy.circulation /
-                (2 * PI_VALUE * (vec_dot(OFFSET, OFFSET) + (eddy.core * eddy.core)));
-            result = vec_add(result, Vec2{.x = -OFFSET.y * STRENGTH, .y = OFFSET.x * STRENGTH});
+                (2 * PI_VALUE * (vec_dot(offset, offset) + (eddy.core * eddy.core)));
+            result = vec_add(result, Vec2{.x = -offset.y * strength, .y = offset.x * strength});
         }
         return result;
     }
@@ -67,9 +66,9 @@ namespace hyprimate {
     template <std::size_t Slots>
     void BubbleFoamImpl<Slots>::reset(
         std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget) {
-        const BubbleFoamParams COPIED_PARAMS = params;
+        const BubbleFoamParams copiedParams = params;
         this->reset();
-        this->params = COPIED_PARAMS;
+        this->params = copiedParams;
         this->budget = std::min(budget, films.size());
         random = seed ^ 0xA0761D6478BD642FULL;
     }
@@ -146,9 +145,9 @@ namespace hyprimate {
             return {};
         }
         const auto index = static_cast<std::size_t>(slot);
-        const FoamFilm TAKEN = films[index];
+        const FoamFilm taken = films[index];
         retire(index);
-        return TAKEN;
+        return taken;
     }
 
     template <std::size_t Slots>
@@ -179,9 +178,9 @@ namespace hyprimate {
             if (!film.live || film.burst > 0 || film.into != -1) {
                 continue;
             }
-            const double GAP = vec_length(vec_subtract(film.position, point)) - film.radius;
-            if (GAP <= best_gap) {
-                best_gap = GAP;
+            const double gap = vec_length(vec_subtract(film.position, point)) - film.radius;
+            if (gap <= best_gap) {
+                best_gap = gap;
                 best = static_cast<int>(i);
             }
         }
@@ -196,7 +195,7 @@ namespace hyprimate {
 
     template <std::size_t Slots>
     void BubbleFoamImpl<Slots>::interact(double elapsed) {
-        const double INTERACTION = params.interaction;
+        const double interactionValue = params.interaction;
         for (std::size_t i = 0; i < budget; ++i) {
             auto &first = films[i];
             if (!first.live || first.burst > 0) {
@@ -211,74 +210,74 @@ namespace hyprimate {
                 if (first.into == static_cast<int>(j) || second.into == static_cast<int>(i)) {
                     continue;
                 }
-                const Vec2 DELTA = vec_subtract(second.position, first.position);
+                const Vec2 delta = vec_subtract(second.position, first.position);
                 // Even attraction cannot reach twice the sum of positive radii.
                 // This conservative axis test skips only provably disjoint pairs;
                 // it leaves contact order and every surviving calculation unchanged.
-                const double FAR = 2 * (first.radius + second.radius);
+                const double far = 2 * (first.radius + second.radius);
                 if (first.radius >= 0 && second.radius >= 0 &&
-                    (std::abs(DELTA.x) > FAR || std::abs(DELTA.y) > FAR)) {
+                    (std::abs(delta.x) > far || std::abs(delta.y) > far)) {
                     continue;
                 }
-                const double DISTANCE = vec_length(DELTA);
-                const double SMALL = std::min(first.radius, second.radius);
-                const double OVERLAP = first.radius + second.radius - DISTANCE;
-                if (OVERLAP <= -.6 * SMALL) {
+                const double distance = vec_length(delta);
+                const double small = std::min(first.radius, second.radius);
+                const double overlap = first.radius + second.radius - distance;
+                if (overlap <= -.6 * small) {
                     continue;
                 }
                 // As with body contact, choose a stable axis at coincident centres.
-                const Vec2 NORMAL =
-                    DISTANCE >= 1e-9 ? vec_scale(DELTA, 1 / DISTANCE) : Vec2{.x = 1, .y = 0};
+                const Vec2 normal =
+                    distance >= 1e-9 ? vec_scale(delta, 1 / distance) : Vec2{.x = 1, .y = 0};
                 // Wetted area sets the share of a contact each film takes.
-                const double MASS_FIRST = first.radius * first.radius;
-                const double MASS_SECOND = second.radius * second.radius;
-                const double WEIGHT_FIRST = MASS_SECOND / (MASS_FIRST + MASS_SECOND);
-                const double WEIGHT_SECOND = MASS_FIRST / (MASS_FIRST + MASS_SECOND);
-                const double ADHESION = std::min(first.adhesion, second.adhesion);
-                const double ACCEL = OVERLAP > 0 ? INTERACTION * K_REPEL * OVERLAP
-                                                 : -INTERACTION * K_ATTRACT * ADHESION *
-                                                       (OVERLAP + (.6 * SMALL)) *
-                                                       std::min(1.0, -OVERLAP / (.15 * SMALL));
+                const double massFirst = first.radius * first.radius;
+                const double massSecond = second.radius * second.radius;
+                const double weightFirst = massSecond / (massFirst + massSecond);
+                const double weightSecond = massFirst / (massFirst + massSecond);
+                const double adhesionValue = std::min(first.adhesion, second.adhesion);
+                const double accel = overlap > 0 ? interactionValue * K_REPEL * overlap
+                                                 : -interactionValue * K_ATTRACT * adhesionValue *
+                                                       (overlap + (.6 * small)) *
+                                                       std::min(1.0, -overlap / (.15 * small));
                 first.velocity =
-                    vec_subtract(first.velocity, vec_scale(NORMAL, ACCEL * WEIGHT_FIRST * elapsed));
+                    vec_subtract(first.velocity, vec_scale(normal, accel * weightFirst * elapsed));
                 second.velocity =
-                    vec_add(second.velocity, vec_scale(NORMAL, ACCEL * WEIGHT_SECOND * elapsed));
+                    vec_add(second.velocity, vec_scale(normal, accel * weightSecond * elapsed));
                 // Adhesion holds touching films at a shared wall; that counts as contact.
-                const double TOUCH = OVERLAP + (.08 * SMALL);
-                if (TOUCH <= 0) {
+                const double touch = overlap + (.08 * small);
+                if (touch <= 0) {
                     continue;
                 }
-                if (OVERLAP > 0) {
-                    const double HARD = std::min(OVERLAP - (K_HARD_OVERLAP * SMALL), .1 * SMALL);
-                    if (HARD > 0) {
+                if (overlap > 0) {
+                    const double hard = std::min(overlap - (K_HARD_OVERLAP * small), .1 * small);
+                    if (hard > 0) {
                         first.position =
-                            vec_subtract(first.position, vec_scale(NORMAL, HARD * WEIGHT_FIRST));
+                            vec_subtract(first.position, vec_scale(normal, hard * weightFirst));
                         second.position =
-                            vec_add(second.position, vec_scale(NORMAL, HARD * WEIGHT_SECOND));
+                            vec_add(second.position, vec_scale(normal, hard * weightSecond));
                     }
                     // Both outlines flatten along the shared wall.
-                    const Vec2 SHAPE_MODE = mode(NORMAL);
+                    const Vec2 shapeMode = mode(normal);
                     first.squash_rate = vec_subtract(first.squash_rate,
-                        vec_scale(SHAPE_MODE,
+                        vec_scale(shapeMode,
                             K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY *
-                                std::min(.25, OVERLAP / (2 * first.radius)) * elapsed));
+                                std::min(.25, overlap / (2 * first.radius)) * elapsed));
                     second.squash_rate = vec_subtract(second.squash_rate,
-                        vec_scale(SHAPE_MODE,
+                        vec_scale(shapeMode,
                             K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY *
-                                std::min(.25, OVERLAP / (2 * second.radius)) * elapsed));
+                                std::min(.25, overlap / (2 * second.radius)) * elapsed));
                 }
                 if (first.into != -1 || second.into != -1) {
                     continue;
                 }
                 // The film between them drains while they touch, then ruptures; pressing speeds it.
                 // A smaller film's higher Laplace pressure drives it into the larger one sooner.
-                const double RATIO = SMALL / std::max(first.radius, second.radius);
-                const double PRESSED = std::min(1.0, TOUCH / (.25 * SMALL));
-                const double DRAINAGE = std::min(first.drainage, second.drainage);
+                const double ratio = small / std::max(first.radius, second.radius);
+                const double pressed = std::min(1.0, touch / (.25 * small));
+                const double drainageValue = std::min(first.drainage, second.drainage);
                 // Air flows into the fed film from every bubble it presses: it coarsens fastest.
-                const double HAZARD = elapsed * PRESSED * (1 + (2.5 * (1 - RATIO))) / DRAINAGE *
-                                      (first.fed || second.fed ? 4 : 1);
-                if (unit_draw(random) < HAZARD) {
+                const double hazard = elapsed * pressed * (1 + (2.5 * (1 - ratio))) /
+                                      drainageValue * (first.fed || second.fed ? 4 : 1);
+                if (unit_draw(random) < hazard) {
                     // Air flows into a fed film; otherwise the smaller film empties.
                     FoamFilm &donor = first.fed ? second
                                       : second.fed
@@ -292,65 +291,65 @@ namespace hyprimate {
 
     template <std::size_t Slots>
     void BubbleFoamImpl<Slots>::meet(double elapsed, BubbleFoamBody &body) {
-        const double INTERACTION = params.interaction;
-        const double BODY_MASS = std::max(body.mass, 1e-6);
+        const double interactionValue = params.interaction;
+        const double bodyMass = std::max(body.mass, 1e-6);
         for (std::size_t i = 0; i < budget; ++i) {
             auto &film = films[i];
             if (!film.live || film.burst > 0 || film.into != -1) {
                 continue;
             }
-            const Vec2 DELTA = vec_subtract(film.position, body.centre);
-            const double DIST = vec_length(DELTA);
-            const Vec2 NORMAL = DIST > 1e-9 ? vec_scale(DELTA, 1 / DIST) : Vec2{.x = 1, .y = 0};
-            const double EDGE = bubble_box_reach(body.half, body.corner, NORMAL);
-            const double OVERLAP = EDGE + film.radius - DIST;
-            if (OVERLAP <= -.6 * film.radius) {
+            const Vec2 delta = vec_subtract(film.position, body.centre);
+            const double dist = vec_length(delta);
+            const Vec2 normal = dist > 1e-9 ? vec_scale(delta, 1 / dist) : Vec2{.x = 1, .y = 0};
+            const double edge = bubble_box_reach(body.half, body.corner, normal);
+            const double overlap = edge + film.radius - dist;
+            if (overlap <= -.6 * film.radius) {
                 continue;
             }
             // Contact is with an inflating membrane, not a stationary obstacle: its outward speed
             // must push neighbours before its expansion engulfs them.
-            const double SURFACE_SPEED =
-                (EDGE - bubble_box_reach(body.previous_half, body.previous_corner, NORMAL)) /
+            const double surfaceSpeed =
+                (edge - bubble_box_reach(body.previous_half, body.previous_corner, normal)) /
                 elapsed;
-            const double COMPRESSION = std::max(0.0, OVERLAP);
-            const double RELATIVE =
-                vec_dot(vec_subtract(film.velocity, body.velocity), NORMAL) - SURFACE_SPEED;
-            const double ACCEL = OVERLAP > 0 ? INTERACTION * K_REPEL * COMPRESSION
-                                             : -INTERACTION * K_ATTRACT * film.adhesion *
-                                                   (OVERLAP + (.6 * film.radius)) *
-                                                   std::min(1.0, -OVERLAP / (.15 * film.radius));
-            const double MASS = film.radius * film.radius;
-            film.velocity = vec_add(film.velocity, vec_scale(NORMAL, ACCEL * elapsed));
+            const double compression = std::max(0.0, overlap);
+            const double relative =
+                vec_dot(vec_subtract(film.velocity, body.velocity), normal) - surfaceSpeed;
+            const double accel = overlap > 0 ? interactionValue * K_REPEL * compression
+                                             : -interactionValue * K_ATTRACT * film.adhesion *
+                                                   (overlap + (.6 * film.radius)) *
+                                                   std::min(1.0, -overlap / (.15 * film.radius));
+            const double massValue = film.radius * film.radius;
+            film.velocity = vec_add(film.velocity, vec_scale(normal, accel * elapsed));
             // An advancing wall carries a pressed film with it (an inelastic push), so the film is
             // shoved aside continuously instead of being caught and expelled.
-            if (OVERLAP > 0 && RELATIVE < 0) {
-                film.velocity = vec_subtract(film.velocity, vec_scale(NORMAL, RELATIVE));
+            if (overlap > 0 && relative < 0) {
+                film.velocity = vec_subtract(film.velocity, vec_scale(normal, relative));
             }
             body.velocity = vec_subtract(body.velocity,
-                vec_scale(NORMAL, ACCEL * elapsed * std::min(1.0, MASS / BODY_MASS)));
-            if (OVERLAP <= 0) {
+                vec_scale(normal, accel * elapsed * std::min(1.0, massValue / bodyMass)));
+            if (overlap <= 0) {
                 continue;
             }
-            if (OVERLAP > film.radius * 1.2 && body.room > 0) {
+            if (overlap > film.radius * 1.2 && body.room > 0) {
                 // Overrun by the wall: it is already inside, so it joins the body.
                 film.into = INTO_BODY;
                 continue;
             }
-            const double HARD = COMPRESSION - (K_HARD_OVERLAP * film.radius);
-            if (HARD > 0) {
+            const double hard = compression - (K_HARD_OVERLAP * film.radius);
+            if (hard > 0) {
                 film.position =
-                    vec_add(film.position, vec_scale(NORMAL, std::min(HARD, .1 * film.radius)));
+                    vec_add(film.position, vec_scale(normal, std::min(hard, .1 * film.radius)));
             }
-            const Vec2 SHAPE_MODE = mode(NORMAL);
+            const Vec2 shapeMode = mode(normal);
             film.squash_rate = vec_subtract(film.squash_rate,
-                vec_scale(SHAPE_MODE,
+                vec_scale(shapeMode,
                     K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY *
-                        std::min(.3, COMPRESSION / (2 * film.radius)) * elapsed));
-            const double DRIVE = (COMPRESSION * 12) + (std::abs(RELATIVE) * .15);
-            body.stir += DRIVE * elapsed;
-            body.quadrupole = vec_add(body.quadrupole, vec_scale(SHAPE_MODE, DRIVE * elapsed));
-            const double PRESSED = std::min(1.0, COMPRESSION / (.2 * film.radius));
-            if (body.room > 0 && unit_draw(random) < elapsed * PRESSED * 1.2 / film.drainage) {
+                        std::min(.3, compression / (2 * film.radius)) * elapsed));
+            const double drive = (compression * 12) + (std::abs(relative) * .15);
+            body.stir += drive * elapsed;
+            body.quadrupole = vec_add(body.quadrupole, vec_scale(shapeMode, drive * elapsed));
+            const double pressed = std::min(1.0, compression / (.2 * film.radius));
+            if (body.room > 0 && unit_draw(random) < elapsed * pressed * 1.2 / film.drainage) {
                 film.into = INTO_BODY;
             }
         }
@@ -358,37 +357,37 @@ namespace hyprimate {
 
     template <std::size_t Slots>
     void BubbleFoamImpl<Slots>::coalesce(double elapsed, BubbleFoamBody *body) {
-        const double FLOW_RATE = 1 - std::exp(-K_NECK_RATE * elapsed);
+        const double flowRate = 1 - std::exp(-K_NECK_RATE * elapsed);
         for (std::size_t i = 0; i < budget; ++i) {
             auto &film = films[i];
             if (!film.live || film.into == -1) {
                 continue;
             }
-            const double VOLUME = film.radius * film.radius * film.radius;
-            double moved = VOLUME * FLOW_RATE;
+            const double volume = film.radius * film.radius * film.radius;
+            double moved = volume * flowRate;
             if (film.into == INTO_BODY) {
                 if (body == nullptr) {
                     film.into = -1;
                     continue;
                 }
                 const double cutoff = K_LAST_NECK_RATIO * film.target;
-                if (VOLUME - moved < cutoff * cutoff * cutoff) moved = VOLUME;
+                if (volume - moved < cutoff * cutoff * cutoff) moved = volume;
                 // The body is a flattened film: it receives projected area. A body that has filled
                 // its space cannot take more; the film stays a separate bubble.
-                const double AREA = PI_VALUE * film.radius * film.radius * (moved / VOLUME);
-                const double ACCEPTED = std::min(AREA, std::max(0.0, body->room - body->absorbed));
-                if (ACCEPTED <= 0) {
+                const double area = PI_VALUE * film.radius * film.radius * (moved / volume);
+                const double accepted = std::min(area, std::max(0.0, body->room - body->absorbed));
+                if (accepted <= 0) {
                     film.into = -1;
                     continue;
                 }
-                moved *= ACCEPTED / AREA;
-                body->absorbed += ACCEPTED;
+                moved *= accepted / area;
+                body->absorbed += accepted;
                 body->velocity = vec_add(body->velocity,
                     vec_scale(vec_subtract(film.velocity, body->velocity),
-                        std::min(1.0, ACCEPTED / std::max(body->mass, 1e-6))));
-                body->stir += ACCEPTED * 30;
-                const Vec2 PULL = vec_subtract(body->centre, film.position);
-                film.velocity = vec_add(film.velocity, vec_scale(PULL, 14 * elapsed));
+                        std::min(1.0, accepted / std::max(body->mass, 1e-6))));
+                body->stir += accepted * 30;
+                const Vec2 pull = vec_subtract(body->centre, film.position);
+                film.velocity = vec_add(film.velocity, vec_scale(pull, 14 * elapsed));
             } else {
                 if (film.into < 0 || static_cast<std::size_t>(film.into) >= budget) {
                     film.into = -1;
@@ -405,32 +404,32 @@ namespace hyprimate {
                     continue;
                 }
                 const double cutoff = K_LAST_NECK_RATIO * recipient.radius;
-                if (VOLUME - moved < cutoff * cutoff * cutoff) moved = VOLUME;
-                const double RECIPIENT_VOLUME =
+                if (volume - moved < cutoff * cutoff * cutoff) moved = volume;
+                const double recipientVolume =
                     recipient.radius * recipient.radius * recipient.radius;
                 // Momentum and air both pass through the neck; the drained film is drawn in.
                 recipient.velocity =
-                    vec_scale(vec_add(vec_scale(recipient.velocity, RECIPIENT_VOLUME),
+                    vec_scale(vec_add(vec_scale(recipient.velocity, recipientVolume),
                                   vec_scale(film.velocity, moved)),
-                        1 / (RECIPIENT_VOLUME + moved));
-                recipient.radius = std::cbrt(RECIPIENT_VOLUME + moved);
+                        1 / (recipientVolume + moved));
+                recipient.radius = std::cbrt(recipientVolume + moved);
                 recipient.target = std::max(recipient.target, recipient.radius);
-                const Vec2 AXIS = vec_subtract(film.position, recipient.position);
-                const double AXIS_LENGTH = vec_length(AXIS);
-                if (AXIS_LENGTH > 1e-9) {
+                const Vec2 axis = vec_subtract(film.position, recipient.position);
+                const double axisLength = vec_length(axis);
+                if (axisLength > 1e-9) {
                     // The merged film rings: stretched along the neck, then oscillating back.
                     recipient.squash_rate = vec_add(recipient.squash_rate,
-                        vec_scale(mode(vec_scale(AXIS, 1 / AXIS_LENGTH)),
-                            4 * moved / (RECIPIENT_VOLUME + moved)));
-                    film.velocity = vec_add(film.velocity, vec_scale(AXIS, -14 * elapsed));
+                        vec_scale(mode(vec_scale(axis, 1 / axisLength)),
+                            4 * moved / (recipientVolume + moved)));
+                    film.velocity = vec_add(film.velocity, vec_scale(axis, -14 * elapsed));
                 }
             }
             if (moved > 0) {
                 film.drained = true;
             }
-            const double REMAINING = std::max(0.0, VOLUME - moved);
-            film.radius = std::cbrt(REMAINING);
-            if (REMAINING == 0) {
+            const double remaining = std::max(0.0, volume - moved);
+            film.radius = std::cbrt(remaining);
+            if (remaining == 0) {
                 retire(i);
             }
         }
@@ -450,8 +449,8 @@ namespace hyprimate {
             meet(elapsed, *body);
         }
         coalesce(elapsed, body);
-        const double DRAG = 1 - std::exp(-K_DRAG * params.damping * elapsed);
-        const Vec2 RISE{.x = 0, .y = -.05 * params.buoyancy};
+        const double drag = 1 - std::exp(-K_DRAG * params.damping * elapsed);
+        const Vec2 rise{.x = 0, .y = -.05 * params.buoyancy};
         for (std::size_t index = 0; index < budget; ++index) {
             auto &film = films[index];
             if (!film.live) {
@@ -478,27 +477,27 @@ namespace hyprimate {
                 }
             }
             // The liquid carries it; larger films sit deeper in the flow and lag it slightly.
-            const Vec2 CARRIED = vec_add(flow.velocity(film.position), RISE);
+            const Vec2 carried = vec_add(flow.velocity(film.position), rise);
             film.velocity =
-                vec_add(film.velocity, vec_scale(vec_subtract(CARRIED, film.velocity), DRAG));
+                vec_add(film.velocity, vec_scale(vec_subtract(carried, film.velocity), drag));
             if (flow.confine.x > 0 && flow.confine.y > 0) {
                 // Soft confinement: films may protrude past the region but are drawn back.
-                const double WALL_X =
+                const double wallX =
                     std::abs(film.position.x) - flow.confine.x - (.5 * film.radius);
-                const double WALL_Y =
+                const double wallY =
                     std::abs(film.position.y) - flow.confine.y - (.5 * film.radius);
-                if (WALL_X > 0) {
-                    film.velocity.x -= std::copysign(60 * WALL_X * elapsed, film.position.x);
+                if (wallX > 0) {
+                    film.velocity.x -= std::copysign(60 * wallX * elapsed, film.position.x);
                 }
-                if (WALL_Y > 0) {
-                    film.velocity.y -= std::copysign(60 * WALL_Y * elapsed, film.position.y);
+                if (wallY > 0) {
+                    film.velocity.y -= std::copysign(60 * wallY * elapsed, film.position.y);
                 }
             }
             film.position = vec_add(film.position, vec_scale(film.velocity, elapsed));
-            const double FREQUENCY = K_SHAPE_FREQUENCY;
+            const double frequency = K_SHAPE_FREQUENCY;
             film.squash_rate = vec_add(film.squash_rate,
-                vec_scale(vec_add(vec_scale(film.squash, -FREQUENCY * FREQUENCY),
-                              vec_scale(film.squash_rate, -2 * K_SHAPE_DAMPING * FREQUENCY)),
+                vec_scale(vec_add(vec_scale(film.squash, -frequency * frequency),
+                              vec_scale(film.squash_rate, -2 * K_SHAPE_DAMPING * frequency)),
                     elapsed));
             film.squash = vec_add(film.squash, vec_scale(film.squash_rate, elapsed));
             film.flow += elapsed * (1 + (6 * vec_length(film.squash)));

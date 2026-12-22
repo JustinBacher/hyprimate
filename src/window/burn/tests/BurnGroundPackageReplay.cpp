@@ -343,10 +343,10 @@ int main(int argc, char **argv) try {
                                 p.position.x - radius > x + w || p.position.y - radius > y + h)
                                 continue;
                             const auto start = 1 + 32 * 8 + particles * 11;
-                            const auto check_debris = [&](const char *component,
-                                                          float actual_value,
-                                                          float expected_value,
-                                                          float tolerance) {
+                            const auto checkDebris = [&](const char *component,
+                                                         float actual_value,
+                                                         float expected_value,
+                                                         float tolerance) {
                                 require(std::isfinite(actual_value) &&
                                             std::abs(actual_value - expected_value) < tolerance,
                                     std::string("ordered debris ") + component +
@@ -355,10 +355,10 @@ int main(int argc, char **argv) try {
                                         std::to_string(expected_value) + " got " +
                                         std::to_string(actual_value));
                             };
-                            check_debris("x", value(start), float(p.position.x - x), .002F);
-                            check_debris("y", value(start + 1), float(p.position.y - y), .002F);
-                            check_debris("size", value(start + 2), float(p.size), .002F);
-                            check_debris("kind", value(start + 10), float(p.kind), 1e-6F);
+                            checkDebris("x", value(start), float(p.position.x - x), .002F);
+                            checkDebris("y", value(start + 1), float(p.position.y - y), .002F);
+                            checkDebris("size", value(start + 2), float(p.size), .002F);
+                            checkDebris("kind", value(start + 10), float(p.kind), 1e-6F);
                             ++particles;
                         }
                     }
@@ -373,7 +373,7 @@ int main(int argc, char **argv) try {
     };
     auto run = runner(guest, native, {0, 0, 960, 640}, 11, 1, native_field);
     auto destination = runner(other, other_native, {960, 0, 960, 640}, 21, 9001, other_field);
-    const Box isolated_a{130, 130, 260, 190}, isolated_b{175, 155, 260, 190};
+    const Box isolatedA{130, 130, 260, 190}, isolatedB{175, 155, 260, 190};
     s::Instance move_only_consumer, close_only_consumer, overlap_consumer;
     require(move_only_consumer.initialize_continuation(program, 0, 96, 64, error) &&
                 close_only_consumer.initialize_continuation(program, 0, 96, 64, error) &&
@@ -387,16 +387,16 @@ int main(int argc, char **argv) try {
         close_only_consumer, close_only_native, {0, 0, 960, 640}, 11, 3102, close_only_field);
     auto overlap =
         runner(overlap_consumer, overlap_native, {0, 0, 960, 640}, 11, 3103, overlap_field);
-    move_only({record(HYPRIMATE_MOVE, isolated_a, isolated_b, 1.F, 301)}, .016);
+    move_only({record(HYPRIMATE_MOVE, isolatedA, isolatedB, 1.F, 301)}, .016);
     require(move_only_field.movement > 0 && move_only_field.scorch == 0,
         "Move continuation did not remain isolated in the movement channel");
     require(move_only_field.ragged_movement_edge(), "Move continuation has a rectangular edge");
-    close_only({record(HYPRIMATE_CLOSE, isolated_a, isolated_a, .6F, 302)}, .016);
+    close_only({record(HYPRIMATE_CLOSE, isolatedA, isolatedA, .6F, 302)}, .016);
     require(close_only_field.scorch > 0 && close_only_field.movement == 0,
         "Close continuation did not remain isolated in the scorch channel");
     const std::vector<BurnGroundRecord> simultaneous{
-        record(HYPRIMATE_CLOSE, isolated_a, isolated_a, .6F, 303),
-        record(HYPRIMATE_MOVE, isolated_a, isolated_b, 1.F, 304)};
+        record(HYPRIMATE_CLOSE, isolatedA, isolatedA, .6F, 303),
+        record(HYPRIMATE_MOVE, isolatedA, isolatedB, 1.F, 304)};
     overlap(simultaneous, .016);
     require(overlap_field.scorch > 0 && overlap_field.movement > 0 && overlap_field.overlap > 0,
         "overlapping Close and Move records did not retain both visible channels");
@@ -437,9 +437,9 @@ int main(int argc, char **argv) try {
         4101,
         overlap_visual_pixels,
         true);
-    const Box visual_screen{0, 0, 960, 640}, visual_close{100, 130, 400, 250};
-    const Box visual_from{400, 180, 320, 220}, visual_to{650, 200, 320, 220};
-    auto move_record = record(HYPRIMATE_MOVE, visual_from, visual_to, 1.F, 401);
+    const Box visualScreen{0, 0, 960, 640}, visualClose{100, 130, 400, 250};
+    const Box visualFrom{400, 180, 320, 220}, visualTo{650, 200, 320, 220};
+    auto move_record = record(HYPRIMATE_MOVE, visualFrom, visualTo, 1.F, 401);
     move_visual({move_record}, .016);
     require(move_visual_pixels.visible > 0 && move_visual_pixels.ragged_visual_edge(),
         "POST_WALLPAPER Move trail is invisible or has a rectangular edge");
@@ -462,7 +462,7 @@ int main(int argc, char **argv) try {
         require(consumer.initialize_continuation(program, 1, 96, 64, error), error);
         CBurnGround ground;
         FieldShape pixels;
-        auto move = runner(consumer, ground, visual_screen, 11, 4101, pixels, true);
+        auto move = runner(consumer, ground, visualScreen, 11, 4101, pixels, true);
         auto blue = quiet_move_record;
         blue.fire_color = {0.F, .53F, 1.F, 1.F};
         move({blue}, .016);
@@ -480,7 +480,7 @@ int main(int argc, char **argv) try {
     // Retrace a cooled but not yet healed strip in one fast sample. The
     // exposed edge must still glow without consuming fresh paper there.
     for (int i = 0; i < 4; ++i) no_debris({}, .15);
-    const auto hot_contact = [&] {
+    const auto hotContact = [&] {
         unsigned lit = 0;
         for (int y = 21; y < 38; ++y)
             for (int x = 63; x < 65; ++x) {
@@ -490,17 +490,17 @@ int main(int argc, char **argv) try {
             }
         return lit;
     };
-    require(hot_contact() == 0, "stationary edge retained a hot trail");
+    require(hotContact() == 0, "stationary edge retained a hot trail");
     auto reverse = quiet_move_record;
-    box(reverse.from_capture, visual_to);
-    box(reverse.to_capture, visual_from);
-    box(reverse.capture, visual_from);
+    box(reverse.from_capture, visualTo);
+    box(reverse.to_capture, visualFrom);
+    box(reverse.capture, visualFrom);
     no_debris({reverse}, .01);
     no_debris({quiet_move_record}, .01);
-    require(hot_contact() >= 3, "fast retrace detached the hot trail from the moving edge");
+    require(hotContact() >= 3, "fast retrace detached the hot trail from the moving edge");
     for (int i = 0; i < 4; ++i) no_debris({}, .15);
-    require(hot_contact() == 0, "contact reheated the persistent scorch");
-    auto close_record = record(HYPRIMATE_CLOSE, visual_close, visual_close, 0.F, 402);
+    require(hotContact() == 0, "contact reheated the persistent scorch");
+    auto close_record = record(HYPRIMATE_CLOSE, visualClose, visualClose, 0.F, 402);
     close_visual({close_record}, .016);
     require(close_visual_pixels.visible > 0,
         "POST_WALLPAPER Close rendered no visible pixels: " +
@@ -508,32 +508,30 @@ int main(int argc, char **argv) try {
     require(particle_count(close_visual_native) == 0,
         "Close-only contour fixture unexpectedly contains particles");
     std::size_t contour_rows = 0, contour_columns = 0, horizontal_spread = 0, vertical_spread = 0;
-    const bool ragged_contour = close_visual_pixels.ragged_outer_contour(visual_close,
-        visual_screen,
+    const bool raggedContour = close_visual_pixels.ragged_outer_contour(visualClose,
+        visualScreen,
         contour_rows,
         contour_columns,
         horizontal_spread,
         vertical_spread);
-    require(ragged_contour,
+    require(raggedContour,
         "POST_WALLPAPER Close outer alpha contour is rectangular or undersampled: rows=" +
             std::to_string(contour_rows) + " columns=" + std::to_string(contour_columns) +
             " horizontal spread=" + std::to_string(horizontal_spread) +
             " vertical spread=" + std::to_string(vertical_spread));
-    const std::vector<BurnGroundRecord> visual_overlap{close_record, move_record};
-    overlap_visual(visual_overlap, .016);
-    const auto close_only_exclusive = close_visual_pixels.visible_in_x(visual_screen, 150, 350);
-    const auto close_overlap_exclusive =
-        overlap_visual_pixels.visible_in_x(visual_screen, 150, 350);
-    require(close_only_exclusive > 0 && close_overlap_exclusive > 0,
+    const std::vector<BurnGroundRecord> visualOverlap{close_record, move_record};
+    overlap_visual(visualOverlap, .016);
+    const auto closeOnlyExclusive = close_visual_pixels.visible_in_x(visualScreen, 150, 350);
+    const auto closeOverlapExclusive = overlap_visual_pixels.visible_in_x(visualScreen, 150, 350);
+    require(closeOnlyExclusive > 0 && closeOverlapExclusive > 0,
         "Close contribution missing from its exclusive region: close=" +
-            std::to_string(close_only_exclusive) +
-            " overlap=" + std::to_string(close_overlap_exclusive));
-    const auto move_only_exclusive = move_visual_pixels.visible_in_x(visual_screen, 550, 640);
-    const auto move_overlap_exclusive = overlap_visual_pixels.visible_in_x(visual_screen, 550, 640);
-    require(move_only_exclusive > 0 && move_overlap_exclusive > 0,
+            std::to_string(closeOnlyExclusive) +
+            " overlap=" + std::to_string(closeOverlapExclusive));
+    const auto moveOnlyExclusive = move_visual_pixels.visible_in_x(visualScreen, 550, 640);
+    const auto moveOverlapExclusive = overlap_visual_pixels.visible_in_x(visualScreen, 550, 640);
+    require(moveOnlyExclusive > 0 && moveOverlapExclusive > 0,
         "Move contribution missing from its exclusive region: move=" +
-            std::to_string(move_only_exclusive) +
-            " overlap=" + std::to_string(move_overlap_exclusive));
+            std::to_string(moveOnlyExclusive) + " overlap=" + std::to_string(moveOverlapExclusive));
     require(overlap_visual_pixels.visible > 0, "POST_WALLPAPER overlap rendered no visible pixels");
     require(overlap_visual_pixels.differs(move_visual_pixels),
         "POST_WALLPAPER overlap did not add Close to the identical Move output");
@@ -549,39 +547,39 @@ int main(int argc, char **argv) try {
         "cross-output visual consumer initialization: " + error);
     CBurnGround visual_left_native, visual_right_native;
     FieldShape visual_left_pixels, visual_right_pixels;
-    const Box left_screen{0, 0, 960, 640}, right_screen{960, 0, 960, 640};
+    const Box leftScreen{0, 0, 960, 640}, rightScreen{960, 0, 960, 640};
     auto visual_left = runner(
-        visual_left_consumer, visual_left_native, left_screen, 11, 7101, visual_left_pixels, true);
+        visual_left_consumer, visual_left_native, leftScreen, 11, 7101, visual_left_pixels, true);
     auto visual_right = runner(visual_right_consumer,
         visual_right_native,
-        right_screen,
+        rightScreen,
         21,
         8101,
         visual_right_pixels,
         true);
-    const Box across_outputs{795, 80, 250, 240};
-    const auto shared_close = record(HYPRIMATE_CLOSE, across_outputs, across_outputs, 0.F, 505);
-    visual_left({shared_close}, .016);
-    visual_right({shared_close}, .016);
-    const auto left_world_coverage = visual_left_pixels.visible_in_x(left_screen, 820, 940);
-    const auto right_world_coverage = visual_right_pixels.visible_in_x(right_screen, 980, 1030);
-    require(left_world_coverage > 0 && right_world_coverage > 0,
+    const Box acrossOutputs{795, 80, 250, 240};
+    const auto sharedClose = record(HYPRIMATE_CLOSE, acrossOutputs, acrossOutputs, 0.F, 505);
+    visual_left({sharedClose}, .016);
+    visual_right({sharedClose}, .016);
+    const auto leftWorldCoverage = visual_left_pixels.visible_in_x(leftScreen, 820, 940);
+    const auto rightWorldCoverage = visual_right_pixels.visible_in_x(rightScreen, 980, 1030);
+    require(leftWorldCoverage > 0 && rightWorldCoverage > 0,
         "same Close geometry was not visible in both output scopes: left=" +
-            std::to_string(left_world_coverage) + " right=" + std::to_string(right_world_coverage));
-    require(visual_left_pixels.visible_in_x(left_screen, 100, 700) == 0 &&
-                visual_right_pixels.visible_in_x(right_screen, 1100, 1900) == 0,
+            std::to_string(leftWorldCoverage) + " right=" + std::to_string(rightWorldCoverage));
+    require(visual_left_pixels.visible_in_x(leftScreen, 100, 700) == 0 &&
+                visual_right_pixels.visible_in_x(rightScreen, 1100, 1900) == 0,
         "nonzero-origin visual output escaped its world-space Close footprint");
     // The same approved world geometry reaches both independent output Stores.
     // Their references see only the approved route and use independent RNG streams.
-    const Box cross_a{795, 80, 250, 240}, cross_b{905, 104, 260, 225}, cross_c{985, 183, 220, 282};
-    const auto cross_step = [&](const BurnGroundRecord &value) {
+    const Box crossA{795, 80, 250, 240}, crossB{905, 104, 260, 225}, crossC{985, 183, 220, 282};
+    const auto crossStep = [&](const BurnGroundRecord &value) {
         run({value}, .016);
         destination({value}, .016);
     };
-    cross_step(record(HYPRIMATE_OPEN, cross_a, cross_a, .35F, 71));
-    cross_step(record(HYPRIMATE_CLOSE, cross_a, cross_a, .6F, 71));
-    cross_step(record(HYPRIMATE_MOVE, cross_a, cross_b, 1, 72));
-    cross_step(record(HYPRIMATE_RESIZE, cross_b, cross_c, 1, 72));
+    crossStep(record(HYPRIMATE_OPEN, crossA, crossA, .35F, 71));
+    crossStep(record(HYPRIMATE_CLOSE, crossA, crossA, .6F, 71));
+    crossStep(record(HYPRIMATE_MOVE, crossA, crossB, 1, 72));
+    crossStep(record(HYPRIMATE_RESIZE, crossB, crossC, 1, 72));
     require(native.active(1) && other_native.active(1),
         "diagonal sweep did not affect both output partitions");
     require(native_field.scorch > 0 && native_field.movement > 0 && native_field.overlap > 0,
@@ -604,7 +602,7 @@ int main(int argc, char **argv) try {
             source_b[i + 2] = static_cast<unsigned char>(255 - y * 3);
             source_b[i + 3] = 255;
         }
-    const auto source_texture = [](const std::vector<unsigned char> &pixels) {
+    const auto sourceTexture = [](const std::vector<unsigned char> &pixels) {
         GLuint id = 0;
         glGenTextures(1, &id);
         glBindTexture(GL_TEXTURE_2D, id);
@@ -616,11 +614,10 @@ int main(int argc, char **argv) try {
             GL_TEXTURE_2D, 0, GL_RGBA8, 96, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         return id;
     };
-    const GLuint source_texture_a = source_texture(source_a),
-                 source_texture_b = source_texture(source_b);
+    const GLuint sourceTextureA = sourceTexture(source_a), sourceTextureB = sourceTexture(source_b);
     s::EnvironmentInputs environment_a, environment_b;
-    environment_a.original = source_texture_a;
-    environment_b.original = source_texture_b;
+    environment_a.original = sourceTextureA;
+    environment_b.original = sourceTextureB;
     environment_a.output_size = environment_b.output_size = {960, 640};
     environment_a.output_origin = {0, 0};
     environment_b.output_origin = {960, 0};
@@ -633,7 +630,7 @@ int main(int argc, char **argv) try {
         require(consumer.initialize_continuation(program, 1, 96, 64, error), error);
         CBurnGround ground;
         FieldShape pixels;
-        auto render = runner(consumer, ground, left_screen, 11, 9411, pixels, true, &environment_a);
+        auto render = runner(consumer, ground, leftScreen, 11, 9411, pixels, true, &environment_a);
         const Box from{124, 113, 420, 326};
         const Box to{374, 113, event == HYPRIMATE_RESIZE ? 170. : 420., 326};
         auto sample = record(event, from, to, 1.F, 9411);
@@ -675,7 +672,7 @@ int main(int argc, char **argv) try {
         require(consumer.initialize_continuation(program, 1, 96, 64, error), error);
         CBurnGround ground;
         FieldShape pixels;
-        auto render = runner(consumer, ground, left_screen, 11, 9412, pixels, true, &environment_a);
+        auto render = runner(consumer, ground, leftScreen, 11, 9412, pixels, true, &environment_a);
         const Box small{371, 144, 180, 224}, large{123, 144, 428, 224};
         render({record(HYPRIMATE_RESIZE, small, large, 1.F, 9412)}, .016);
         require(!pixels.visible, "expansion scorched untouched wallpaper");
@@ -699,7 +696,7 @@ int main(int argc, char **argv) try {
     FieldShape wallpaper_left_pixels, wallpaper_right_pixels;
     auto wallpaper_left = runner(wallpaper_left_consumer,
         wallpaper_left_native,
-        left_screen,
+        leftScreen,
         11,
         9401,
         wallpaper_left_pixels,
@@ -707,17 +704,17 @@ int main(int argc, char **argv) try {
         &environment_a);
     auto wallpaper_right = runner(wallpaper_right_consumer,
         wallpaper_right_native,
-        right_screen,
+        rightScreen,
         21,
         9401,
         wallpaper_right_pixels,
         true,
         &environment_b);
-    const Box wallpaper_from{400, 180, 320, 220}, wallpaper_to{650, 200, 320, 220};
-    wallpaper_left({record(HYPRIMATE_MOVE, wallpaper_from, wallpaper_to, 1.F, 9401)}, .016);
-    const Box wallpaper_from_right{1360, 180, 320, 220}, wallpaper_to_right{1610, 200, 320, 220};
+    const Box wallpaperFrom{400, 180, 320, 220}, wallpaperTo{650, 200, 320, 220};
+    wallpaper_left({record(HYPRIMATE_MOVE, wallpaperFrom, wallpaperTo, 1.F, 9401)}, .016);
+    const Box wallpaperFromRight{1360, 180, 320, 220}, wallpaperToRight{1610, 200, 320, 220};
     wallpaper_right(
-        {record(HYPRIMATE_MOVE, wallpaper_from_right, wallpaper_to_right, 1.F, 9401)}, .016);
+        {record(HYPRIMATE_MOVE, wallpaperFromRight, wallpaperToRight, 1.F, 9401)}, .016);
     require(wallpaper_left_pixels.visible > 0 && wallpaper_right_pixels.visible > 0,
         "wallpaper-backed Burn movement rendered no visible visual field");
     require(wallpaper_left_pixels.differs(wallpaper_right_pixels),
@@ -739,12 +736,12 @@ int main(int argc, char **argv) try {
     wallpaper_left({peel}, .016);
     wallpaper_left({}, .13);
     const auto printed = wallpaper_left_pixels;
-    environment_a.original = source_texture_b;
+    environment_a.original = sourceTextureB;
     wallpaper_left({}, 0);
     require(printed.visible > 0 && printed.differs(wallpaper_left_pixels),
         "detached paper did not carry the wallpaper print");
-    glDeleteTextures(1, &source_texture_a);
-    glDeleteTextures(1, &source_texture_b);
+    glDeleteTextures(1, &sourceTextureA);
+    glDeleteTextures(1, &sourceTextureB);
     const Box a{100, 100, 250, 190}, b{160, 145, 250, 190}, c{200, 145, 180, 240};
     run({record(HYPRIMATE_OPEN, a, a, .4F, 1)}, .016);
     run({record(HYPRIMATE_OPEN, a, a, 1.F, 1), record(HYPRIMATE_CLOSE, a, a, .55F, 2)}, .016);

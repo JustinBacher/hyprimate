@@ -106,22 +106,22 @@ namespace {
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
         glGetIntegerv(GL_VIEWPORT, viewport.data());
         glGetBooleanv(GL_COLOR_WRITEMASK, mask.data());
-        const std::array<GLenum, 5> CAPS{
+        const std::array<GLenum, 5> caps{
             GL_SCISSOR_TEST, GL_STENCIL_TEST, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND};
         std::array<GLboolean, 5> enabled{};
-        for (std::size_t i = 0; i < CAPS.size(); ++i) {
-            enabled[i] = glIsEnabled(CAPS[i]);
-            glDisable(CAPS[i]);
+        for (std::size_t i = 0; i < caps.size(); ++i) {
+            enabled[i] = glIsEnabled(caps[i]);
+            glDisable(caps[i]);
         }
-        constexpr std::size_t UNITS = 4;
-        for (std::size_t i = 0; i < UNITS; ++i) {
+        constexpr std::size_t units = 4;
+        for (std::size_t i = 0; i < units; ++i) {
             glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures[i]);
             glGetIntegerv(GL_SAMPLER_BINDING, &samplers[i]);
         }
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, presentation_framebuffer);
         glViewport(0, 0, width, height);
-        const bool RESULT = hyprimate::workspace::draw_rotation(m_program,
+        const bool result = hyprimate::workspace::draw_rotation(m_program,
             m_vao,
             m_uniforms,
             src,
@@ -137,7 +137,7 @@ namespace {
             matching_wallpaper,
             source_wallpaper,
             destination_wallpaper);
-        for (std::size_t i = 0; i < UNITS; ++i) {
+        for (std::size_t i = 0; i < units; ++i) {
             glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
             glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[i]));
             glBindSampler(static_cast<GLuint>(i), static_cast<GLuint>(samplers[i]));
@@ -146,23 +146,23 @@ namespace {
         glBindVertexArray(static_cast<GLuint>(vao));
         glUseProgram(static_cast<GLuint>(program));
         glColorMask(mask[0], mask[1], mask[2], mask[3]);
-        for (std::size_t i = 0; i < CAPS.size(); ++i) {
+        for (std::size_t i = 0; i < caps.size(); ++i) {
             if (enabled[i] != GL_FALSE) {
-                glEnable(CAPS[i]);
+                glEnable(caps[i]);
             }
         }
         glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_framebuffer));
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw_framebuffer));
-        return RESULT;
+        return result;
     }
 
     GLuint program() {
-        const GLuint PROGRAM_ID =
+        const GLuint programId =
             gl_harness::build_program("#version 300 es\nvoid main(){gl_Position=vec4(0.0);}",
                 "#version 300 es\nprecision mediump float; out vec4 c; void main(){c=vec4(1.0);}");
-        CHECK(PROGRAM_ID != 0);
-        return PROGRAM_ID;
+        CHECK(programId != 0);
+        return programId;
     }
 
     struct State {
@@ -175,7 +175,7 @@ namespace {
 
     State state() {
         State current;
-        const std::array<GLenum, 13> NAMES{GL_READ_FRAMEBUFFER_BINDING,
+        const std::array<GLenum, 13> names{GL_READ_FRAMEBUFFER_BINDING,
             GL_DRAW_FRAMEBUFFER_BINDING,
             GL_CURRENT_PROGRAM,
             GL_VERTEX_ARRAY_BINDING,
@@ -188,15 +188,15 @@ namespace {
             GL_BLEND_DST_ALPHA,
             GL_BLEND_EQUATION_RGB,
             GL_BLEND_EQUATION_ALPHA};
-        for (std::size_t i = 0; i < NAMES.size(); ++i) {
-            glGetIntegerv(NAMES[i], &current.values[i]);
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            glGetIntegerv(names[i], &current.values[i]);
         }
         glGetIntegerv(GL_VIEWPORT, current.viewport.data());
         glGetBooleanv(GL_COLOR_WRITEMASK, current.mask.data());
-        const std::array<GLenum, 5> CAPS{
+        const std::array<GLenum, 5> caps{
             GL_SCISSOR_TEST, GL_STENCIL_TEST, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND};
-        for (std::size_t i = 0; i < CAPS.size(); ++i) {
-            current.enabled[i] = glIsEnabled(CAPS[i]);
+        for (std::size_t i = 0; i < caps.size(); ++i) {
+            current.enabled[i] = glIsEnabled(caps[i]);
         }
         return current;
     }
@@ -207,23 +207,23 @@ namespace {
     void populate(Pixels &source, Pixels &dest, Pixels &wall_a, Pixels &wall_b) {
         for (int row = 0; row < HEIGHT; ++row) {
             for (int col = 0; col < WIDTH; ++col) {
-                const auto INDEX =
+                const auto index =
                     ((static_cast<std::size_t>(row) * WIDTH) + static_cast<std::size_t>(col)) * 4;
-                const bool WINDOW = col > 25 && col < 70 && row > 15 && row < 50;
-                wall_a[INDEX] = static_cast<unsigned char>(((col / 4) % 2 != 0) ? 180 : 20);
-                wall_a[INDEX + 1] = 40;
-                wall_a[INDEX + 2] = 20;
-                wall_a[INDEX + 3] = 255;
-                wall_b[INDEX] = 20;
-                wall_b[INDEX + 1] = static_cast<unsigned char>(((col / 4) % 2 != 0) ? 180 : 20);
-                wall_b[INDEX + 2] = 40;
-                wall_b[INDEX + 3] = 255;
+                const bool window = col > 25 && col < 70 && row > 15 && row < 50;
+                wall_a[index] = static_cast<unsigned char>(((col / 4) % 2 != 0) ? 180 : 20);
+                wall_a[index + 1] = 40;
+                wall_a[index + 2] = 20;
+                wall_a[index + 3] = 255;
+                wall_b[index] = 20;
+                wall_b[index + 1] = static_cast<unsigned char>(((col / 4) % 2 != 0) ? 180 : 20);
+                wall_b[index + 2] = 40;
+                wall_b[index + 3] = 255;
                 for (std::size_t channel = 0; channel < 3; ++channel) {
-                    const unsigned char WINDOW_COLOR = channel == 2 ? 240 : 0;
-                    source[INDEX + channel] = WINDOW ? WINDOW_COLOR : wall_a[INDEX + channel];
-                    dest[INDEX + channel] = WINDOW ? WINDOW_COLOR : wall_b[INDEX + channel];
+                    const unsigned char windowColor = channel == 2 ? 240 : 0;
+                    source[index + channel] = window ? windowColor : wall_a[index + channel];
+                    dest[index + channel] = window ? windowColor : wall_b[index + channel];
                 }
-                source[INDEX + 3] = dest[INDEX + 3] = WINDOW ? 255 : 0;
+                source[index + 3] = dest[index + 3] = window ? 255 : 0;
             }
         }
     }
@@ -237,43 +237,43 @@ namespace {
         double position) {
         gap.style = GapFillStyle::Background;
         gap.color = {0.25F, 0.0F, 0.0F, 0.5F};
-        const auto FRAME = hyprimate::workspace::rotation::make_frame(
+        const auto frame = hyprimate::workspace::rotation::make_frame(
             {.width = WIDTH, .height = HEIGHT}, position, direction);
-        const auto IMAGE = render(position, direction, gap, false);
-        const auto PROJECT = [](const auto &matrix, double xpos, double ypos) {
+        const auto image = render(position, direction, gap, false);
+        const auto project = [](const auto &matrix, double xpos, double ypos) {
             return std::array{(matrix[0] * xpos) + (matrix[3] * ypos) + matrix[6],
                 (matrix[1] * xpos) + (matrix[4] * ypos) + matrix[7]};
         };
-        const auto INSIDE = [](const auto &point) {
+        const auto inside = [](const auto &point) {
             return point[0] >= 0 && point[0] < WIDTH && point[1] >= 0 && point[1] < HEIGHT;
         };
         for (int row = 0; row < HEIGHT; ++row) {
             for (int col = 0; col < WIDTH; ++col) {
-                const auto SOURCE_POINT = PROJECT(FRAME.source, col + 0.5, row + 0.5);
-                const auto DEST_POINT = PROJECT(FRAME.destination, col + 0.5, row + 0.5);
-                if (!INSIDE(SOURCE_POINT) && !INSIDE(DEST_POINT)) {
+                const auto sourcePoint = project(frame.source, col + 0.5, row + 0.5);
+                const auto destPoint = project(frame.destination, col + 0.5, row + 0.5);
+                if (!inside(sourcePoint) && !inside(destPoint)) {
                     continue;
                 }
-                const bool FIRST = INSIDE(SOURCE_POINT);
-                const auto &point = FIRST ? SOURCE_POINT : DEST_POINT;
+                const bool first = inside(sourcePoint);
+                const auto &point = first ? sourcePoint : destPoint;
                 // Nearest-filter fixture avoids conflating geometric placement with filtering.
-                const auto OFFSET = ((static_cast<std::size_t>(point[1]) * WIDTH) +
+                const auto offset = ((static_cast<std::size_t>(point[1]) * WIDTH) +
                                         static_cast<std::size_t>(point[0])) *
                                     4;
-                const auto OUTPUT =
+                const auto output =
                     ((static_cast<std::size_t>(row) * WIDTH) + static_cast<std::size_t>(col)) * 4;
-                const auto &expected = FIRST ? source : dest;
+                const auto &expected = first ? source : dest;
                 for (std::size_t channel = 0; channel < 3; ++channel) {
-                    CHECK(IMAGE[OUTPUT + channel] == expected[OFFSET + channel]);
+                    CHECK(image[output + channel] == expected[offset + channel]);
                 }
             }
         }
-        for (const auto STYLE :
+        for (const auto styleValue :
             {GapFillStyle::Morph, GapFillStyle::Wallpaper, GapFillStyle::Still}) {
-            gap.style = STYLE;
-            const auto STYLED = render(position, direction, gap, false);
-            for (std::size_t i = 0; i < IMAGE.size(); i += 4) {
-                CHECK((STYLED[i + 2] > 220) == (IMAGE[i + 2] > 220));
+            gap.style = styleValue;
+            const auto styled = render(position, direction, gap, false);
+            for (std::size_t i = 0; i < image.size(); i += 4) {
+                CHECK((styled[i + 2] > 220) == (image[i + 2] > 220));
             }
         }
     }
@@ -291,23 +291,23 @@ namespace {
             }
             CHECK(start[i + 3] == 255 && end[i + 3] == 255);
         }
-        for (const double POSITION : {0.1, 0.25, 0.5, 0.75, 0.9}) {
-            check_geometry(render, direction, gap, source, dest, POSITION);
+        for (const double position : {0.1, 0.25, 0.5, 0.75, 0.9}) {
+            check_geometry(render, direction, gap, source, dest, position);
         }
-        for (const auto STYLE : {GapFillStyle::Morph,
+        for (const auto styleValue : {GapFillStyle::Morph,
                  GapFillStyle::Background,
                  GapFillStyle::Wallpaper,
                  GapFillStyle::Still}) {
-            gap.style = STYLE;
+            gap.style = styleValue;
             hyprimate::workspace::Transition motion;
             CHECK(motion.begin(direction, .8, [](double time) { return time; }));
             motion.advance(.2);
-            const auto INTERRUPTED = render(motion.progress(), direction, gap, false);
+            const auto interrupted = render(motion.progress(), direction, gap, false);
             motion.retarget(false, .8, motion.motion());
-            CHECK(render(motion.progress(), motion.direction(), gap, false) == INTERRUPTED);
+            CHECK(render(motion.progress(), motion.direction(), gap, false) == interrupted);
             motion.advance(.012);
-            const auto BRAKING = render(motion.progress(), motion.direction(), gap, false);
-            CHECK(BRAKING != INTERRUPTED && BRAKING != end);
+            const auto braking = render(motion.progress(), motion.direction(), gap, false);
+            CHECK(braking != interrupted && braking != end);
             motion.advance(.189);
             CHECK(!motion.active());
             CHECK(render(motion.progress(), motion.direction(), gap, false) == start);
@@ -367,18 +367,18 @@ namespace {
         Pixels dest(source.size());
         Pixels wall_a(source.size());
         Pixels wall_b(source.size());
-        const Pixels BLANK(source.size());
+        const Pixels blank(source.size());
         populate(source, dest, wall_a, wall_b);
         std::array<GLuint, 5> tex{
-            texture(source), texture(dest), texture(BLANK), texture(wall_a), texture(wall_b)};
+            texture(source), texture(dest), texture(blank), texture(wall_a), texture(wall_b)};
         std::array<GLuint, 3> framebuffers{
             framebuffer(tex[0]), framebuffer(tex[1]), framebuffer(tex[2])};
         TestRenderer renderer;
         CHECK(renderer.initialize());
         GLuint vao = 0;
         glGenVertexArrays(1, &vao);
-        const GLuint PROGRAM_ID = program();
-        glUseProgram(PROGRAM_ID);
+        const GLuint programId = program();
+        glUseProgram(programId);
         glBindVertexArray(vao);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffers[1]);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffers[0]);
@@ -393,8 +393,8 @@ namespace {
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
         glEnable(GL_BLEND);
-        const State BEFORE = state();
-        const auto RENDER = [&](double position, Direction direction, GapFill gap, bool matching) {
+        const State before = state();
+        const auto render = [&](double position, Direction direction, GapFill gap, bool matching) {
             CHECK(renderer.draw_raw(tex[0],
                 tex[1],
                 tex[2],
@@ -408,7 +408,7 @@ namespace {
                 matching,
                 tex[3],
                 tex[4]));
-            CHECK(state() == BEFORE);
+            CHECK(state() == before);
             for (int unit = 0; unit < 4; ++unit) {
                 glActiveTexture(GL_TEXTURE0 + unit);
                 GLint binding = 0;
@@ -423,10 +423,10 @@ namespace {
             return pixels;
         };
         for (Direction direction : {Direction::Forward, Direction::Backward}) {
-            check_direction(RENDER, direction, source, dest);
+            check_direction(render, direction, source, dest);
         }
         renderer.release();
-        glDeleteProgram(PROGRAM_ID);
+        glDeleteProgram(programId);
         glDeleteVertexArrays(1, &vao);
         glDeleteFramebuffers(static_cast<GLsizei>(framebuffers.size()), framebuffers.data());
         glDeleteTextures(static_cast<GLsizei>(tex.size()), tex.data());
@@ -434,8 +434,8 @@ namespace {
 }  // namespace
 
 int main() {
-    const gl_harness::CContext CONTEXT{WIDTH, HEIGHT};
-    if (!CONTEXT.valid()) {
+    const gl_harness::CContext context{WIDTH, HEIGHT};
+    if (!context.valid()) {
         return 1;
     }
     run();

@@ -131,10 +131,10 @@ namespace {
         require(instance.initialize(program, 320, 240, error), error);
         instance.profile_wasm(true);
         wasm::WindowWorkerPool pool{2};
-        const GLuint native_program =
+        const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
-        require(material.initialize(native_program), "native material initialization");
+        require(material.initialize(nativeProgram), "native material initialization");
         PaperInteraction solver;
         PaperSurface surface;
         PaperInteractionParams params{};
@@ -179,7 +179,7 @@ namespace {
                 body.w += .25;
                 body.h += .5;
             }
-            const Box capture{0, 0, body.w, body.h}, old_capture{0, 0, previous.w, previous.h};
+            const Box capture{0, 0, body.w, body.h}, oldCapture{0, 0, previous.w, previous.h};
             const bool moving = tick < trace.size();
             animation::Step step{};
             step.elapsed = DT;
@@ -188,7 +188,7 @@ namespace {
             step.capture = capture;
             if (moving)
                 step.motion = animation::Motion{.from_body = previous,
-                    .from_capture = old_capture,
+                    .from_capture = oldCapture,
                     .body = body,
                     .capture = capture,
                     .translated = previous.x != body.x || previous.y != body.y,
@@ -204,8 +204,8 @@ namespace {
                 surface.shading = custom ? .55F : .7F;
                 begin_surface = surface;
             }
-            const bool native_active = solver.advance(surface, params, step);
-            const bool active = tick == 1 || native_active;
+            const bool nativeActive = solver.advance(surface, params, step);
+            const bool active = tick == 1 || nativeActive;
             if (!active && !native_completion_tick) native_completion_tick = tick;
             surface.shading = custom ? .55F : .7F;
             references[tick] = surface;
@@ -237,7 +237,7 @@ namespace {
                 if (step.motion->translated) o.motion_flags |= HYPRIMATE_WINDOW_TRANSLATED;
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
-                put(o.motion_from_capture, old_capture);
+                put(o.motion_from_capture, oldCapture);
                 put(o.motion_body, body);
                 put(o.motion_capture, capture);
             }
@@ -271,50 +271,47 @@ namespace {
                 const auto *pose = instance.window_pose(s::WindowPoseSelection::Staged);
                 require(pose && pose->frame.tick > 0 && pose->frame.tick < references.size(),
                     "missing staged pose provenance");
-                const auto selected_tick = pose->frame.tick;
-                const auto selected_capture = captures[selected_tick];
-                const auto staged_serial = instance.window_worker_serial(true);
-                require(staged_serial != 0 && (staged_serial != 1 || selected_tick == 1),
+                const auto selectedTick = pose->frame.tick;
+                const auto selectedCapture = captures[selectedTick];
+                const auto stagedSerial = instance.window_worker_serial(true);
+                require(stagedSerial != 0 && (stagedSerial != 1 || selectedTick == 1),
                     "invalid staged serial provenance");
                 const auto &native_surface =
-                    staged_serial == 1 ? begin_surface : references[selected_tick];
-                const auto native_bounds = paper_bounds(native_surface, selected_capture);
+                    stagedSerial == 1 ? begin_surface : references[selectedTick];
+                const auto nativeBounds = paper_bounds(native_surface, selectedCapture);
                 const std::array expected{
-                    native_bounds.x, native_bounds.y, native_bounds.w, native_bounds.h};
+                    nativeBounds.x, nativeBounds.y, nativeBounds.w, nativeBounds.h};
                 // Production WindowRenderer non-normalized Resize uses the
                 // selected receipt pose->frame width/height and window_capture
                 // offset, so an age-ahead loop tick still rasterizes the sealed
                 // receipt (tick 2 renders tick 1 335x250, not current 354x260).
-                const double receipt_w = pose->frame.width, receipt_h = pose->frame.height;
-                require(std::isfinite(receipt_w) && std::isfinite(receipt_h) && receipt_w > 0 &&
-                            receipt_h > 0 && std::abs(receipt_w - selected_capture.w) <= .002 &&
-                            std::abs(receipt_h - selected_capture.h) <= .002,
+                const double receiptW = pose->frame.width, receiptH = pose->frame.height;
+                require(std::isfinite(receiptW) && std::isfinite(receiptH) && receiptW > 0 &&
+                            receiptH > 0 && std::abs(receiptW - selectedCapture.w) <= .002 &&
+                            std::abs(receiptH - selectedCapture.h) <= .002,
                     "invalid staged receipt size");
-                const double receipt_device_w = receipt_w * scale,
-                             receipt_device_h = receipt_h * scale;
-                const double receipt_offset_x = (pose->frame.window_capture[0] - capture.x) * scale,
-                             receipt_offset_y = (pose->frame.window_capture[1] - capture.y) * scale;
-                const int w = int(std::ceil(receipt_device_w)),
-                          h = int(std::ceil(receipt_device_h));
+                const double receiptDeviceW = receiptW * scale, receiptDeviceH = receiptH * scale;
+                const double receiptOffsetX = (pose->frame.window_capture[0] - capture.x) * scale,
+                             receiptOffsetY = (pose->frame.window_capture[1] - capture.y) * scale;
+                const int w = int(std::ceil(receiptDeviceW)), h = int(std::ceil(receiptDeviceH));
                 const int cw = w + 2 * PAD, ch = h + 2 * PAD;
-                const Image source_image(w, h, specimen(w, h)), reference(cw, ch),
-                    candidate(cw, ch);
+                const Image sourceImage(w, h, specimen(w, h)), reference(cw, ch), candidate(cw, ch);
                 // Padded fractional backing is not part of the source rectangle.
-                const s::Source source{.texture = source_image.texture,
+                const s::Source source{.texture = sourceImage.texture,
                     .width = unsigned(w),
                     .height = unsigned(h),
                     .uv = {0.F,
                         0.F,
-                        static_cast<float>(receipt_device_w / w),
-                        static_cast<float>(receipt_device_h / h)}};
+                        static_cast<float>(receiptDeviceW / w),
+                        static_cast<float>(receiptDeviceH / h)}};
                 const s::Target target{.framebuffer = candidate.fbo,
                     .texture = candidate.texture,
                     .width = unsigned(cw),
                     .height = unsigned(ch),
-                    .domain = {-float((PAD + receipt_offset_x) / receipt_device_w),
-                        -float((PAD + receipt_offset_y) / receipt_device_h),
-                        float(cw / receipt_device_w),
-                        float(ch / receipt_device_h)},
+                    .domain = {-float((PAD + receiptOffsetX) / receiptDeviceW),
+                        -float((PAD + receiptOffsetY) / receiptDeviceH),
+                        float(cw / receiptDeviceW),
+                        float(ch / receiptDeviceH)},
                     .clear_before_render = true};
                 require(
                     instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
@@ -322,11 +319,8 @@ namespace {
                 const auto pixels = candidate.pixels();
                 const SPaperTarget placement{.canvas = {double(cw), double(ch)},
                     .origin = {-PAD, -PAD},
-                    .source = {receipt_offset_x,
-                        receipt_offset_y,
-                        receipt_device_w,
-                        receipt_device_h},
-                    .texture_origin = {receipt_offset_x, receipt_offset_y},
+                    .source = {receiptOffsetX, receiptOffsetY, receiptDeviceW, receiptDeviceH},
+                    .texture_origin = {receiptOffsetX, receiptOffsetY},
                     .texture_size = {double(w), double(h)},
                     .output_top_first = true};
                 require(material.draw(native_surface, placement, source.texture, reference.fbo),
@@ -334,21 +328,21 @@ namespace {
                 const auto serial = instance.window_worker_serial(false);
                 require(serial && instance.accept_window_worker_raster(serial),
                     "scene receipt rejected");
-                require(serial == staged_serial, "render committed an unexpected worker serial");
-                const auto native_pixels = reference.pixels();
-                compare(native_pixels,
+                require(serial == stagedSerial, "render committed an unexpected worker serial");
+                const auto nativePixels = reference.pixels();
+                compare(nativePixels,
                     pixels,
-                    static_cast<unsigned>(selected_tick),
+                    static_cast<unsigned>(selectedTick),
                     serial,
                     scale,
                     custom);
                 if (serial == 2) first_advance_compared = true;
-                if (selected_tick < tick &&
-                    (selected_capture.w != capture.w || selected_capture.h != capture.h))
+                if (selectedTick < tick &&
+                    (selectedCapture.w != capture.w || selectedCapture.h != capture.h))
                     older_receipt_compared = true;
                 for (unsigned i = 0; i < 4; ++i)
                     require(std::abs(expected[i] - pose->pose.bounds[i]) < .002,
-                        "bounds mismatch tick=" + std::to_string(selected_tick) + " component=" +
+                        "bounds mismatch tick=" + std::to_string(selectedTick) + " component=" +
                             std::to_string(i) + " native=" + std::to_string(expected[i]) +
                             " worker=" + std::to_string(pose->pose.bounds[i]));
                 const auto before = instance.statistics().upload_bytes,
@@ -370,16 +364,16 @@ namespace {
             // first ADVANCE still was not selected and compared.
             std::this_thread::sleep_for(std::chrono::milliseconds(tick == 1 ? 50 : 5));
         }
-        const auto completion_skew = native_completion_tick > worker_completion_tick
-                                         ? native_completion_tick - worker_completion_tick
-                                         : worker_completion_tick - native_completion_tick;
+        const auto completionSkew = native_completion_tick > worker_completion_tick
+                                        ? native_completion_tick - worker_completion_tick
+                                        : worker_completion_tick - native_completion_tick;
         require(held == 7 && released >= 10 && complete && draws > 0 && first_advance_compared &&
                     older_receipt_compared && native_completion_tick && worker_completion_tick &&
-                    completion_skew <= 1,
+                    completionSkew <= 1,
             "missing resize phases, first ADVANCE parity, older sealed receipt, or completion "
             "outside one queued tick");
         material.release();
-        glDeleteProgram(native_program);
+        glDeleteProgram(nativeProgram);
         glUseProgram(0);
         w::Module module;
         constexpr std::array<std::string_view, 1> exports{"simulate"};
@@ -387,7 +381,7 @@ namespace {
             std::as_bytes(std::span{program.package().wasm.data(), program.package().wasm.size()});
         const auto prepared = module.prepare(binary, exports, w::ImportProfile::WindowWorkerV3);
         require(bool(prepared), prepared ? "" : prepared.error());
-        const auto worker_rejects = [&](HyprimateWindowObservationV1 observation) {
+        const auto workerRejects = [&](HyprimateWindowObservationV1 observation) {
             std::vector<HyprimateParameterV1> bank;
             for (const auto &value : *values) {
                 HyprimateParameterV1 parameter{};
@@ -407,7 +401,7 @@ namespace {
                 "invalid Resize worker initialization failed");
             constexpr std::array specs{w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 15000, 0},
                 w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 96, 0}};
-            std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+            std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
             w::WorkerPacket packet{};
             w::WorkerExchange exchange{};
             exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
@@ -418,8 +412,14 @@ namespace {
             observation.phase = HYPRIMATE_WINDOW_PROJECT;
             observation.delta_s = 0;
             job.observation = observation;
-            auto result = guest.run_worker(
-                job, bank, specs, packet, storage, nullptr, w::MaxWorkerFuelPerQuantum, &exchange);
+            auto result = guest.run_worker(job,
+                bank,
+                specs,
+                packet,
+                storage,
+                nullptr,
+                w::MAX_WORKER_FUEL_PER_QUANTUM,
+                &exchange);
             while (result && *result == w::WorkerStatus::Pending) {
                 std::this_thread::yield();
                 result = guest.run_worker(job,
@@ -428,7 +428,7 @@ namespace {
                     packet,
                     storage,
                     nullptr,
-                    w::MaxWorkerFuelPerQuantum,
+                    w::MAX_WORKER_FUEL_PER_QUANTUM,
                     &exchange);
             }
             return !result && packet.output_count == 0;
@@ -450,11 +450,11 @@ namespace {
         put(o.work_area, {0, 0, 1280, 960});
         auto invalid = o;
         invalid.scale = 0;
-        require(worker_rejects(invalid), "Resize guest accepted zero scale");
-        constexpr double OVERSIZED_CAPTURE = paper_interaction_handoff::MaxLogicalExtent + 1;
+        require(workerRejects(invalid), "Resize guest accepted zero scale");
+        constexpr double oversizedCapture = paper_interaction_handoff::MaxLogicalExtent + 1;
         invalid = o;
-        put(invalid.capture, {0, 0, OVERSIZED_CAPTURE, 240});
-        require(worker_rejects(invalid), "Resize guest accepted oversized capture");
+        put(invalid.capture, {0, 0, oversizedCapture, 240});
+        require(workerRejects(invalid), "Resize guest accepted oversized capture");
         HyprimateWindowStepResultV1 rejected{};
         s::Instance bad_project;
         require(bad_project.initialize(program, 320, 240, error), error);
@@ -474,14 +474,14 @@ namespace {
             "valid resize observation rejected: " + error);
         o.phase = HYPRIMATE_WINDOW_PROJECT;
         o.delta_s = 0;
-        put(o.capture, {0, 0, OVERSIZED_CAPTURE, 250});
-        const s::Frame bad_frame{.tick = 1,
+        put(o.capture, {0, 0, oversizedCapture, 250});
+        const s::Frame badFrame{.tick = 1,
             .event = s::Event::Resize,
             .duration = 1,
-            .width = static_cast<float>(OVERSIZED_CAPTURE),
+            .width = static_cast<float>(oversizedCapture),
             .height = 250,
             .scale = 1};
-        require(!bad_project.project_window(o, bad_frame, error) &&
+        require(!bad_project.project_window(o, badFrame, error) &&
                     !bad_project.window_pose(s::WindowPoseSelection::Staged),
             "unsupported Project published a pose");
         std::printf("Paper Resize %s scale=%.2f: held=%u release=%u complete=%d\n",
@@ -493,18 +493,18 @@ namespace {
     }
     void bridge(const char *move_path, const char *resize_path, bool from_resize, double scale) {
         namespace handoff = paper_interaction_handoff;
-        const Box start_body{100.25, 100.5, 320.25, 240.5}, start_capture{.25, .5, 320.25, 240.5};
-        const Box end_body =
+        const Box startBody{100.25, 100.5, 320.25, 240.5}, startCapture{.25, .5, 320.25, 240.5};
+        const Box endBody =
             from_resize ? Box{90.25, 100.5, 335.25, 250.5} : Box{125.25, 112.5, 320.25, 240.5};
-        const Box end_capture = from_resize ? Box{.25, .5, 335.25, 250.5} : start_capture;
+        const Box endCapture = from_resize ? Box{.25, .5, 335.25, 250.5} : startCapture;
         struct Receipt {
             std::vector<std::byte> handoff, output;
             HyprimateWindowPoseResultV1 pose;
         };
-        const auto run_guest = [&](const char *path,
-                                   std::uint32_t event,
-                                   std::span<const std::byte> input,
-                                   bool advance) {
+        const auto runGuest = [&](const char *path,
+                                  std::uint32_t event,
+                                  std::span<const std::byte> input,
+                                  bool advance) {
             auto package = s::load_package(path);
             require(bool(package), package ? "" : package.error());
             auto values = s::parameter_values(*package, "{}");
@@ -532,7 +532,7 @@ namespace {
                 "bridge initialization");
             constexpr std::array specs{w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 15000, 0},
                 w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 96, 0}};
-            std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+            std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
             w::WorkerPacket packet{};
             w::WorkerExchange exchange{};
             exchange.handoff_bytes = handoff::V3Bytes;
@@ -554,8 +554,8 @@ namespace {
             if (event == HYPRIMATE_RESIZE) o.flags |= HYPRIMATE_WINDOW_RESIZE_HELD;
             o.previous_event = input.empty() ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
                                              : (from_resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE);
-            const Box body = input.empty() ? start_body : end_body;
-            const Box capture = input.empty() ? start_capture : end_capture;
+            const Box body = input.empty() ? startBody : endBody;
+            const Box capture = input.empty() ? startCapture : endCapture;
             put(o.body, body);
             put(o.goal_body, body);
             put(o.capture, capture);
@@ -574,7 +574,7 @@ namespace {
                     packet,
                     storage,
                     nullptr,
-                    w::MaxWorkerFuelPerQuantum,
+                    w::MAX_WORKER_FUEL_PER_QUANTUM,
                     &exchange);
                 while (result && *result == w::WorkerStatus::Pending) {
                     require(std::chrono::steady_clock::now() < deadline,
@@ -586,7 +586,7 @@ namespace {
                         packet,
                         storage,
                         nullptr,
-                        w::MaxWorkerFuelPerQuantum,
+                        w::MAX_WORKER_FUEL_PER_QUANTUM,
                         &exchange);
                 }
                 require(bool(result),
@@ -609,14 +609,14 @@ namespace {
                 o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
                 if (from_resize)
                     o.motion_flags |= HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
-                put(o.motion_from_body, start_body);
-                put(o.motion_from_capture, start_capture);
-                put(o.body, end_body);
-                put(o.goal_body, end_body);
-                put(o.capture, end_capture);
-                put(o.rest_capture, end_capture);
-                put(o.motion_body, end_body);
-                put(o.motion_capture, end_capture);
+                put(o.motion_from_body, startBody);
+                put(o.motion_from_capture, startCapture);
+                put(o.body, endBody);
+                put(o.goal_body, endBody);
+                put(o.capture, endCapture);
+                put(o.rest_capture, endCapture);
+                put(o.motion_body, endBody);
+                put(o.motion_capture, endCapture);
                 o.sample_s = DT;
                 execute("producer ADVANCE");
             }
@@ -629,11 +629,11 @@ namespace {
                 std::vector<std::byte>(storage.begin(), storage.begin() + start),
                 packet.pose};
         };
-        const auto produced = run_guest(from_resize ? resize_path : move_path,
+        const auto produced = runGuest(from_resize ? resize_path : move_path,
             from_resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE,
             {},
             true);
-        const auto received = run_guest(from_resize ? move_path : resize_path,
+        const auto received = runGuest(from_resize ? move_path : resize_path,
             from_resize ? HYPRIMATE_MOVE : HYPRIMATE_RESIZE,
             produced.handoff,
             false);
@@ -667,8 +667,7 @@ int main(int argc, char **argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc == 4 && std::string_view(argv[2]) == "--bridge") {
         for (const double scale : {.75, 1.5})
-            for (const bool from_resize : {false, true})
-                bridge(argv[3], argv[1], from_resize, scale);
+            for (const bool fromResize : {false, true}) bridge(argv[3], argv[1], fromResize, scale);
         return 0;
     }
     if (argc != 2 && !es30) {

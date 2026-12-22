@@ -68,22 +68,22 @@ namespace {
 
     unsigned reaper_wait_count(ReaperGate &gate) {
         pthread_mutex_lock(&gate.mutex);
-        const unsigned WAITS = gate.waits;
+        const unsigned waitsValue = gate.waits;
         pthread_mutex_unlock(&gate.mutex);
-        return WAITS;
+        return waitsValue;
     }
 
     bool wait_for_reaper_wait(ReaperGate &gate) {
-        const auto LIMIT = deadline();
+        const auto limit = deadline();
         pthread_mutex_lock(&gate.mutex);
         while (gate.waits < 1) {
-            if (pthread_cond_timedwait(&gate.changed, &gate.mutex, &LIMIT) != 0) {
+            if (pthread_cond_timedwait(&gate.changed, &gate.mutex, &limit) != 0) {
                 break;
             }
         }
-        const bool WAITING = gate.waits >= 1;
+        const bool waiting = gate.waits >= 1;
         pthread_mutex_unlock(&gate.mutex);
-        return WAITING;
+        return waiting;
     }
 
     enum class WorkerFault : std::uint8_t { None, Recording, Solver };
@@ -104,10 +104,10 @@ namespace {
     void *start_faulting_worker(void *argument) {
         const std::unique_ptr<WorkerStart> start{static_cast<WorkerStart *>(argument)};
         s_worker_fault = start->attempt.fault;
-        void *const RESULT = start->entry(start->argument);
+        void *const result = start->entry(start->argument);
         // The entry has already published the terminal state and cannot log after this point.
         start->attempt.returned.set_value(s_worker_fault == WorkerFault::None);
-        return RESULT;
+        return result;
     }
 
     timespec deadline() {
@@ -118,10 +118,10 @@ namespace {
     }
 
     bool wait_for_flag(SpawnGate &gate, const bool &flag) {
-        const auto LIMIT = deadline();
+        const auto limit = deadline();
         pthread_mutex_lock(&gate.mutex);
         while (!flag) {
-            if (pthread_cond_timedwait(&gate.changed, &gate.mutex, &LIMIT) != 0) {
+            if (pthread_cond_timedwait(&gate.changed, &gate.mutex, &limit) != 0) {
                 pthread_mutex_unlock(&gate.mutex);
                 return false;
             }
@@ -175,15 +175,15 @@ namespace {
     }
 
     void *allocate(std::size_t size, std::size_t alignment = 0) {
-        constexpr std::size_t MIN_RECORDING_BYTES =
+        constexpr std::size_t minRecordingBytes =
             hyprimate::SHEET_GRID_VERTICES * 6 * sizeof(float) * 100;
         if (s_worker_fault == WorkerFault::Solver ||
-            (s_worker_fault == WorkerFault::Recording && size >= MIN_RECORDING_BYTES)) {
+            (s_worker_fault == WorkerFault::Recording && size >= minRecordingBytes)) {
             s_worker_fault = WorkerFault::None;
             throw std::bad_alloc();
         }
         Attempt *OWNER = current_attempt();
-        if (OWNER == nullptr && size >= MIN_RECORDING_BYTES) {
+        if (OWNER == nullptr && size >= minRecordingBytes) {
             OWNER = s_recording_tracker.load(std::memory_order_acquire);
         }
         if (OWNER != nullptr && (++OWNER->allocations == OWNER->fail_at ||
@@ -267,9 +267,9 @@ namespace {
                 break;
             }
         }
-        const unsigned REMAINING = attempt.outstanding;
+        const unsigned remaining = attempt.outstanding;
         pthread_mutex_unlock(&state.mutex);
-        return REMAINING;
+        return remaining;
     }
 
     [[nodiscard]] bool wait_for_first_free(const Attempt &attempt) {
@@ -283,17 +283,17 @@ namespace {
                 break;
             }
         }
-        const bool FREED = attempt.first_allocation != nullptr && attempt.first_freed;
+        const bool freed = attempt.first_allocation != nullptr && attempt.first_freed;
         pthread_mutex_unlock(&state.mutex);
-        return FREED;
+        return freed;
     }
 
     [[nodiscard]] bool first_allocation_freed(const Attempt &attempt) {
         auto &state = tracker();
         pthread_mutex_lock(&state.mutex);
-        const bool FREED = attempt.first_allocation != nullptr && attempt.first_freed;
+        const bool freed = attempt.first_allocation != nullptr && attempt.first_freed;
         pthread_mutex_unlock(&state.mutex);
-        return FREED;
+        return freed;
     }
 }  // namespace
 
@@ -328,28 +328,28 @@ extern "C" int pthread_create(pthread_t *thread,
             return ENOMEM;
         }
     }
-    const int RESULT =
+    const int result =
         CREATE(thread, attributes, start ? start_faulting_worker : entry, start ? start : argument);
-    if (RESULT != 0) {
+    if (result != 0) {
         delete start;
     }
-    if (RESULT == 0 && s_capture_reaper != nullptr) {
+    if (result == 0 && s_capture_reaper != nullptr) {
         *s_capture_reaper = *thread;
     }
-    if (gate != nullptr && RESULT == 0) {
-        const auto LIMIT = deadline();
+    if (gate != nullptr && result == 0) {
+        const auto limit = deadline();
         pthread_mutex_lock(&gate->mutex);
         gate->entered = true;
         pthread_cond_broadcast(&gate->changed);
         while (!gate->release) {
-            if (pthread_cond_timedwait(&gate->changed, &gate->mutex, &LIMIT) != 0) {
+            if (pthread_cond_timedwait(&gate->changed, &gate->mutex, &limit) != 0) {
                 gate->timed_out = true;
                 break;
             }
         }
         pthread_mutex_unlock(&gate->mutex);
     }
-    return RESULT;
+    return result;
 }
 
 // Observe the real reaper's condition-variable cycles without changing worker production code.
@@ -383,12 +383,12 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t *mutex) noexcept {
         s_shutdown_gate = nullptr;
         // The destructor's first lock is the lifecycle mutex. A failed trylock proves
         // shutdown actually contends with the paused launch, rather than merely being queued.
-        const int RESULT = pthread_mutex_trylock(mutex);
-        if (RESULT == 0) {
+        const int result = pthread_mutex_trylock(mutex);
+        if (result == 0) {
             pthread_mutex_unlock(mutex);
         }
         __real_pthread_mutex_lock(&gate->mutex);
-        gate->contended = RESULT == EBUSY;
+        gate->contended = result == EBUSY;
         gate->entered = true;
         pthread_cond_broadcast(&gate->changed);
         pthread_mutex_unlock(&gate->mutex);
@@ -489,9 +489,9 @@ namespace {
         if (startup == Startup::Movement) {
             cloth.begin_movement((ClothMovementParams{}), 123, WINDOW);
         } else {
-            constexpr std::array OBSTACLES{Box{.x = 700, .y = 0, .w = 80, .h = 200},
+            constexpr std::array obstacles{Box{.x = 700, .y = 0, .w = 80, .h = 200},
                 Box{.x = -100, .y = 0, .w = 80, .h = 200}};
-            cloth.begin(Transition::Open, (ClothParams{}), 123, WINDOW, OBSTACLES);
+            cloth.begin(Transition::Open, (ClothParams{}), 123, WINDOW, obstacles);
         }
     }
 
@@ -527,17 +527,17 @@ namespace {
             active = cloth.active();
             cloth.reset();
         }
-        const unsigned REMAINING = wait_for_reclamation(attempt);
+        const unsigned remainingValue = wait_for_reclamation(attempt);
         ClothFlutter retry;
         start(retry, startup);
-        const bool RETRIED =
+        const bool retriedValue =
             startup == Startup::Movement ? retry.wait_for_snapshots(2) : retry.wait_for_recording();
         return {
             .active = active,
             .real_simulation = real_simulation,
             .threw = threw,
-            .retried = RETRIED,
-            .remaining = REMAINING,
+            .retried = retriedValue,
+            .remaining = remainingValue,
             .allocations = allocations,
         };
     }
@@ -548,17 +548,17 @@ namespace {
             const char *directory = std::getenv("TMPDIR");
             std::string path = directory && *directory ? directory : "/tmp";
             path += "/hyprimate-cloth-stderr-XXXXXX";
-            const int FD = ::mkstemp(path.data());
-            if (FD < 0) {
+            const int fd = ::mkstemp(path.data());
+            if (fd < 0) {
                 return;
             }
             if (::unlink(path.c_str()) != 0) {
-                (void)::close(FD);
+                (void)::close(fd);
                 return;
             }
-            m_file = ::fdopen(FD, "w+");
+            m_file = ::fdopen(fd, "w+");
             if (!m_file) {
-                (void)::close(FD);
+                (void)::close(fd);
                 return;
             }
             if (std::fflush(stderr) == 0 && !std::ferror(stderr)) {
@@ -589,8 +589,8 @@ namespace {
                 std::ferror(stderr)) {
                 return false;
             }
-            const auto SIZE = ::pread(::fileno(m_file), buffer.data(), expected.size() + 1, 0);
-            return SIZE == static_cast<ssize_t>(expected.size()) &&
+            const auto sizeValue = ::pread(::fileno(m_file), buffer.data(), expected.size() + 1, 0);
+            return sizeValue == static_cast<ssize_t>(expected.size()) &&
                    std::string_view{buffer.data(), expected.size()} == expected;
         }
 
@@ -607,101 +607,101 @@ namespace {
         FaultAttempt attempt{.fault = fault, .returned = {}};
         auto returned = attempt.returned.get_future();
         s_launch_fault = &attempt;
-        const bool RECORDING = fault == WorkerFault::Recording;
-        start(cloth, RECORDING ? Startup::Transition : Startup::Movement);
+        const bool recording = fault == WorkerFault::Recording;
+        start(cloth, recording ? Startup::Transition : Startup::Movement);
         s_launch_fault = nullptr;
         if (!cloth.active() ||
             returned.wait_for(std::chrono::seconds(10)) != std::future_status::ready ||
             !returned.get()) {
             return false;
         }
-        return RECORDING ? !cloth.wait_for_recording(0) : !cloth.wait_for_snapshots(2, 0);
+        return recording ? !cloth.wait_for_recording(0) : !cloth.wait_for_snapshots(2, 0);
     }
 
     bool worker_failure_diagnostic(WorkerFault fault) {
-        const StderrCapture CAPTURE;
-        const bool RECORDING = fault == WorkerFault::Recording;
-        const std::string_view EXPECTED =
-            RECORDING
+        const StderrCapture capture;
+        const bool recording = fault == WorkerFault::Recording;
+        const std::string_view expected =
+            recording
                 ? RECORDING_FAILURE_DIAGNOSTIC
                 : "hyprimate: cloth worker operation=move seed=123 recorded=0: solver failure\n";
         ClothFlutter cloth;
-        if (!start_failed_worker(cloth, fault) || !CAPTURE.matches("")) {
+        if (!start_failed_worker(cloth, fault) || !capture.matches("")) {
             return false;
         }
         // A second playback of a failed transition shares its run and report claim.
-        auto retained = RECORDING ? cloth : ClothFlutter{};
-        const bool FALLBACK = cloth.active() && cloth.advance(0);
-        if (!FALLBACK || !CAPTURE.matches(EXPECTED)) {
+        auto retained = recording ? cloth : ClothFlutter{};
+        const bool fallback = cloth.active() && cloth.advance(0);
+        if (!fallback || !capture.matches(expected)) {
             return false;
         }
-        const bool RETAINED_FALLBACK = !RECORDING || (retained.active() && retained.advance(0));
+        const bool retainedFallback = !recording || (retained.active() && retained.advance(0));
         cloth.advance(.2);
         retained.advance(.2);
-        const bool RECOVERED = !cloth.active() && cloth.opacity() == 1 &&
-                               (!RECORDING || (!retained.active() && retained.opacity() == 1));
-        start(cloth, RECORDING ? Startup::Transition : Startup::Movement);
-        const bool RETRIED = RECORDING ? cloth.wait_for_recording() : cloth.wait_for_snapshots(2);
-        return RETAINED_FALLBACK && RECOVERED && RETRIED && CAPTURE.matches(EXPECTED);
+        const bool recovered = !cloth.active() && cloth.opacity() == 1 &&
+                               (!recording || (!retained.active() && retained.opacity() == 1));
+        start(cloth, recording ? Startup::Transition : Startup::Movement);
+        const bool retried = recording ? cloth.wait_for_recording() : cloth.wait_for_snapshots(2);
+        return retainedFallback && recovered && retried && capture.matches(expected);
     }
 
     bool superseded_playback_does_not_claim_failure(bool keep_retained) {
-        const StderrCapture CAPTURE;
+        const StderrCapture capture;
         ClothFlutter cloth;
-        if (!start_failed_worker(cloth, WorkerFault::Recording) || !CAPTURE.matches("")) {
+        if (!start_failed_worker(cloth, WorkerFault::Recording) || !capture.matches("")) {
             return false;
         }
         auto retained = keep_retained ? cloth : ClothFlutter{};
         // Replace the completed failure without advancing its playback.
         start(cloth, Startup::Movement);
-        const bool QUIET = cloth.wait_for_snapshots(2) && cloth.advance(0) && CAPTURE.matches("");
+        const bool quiet = cloth.wait_for_snapshots(2) && cloth.advance(0) && capture.matches("");
         if (!keep_retained) {
-            return QUIET;
+            return quiet;
         }
         // The retained copy still owns the old generation and can claim its diagnostic.
-        const bool RETAINED_FALLBACK = retained.active() && retained.advance(0);
+        const bool retainedFallback = retained.active() && retained.advance(0);
         retained.advance(.2);
-        return QUIET && RETAINED_FALLBACK && !retained.active() &&
-               CAPTURE.matches(RECORDING_FAILURE_DIAGNOSTIC);
+        return quiet && retainedFallback && !retained.active() &&
+               capture.matches(RECORDING_FAILURE_DIAGNOSTIC);
     }
 
     bool worker_cancellation_is_quiet(bool fail_before_stop) {
-        const StderrCapture CAPTURE;
+        const StderrCapture capture;
         ClothFlutter cloth;
         bool prepared = true;
         {
-            const ClothPhysics PHYSICS;
+            const ClothPhysics physics;
             if (fail_before_stop) {
                 prepared =
-                    start_failed_worker(cloth, WorkerFault::Recording) && CAPTURE.matches("");
+                    start_failed_worker(cloth, WorkerFault::Recording) && capture.matches("");
             } else {
                 ClothPhysics::pause_workers_for_testing(true);
                 start(cloth, Startup::Transition);
             }
             // Shutdown cancels the generation before its still-committed playback can claim it.
         }
-        if (!prepared || !CAPTURE.matches("") || !cloth.active() || cloth.wait_for_recording(0) ||
+        if (!prepared || !capture.matches("") || !cloth.active() || cloth.wait_for_recording(0) ||
             !cloth.advance(0)) {
             return false;
         }
         cloth.advance(.2);
-        return !cloth.active() && cloth.opacity() == 1 && CAPTURE.matches("");
+        return !cloth.active() && cloth.opacity() == 1 && capture.matches("");
     }
 
     bool invalid_sample_preserves_published_prefix() {
-        const auto RUN = std::make_unique<ClothFlutter::Run>();
-        RUN->kind = Transition::Close;
-        RUN->window = RUN->screen = WINDOW;
-        RUN->frames = 4;
-        RUN->outside_frame.store(RUN->frames, std::memory_order_relaxed);
-        RUN->start = cloth_detail::rest_grid();
+        const auto run = std::make_unique<ClothFlutter::Run>();
+        run->kind = Transition::Close;
+        run->window = run->screen = WINDOW;
+        run->frames = 4;
+        run->outside_frame.store(run->frames, std::memory_order_relaxed);
+        run->start = cloth_detail::rest_grid();
         cloth_detail::SimInput input;
         input.flutter = 0.5;
         // A close records its initial pose before using the gust phase on its first step.
         input.phase_b = std::numeric_limits<double>::quiet_NaN();
-        const auto REASON = cloth_detail::simulate(*RUN, input);
-        return REASON == cloth_detail::TerminalReason::RecordingFailure &&
-               RUN->recorded.load(std::memory_order_acquire) == 1;
+        const auto reason = cloth_detail::simulate(*run, input);
+        return reason == cloth_detail::TerminalReason::RecordingFailure &&
+               run->recorded.load(std::memory_order_acquire) == 1;
     }
 
     bool restart_allocation_failure() {
@@ -720,10 +720,10 @@ namespace {
         current_attempt() = &attempt;
         cloth.update_movement(Box{.x = 10, .y = 0, .w = 640, .h = 480}, 1.0 / 120);
         current_attempt() = nullptr;
-        const bool FAILED_SAFELY =
+        const bool failedSafely =
             ready && attempt.injected && !cloth.active() && wait_for_reclamation(attempt) == 0;
         cloth.begin_movement({}, 2, WINDOW);
-        return FAILED_SAFELY && cloth.wait_for_snapshots(2);
+        return failedSafely && cloth.wait_for_snapshots(2);
     }
 
     bool interrupted_close_allocation_failure() {
@@ -737,10 +737,10 @@ namespace {
         current_attempt() = &attempt;
         cloth.begin(Transition::Close, {}, 2, WINDOW, {});
         current_attempt() = nullptr;
-        const bool FAILED_SAFELY =
+        const bool failedSafely =
             attempt.injected && !cloth.active() && wait_for_reclamation(attempt) == 0;
         cloth.begin(Transition::Close, {}, 3, WINDOW, {});
-        return FAILED_SAFELY && cloth.wait_for_recording();
+        return failedSafely && cloth.wait_for_recording();
     }
 
     struct Launch {
@@ -773,7 +773,7 @@ namespace {
 
     bool movement_copy_does_not_keep_an_idle_worker() {
         Attempt attempt;  // Outlives any tracked allocations reclaimed by the reaper.
-        const ClothPhysics PHYSICS;
+        const ClothPhysics physics;
         ClothFlutter producer;
         current_attempt() = &attempt;
         start(producer, Startup::Movement);
@@ -793,7 +793,7 @@ namespace {
         // what makes finished() && released() a last-owner proof for the reaper.
         ReaperGate gate;
         s_capture_reaper = &gate.thread;
-        const ClothPhysics PHYSICS;
+        const ClothPhysics physics;
         s_capture_reaper = nullptr;
         s_reaper_gate.store(&gate, std::memory_order_release);
         ClothPhysics::pause_workers_for_testing(true, 1);
@@ -804,7 +804,7 @@ namespace {
         run->frames = 169;
         run->outside_frame.store(run->frames, std::memory_order_relaxed);
         run->start = cloth_detail::rest_grid();
-        const std::weak_ptr<ClothFlutter::Run> OBSERVED = run;
+        const std::weak_ptr<ClothFlutter::Run> observed = run;
         std::shared_ptr<cloth_detail::Lease> lease;
         s_recording_tracker.store(&recording, std::memory_order_release);
         {
@@ -814,34 +814,34 @@ namespace {
             }
         }
         run.reset();
-        const auto LIMIT = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         bool recorded = false;
-        while (std::chrono::steady_clock::now() < LIMIT) {
-            if (const auto OBSERVED_RUN = OBSERVED.lock()) {
-                recorded = OBSERVED_RUN->recorded.load(std::memory_order_acquire) >= 1;
-                if (recorded || OBSERVED_RUN->finished()) {
+        while (std::chrono::steady_clock::now() < limit) {
+            if (const auto observedRun = observed.lock()) {
+                recorded = observedRun->recorded.load(std::memory_order_acquire) >= 1;
+                if (recorded || observedRun->finished()) {
                     break;
                 }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        const bool RECORDED = lease && recorded && !first_allocation_freed(recording);
-        const bool REAPER_WAITING = RECORDED && wait_for_reaper_wait(gate);
-        const unsigned WAITS_AT_IDLE = reaper_wait_count(gate);
+        const bool recordedValue = lease && recorded && !first_allocation_freed(recording);
+        const bool reaperWaiting = recordedValue && wait_for_reaper_wait(gate);
+        const unsigned waitsAtIdle = reaper_wait_count(gate);
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         // No timed wait drives retirement: an idle reaper stays in its predicate wait.
-        const bool IDLE_NO_POLL = REAPER_WAITING && reaper_wait_count(gate) == WAITS_AT_IDLE &&
-                                  !first_allocation_freed(recording) && !OBSERVED.expired();
+        const bool idleNoPoll = reaperWaiting && reaper_wait_count(gate) == waitsAtIdle &&
+                                !first_allocation_freed(recording) && !observed.expired();
         lease.reset();
-        const bool FREED = wait_for_first_free(recording);
+        const bool freed = wait_for_first_free(recording);
         s_reaper_gate.store(nullptr, std::memory_order_release);
         s_recording_tracker.store(nullptr, std::memory_order_release);
-        bool expired = OBSERVED.expired();
-        while (!expired && std::chrono::steady_clock::now() < LIMIT) {
+        bool expired = observed.expired();
+        while (!expired && std::chrono::steady_clock::now() < limit) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            expired = OBSERVED.expired();
+            expired = observed.expired();
         }
-        return RECORDED && IDLE_NO_POLL && FREED && expired &&
+        return recordedValue && idleNoPoll && freed && expired &&
                pthread_equal(recording.first_freed_on, gate.thread);
     }
 
@@ -853,29 +853,29 @@ namespace {
         if (pthread_create(&launcher, nullptr, launch_thread, &launch) != 0) {
             return false;
         }
-        const bool LAUNCH_ENTERED = wait_for_flag(launch.gate, launch.gate.entered);
+        const bool launchEntered = wait_for_flag(launch.gate, launch.gate.entered);
         pthread_t closer{};
-        const bool CLOSER_STARTED =
+        const bool closerStarted =
             pthread_create(&closer, nullptr, shutdown_thread, &shutdown) == 0;
-        const bool SHUTDOWN_ENTERED =
-            CLOSER_STARTED && wait_for_flag(shutdown.gate, shutdown.gate.entered);
+        const bool shutdownEntered =
+            closerStarted && wait_for_flag(shutdown.gate, shutdown.gate.entered);
         pthread_mutex_lock(&shutdown.gate.mutex);
-        const bool SHUTDOWN_BLOCKED = shutdown.gate.contended && !shutdown.gate.release;
+        const bool shutdownBlocked = shutdown.gate.contended && !shutdown.gate.release;
         pthread_mutex_unlock(&shutdown.gate.mutex);
         release_gate(launch.gate);
         pthread_join(launcher, nullptr);
-        if (CLOSER_STARTED) {
+        if (closerStarted) {
             pthread_join(closer, nullptr);
         }
         launch.cloth.reset();
         start(launch.cloth, startup);
-        const bool NO_RUNTIME_IDLE = !launch.cloth.active();
-        const ClothPhysics RETRY;
+        const bool noRuntimeIdle = !launch.cloth.active();
+        const ClothPhysics retry;
         start(launch.cloth, startup);
-        const bool READY = startup == Startup::Movement ? launch.cloth.wait_for_snapshots(2)
+        const bool ready = startup == Startup::Movement ? launch.cloth.wait_for_snapshots(2)
                                                         : launch.cloth.wait_for_recording();
-        return LAUNCH_ENTERED && SHUTDOWN_ENTERED && SHUTDOWN_BLOCKED && !launch.gate.timed_out &&
-               NO_RUNTIME_IDLE && READY;
+        return launchEntered && shutdownEntered && shutdownBlocked && !launch.gate.timed_out &&
+               noRuntimeIdle && ready;
     }
 
     // First-owner allocation failures must also leave the runtime retryable.
@@ -910,7 +910,7 @@ namespace {
             return false;
         }
         auto first = std::make_unique<ClothPhysics>();
-        const ClothPhysics SECOND;
+        const ClothPhysics second;
         ClothFlutter cloth;
         start(cloth, Startup::Movement);
         first.reset();
@@ -941,7 +941,7 @@ int main() {
         std::fputs("shutdown did not suppress an unclaimed cloth failure\n", stderr);
         passed = false;
     }
-    const ClothPhysics PHYSICS;
+    const ClothPhysics physics;
     if (!worker_failure_diagnostic(WorkerFault::Recording)) {
         std::fputs("worker recording allocation failure diagnostic/retry failed\n", stderr);
         passed = false;
@@ -971,8 +971,8 @@ int main() {
     // first run leaves one free slot. The warm attempt can own retained registry storage and
     // must outlive physics.
     {
-        const auto WARM_COUNT = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
-        std::vector<ClothFlutter> warm(WARM_COUNT);
+        const auto warmCount = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
+        std::vector<ClothFlutter> warm(warmCount);
         current_attempt() = &warm_attempt;
         start(warm.front(), Startup::Movement);
         current_attempt() = nullptr;
@@ -1001,14 +1001,14 @@ int main() {
     {
         ClothFlutter cloth;
         cloth.begin_movement({}, 123, WINDOW);
-        const bool READY = cloth.wait_for_snapshots(2);
+        const bool ready = cloth.wait_for_snapshots(2);
         Attempt retune_attempt;
         retune_attempt.fail_at = 1;
         current_attempt() = &retune_attempt;
         cloth.set_movement_params(ClothMovementParams{.gravity = 2});
         cloth.advance(1.0 / 120);
         current_attempt() = nullptr;
-        if (!READY || !cloth.moving() || retune_attempt.allocations != 0 ||
+        if (!ready || !cloth.moving() || retune_attempt.allocations != 0 ||
             retune_attempt.injected) {
             (void)std::fprintf(stderr, "movement retune allocated or lost its lease\n");
             passed = false;
@@ -1021,49 +1021,49 @@ int main() {
         s_spawn_gate = &failure;
         start(cloth, STARTUP);
         s_spawn_gate = nullptr;
-        const bool FAILED_SAFELY = failure.entered && !cloth.active();
+        const bool failedSafely = failure.entered && !cloth.active();
         start(cloth, STARTUP);
-        const bool RETRIED =
+        const bool retriedValue =
             STARTUP == Startup::Movement ? cloth.wait_for_snapshots(2) : cloth.wait_for_recording();
-        if (!FAILED_SAFELY || !RETRIED) {
+        if (!failedSafely || !retriedValue) {
             (void)std::fprintf(stderr, "thread spawn failure/retry failed\n");
             passed = false;
         }
     }
-    constexpr std::array MODES{Startup::Transition, Startup::Movement};
-    for (std::size_t mode_index = 0; mode_index < MODES.size(); ++mode_index) {
-        const Startup STARTUP = MODES.at(mode_index);
-        const char *const NAME = STARTUP == Startup::Movement ? "movement" : "transition";
+    constexpr std::array modes{Startup::Transition, Startup::Movement};
+    for (std::size_t mode_index = 0; mode_index < modes.size(); ++mode_index) {
+        const Startup STARTUP = modes.at(mode_index);
+        const char *const name = STARTUP == Startup::Movement ? "movement" : "transition";
         auto &cases = attempts.at(mode_index);
-        const Result BASELINE = run_attempt(cases.front(), STARTUP, 0);
-        const unsigned COUNT = BASELINE.allocations;
-        if (!BASELINE.active || !BASELINE.real_simulation || BASELINE.threw ||
-            BASELINE.remaining != 0 || cases.front().injected || cases.front().tracker_exhausted ||
-            COUNT == 0 || COUNT > MAX_ALLOCATIONS) {
+        const Result baseline = run_attempt(cases.front(), STARTUP, 0);
+        const unsigned count = baseline.allocations;
+        if (!baseline.active || !baseline.real_simulation || baseline.threw ||
+            baseline.remaining != 0 || cases.front().injected || cases.front().tracker_exhausted ||
+            count == 0 || count > MAX_ALLOCATIONS) {
             (void)std::fprintf(stderr,
                 "%s baseline failed: active=%d real_simulation=%d threw=%d remaining=%u "
                 "allocations=%u tracker_exhausted=%d\n",
-                NAME,
-                static_cast<int>(BASELINE.active),
-                static_cast<int>(BASELINE.real_simulation),
-                static_cast<int>(BASELINE.threw),
-                BASELINE.remaining,
-                COUNT,
+                name,
+                static_cast<int>(baseline.active),
+                static_cast<int>(baseline.real_simulation),
+                static_cast<int>(baseline.threw),
+                baseline.remaining,
+                count,
                 static_cast<int>(cases.front().tracker_exhausted));
             passed = false;
         }
-        const unsigned LIMIT = COUNT < MAX_ALLOCATIONS ? COUNT : MAX_ALLOCATIONS;
-        for (unsigned index = 1; index <= LIMIT; ++index) {
+        const unsigned limit = count < MAX_ALLOCATIONS ? count : MAX_ALLOCATIONS;
+        for (unsigned index = 1; index <= limit; ++index) {
             Attempt &attempt = cases.at(index);
-            const Result RESULT = run_attempt(attempt, STARTUP, index);
-            if (!attempt.injected || attempt.tracker_exhausted || RESULT.remaining != 0 ||
-                RESULT.threw || !RESULT.retried) {
+            const Result result = run_attempt(attempt, STARTUP, index);
+            if (!attempt.injected || attempt.tracker_exhausted || result.remaining != 0 ||
+                result.threw || !result.retried) {
                 (void)std::fprintf(stderr,
                     "%s allocation %u failed: injected=%d remaining=%u tracker_exhausted=%d\n",
-                    NAME,
+                    name,
                     index,
                     static_cast<int>(attempt.injected),
-                    RESULT.remaining,
+                    result.remaining,
                     static_cast<int>(attempt.tracker_exhausted));
                 passed = false;
             }

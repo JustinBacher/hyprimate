@@ -10,8 +10,8 @@ namespace hyprimate::detail {
     inline constexpr double PI_VALUE = std::numbers::pi;
 
     inline Vec3 normalize(Vec3 lhs) {
-        const double LENGTH = std::sqrt(vec_dot(lhs, lhs));
-        return LENGTH > 0 ? Vec3{.x = lhs.x / LENGTH, .y = lhs.y / LENGTH, .z = lhs.z / LENGTH}
+        const double length = std::sqrt(vec_dot(lhs, lhs));
+        return length > 0 ? Vec3{.x = lhs.x / length, .y = lhs.y / length, .z = lhs.z / length}
                           : Vec3{.x = 1, .y = 0, .z = 0};
     }
     // The peel's degenerate input historically keeps the raw cross product; the other hole
@@ -21,9 +21,9 @@ namespace hyprimate::detail {
         tangent = vec_cross(
             std::abs(centre.z) < .9 ? Vec3{.x = 0, .y = 0, .z = 1} : Vec3{.x = 1, .y = 0, .z = 0},
             centre);
-        const double LENGTH = std::sqrt(vec_dot(tangent, tangent));
-        if (LENGTH > 0) {
-            tangent = {.x = tangent.x / LENGTH, .y = tangent.y / LENGTH, .z = tangent.z / LENGTH};
+        const double length = std::sqrt(vec_dot(tangent, tangent));
+        if (length > 0) {
+            tangent = {.x = tangent.x / length, .y = tangent.y / length, .z = tangent.z / length};
         } else if (fallback) {
             tangent = {.x = 1, .y = 0, .z = 0};
         }
@@ -33,8 +33,8 @@ namespace hyprimate::detail {
         spherical_hole_frame(centre, tangent, bitangent);
     }
     inline double radius_at(const BubbleSurface &surface, const BubbleHole &hole, double clock) {
-        const double AGE = std::max(0.0, clock - hole.start);
-        const double TRANSIENT = surface.spherical ? .05 : .075;
-        return surface.speed * (AGE - (TRANSIENT * (1 - std::exp(-AGE / TRANSIENT))));
+        const double age = std::max(0.0, clock - hole.start);
+        const double transient = surface.spherical ? .05 : .075;
+        return surface.speed * (age - (transient * (1 - std::exp(-age / transient))));
     }
 }  // namespace hyprimate::detail

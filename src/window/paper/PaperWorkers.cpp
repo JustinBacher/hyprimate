@@ -62,7 +62,7 @@ namespace hyprimate {
 
     PaperWorkers::~PaperWorkers() {
         {
-            const std::scoped_lock LOCK(m_mutex);
+            const std::scoped_lock lock(m_mutex);
             for (const auto &run : m_runs) {
                 run->cancellation.request_stop();
             }
@@ -84,12 +84,12 @@ namespace hyprimate {
         // Only the event thread adds/removes queue entries. Start one worker per actual
         // simultaneous window, leaving CPU headroom for Hyprland and other clients.
         static const auto LIMIT = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
-        const auto LOAD_COUNT = m_runs.size() + (run ? 0U : 1U);
-        const auto WANTED = std::min<std::size_t>(LOAD_COUNT, LIMIT);
-        if (m_threads.size() < WANTED) {
+        const auto loadCount = m_runs.size() + (run ? 0U : 1U);
+        const auto wanted = std::min<std::size_t>(loadCount, LIMIT);
+        if (m_threads.size() < wanted) {
             try {
                 m_threads.reserve(LIMIT);
-                while (m_threads.size() < WANTED) {
+                while (m_threads.size() < wanted) {
                     m_threads.emplace_back([this](const std::stop_token &stop) { work(stop); });
                 }
             } catch (const std::bad_alloc &) {
@@ -100,7 +100,7 @@ namespace hyprimate {
                 if (m_threads.empty()) return false;
             }
         }
-        const std::scoped_lock LOCK(m_mutex);
+        const std::scoped_lock lock(m_mutex);
         if (!run) {
             try {
                 auto next = std::make_shared<PaperRun>();
@@ -112,7 +112,7 @@ namespace hyprimate {
         }
         if (params.simulation_quality == PaperQuality::Adaptive &&
             (size.x * size.y < 160000.0 ||
-                LOAD_COUNT > std::min<std::size_t>(m_threads.size(), 3))) {
+                loadCount > std::min<std::size_t>(m_threads.size(), 3))) {
             params.simulation_quality = PaperQuality::Low;
         }
         if (m_replay_seed) {
@@ -137,7 +137,7 @@ namespace hyprimate {
         if (!std::isfinite(elapsed) || elapsed < 0 || elapsed > STALL_SECONDS) {
             return PaperPlayback::Interrupted;
         }
-        const std::scoped_lock LOCK(m_mutex);
+        const std::scoped_lock lock(m_mutex);
         if (run->failed) {
             return PaperPlayback::Interrupted;
         }
@@ -162,7 +162,7 @@ namespace hyprimate {
             return;
         }
         {
-            const std::scoped_lock LOCK(m_mutex);
+            const std::scoped_lock lock(m_mutex);
             run->cancellation.request_stop();
             std::erase(m_runs, run);
             if (m_next >= m_runs.size()) {
@@ -175,11 +175,11 @@ namespace hyprimate {
     void PaperWorkers::work(const std::stop_token &stop) {
         std::unique_lock lock(m_mutex);
         while (!stop.stop_requested()) {
-            const auto READY = [&] {
+            const auto ready = [&] {
                 return std::ranges::any_of(
                     m_runs, [](const auto &item) { return item->runnable(); });
             };
-            if (!m_changed.wait(lock, stop, READY)) {
+            if (!m_changed.wait(lock, stop, ready)) {
                 return;
             }
             if (stop.stop_requested()) {
@@ -191,23 +191,23 @@ namespace hyprimate {
             auto run = m_runs[m_next];
             m_next = (m_next + 1) % m_runs.size();
             run->busy = true;
-            const auto REVISION = run->revision;
-            const auto KIND = run->kind;
-            const auto SEED = run->seed;
-            const auto BEGIN = std::exchange(run->begin, false);
-            const auto LOAD = BEGIN ? std::optional{std::move(run->load)} : std::nullopt;
-            const double DELTA = BEGIN ? 0.0 : std::min(run->remaining, PUBLICATION_SLICE);
-            run->remaining -= DELTA;
+            const auto revisionValue = run->revision;
+            const auto kindValue = run->kind;
+            const auto seedValue = run->seed;
+            const auto beginValue = std::exchange(run->begin, false);
+            const auto loadValue = beginValue ? std::optional{std::move(run->load)} : std::nullopt;
+            const double delta = beginValue ? 0.0 : std::min(run->remaining, PUBLICATION_SLICE);
+            run->remaining -= delta;
             lock.unlock();
             bool active = false;
             bool failed = false;
-            const char *phase = BEGIN ? "begin" : "advance";
+            const char *phase = beginValue ? "begin" : "advance";
             bool finished = false;
             const auto finish = [&] {
                 lock.lock();
                 run->busy = false;
                 const bool current =
-                    !run->cancellation.stop_requested() && run->revision == REVISION;
+                    !run->cancellation.stop_requested() && run->revision == revisionValue;
                 if (current) {
                     if (!failed) {
                         std::swap(run->writing, run->pending);
@@ -232,40 +232,41 @@ namespace hyprimate {
                     std::fprintf(stderr,
                         "hyprimate: paper worker phase=%s direction=%s seed=%" PRIu64 ": %s\n",
                         phase,
-                        KIND == Transition::Close ? "close" : "open",
-                        SEED,
+                        kindValue == Transition::Close ? "close" : "open",
+                        seedValue,
                         reason);
                 }
                 finished = true;
             };
             try {
-                const perf::Key KEY{
-                    perf::Domain::Window, "paper", KIND == Transition::Close ? "close" : "open"};
-                const perf::CpuScope PROFILE{KEY, perf::Phase::Worker};
-                if (LOAD) {
+                const perf::Key key{perf::Domain::Window,
+                    "paper",
+                    kindValue == Transition::Close ? "close" : "open"};
+                const perf::CpuScope PROFILE{key, perf::Phase::Worker};
+                if (loadValue) {
                     // Only a begin can run after failure; healthy reversals keep the model.
                     if (!run->model) run->model.emplace();
-                    run->model->begin(KIND,
-                        LOAD->params,
-                        SEED,
-                        LOAD->size,
-                        LOAD->cursor,
+                    run->model->begin(kindValue,
+                        loadValue->params,
+                        seedValue,
+                        loadValue->size,
+                        loadValue->cursor,
                         {&run->cancellation,
                             [](const void *context) {
                                 return static_cast<const std::stop_source *>(context)
                                     ->stop_requested();
                             }},
-                        LOAD->initial.get());
+                        loadValue->initial.get());
                     active = run->model->active();
                     failed = !active;
                 } else {
-                    active = run->model->advance(DELTA);
+                    active = run->model->advance(delta);
                 }
                 if (!run->cancellation.stop_requested()) {
                     phase = "frame";
                     run->model->frame(run->writing);
                     if (PROFILE.session() != 0) {
-                        perf::resource_sample(KEY,
+                        perf::resource_sample(key,
                             sizeof(PaperRun) + run->writing.points.capacity() * sizeof(PaperPoint) +
                                 run->writing.faces.capacity() * sizeof(PaperTriangle),
                             0,
@@ -281,8 +282,9 @@ namespace hyprimate {
                 (void)finish();
             }
             {
-                const perf::CpuScope PROFILE{
-                    {perf::Domain::Window, "paper", KIND == Transition::Close ? "close" : "open"},
+                const perf::CpuScope PROFILE{{perf::Domain::Window,
+                                                 "paper",
+                                                 kindValue == Transition::Close ? "close" : "open"},
                     perf::Phase::Worker};
                 run.reset();
             }

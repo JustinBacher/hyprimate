@@ -70,17 +70,15 @@ namespace hyprimate::bubble_package {
         const auto &shape = frame.window;
         const auto &deformation = shape.motion;
         if (shape.visibility > 0 && !deformation.still()) {
-            const double half_x =
-                std::max({1.0, shape.half_size.x, std::abs(deformation.extent.x)});
-            const double half_y =
-                std::max({1.0, shape.half_size.y, std::abs(deformation.extent.y)});
-            const auto round_extent = bubble_round_half(shape.half_size, deformation);
+            const double halfX = std::max({1.0, shape.half_size.x, std::abs(deformation.extent.x)});
+            const double halfY = std::max({1.0, shape.half_size.y, std::abs(deformation.extent.y)});
+            const auto roundExtent = bubble_round_half(shape.half_size, deformation);
             const double drag = std::hypot(deformation.drag.x, deformation.drag.y);
-            const double round_reach =
+            const double roundReach =
                 1 + 2 * std::max({-deformation.round, deformation.round - 1, 0.0});
             double reach =
-                (std::hypot(half_x, half_y) * round_reach + 32 + pad) *
-                    (1 + .35 * drag / std::max(1.0, std::min(round_extent.x, round_extent.y))) +
+                (std::hypot(halfX, halfY) * roundReach + 32 + pad) *
+                    (1 + .35 * drag / std::max(1.0, std::min(roundExtent.x, roundExtent.y))) +
                 1.3 * drag;
             for (std::size_t i = 0; i < 4; ++i) {
                 reach += 2 * std::hypot(deformation.wave_cos[i], deformation.wave_sin[i]) +

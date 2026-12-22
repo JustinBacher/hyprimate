@@ -161,9 +161,9 @@ namespace {
             sample_mask_ = (major_ > 3 || (major_ == 3 && minor_ >= 1)) &&
                            proc<SampleMaskProc>("glSampleMaski");
             sample_mask_proc_ = proc<SampleMaskProc>("glSampleMaski");
-            const bool clip_ext =
+            const bool clipExt =
                 extension("GL_EXT_clip_cull_distance") || extension("GL_APPLE_clip_distance");
-            clip_supported_ = (major_ > 3 || (major_ == 3 && minor_ >= 2) || clip_ext);
+            clip_supported_ = (major_ > 3 || (major_ == 3 && minor_ >= 2) || clipExt);
             if (clip_supported_) {
                 GLint limit = 0;
                 glGetIntegerv(MAX_CLIP_DISTANCES, &limit);
@@ -623,20 +623,20 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
             "off-origin render retains the known host sentinel pixel");
         REQUIRE(state.unchanged("package pixel check"), "pixel checks preserve host GLES state");
 
-        const auto old_compute_bytes = instance.compute_statistics().live_bytes;
-        const auto old_instance_bytes = instance.statistics().allocated_bytes;
+        const auto oldComputeBytes = instance.compute_statistics().live_bytes;
+        const auto oldInstanceBytes = instance.statistics().allocated_bytes;
         fail_next_texture_storage = true;
         texture_storage_fault_triggered = false;
         failed_texture = 0;
-        const bool failed_resize = instance.initialize(program, 24, 16, error);
+        const bool failedResize = instance.initialize(program, 24, 16, error);
         fail_next_texture_storage = false;
-        REQUIRE(!failed_resize && texture_storage_fault_triggered && failed_texture != 0,
+        REQUIRE(!failedResize && texture_storage_fault_triggered && failed_texture != 0,
             "resize allocation fault reaches immutable texture storage");
         REQUIRE(
             glIsTexture(failed_texture) == GL_FALSE, "failed immutable texture name is deleted");
         REQUIRE(glGetError() == GL_NO_ERROR, "resize failure consumes the injected GL error");
-        REQUIRE(instance.compute_statistics().live_bytes == old_compute_bytes &&
-                    instance.statistics().allocated_bytes == old_instance_bytes,
+        REQUIRE(instance.compute_statistics().live_bytes == oldComputeBytes &&
+                    instance.statistics().allocated_bytes == oldInstanceBytes,
             "failed resize preserves old live storage accounting");
         REQUIRE(state.unchanged("failed capture-relative resize"),
             "failed resize restores host GLES state");
@@ -664,8 +664,8 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
 
         if (msaa.valid()) {
             const auto resolved = msaa.render_resolve(state);
-            const Pixel expected_pixel = state.sample_supported() ? MSAA_CLEAR : DRAW_COLOR;
-            REQUIRE(near(resolved, expected_pixel),
+            const Pixel expectedPixel = state.sample_supported() ? MSAA_CLEAR : DRAW_COLOR;
+            REQUIRE(near(resolved, expectedPixel),
                 "MSAA color target resolves to the expected sample-mask pixel");
             REQUIRE(state.unchanged("MSAA draw and resolve"), "MSAA check restores the host state");
         } else {

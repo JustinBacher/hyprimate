@@ -5,7 +5,7 @@
 #include "window/paper/PaperBounds.hpp"
 
 namespace hyprimate {
-    // Capture-local conservative bounds for the reconstructed sheet and desktop shadow.
+    // Capture-local conservative bounds for the reconstructed sheet and desktop SHADOW.
     Box paper_bounds(const PaperSurface &surface, Box capture) {
         // Empty/nonpositive or non-finite surface/capture geometry has no valid
         // projection; fall back to a finite 1x1 box instead of propagating NaN/inf.
@@ -19,11 +19,11 @@ namespace hyprimate {
             !std::isfinite(capture.w) || capture.w <= 0 || !std::isfinite(capture.h) ||
             capture.h <= 0)
             return fallback;
-        const double LENGTH = std::sqrt(surface.size.x * surface.size.y);
-        const double UNIT = std::sqrt(capture.w * capture.h);
-        const Vec2 axes{LENGTH * capture.w / surface.size.x, LENGTH * capture.h / surface.size.y};
+        const double length = std::sqrt(surface.size.x * surface.size.y);
+        const double unit = std::sqrt(capture.w * capture.h);
+        const Vec2 axes{length * capture.w / surface.size.x, length * capture.h / surface.size.y};
         const Vec2 center{.5 * capture.w, .5 * capture.h};
-        if (!std::isfinite(LENGTH) || !std::isfinite(UNIT) || !std::isfinite(axes.x) ||
+        if (!std::isfinite(length) || !std::isfinite(unit) || !std::isfinite(axes.x) ||
             !std::isfinite(axes.y))
             return fallback;
         const bool shadow = std::isfinite(surface.shadow_strength) && surface.shadow_strength > 0;
@@ -36,25 +36,25 @@ namespace hyprimate {
                 continue;
             nearest = std::min(nearest, 3.0 - point.position.z);
             lateral = std::max({lateral, std::abs(point.position.x), std::abs(point.position.y)});
-            const double SCALE = 3. / std::max(.25, 3. - point.position.z);
+            const double scale = 3. / std::max(.25, 3. - point.position.z);
             const double dx = point.position.x * axes.x, dy = point.position.y * axes.y;
-            const double X = center.x + dx * SCALE, Y = center.y + dy * SCALE;
-            if (std::isfinite(X) && std::isfinite(Y)) {
-                left = std::min(left, X);
-                right = std::max(right, X);
-                top = std::min(top, Y);
-                bottom = std::max(bottom, Y);
+            const double xValue = center.x + dx * scale, yValue = center.y + dy * scale;
+            if (std::isfinite(xValue) && std::isfinite(yValue)) {
+                left = std::min(left, xValue);
+                right = std::max(right, xValue);
+                top = std::min(top, yValue);
+                bottom = std::max(bottom, yValue);
             }
             if (shadow) {
-                // The material projects the shadow onto the desktop, not through the camera.
-                const double height = UNIT * std::max(0., point.position.z);
-                const double shadow_x = center.x + dx + .32 * height;
-                const double shadow_y = center.y + dy + .42 * height;
-                if (std::isfinite(shadow_x) && std::isfinite(shadow_y)) {
-                    left = std::min(left, shadow_x);
-                    right = std::max(right, shadow_x);
-                    top = std::min(top, shadow_y);
-                    bottom = std::max(bottom, shadow_y);
+                // The material projects the SHADOW onto the desktop, not through the camera.
+                const double height = unit * std::max(0., point.position.z);
+                const double shadowX = center.x + dx + .32 * height;
+                const double shadowY = center.y + dy + .42 * height;
+                if (std::isfinite(shadowX) && std::isfinite(shadowY)) {
+                    left = std::min(left, shadowX);
+                    right = std::max(right, shadowX);
+                    top = std::min(top, shadowY);
+                    bottom = std::max(bottom, shadowY);
                 }
             }
         }
@@ -64,14 +64,14 @@ namespace hyprimate {
         // Include both lateral displacement and the perspective change from a curved
         // edge moving toward the eye. Use the same displacement limit as reconstruction.
         nearest = std::max(nearest - PAPER_PATCH_BULGE, .25);
-        const double PATCH = surface.interaction_mesh ? 0. : PAPER_PATCH_BULGE;
-        const double PAD =
-            2.0 + PATCH * ((3 / nearest) * (1 + lateral / nearest) * std::max(axes.x, axes.y) +
-                              (shadow ? .42 * UNIT : 0.));
-        if (!std::isfinite(PAD)) return fallback;
-        return {.x = left - PAD,
-            .y = top - PAD,
-            .w = right - left + 2 * PAD,
-            .h = bottom - top + 2 * PAD};
+        const double patch = surface.interaction_mesh ? 0. : PAPER_PATCH_BULGE;
+        const double pad =
+            2.0 + patch * ((3 / nearest) * (1 + lateral / nearest) * std::max(axes.x, axes.y) +
+                              (shadow ? .42 * unit : 0.));
+        if (!std::isfinite(pad)) return fallback;
+        return {.x = left - pad,
+            .y = top - pad,
+            .w = right - left + 2 * pad,
+            .h = bottom - top + 2 * pad};
     }
 }  // namespace hyprimate

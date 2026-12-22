@@ -26,7 +26,7 @@ namespace hyprimate::bubble_package {
     struct Packet {
         Surfaces surfaces;
         Curls curls;
-        std::array<Micro, kBubbleFormationCapacity> formation;
+        std::array<Micro, BUBBLE_FORMATION_CAPACITY> formation;
         std::array<Micro, K_BUBBLE_MICRO_CAPACITY> micro;
         std::array<Particle, 2 * K_BUBBLE_MAX_PARTICLES> particles;
         unsigned formation_count = 0, micro_count = 0, particle_count = 0, curl_vertices = 0;

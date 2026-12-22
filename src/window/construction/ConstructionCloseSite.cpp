@@ -53,21 +53,21 @@ namespace hyprimate::construction {
             // A sixth covers the painted edges; a two-height vertical apron also covers the soft
             // accents.
             const double apron = std::max(6 * worker, .12 * span);
-            const double vertical_apron = std::max(2 * worker, .10 * span);
+            const double verticalApron = std::max(2 * worker, .10 * span);
             const double floor = std::max(hull.hi.y, cap.h) + .02 * span;
-            const double min_y = hull.lo.y - vertical_apron;
-            const double max_y = floor + vertical_apron;
-            const double z_guard = worker + .5 * (hull.hi.z - hull.lo.z);
-            const double min_z = hull.lo.z - std::max(.027 * span, z_guard);
-            const double max_z = hull.hi.z + z_guard;
+            const double minY = hull.lo.y - verticalApron;
+            const double maxY = floor + verticalApron;
+            const double zGuard = worker + .5 * (hull.hi.z - hull.lo.z);
+            const double minZ = hull.lo.z - std::max(.027 * span, zGuard);
+            const double maxZ = hull.hi.z + zGuard;
             const double px = local_body.x + local_body.w / 2;
             const double py = local_body.y + local_body.h / 2;
             Hull projected;
-            for (const double z : {min_z, max_z}) {
+            for (const double z : {minZ, maxZ}) {
                 const double w = 1 - z / focal;
                 if (w <= .5) return {};
                 for (const double x : {hull.lo.x - apron, hull.hi.x + apron}) {
-                    for (const double y : {min_y, max_y})
+                    for (const double y : {minY, maxY})
                         projected.add({px + (x - px) / w, py + (y - py) / w, 0});
                 }
             }

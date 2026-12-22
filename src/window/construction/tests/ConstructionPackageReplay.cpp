@@ -98,11 +98,11 @@ namespace {
             for (unsigned y = 0; y < height; ++y)
                 for (unsigned x = 0; x < width; ++x) {
                     const unsigned a = (x < 50 && y < 40) ? 0 : 80 + (x * 7 + y * 13) % 176;
-                    const auto i = (y * width + x) * 4;
-                    pixels[i] = ((x * 3 + 31) % 256) * a / 255;
-                    pixels[i + 1] = ((y * 5 + 47) % 256) * a / 255;
-                    pixels[i + 2] = ((x + y * 3 + 11) % 256) * a / 255;
-                    pixels[i + 3] = a;
+                    const auto iValue = (y * width + x) * 4;
+                    pixels[iValue] = ((x * 3 + 31) % 256) * a / 255;
+                    pixels[iValue + 1] = ((y * 5 + 47) % 256) * a / 255;
+                    pixels[iValue + 2] = ((x + y * 3 + 11) % 256) * a / 255;
+                    pixels[iValue + 3] = a;
                 }
             glBindTexture(GL_TEXTURE_2D, texture[0]);
             glTexSubImage2D(
@@ -156,10 +156,10 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress),
             error);
-        const unsigned width = unsigned(W * scale), height = unsigned(H * scale);
-        Images images(width, height);
+        const unsigned widthValue = unsigned(W * scale), heightValue = unsigned(H * scale);
+        Images images(widthValue, heightValue);
         s::Instance instance;
-        require(instance.initialize(program, width, height, error), error);
+        require(instance.initialize(program, widthValue, heightValue, error), error);
         Box body = BODY;
         if (body_outside) body.x -= 10;
         ConstructionSite native;
@@ -174,15 +174,15 @@ namespace {
                 "package accepted an unsupported open site");
             return;
         }
-        const s::Source source{images.texture[0], width, height};
+        const s::Source sourceValue{images.texture[0], widthValue, heightValue};
         const s::Target target{.framebuffer = images.framebuffer[1],
             .texture = images.texture[2],
             .width = OUT_W,
             .height = OUT_H,
-            .domain = {-200.F / width,
-                -180.F / height,
-                float(OUT_W) / width,
-                float(OUT_H) / height},
+            .domain = {-200.F / widthValue,
+                -180.F / heightValue,
+                float(OUT_W) / widthValue,
+                float(OUT_H) / heightValue},
             .clear_before_render = true};
         bool compared = false;
         auto capture = BODY;
@@ -191,8 +191,8 @@ namespace {
             if (rebind && (tick == 32 || tick == 64)) {
                 // Change the logical site while holding the device raster extent fixed.
                 current_scale = tick == 32 ? 1.0 : scale;
-                capture.w = width / current_scale;
-                capture.h = height / current_scale;
+                capture.w = widthValue / current_scale;
+                capture.h = heightValue / current_scale;
                 body = capture;
                 native.build(body, capture, SCREEN, SEED, DURATION, 1, (tick - 1) * DT);
             }
@@ -218,11 +218,11 @@ namespace {
             if (expected == HYPRIMATE_WINDOW_COMPLETE) break;
             if (expected != HYPRIMATE_WINDOW_DRAW || (tick != 32 && tick != 64)) continue;
             const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                .source = {200, 180, double(width), double(height)},
+                .source = {200, 180, double(widthValue), double(heightValue)},
                 .body = body,
                 .capture = capture,
                 .image_origin = {200, 180},
-                .image_size = {double(width), double(height)},
+                .image_size = {double(widthValue), double(heightValue)},
                 .scale = current_scale});
             require(bool(view), "fractional native view rejected");
             o.phase = HYPRIMATE_WINDOW_PROJECT;
@@ -237,7 +237,8 @@ namespace {
             frame.elapsed = tick * DT;
             frame.delta = DT;
             require(instance.project_window(o, frame, error), "fractional open project: " + error);
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 error);
             {
                 gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
@@ -255,8 +256,9 @@ namespace {
 
     void run_carry(
         const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
-        const auto path = std::filesystem::path(open_path).parent_path() / "effect-crew-carry.json";
-        auto package = s::load_package(path.string());
+        const auto pathValue =
+            std::filesystem::path(open_path).parent_path() / "effect-crew-carry.json";
+        auto package = s::load_package(pathValue.string());
         require(bool(package), package ? "" : package.error());
         require(package->window_lifecycle && package->supports(s::Event::Move),
             "missing transport lifecycle");
@@ -270,7 +272,7 @@ namespace {
         s::Instance instance;
         require(instance.initialize(program, W, H, error), error);
         construction::MotionSite native(7, variant);
-        const s::Source source{images.texture[0], W, H};
+        const s::Source sourceValue{images.texture[0], W, H};
         Box previous = BODY;
         std::vector<std::uint8_t> previous_pixels;
         std::uint64_t previous_tick = 0;
@@ -310,20 +312,20 @@ namespace {
                     .capture_changed = true,
                     .sample_seconds = DT};
             }
-            const auto frame = native.advance(step);
-            require(!frame.interrupted, "native carry interrupted");
-            const auto expected = !frame.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                  : frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE
+            const auto FRAME = native.advance(step);
+            require(!FRAME.interrupted, "native carry interrupted");
+            const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
+                                  : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
                                                               : HYPRIMATE_WINDOW_DRAW;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "carry observe: " + error);
-            require(result.status == expected && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(result.status == EXPECTED && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
                 "carry lifecycle mismatch at " + std::to_string(tick));
-            if (expected == HYPRIMATE_WINDOW_COMPLETE) {
+            if (EXPECTED == HYPRIMATE_WINDOW_COMPLETE) {
                 completed = true;
                 break;
             }
-            if (expected == HYPRIMATE_WINDOW_NATIVE) {
+            if (EXPECTED == HYPRIMATE_WINDOW_NATIVE) {
                 saw_native = true;
                 previous = body;
                 continue;
@@ -354,25 +356,25 @@ namespace {
             project.elapsed = tick * DT;
             project.delta = DT;
             require(instance.project_window(o, project, error), "carry project: " + error);
-            const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(pose && pose->tick == tick, "missing carry staged pose");
-            const std::array expected_bounds{
-                frame.bounds.x, frame.bounds.y, frame.bounds.w, frame.bounds.h};
+            const auto poseValue = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(poseValue && poseValue->tick == tick, "missing carry staged pose");
+            const std::array expectedBounds{
+                FRAME.bounds.x, FRAME.bounds.y, FRAME.bounds.w, FRAME.bounds.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(std::abs(pose->pose.bounds[i] - expected_bounds[i]) < .002,
+                require(std::abs(poseValue->pose.bounds[i] - expectedBounds[i]) < .002,
                     "carry bounds mismatch");
-            const float x = 200 + static_cast<float>(body.x - BODY.x);
-            const float y = 180 + static_cast<float>(body.y - BODY.y);
+            const float xValue = 200 + static_cast<float>(body.x - BODY.x);
+            const float yValue = 180 + static_cast<float>(body.y - BODY.y);
             const s::Target target{.framebuffer = images.framebuffer[1],
                 .texture = images.texture[2],
                 .width = OUT_W,
                 .height = OUT_H,
-                .domain = {-x / W, -y / H, float(OUT_W) / W, float(OUT_H) / H},
+                .domain = {-xValue / W, -yValue / H, float(OUT_W) / W, float(OUT_H) / H},
                 .clear_before_render = true};
             if (previous_tick && body.x == previous.x) {
                 const auto uploads = instance.statistics().upload_bytes;
                 require(instance.render_window(
-                            source, target, s::WindowDrawMode::Replay, previous_tick, error),
+                            sourceValue, target, s::WindowDrawMode::Replay, previous_tick, error),
                     "carry replay failed: " + error);
                 const auto committed = instance.window_pose(s::WindowPoseSelection::Committed);
                 const auto staged = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -381,17 +383,18 @@ namespace {
                             images.read(1) == previous_pixels,
                     "carry replay advanced or overwrote a pose");
             }
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 "carry render: " + error);
             previous_pixels = images.read(1);
             previous_tick = tick;
             if (tick == 20 || tick == 32 || tick == 48 || tick == 64 || tick == 80 || tick == 96) {
                 const auto view =
                     CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                        .source = {x, y, W, H},
+                        .source = {xValue, yValue, W, H},
                         .body = body,
                         .capture = body,
-                        .image_origin = {x, y},
+                        .image_origin = {xValue, yValue},
                         .image_size = {W, H},
                         .scale = 1});
                 require(bool(view), "carry native material view rejected");
@@ -408,14 +411,14 @@ namespace {
                     auto mask_target = target;
                     mask_target.blur_mask = true;
                     require(instance.render_window(
-                                source, mask_target, s::WindowDrawMode::Replay, tick, error),
+                                sourceValue, mask_target, s::WindowDrawMode::Replay, tick, error),
                         "transport matte replay: " + error);
                     const auto mask =
                         CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                            .source = {x, y, W, H},
+                            .source = {xValue, yValue, W, H},
                             .body = body,
                             .capture = body,
-                            .image_origin = {x, y},
+                            .image_origin = {xValue, yValue},
                             .image_size = {W, H},
                             .scale = 1,
                             .mask_mode = ConstructionMaskMode::Image});
@@ -536,16 +539,16 @@ namespace {
                         .capture_changed = true,
                         .sample_seconds = DT};
                 }
-                const auto frame = reference.advance(step);
-                require(!frame.interrupted && held.observe_window(o, *values, result, error),
+                const auto FRAME = reference.advance(step);
+                require(!FRAME.interrupted && held.observe_window(o, *values, result, error),
                     "held-stationary carry failed after deferral: " + error);
-                const auto expected = !frame.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                      : frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE
+                const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
+                                      : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
                                                                   : HYPRIMATE_WINDOW_DRAW;
-                require(result.status == expected, "held-stationary carry lifecycle mismatch");
-                saw_draw |= expected == HYPRIMATE_WINDOW_DRAW;
+                require(result.status == EXPECTED, "held-stationary carry lifecycle mismatch");
+                saw_draw |= EXPECTED == HYPRIMATE_WINDOW_DRAW;
                 previous = body;
-                if (!frame.running) {
+                if (!FRAME.running) {
                     finished = true;
                     break;
                 }
@@ -627,16 +630,16 @@ namespace {
                         .capture_changed = true,
                         .sample_seconds = DT};
                 }
-                const auto frame = reference.advance(step);
+                const auto FRAME = reference.advance(step);
                 require(
-                    !frame.interrupted && programmatic.observe_window(o, *values, result, error),
+                    !FRAME.interrupted && programmatic.observe_window(o, *values, result, error),
                     "programmatic carry failed: " + error);
-                const auto expected = !frame.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                      : frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE
+                const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
+                                      : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
                                                                   : HYPRIMATE_WINDOW_DRAW;
-                require(result.status == expected && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                require(result.status == EXPECTED && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
                     "programmatic carry lifecycle mismatch");
-                if (!frame.running) {
+                if (!FRAME.running) {
                     finished = true;
                     break;
                 }
@@ -677,8 +680,9 @@ namespace {
         CConstructionMaterial &material,
         Shadow &shadow,
         construction::TransportVariant variant = construction::TransportVariant::CrewCarry) {
-        const auto path = std::filesystem::path(open_path).parent_path() / "effect-resize.json";
-        auto package = s::load_package(path.string());
+        const auto pathValue =
+            std::filesystem::path(open_path).parent_path() / "effect-resize.json";
+        auto package = s::load_package(pathValue.string());
         require(bool(package), package ? "" : package.error());
         require(package->window_lifecycle && package->supports(s::Event::Resize) &&
                     !package->supports(s::Event::Move),
@@ -697,7 +701,7 @@ namespace {
         s::Instance instance;
         require(instance.initialize(program, W, H, error), error);
         construction::MotionSite native(7, variant);
-        const auto capture_for = [](Box b) { return Box{b.x - 6, b.y - 10, b.w + 12, b.h + 18}; };
+        const auto captureFor = [](Box b) { return Box{b.x - 6, b.y - 10, b.w + 12, b.h + 18}; };
         Box previous = BODY;
         std::vector<std::uint8_t> previous_pixels;
         std::uint64_t previous_tick = 0;
@@ -705,13 +709,13 @@ namespace {
              replayed = false;
         bool grew = false, shrank = false, reversed = false;
         for (unsigned tick = 1; tick <= 220; ++tick) {
-            const int d = tick <= 20   ? int(2 * tick)
+            const int D = tick <= 20   ? int(2 * tick)
                           : tick <= 50 ? 40 - int(2 * (tick - 20))
                           : tick <= 60 ? -20 + int(2 * (tick - 50))
                                        : 0;
-            Box body{BODY.x - d, BODY.y, BODY.w + d, BODY.h + d / 2};
-            const Box capture = capture_for(body), old_capture = capture_for(previous);
-            const bool changed =
+            Box body{BODY.x - D, BODY.y, BODY.w + D, BODY.h + D / 2};
+            const Box CAPTURE = captureFor(body), OLD_CAPTURE = captureFor(previous);
+            const bool CHANGED =
                 body.x != previous.x || body.w != previous.w || body.h != previous.h;
             grew |= body.w > previous.w;
             shrank |= body.w < previous.w;
@@ -722,48 +726,48 @@ namespace {
             if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
             if (tick <= 75) o.flags |= HYPRIMATE_WINDOW_RESIZE_HELD;
             put(o.body, body);
-            put(o.capture, capture);
+            put(o.capture, CAPTURE);
             animation::Step step{};
             step.elapsed = DT;
             step.body = body;
-            step.capture = capture;
+            step.capture = CAPTURE;
             step.screen = SCREEN;
             step.work_area = SCREEN;
             step.movement_enabled = true;
             step.resize_held = tick <= 75;
-            if (changed) {
+            if (CHANGED) {
                 o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
                                  HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
-                put(o.motion_from_capture, old_capture);
+                put(o.motion_from_capture, OLD_CAPTURE);
                 put(o.motion_body, body);
-                put(o.motion_capture, capture);
+                put(o.motion_capture, CAPTURE);
                 step.motion = animation::Motion{.from_body = previous,
-                    .from_capture = old_capture,
+                    .from_capture = OLD_CAPTURE,
                     .body = body,
-                    .capture = capture,
+                    .capture = CAPTURE,
                     .translated = true,
                     .resized = true,
                     .capture_changed = true,
                     .sample_seconds = DT};
             }
-            const auto frame = native.advance(step);
-            require(!frame.interrupted, "native resize interrupted");
-            const auto expected = !frame.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                  : frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE
+            const auto FRAME = native.advance(step);
+            require(!FRAME.interrupted, "native resize interrupted");
+            const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
+                                  : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
                                                               : HYPRIMATE_WINDOW_DRAW;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "resize observe: " + error);
-            require(result.status == expected && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(result.status == EXPECTED && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
                 "resize lifecycle mismatch at " + std::to_string(tick));
-            if (expected == HYPRIMATE_WINDOW_COMPLETE) {
+            if (EXPECTED == HYPRIMATE_WINDOW_COMPLETE) {
                 require(!instance.window_pose(s::WindowPoseSelection::Committed),
                     "resize completion retained pose");
                 completed = true;
                 break;
             }
-            if (expected == HYPRIMATE_WINDOW_NATIVE) {
+            if (EXPECTED == HYPRIMATE_WINDOW_NATIVE) {
                 saw_native = true;
                 previous = body;
                 previous_tick = 0;
@@ -774,9 +778,9 @@ namespace {
             require(
                 batch.count > 1 && batch.quads[0].surface == ConstructionSurface::Client &&
                     batch.quads[0].origin == std::array{0.F, 0.F, 0.F} &&
-                    batch.quads[0].u == std::array{float(capture.w), 0.F, 0.F} &&
-                    batch.quads[0].v == std::array{0.F, float(capture.h), 0.F} &&
-                    batch.quads[0].uv == std::array{0.F, 0.F, float(capture.w), float(capture.h)},
+                    batch.quads[0].u == std::array{float(CAPTURE.w), 0.F, 0.F} &&
+                    batch.quads[0].v == std::array{0.F, float(CAPTURE.h), 0.F} &&
+                    batch.quads[0].uv == std::array{0.F, 0.F, float(CAPTURE.w), float(CAPTURE.h)},
                 "resize did not use current capture as intact source");
             for (std::size_t i = 1; i < batch.count; ++i)
                 saw_crew |= batch.quads[i].surface == ConstructionSurface::Atlas;
@@ -785,30 +789,31 @@ namespace {
             s::Frame project{};
             project.tick = tick;
             project.event = s::Event::Resize;
-            project.width = float(capture.w);
-            project.height = float(capture.h);
+            project.width = float(CAPTURE.w);
+            project.height = float(CAPTURE.h);
             project.scale = 1;
             project.duration = DURATION;
             project.elapsed = tick * DT;
             project.delta = DT;
             require(instance.project_window(o, project, error), "resize project: " + error);
-            const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(pose && pose->tick == tick, "missing resize staged pose");
-            const std::array bounds{frame.bounds.x, frame.bounds.y, frame.bounds.w, frame.bounds.h};
+            const auto POSE = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(POSE && POSE->tick == tick, "missing resize staged pose");
+            const std::array boundsValue{
+                FRAME.bounds.x, FRAME.bounds.y, FRAME.bounds.w, FRAME.bounds.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(
-                    std::abs(pose->pose.bounds[i] - bounds[i]) < .002, "resize bounds mismatch");
+                require(std::abs(POSE->pose.bounds[i] - boundsValue[i]) < .002,
+                    "resize bounds mismatch");
 
-            const unsigned w = unsigned(capture.w), h = unsigned(capture.h);
-            std::vector<std::uint8_t> pixels(w * h * 4);
-            for (unsigned y = 0; y < h; ++y)
-                for (unsigned x = 0; x < w; ++x) {
+            const unsigned wValue = unsigned(CAPTURE.w), hValue = unsigned(CAPTURE.h);
+            std::vector<std::uint8_t> pixels(wValue * hValue * 4);
+            for (unsigned y = 0; y < hValue; ++y)
+                for (unsigned x = 0; x < wValue; ++x) {
                     const unsigned a = (x < 50 && y < 40) ? 0 : 80 + (x * 7 + y * 13) % 176;
-                    const auto i = (y * w + x) * 4;
-                    pixels[i] = ((x * 3 + 31) % 256) * a / 255;
-                    pixels[i + 1] = ((y * 5 + 47) % 256) * a / 255;
-                    pixels[i + 2] = ((x + y * 3 + 11) % 256) * a / 255;
-                    pixels[i + 3] = a;
+                    const auto iValue = (y * wValue + x) * 4;
+                    pixels[iValue] = ((x * 3 + 31) % 256) * a / 255;
+                    pixels[iValue + 1] = ((y * 5 + 47) % 256) * a / 255;
+                    pixels[iValue + 2] = ((x + y * 3 + 11) % 256) * a / 255;
+                    pixels[iValue + 3] = a;
                 }
             GLuint texture = 0;
             glGenTextures(1, &texture);
@@ -817,21 +822,31 @@ namespace {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexImage2D(
-                GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-            const s::Source source{texture, w, h};
-            const float x = 200 + float(capture.x - capture_for(BODY).x);
-            const float y = 180 + float(capture.y - capture_for(BODY).y);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                GL_RGBA8,
+                wValue,
+                hValue,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                pixels.data());
+            const s::Source sourceValue{texture, wValue, hValue};
+            const float xValue = 200 + float(CAPTURE.x - captureFor(BODY).x);
+            const float yValue = 180 + float(CAPTURE.y - captureFor(BODY).y);
             const s::Target target{.framebuffer = images.framebuffer[1],
                 .texture = images.texture[2],
                 .width = OUT_W,
                 .height = OUT_H,
-                .domain = {-x / w, -y / h, float(OUT_W) / w, float(OUT_H) / h},
+                .domain = {-xValue / wValue,
+                    -yValue / hValue,
+                    float(OUT_W) / wValue,
+                    float(OUT_H) / hValue},
                 .clear_before_render = true};
-            if (previous_tick && !changed) {
+            if (previous_tick && !CHANGED) {
                 const auto uploads = instance.statistics().upload_bytes;
                 require(instance.render_window(
-                            source, target, s::WindowDrawMode::Replay, previous_tick, error),
+                            sourceValue, target, s::WindowDrawMode::Replay, previous_tick, error),
                     "resize replay: " + error);
                 const auto committed = instance.window_pose(s::WindowPoseSelection::Committed);
                 const auto staged = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -841,18 +856,19 @@ namespace {
                     "resize replay advanced or overwrote a pose");
                 replayed = true;
             }
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 "resize render: " + error);
             previous_pixels = images.read(1);
             previous_tick = tick;
             if (tick % 8 == 0 || tick == 21 || tick == 51) {
                 const auto view =
                     CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                        .source = {x, y, double(w), double(h)},
+                        .source = {xValue, yValue, double(wValue), double(hValue)},
                         .body = body,
-                        .capture = capture,
-                        .image_origin = {x, y},
-                        .image_size = {double(w), double(h)},
+                        .capture = CAPTURE,
+                        .image_origin = {xValue, yValue},
+                        .image_size = {double(wValue), double(hValue)},
                         .scale = 1});
                 require(bool(view), "resize native material view rejected");
                 {
@@ -868,15 +884,15 @@ namespace {
                     auto matte = target;
                     matte.blur_mask = true;
                     require(instance.render_window(
-                                source, matte, s::WindowDrawMode::Replay, tick, error),
+                                sourceValue, matte, s::WindowDrawMode::Replay, tick, error),
                         "resize matte replay: " + error);
                     const auto mask =
                         CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                            .source = {x, y, double(w), double(h)},
+                            .source = {xValue, yValue, double(wValue), double(hValue)},
                             .body = body,
-                            .capture = capture,
-                            .image_origin = {x, y},
-                            .image_size = {double(w), double(h)},
+                            .capture = CAPTURE,
+                            .image_origin = {xValue, yValue},
+                            .image_size = {double(wValue), double(hValue)},
                             .scale = 1,
                             .mask_mode = ConstructionMaskMode::Image});
                     require(bool(mask), "resize native matte view rejected");
@@ -909,11 +925,11 @@ namespace {
             Box body = BODY;
             body.w += 2;
             put(o.body, body);
-            put(o.capture, capture_for(body));
+            put(o.capture, captureFor(body));
             put(o.motion_from_body, BODY);
-            put(o.motion_from_capture, capture_for(BODY));
+            put(o.motion_from_capture, captureFor(BODY));
             put(o.motion_body, body);
-            put(o.motion_capture, capture_for(body));
+            put(o.motion_capture, captureFor(body));
             if (invalid == 0) {
                 // No-sample wire shape: flags clear and motion boxes zeroed.
                 o.motion_flags = 0;
@@ -960,8 +976,8 @@ namespace {
                     project.delta = DT;
                     require(denied.project_window(o, project, error),
                         "fractional resize project rejected: " + error);
-                    const auto pose = denied.window_pose(s::WindowPoseSelection::Staged);
-                    require(pose && pose->tick == o.tick, "missing fractional resize staged pose");
+                    const auto POSE = denied.window_pose(s::WindowPoseSelection::Staged);
+                    require(POSE && POSE->tick == o.tick, "missing fractional resize staged pose");
                 }
             } else {
                 require(!denied.observe_window(o, *values, result, error),
@@ -975,14 +991,14 @@ namespace {
             s::Instance held;
             require(held.initialize(program, W, H, error), error);
             HyprimateWindowStepResultV1 result{};
-            const Box rest_capture = capture_for(BODY);
+            const Box restCapture = captureFor(BODY);
             for (unsigned tick = 1; tick <= 3; ++tick) {
                 auto o = observation(tick);
                 o.event = HYPRIMATE_RESIZE;
                 o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
                           HYPRIMATE_WINDOW_RESIZE_HELD |
                           (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
-                put(o.capture, rest_capture);
+                put(o.capture, restCapture);
                 require(held.observe_window(o, *values, result, error) &&
                             result.status == HYPRIMATE_WINDOW_NATIVE,
                     "stationary held resize did not defer natively: " + error);
@@ -992,55 +1008,55 @@ namespace {
             bool saw_draw = false, finished = false;
             for (unsigned tick = 4; tick <= 223; ++tick) {
                 const unsigned k = tick - 3;
-                const int d = k <= 20   ? int(2 * k)
+                const int D = k <= 20   ? int(2 * k)
                               : k <= 50 ? int(40 - 2 * (k - 20))
                               : k <= 60 ? int(-20 + 2 * (k - 50))
                                         : 0;
-                Box body{BODY.x - d, BODY.y, BODY.w + d, BODY.h + d / 2};
-                const Box capture = capture_for(body), old_capture = capture_for(previous);
-                const bool changed =
+                Box body{BODY.x - D, BODY.y, BODY.w + D, BODY.h + D / 2};
+                const Box CAPTURE = captureFor(body), OLD_CAPTURE = captureFor(previous);
+                const bool CHANGED =
                     body.x != previous.x || body.w != previous.w || body.h != previous.h;
                 auto o = observation(tick);
                 o.event = HYPRIMATE_RESIZE;
                 o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
                           (k <= 75 ? HYPRIMATE_WINDOW_RESIZE_HELD : 0);
                 put(o.body, body);
-                put(o.capture, capture);
+                put(o.capture, CAPTURE);
                 animation::Step step{};
                 step.elapsed = DT;
                 step.body = body;
-                step.capture = capture;
+                step.capture = CAPTURE;
                 step.screen = SCREEN;
                 step.work_area = SCREEN;
                 step.movement_enabled = true;
                 step.resize_held = k <= 75;
-                if (changed) {
+                if (CHANGED) {
                     o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
                                      HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
                     o.sample_s = DT;
                     put(o.motion_from_body, previous);
-                    put(o.motion_from_capture, old_capture);
+                    put(o.motion_from_capture, OLD_CAPTURE);
                     put(o.motion_body, body);
-                    put(o.motion_capture, capture);
+                    put(o.motion_capture, CAPTURE);
                     step.motion = animation::Motion{.from_body = previous,
-                        .from_capture = old_capture,
+                        .from_capture = OLD_CAPTURE,
                         .body = body,
-                        .capture = capture,
+                        .capture = CAPTURE,
                         .translated = true,
                         .resized = true,
                         .capture_changed = true,
                         .sample_seconds = DT};
                 }
-                const auto frame = reference.advance(step);
-                require(!frame.interrupted && held.observe_window(o, *values, result, error),
+                const auto FRAME = reference.advance(step);
+                require(!FRAME.interrupted && held.observe_window(o, *values, result, error),
                     "held-stationary resize failed after deferral: " + error);
-                const auto expected = !frame.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                      : frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE
+                const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
+                                      : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
                                                                   : HYPRIMATE_WINDOW_DRAW;
-                require(result.status == expected, "held-stationary resize lifecycle mismatch");
-                saw_draw |= expected == HYPRIMATE_WINDOW_DRAW;
+                require(result.status == EXPECTED, "held-stationary resize lifecycle mismatch");
+                saw_draw |= EXPECTED == HYPRIMATE_WINDOW_DRAW;
                 previous = body;
-                if (!frame.running) {
+                if (!FRAME.running) {
                     finished = true;
                     break;
                 }
@@ -1052,14 +1068,14 @@ namespace {
             s::Instance released;
             require(released.initialize(program, W, H, error), error);
             HyprimateWindowStepResultV1 result{};
-            const Box release_capture = capture_for(BODY);
+            const Box releaseCapture = captureFor(BODY);
             for (unsigned tick = 1; tick <= 3; ++tick) {
                 auto o = observation(tick);
                 o.event = HYPRIMATE_RESIZE;
                 o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
                           HYPRIMATE_WINDOW_RESIZE_HELD |
                           (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
-                put(o.capture, release_capture);
+                put(o.capture, releaseCapture);
                 require(released.observe_window(o, *values, result, error) &&
                             result.status == HYPRIMATE_WINDOW_NATIVE,
                     "held-stationary resize did not defer natively: " + error);
@@ -1068,7 +1084,7 @@ namespace {
                 auto o = observation(4);
                 o.event = HYPRIMATE_RESIZE;
                 o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-                put(o.capture, release_capture);
+                put(o.capture, releaseCapture);
                 require(released.observe_window(o, *values, result, error) &&
                             result.status == HYPRIMATE_WINDOW_COMPLETE,
                     "released stationary resize did not complete: " + error);
@@ -1080,7 +1096,7 @@ namespace {
                 o.event = HYPRIMATE_RESIZE;
                 o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
                           HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-                put(o.capture, release_capture);
+                put(o.capture, releaseCapture);
                 require(unheld.observe_window(o, *values, result, error) &&
                             result.status == HYPRIMATE_WINDOW_COMPLETE,
                     "unheld sample-less resize entry did not complete: " + error);
@@ -1100,29 +1116,29 @@ namespace {
                              HYPRIMATE_WINDOW_CAPTURE_CHANGED;
             o.sample_s = DT;
             put(o.body, body);
-            put(o.capture, capture_for(body));
+            put(o.capture, captureFor(body));
             put(o.motion_from_body, BODY);
-            put(o.motion_from_capture, capture_for(BODY));
+            put(o.motion_from_capture, captureFor(BODY));
             put(o.motion_body, body);
-            put(o.motion_capture, capture_for(body));
+            put(o.motion_capture, captureFor(body));
             animation::Step step{};
             step.elapsed = DT;
             step.body = body;
-            step.capture = capture_for(body);
+            step.capture = captureFor(body);
             step.screen = SCREEN;
             step.work_area = SCREEN;
             step.movement_enabled = true;
             step.resize_held = true;
             step.motion = animation::Motion{.from_body = BODY,
-                .from_capture = capture_for(BODY),
+                .from_capture = captureFor(BODY),
                 .body = body,
-                .capture = capture_for(body),
+                .capture = captureFor(body),
                 .resized = true,
                 .capture_changed = true,
                 .sample_seconds = DT};
-            const auto frame = reference.advance(step);
+            const auto FRAME = reference.advance(step);
             HyprimateWindowStepResultV1 result{};
-            require(frame.running && frame.native_presentation &&
+            require(FRAME.running && FRAME.native_presentation &&
                         hidden.observe_window(o, *hidden_values, result, error) &&
                         result.status == HYPRIMATE_WINDOW_NATIVE,
                 "hidden resize crew did not hand off to native presentation");
@@ -1142,11 +1158,11 @@ namespace {
             Box body = BODY;
             body.w += 2;
             put(o.body, body);
-            put(o.capture, capture_for(body));
+            put(o.capture, captureFor(body));
             put(o.motion_from_body, BODY);
-            put(o.motion_from_capture, capture_for(BODY));
+            put(o.motion_from_capture, captureFor(BODY));
             put(o.motion_body, body);
-            put(o.motion_capture, capture_for(body));
+            put(o.motion_capture, captureFor(body));
             HyprimateWindowStepResultV1 result{};
             s::Instance bad_project;
             require(bad_project.initialize(program, W, H, error), error);
@@ -1180,8 +1196,8 @@ namespace {
     }
     void run_close(
         const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
-        const auto path = std::filesystem::path(open_path).parent_path() / "effect-close.json";
-        auto package = s::load_package(path.string());
+        const auto pathValue = std::filesystem::path(open_path).parent_path() / "effect-close.json";
+        auto package = s::load_package(pathValue.string());
         require(bool(package), package ? "" : package.error());
         require(package->window_lifecycle && package->supports(s::Event::Close),
             "missing close lifecycle");
@@ -1205,14 +1221,14 @@ namespace {
             .image_size = {W, H},
             .scale = 1});
         require(bool(view), "close native view rejected");
-        const s::Source source{images.texture[0], W, H};
+        const s::Source sourceValue{images.texture[0], W, H};
         const s::Target target{.framebuffer = images.framebuffer[1],
             .texture = images.texture[2],
             .width = OUT_W,
             .height = OUT_H,
             .domain = {-200.F / W, -180.F / H, float(OUT_W) / W, float(OUT_H) / H},
             .clear_before_render = true};
-        const auto mask_view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
+        const auto maskView = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
             .source = {200, 180, W, H},
             .body = body,
             .capture = BODY,
@@ -1222,7 +1238,7 @@ namespace {
             .mask_mode = ConstructionMaskMode::Body,
             .mask_rounding = 16,
             .mask_rounding_power = 2});
-        require(bool(mask_view), "close native matte view rejected");
+        require(bool(maskView), "close native matte view rejected");
         std::vector<std::uint8_t> shape(W * H * 4, 255);
         constexpr double radius = 16, edge = 3.141592653589793 / 5.34665792551;
         for (unsigned y = 0; y < H; ++y)
@@ -1246,7 +1262,7 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, shape.data());
-        const s::Source shape_source{shape_texture, W, H};
+        const s::Source shapeSource{shape_texture, W, H};
         auto mask_target = target;
         mask_target.blur_mask = true;
         construction::studies::RegionalClose::Frame mesh;
@@ -1267,15 +1283,15 @@ namespace {
             step.capture = BODY;
             step.screen = SCREEN;
             step.dying = true;
-            const auto native_frame = native.advance(step);
-            require(!native_frame.interrupted, "native close interrupted");
+            const auto nativeFrame = native.advance(step);
+            require(!nativeFrame.interrupted, "native close interrupted");
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "close observe: " + error);
-            require(result.status == (native_frame.running ? HYPRIMATE_WINDOW_DRAW
-                                                           : HYPRIMATE_WINDOW_COMPLETE) &&
+            require(result.status == (nativeFrame.running ? HYPRIMATE_WINDOW_DRAW
+                                                          : HYPRIMATE_WINDOW_COMPLETE) &&
                         result.action == HYPRIMATE_WINDOW_ACTION_NONE,
                 "close lifecycle mismatch");
-            if (!native_frame.running) {
+            if (!nativeFrame.running) {
                 completed = true;
                 break;
             }
@@ -1296,18 +1312,19 @@ namespace {
             project.elapsed = tick * DT;
             project.delta = DT;
             require(instance.project_window(o, project, error), "close project: " + error);
-            const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(pose && pose->tick == tick, "missing close pose");
-            const std::array bounds{native_frame.bounds.x,
-                native_frame.bounds.y,
-                native_frame.bounds.w,
-                native_frame.bounds.h};
+            const auto poseValue = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(poseValue && poseValue->tick == tick, "missing close pose");
+            const std::array boundsValue{nativeFrame.bounds.x,
+                nativeFrame.bounds.y,
+                nativeFrame.bounds.w,
+                nativeFrame.bounds.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(std::abs(pose->pose.bounds[i] - bounds[i]) < .002, "close bounds mismatch");
+                require(std::abs(poseValue->pose.bounds[i] - boundsValue[i]) < .002,
+                    "close bounds mismatch");
             if (previous_tick) {
                 const auto uploads = instance.statistics().upload_bytes;
                 require(instance.render_window(
-                            source, target, s::WindowDrawMode::Replay, previous_tick, error),
+                            sourceValue, target, s::WindowDrawMode::Replay, previous_tick, error),
                     "close replay: " + error);
                 const auto committed = instance.window_pose(s::WindowPoseSelection::Committed);
                 const auto staged = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -1316,7 +1333,8 @@ namespace {
                             images.read(1) == previous_pixels,
                     "close replay advanced or overwrote a pose");
             }
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 "close render: " + error);
             previous_pixels = images.read(1);
             previous_tick = tick;
@@ -1332,7 +1350,7 @@ namespace {
             compare_pixels(images, tick, false);
             if (tick == 16 || tick == 32 || tick == 48 || tick == 64) {
                 require(instance.render_window(
-                            shape_source, mask_target, s::WindowDrawMode::Replay, tick, error),
+                            shapeSource, mask_target, s::WindowDrawMode::Replay, tick, error),
                     "close matte replay: " + error);
                 {
                     gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
@@ -1340,7 +1358,7 @@ namespace {
                                                          .framebuffer = images.framebuffer[0]},
                         shadow);
                     require(material.draw_close(
-                                mesh, effects, *mask_view, images.texture[0], images.texture[1]),
+                                mesh, effects, *maskView, images.texture[0], images.texture[1]),
                         "close native matte draw failed");
                 }
                 compare_pixels(images, tick, false);
@@ -1429,8 +1447,9 @@ namespace {
         }
     }
     void run_native_opt_out(const char *open_path) {
-        const auto path = std::filesystem::path(open_path).parent_path() / "effect-unified.json";
-        auto package = s::load_package(path.string());
+        const auto pathValue =
+            std::filesystem::path(open_path).parent_path() / "effect-unified.json";
+        auto package = s::load_package(pathValue.string());
         require(bool(package), package ? "" : package.error());
         auto values = s::parameter_values(*package, R"({"transport":0})");
         require(bool(values), values ? "" : values.error());
@@ -1438,21 +1457,21 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress),
             error);
-        for (const auto event : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
+        for (const auto eventValue : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
             s::Instance instance;
             require(instance.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = event;
+            o.event = eventValue;
             o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
                       HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            o.motion_flags =
-                HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_CAPTURE_CHANGED |
-                (event == HYPRIMATE_MOVE ? HYPRIMATE_WINDOW_TRANSLATED : HYPRIMATE_WINDOW_RESIZED);
+            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_CAPTURE_CHANGED |
+                             (eventValue == HYPRIMATE_MOVE ? HYPRIMATE_WINDOW_TRANSLATED
+                                                           : HYPRIMATE_WINDOW_RESIZED);
             o.sample_s = DT;
             put(o.motion_from_body, BODY);
             put(o.motion_from_capture, BODY);
             Box changed = BODY;
-            if (event == HYPRIMATE_MOVE)
+            if (eventValue == HYPRIMATE_MOVE)
                 changed.x += 8;
             else
                 changed.w += 8;
@@ -1498,8 +1517,8 @@ namespace {
         Shadow &shadow,
         construction::TransportVariant variant,
         const char *manifest) {
-        const auto path = std::filesystem::path(open_path).parent_path() / manifest;
-        auto package = s::load_package(path.string());
+        const auto pathValue = std::filesystem::path(open_path).parent_path() / manifest;
+        auto package = s::load_package(pathValue.string());
         require(bool(package), package ? "" : package.error());
         const auto parameters = variant == construction::TransportVariant::Crane
                                     ? R"({"transport":2})"
@@ -1510,16 +1529,16 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress),
             error);
-        constexpr Box owner{-30, -20, 1340, 1000}, neighbour{-550, -20, 400, 1000};
-        constexpr std::array outputs{neighbour, owner};
+        constexpr Box ownerValue{-30, -20, 1340, 1000}, neighbour{-550, -20, 400, 1000};
+        constexpr std::array outputs{neighbour, ownerValue};
         HyprimateWindowOutputLayoutV1 layout{};
-        put(layout.owner, owner);
+        put(layout.owner, ownerValue);
         layout.count = outputs.size();
         for (std::size_t i = 0; i < outputs.size(); ++i) put(layout.boxes[i], outputs[i]);
         s::Instance instance;
         require(instance.initialize(program, W, H, error), error);
         construction::MotionSite native(7, variant);
-        const s::Source source{images.texture[0], W, H};
+        const s::Source sourceValue{images.texture[0], W, H};
         Box previous = BODY;
         bool drew = false, art = false, client = false, completed = false, compared = false,
              matte_compared = false;
@@ -1541,7 +1560,7 @@ namespace {
             step.work_area = SCREEN;
             step.movement_enabled = true;
             step.held = tick <= 80;
-            step.visible_output_owner = owner;
+            step.visible_output_owner = ownerValue;
             step.visible_outputs = outputs;
             if (std::string_view(manifest) == "effect-unified.json") {
                 o.flags |= HYPRIMATE_WINDOW_PINNED;
@@ -1596,28 +1615,29 @@ namespace {
             project.elapsed = tick * DT;
             project.delta = DT;
             require(instance.project_window(o, project, error), "alternate Move project: " + error);
-            const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(pose && pose->tick == tick, "missing alternate Move pose");
-            const std::array bounds{
+            const auto poseValue = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(poseValue && poseValue->tick == tick, "missing alternate Move pose");
+            const std::array boundsValue{
                 expected.bounds.x, expected.bounds.y, expected.bounds.w, expected.bounds.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(std::abs(pose->pose.bounds[i] - bounds[i]) < .002,
+                require(std::abs(poseValue->pose.bounds[i] - boundsValue[i]) < .002,
                     "alternate Move bounds mismatch");
             if (tick % 32 != 0 && compared) continue;
-            const float x = 200 + float(body.x - BODY.x), y = 180;
-            const s::Target target{.framebuffer = images.framebuffer[1],
+            const float xValue = 200 + float(body.x - BODY.x), yValue = 180;
+            const s::Target TARGET{.framebuffer = images.framebuffer[1],
                 .texture = images.texture[2],
                 .width = OUT_W,
                 .height = OUT_H,
-                .domain = {-x / W, -y / H, float(OUT_W) / W, float(OUT_H) / H},
+                .domain = {-xValue / W, -yValue / H, float(OUT_W) / W, float(OUT_H) / H},
                 .clear_before_render = true};
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, TARGET, s::WindowDrawMode::Owner, tick, error),
                 "alternate Move render: " + error);
             const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                .source = {x, y, W, H},
+                .source = {xValue, yValue, W, H},
                 .body = body,
                 .capture = body,
-                .image_origin = {x, y},
+                .image_origin = {xValue, yValue},
                 .image_size = {W, H},
                 .scale = 1});
             require(bool(view), "alternate Move native view rejected");
@@ -1632,17 +1652,17 @@ namespace {
             compare_pixels(images, tick, false);
             compared = true;
             if (!matte_compared || tick == 64) {
-                auto mask_target = target;
+                auto mask_target = TARGET;
                 mask_target.blur_mask = true;
                 require(instance.render_window(
-                            source, mask_target, s::WindowDrawMode::Replay, tick, error),
+                            sourceValue, mask_target, s::WindowDrawMode::Replay, tick, error),
                     "alternate Move matte replay: " + error);
                 const auto mask =
                     CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                        .source = {x, y, W, H},
+                        .source = {xValue, yValue, W, H},
                         .body = body,
                         .capture = body,
-                        .image_origin = {x, y},
+                        .image_origin = {xValue, yValue},
                         .image_size = {W, H},
                         .scale = 1,
                         .mask_mode = ConstructionMaskMode::Image});
@@ -1693,10 +1713,10 @@ namespace {
             if (invalid == 8) bad.boxes[2][0] = 1;
             if (invalid == 9) put(bad.boxes[0], Box{BODY.x, BODY.y, 4, BODY.h});
             HyprimateWindowStepResultV1 result{};
-            const bool accepted = invalid == 0 ? denied.observe_window(o, *values, result, error)
+            const bool ACCEPTED = invalid == 0 ? denied.observe_window(o, *values, result, error)
                                                : denied.observe_window_with_output_layout(
                                                      o, *values, result, error, bad);
-            require(!accepted, "alternate Move accepted missing, overlapping or invalid layout");
+            require(!ACCEPTED, "alternate Move accepted missing, overlapping or invalid layout");
         }
         for (unsigned invalid = 0; invalid < 3; ++invalid) {
             s::Instance changed;
@@ -1728,10 +1748,10 @@ namespace {
                 changed_layout.boxes[1][0] -= 1;
             }
             if (invalid == 2) o.acquisition_seed++;
-            const bool accepted = invalid == 0 ? changed.observe_window(o, *values, result, error)
+            const bool ACCEPTED = invalid == 0 ? changed.observe_window(o, *values, result, error)
                                                : changed.observe_window_with_output_layout(
                                                      o, *values, result, error, changed_layout);
-            require(!accepted, "alternate Move accepted missing layout or changed scope");
+            require(!ACCEPTED, "alternate Move accepted missing layout or changed scope");
         }
         if (variant == construction::TransportVariant::Crane &&
             std::string_view(manifest) == "effect-unified.json") {
@@ -1774,7 +1794,7 @@ namespace {
                 frame.duration = DURATION;
                 frame.elapsed = tick * DT;
                 frame.delta = DT;
-                const s::Target target{.framebuffer = images.framebuffer[1],
+                const s::Target TARGET{.framebuffer = images.framebuffer[1],
                     .texture = images.texture[2],
                     .width = OUT_W,
                     .height = OUT_H,
@@ -1782,7 +1802,7 @@ namespace {
                     .clear_before_render = true};
                 require(attached.project_window(o, frame, error) &&
                             attached.render_window(
-                                source, target, s::WindowDrawMode::Owner, tick, error),
+                                sourceValue, TARGET, s::WindowDrawMode::Owner, tick, error),
                     "attached crane promotion: " + error);
                 promoted = true;
                 break;
@@ -1803,8 +1823,9 @@ namespace {
 
     void run_motion_handoffs(
         const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
-        const auto path = std::filesystem::path(open_path).parent_path() / "effect-unified.json";
-        auto package = s::load_package(path.string());
+        const auto pathValue =
+            std::filesystem::path(open_path).parent_path() / "effect-unified.json";
+        auto package = s::load_package(pathValue.string());
         require(bool(package), package ? "" : package.error());
         {
             constexpr auto variant = construction::TransportVariant::CrewCarry;
@@ -1885,23 +1906,23 @@ namespace {
                     frame.delta = DT;
                     require(instance.project_window(o, frame, error),
                         "motion handoff project: " + error);
-                    const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
-                    require(pose != nullptr, "missing motion handoff pose");
-                    const std::array bounds{
+                    const auto poseValue = instance.window_pose(s::WindowPoseSelection::Staged);
+                    require(poseValue != nullptr, "missing motion handoff pose");
+                    const std::array boundsValue{
                         expected.bounds.x, expected.bounds.y, expected.bounds.w, expected.bounds.h};
                     for (unsigned i = 0; i < 4; ++i)
-                        require(std::abs(pose->pose.bounds[i] - bounds[i]) < .002,
+                        require(std::abs(poseValue->pose.bounds[i] - boundsValue[i]) < .002,
                             "motion handoff bounds mismatch");
-                    const unsigned w = unsigned(body.w), h = unsigned(body.h);
-                    std::vector<std::uint8_t> pixels(w * h * 4);
-                    for (unsigned y = 0; y < h; ++y)
-                        for (unsigned x = 0; x < w; ++x) {
+                    const unsigned wValue = unsigned(body.w), hValue = unsigned(body.h);
+                    std::vector<std::uint8_t> pixels(wValue * hValue * 4);
+                    for (unsigned y = 0; y < hValue; ++y)
+                        for (unsigned x = 0; x < wValue; ++x) {
                             const unsigned a = (x < 50 && y < 40) ? 0 : 80 + (x * 7 + y * 13) % 176;
-                            const auto i = (y * w + x) * 4;
-                            pixels[i] = ((x * 3 + 31) % 256) * a / 255;
-                            pixels[i + 1] = ((y * 5 + 47) % 256) * a / 255;
-                            pixels[i + 2] = ((x + y * 3 + 11) % 256) * a / 255;
-                            pixels[i + 3] = a;
+                            const auto iValue = (y * wValue + x) * 4;
+                            pixels[iValue] = ((x * 3 + 31) % 256) * a / 255;
+                            pixels[iValue + 1] = ((y * 5 + 47) % 256) * a / 255;
+                            pixels[iValue + 2] = ((x + y * 3 + 11) % 256) * a / 255;
+                            pixels[iValue + 3] = a;
                         }
                     GLuint texture = 0;
                     glGenTextures(1, &texture);
@@ -1913,30 +1934,34 @@ namespace {
                     glTexImage2D(GL_TEXTURE_2D,
                         0,
                         GL_RGBA8,
-                        w,
-                        h,
+                        wValue,
+                        hValue,
                         0,
                         GL_RGBA,
                         GL_UNSIGNED_BYTE,
                         pixels.data());
-                    const s::Source source{texture, w, h};
-                    const float x = 200 + float(body.x - BODY.x), y = 180 + float(body.y - BODY.y);
+                    const s::Source sourceValue{texture, wValue, hValue};
+                    const float xValue = 200 + float(body.x - BODY.x),
+                                yValue = 180 + float(body.y - BODY.y);
                     const s::Target target{.framebuffer = images.framebuffer[1],
                         .texture = images.texture[2],
                         .width = OUT_W,
                         .height = OUT_H,
-                        .domain = {-x / w, -y / h, float(OUT_W) / w, float(OUT_H) / h},
+                        .domain = {-xValue / wValue,
+                            -yValue / hValue,
+                            float(OUT_W) / wValue,
+                            float(OUT_H) / hValue},
                         .clear_before_render = true};
                     require(instance.render_window(
-                                source, target, s::WindowDrawMode::Owner, tick, error),
+                                sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                         "motion handoff render: " + error);
                     const auto view =
                         CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                            .source = {x, y, double(w), double(h)},
+                            .source = {xValue, yValue, double(wValue), double(hValue)},
                             .body = body,
                             .capture = body,
-                            .image_origin = {x, y},
-                            .image_size = {double(w), double(h)},
+                            .image_origin = {xValue, yValue},
+                            .image_size = {double(wValue), double(hValue)},
                             .scale = 1});
                     require(bool(view), "motion handoff native view rejected");
                     {
@@ -1957,8 +1982,9 @@ namespace {
 
     void run_open_close_handoff(
         const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
-        const auto path = std::filesystem::path(open_path).parent_path() / "effect-unified.json";
-        auto package = s::load_package(path.string());
+        const auto pathValue =
+            std::filesystem::path(open_path).parent_path() / "effect-unified.json";
+        auto package = s::load_package(pathValue.string());
         require(bool(package), package ? "" : package.error());
         auto values = s::parameter_values(*package);
         require(bool(values), values ? "" : values.error());
@@ -1970,7 +1996,7 @@ namespace {
         require(instance.initialize(program, W, H, error), error);
         ConstructionSite opening;
         opening.build(BODY, BODY, SCREEN, SEED, DURATION, 1);
-        const s::Source source{images.texture[0], W, H};
+        const s::Source sourceValue{images.texture[0], W, H};
         const s::Target target{.framebuffer = images.framebuffer[1],
             .texture = images.texture[2],
             .width = OUT_W,
@@ -1998,9 +2024,9 @@ namespace {
             frame.duration = DURATION;
             frame.elapsed = tick * DT;
             frame.delta = DT;
-            require(
-                instance.project_window(o, frame, error) &&
-                    instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(instance.project_window(o, frame, error) &&
+                        instance.render_window(
+                            sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 "handoff open publication: " + error);
             last = opening.batch();
             publication.remember(last, BODY, BODY, {0, 0, W, H});
@@ -2032,8 +2058,8 @@ namespace {
         ConstructionBatch effects;
         bool complete = false;
         for (unsigned n = 1; n <= 110; ++n) {
-            const unsigned tick = handoff_tick + n;
-            auto o = observation(tick);
+            const unsigned tickValue = handoff_tick + n;
+            auto o = observation(tickValue);
             o.event = HYPRIMATE_CLOSE;
             o.previous_event = HYPRIMATE_OPEN;
             o.event_seed = SEED + 1;
@@ -2062,7 +2088,7 @@ namespace {
             o.phase = HYPRIMATE_WINDOW_PROJECT;
             o.delta_s = 0;
             s::Frame frame{};
-            frame.tick = tick;
+            frame.tick = tickValue;
             frame.event = s::Event::Close;
             frame.width = W;
             frame.height = H;
@@ -2071,14 +2097,15 @@ namespace {
             frame.elapsed = n * DT;
             frame.delta = DT;
             require(instance.project_window(o, frame, error), "retained close project: " + error);
-            const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(pose != nullptr, "missing retained close pose");
-            const std::array bounds{
+            const auto poseValue = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(poseValue != nullptr, "missing retained close pose");
+            const std::array boundsValue{
                 expected.bounds.x, expected.bounds.y, expected.bounds.w, expected.bounds.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(std::abs(pose->pose.bounds[i] - bounds[i]) < .002,
+                require(std::abs(poseValue->pose.bounds[i] - boundsValue[i]) < .002,
                     "retained close bounds mismatch");
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(instance.render_window(
+                        sourceValue, target, s::WindowDrawMode::Owner, tickValue, error),
                 "retained close render: " + error);
             {
                 gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
@@ -2089,7 +2116,7 @@ namespace {
                     material.draw_close(mesh, effects, *view, images.texture[0], images.texture[1]),
                     "retained native close draw failed");
             }
-            compare_pixels(images, tick, false);
+            compare_pixels(images, tickValue, false);
         }
         require(complete, "retained close failed to complete");
     }
@@ -2152,9 +2179,9 @@ namespace {
                     native.can_capture(
                         {clipped ? 40.0 : 0.0, 0, clipped ? W - 40.0 : double(W), H}, scale),
             "native fractional close refused fixture");
-        const unsigned width = unsigned(W * scale), height = unsigned(H * scale);
+        const unsigned widthValue = unsigned(W * scale), heightValue = unsigned(H * scale);
         const unsigned cut = clipped ? unsigned(40 * scale) : 0;
-        Images images(width, height);
+        Images images(widthValue, heightValue);
         GLuint cropped = 0, read_fbo = 0;
         glGenTextures(1, &cropped);
         glBindTexture(GL_TEXTURE_2D, cropped);
@@ -2162,34 +2189,34 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width - cut, height);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, widthValue - cut, heightValue);
         glGenFramebuffers(1, &read_fbo);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
         glFramebufferTexture2D(
             GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images.texture[0], 0);
         require(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
             "close source framebuffer");
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cut, 0, width - cut, height);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cut, 0, widthValue - cut, heightValue);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &read_fbo);
-        const double x = clipped ? -double(cut) : 200;
+        const double xValue = clipped ? -double(cut) : 200;
         const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-            .source = {x, 180, double(width), double(height)},
+            .source = {xValue, 180, double(widthValue), double(heightValue)},
             .body = capture,
             .capture = capture,
-            .image_origin = {clipped ? 0.0 : x, 180},
-            .image_size = {double(width - cut), double(height)},
+            .image_origin = {clipped ? 0.0 : xValue, 180},
+            .image_size = {double(widthValue - cut), double(heightValue)},
             .scale = scale});
         require(bool(view), "fractional close native view rejected");
-        const s::Source source{images.texture[0], width, height};
+        const s::Source sourceValue{images.texture[0], widthValue, heightValue};
         const s::Target target{.framebuffer = images.framebuffer[1],
             .texture = images.texture[2],
             .width = OUT_W,
             .height = OUT_H,
-            .domain = {float(-x / width),
-                -180.F / height,
-                float(OUT_W) / width,
-                float(OUT_H) / height},
+            .domain = {float(-xValue / widthValue),
+                -180.F / heightValue,
+                float(OUT_W) / widthValue,
+                float(OUT_H) / heightValue},
             .clear_before_render = true};
         construction::studies::RegionalClose::Frame mesh;
         ConstructionBatch effects;
@@ -2232,7 +2259,8 @@ namespace {
             frame.delta = DT;
             require(
                 instance.project_window(o, frame, error), "fractional close projection: " + error);
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 error);
             {
                 gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
@@ -2266,25 +2294,25 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress),
             error);
-        const unsigned width = unsigned(W * scale), height = unsigned(H * scale);
-        Images images(width, height);
+        const unsigned widthValue = unsigned(W * scale), heightValue = unsigned(H * scale);
+        Images images(widthValue, heightValue);
         s::Instance instance;
-        require(instance.initialize(program, width, height, error), error);
+        require(instance.initialize(program, widthValue, heightValue, error), error);
         construction::MotionSite native(7, variant);
         constexpr std::array outputs{SCREEN};
         HyprimateWindowOutputLayoutV1 layout{};
         put(layout.owner, SCREEN);
         layout.count = 1;
         put(layout.boxes[0], SCREEN);
-        const s::Source source{images.texture[0], width, height};
+        const s::Source sourceValue{images.texture[0], widthValue, heightValue};
         const s::Target target{.framebuffer = images.framebuffer[1],
             .texture = images.texture[2],
             .width = OUT_W,
             .height = OUT_H,
-            .domain = {-200.F / width,
-                -180.F / height,
-                float(OUT_W) / width,
-                float(OUT_H) / height},
+            .domain = {-200.F / widthValue,
+                -180.F / heightValue,
+                float(OUT_W) / widthValue,
+                float(OUT_H) / heightValue},
             .clear_before_render = true};
         Box previous{BODY.x + 40, BODY.y + 30, BODY.w - 100, BODY.h - 70};
         bool compared = false;
@@ -2301,12 +2329,12 @@ namespace {
             auto o = observation(tick);
             o.scale = scale;
             o.event = resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE;
-            const Box work_area = tick < 20 ? SCREEN : Box{0, 0, 1280, 940};
+            const Box workArea = tick < 20 ? SCREEN : Box{0, 0, 1280, 940};
             const Box screen = tick >= 20 && variant == construction::TransportVariant::CrewCarry
                                    ? Box{0, 0, 1270, 960}
                                    : SCREEN;
             put(o.screen, screen);
-            put(o.work_area, work_area);
+            put(o.work_area, workArea);
             o.flags =
                 HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
                 (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
@@ -2319,7 +2347,7 @@ namespace {
             step.body = body;
             step.capture = BODY;
             step.screen = screen;
-            step.work_area = work_area;
+            step.work_area = workArea;
             step.scale = scale;
             step.movement_enabled = true;
             step.held = !resize && tick <= 75;
@@ -2368,14 +2396,15 @@ namespace {
             frame.delta = DT;
             require(
                 instance.project_window(o, frame, error), "fractional motion project: " + error);
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 error);
             const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-                .source = {200, 180, double(width), double(height)},
+                .source = {200, 180, double(widthValue), double(heightValue)},
                 .body = body,
                 .capture = BODY,
                 .image_origin = {200, 180},
-                .image_size = {double(width), double(height)},
+                .image_size = {double(widthValue), double(heightValue)},
                 .scale = scale});
             require(bool(view), "fractional motion view rejected");
             {
@@ -2438,15 +2467,15 @@ namespace {
         s::Instance instance;
         require(instance.initialize(program, W, H, error), error);
         Images images;
-        const auto native_program = gl::build_program(construction_shader::VERTEX.data(),
+        const auto nativeProgram = gl::build_program(construction_shader::VERTEX.data(),
             construction_shader::FRAGMENT.data(),
             "Construction replay");
-        require(native_program != 0, "native material shader failed");
+        require(nativeProgram != 0, "native material shader failed");
         CConstructionMaterial material;
         Shadow shadow;
         {
             gl::CRawGlState<2, Shadow> guard({}, shadow);
-            require(material.initialize(native_program), "native material initialization failed");
+            require(material.initialize(nativeProgram), "native material initialization failed");
         }
         const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
             .source = {200, 180, W, H},
@@ -2456,7 +2485,7 @@ namespace {
             .image_size = {W, H},
             .scale = 1});
         require(bool(view), "native material view rejected");
-        const s::Source source{images.texture[0], W, H};
+        const s::Source sourceValue{images.texture[0], W, H};
         const s::Target target{.framebuffer = images.framebuffer[1],
             .texture = images.texture[2],
             .width = OUT_W,
@@ -2511,17 +2540,18 @@ namespace {
             frame.elapsed = tick * DT;
             frame.delta = DT;
             require(instance.project_window(o, frame, error), "project: " + error);
-            const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(pose && pose->tick == tick, "missing staged pose");
-            const auto bounds = native.bounds();
-            const std::array expected_bounds{bounds.x, bounds.y, bounds.w, bounds.h};
+            const auto POSE = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(POSE && POSE->tick == tick, "missing staged pose");
+            const auto boundsValue = native.bounds();
+            const std::array expectedBounds{
+                boundsValue.x, boundsValue.y, boundsValue.w, boundsValue.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(std::abs(pose->pose.bounds[i] - expected_bounds[i]) < .002,
+                require(std::abs(POSE->pose.bounds[i] - expectedBounds[i]) < .002,
                     "native bounds mismatch");
             if (previous_tick != 0) {
                 const auto uploads = instance.statistics().upload_bytes;
                 require(instance.render_window(
-                            source, target, s::WindowDrawMode::Replay, previous_tick, error),
+                            sourceValue, target, s::WindowDrawMode::Replay, previous_tick, error),
                     "read-only replay failed: " + error);
                 const auto committed = instance.window_pose(s::WindowPoseSelection::Committed);
                 const auto staged = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -2530,7 +2560,8 @@ namespace {
                             images.read(1) == previous_pixels,
                     "read-only replay advanced or overwrote a pose");
             }
-            require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            require(
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 "render: " + error);
             previous_pixels = images.read(1);
             previous_tick = tick;
@@ -2548,7 +2579,7 @@ namespace {
                     auto matte = target;
                     matte.blur_mask = true;
                     require(instance.render_window(
-                                source, matte, s::WindowDrawMode::Replay, tick, error),
+                                sourceValue, matte, s::WindowDrawMode::Replay, tick, error),
                         "open matte replay: " + error);
                     const auto mask =
                         CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
@@ -2649,8 +2680,8 @@ namespace {
                     project.delta = DT;
                     require(presented.project_window(o, project, error),
                         "fractional presented open project rejected: " + error);
-                    const auto pose = presented.window_pose(s::WindowPoseSelection::Staged);
-                    require(pose && pose->tick == tick, "missing fractional presented staged pose");
+                    const auto POSE = presented.window_pose(s::WindowPoseSelection::Staged);
+                    require(POSE && POSE->tick == tick, "missing fractional presented staged pose");
                 }
             }
         }
@@ -2659,9 +2690,9 @@ namespace {
             // fractional body/capture every tick. Motion must admit usable
             // fractional geometry (host/native parity) with visible output and
             // proper completion, instead of faulting the instance.
-            const auto carry_path =
+            const auto carryPath =
                 std::filesystem::path(path).parent_path() / "effect-crew-carry.json";
-            auto carry_package = s::load_package(carry_path.string());
+            auto carry_package = s::load_package(carryPath.string());
             require(bool(carry_package), carry_package ? "" : carry_package.error());
             auto carry_values = s::parameter_values(*carry_package);
             require(bool(carry_values), carry_values ? "" : carry_values.error());
@@ -2719,8 +2750,8 @@ namespace {
                     project.delta = DT;
                     require(fractional.project_window(o, project, error),
                         "fractional move project rejected: " + error);
-                    const auto pose = fractional.window_pose(s::WindowPoseSelection::Staged);
-                    require(pose && pose->tick == tick, "missing fractional move staged pose");
+                    const auto POSE = fractional.window_pose(s::WindowPoseSelection::Staged);
+                    require(POSE && POSE->tick == tick, "missing fractional move staged pose");
                 }
                 previous = body;
             }
@@ -2729,9 +2760,9 @@ namespace {
         {
             // Fractional resize: from_capture/capture fractional mid-drag, with
             // visible output, projection, and completion after release.
-            const auto resize_path =
+            const auto resizePath =
                 std::filesystem::path(path).parent_path() / "effect-resize.json";
-            auto resize_package = s::load_package(resize_path.string());
+            auto resize_package = s::load_package(resizePath.string());
             require(bool(resize_package), resize_package ? "" : resize_package.error());
             auto resize_values = s::parameter_values(*resize_package);
             require(bool(resize_values), resize_values ? "" : resize_values.error());
@@ -2791,8 +2822,8 @@ namespace {
                     project.delta = DT;
                     require(fractional.project_window(o, project, error),
                         "fractional resize project rejected: " + error);
-                    const auto pose = fractional.window_pose(s::WindowPoseSelection::Staged);
-                    require(pose && pose->tick == tick, "missing fractional resize staged pose");
+                    const auto POSE = fractional.window_pose(s::WindowPoseSelection::Staged);
+                    require(POSE && POSE->tick == tick, "missing fractional resize staged pose");
                 }
                 previous = body;
             }
@@ -2807,19 +2838,19 @@ namespace {
         run_fractional_open(path, material, shadow, 1.25, true);
         run_fractional_open(path, material, shadow, 1.5, false, true);
         for (double scale : {1.25, 1.5})
-            for (const auto variant : {construction::TransportVariant::CrewCarry,
+            for (const auto VARIANT : {construction::TransportVariant::CrewCarry,
                      construction::TransportVariant::Crane,
                      construction::TransportVariant::PieceByPiece})
                 for (bool resize : {false, true})
-                    run_fractional_motion(path, material, shadow, scale, variant, resize);
-        for (const auto variant :
+                    run_fractional_motion(path, material, shadow, scale, VARIANT, resize);
+        for (const auto VARIANT :
             {construction::TransportVariant::CrewCarry, construction::TransportVariant::Crane})
-            run_fractional_motion(path, material, shadow, 1.25, variant, false, true);
+            run_fractional_motion(path, material, shadow, 1.25, VARIANT, false, true);
         run_carry(path, images, material, shadow);
-        for (const auto variant :
+        for (const auto VARIANT :
             {construction::TransportVariant::Crane, construction::TransportVariant::PieceByPiece})
             for (const auto *manifest : {"effect-crew-carry.json", "effect-unified.json"})
-                run_alternate_move(path, images, material, shadow, variant, manifest);
+                run_alternate_move(path, images, material, shadow, VARIANT, manifest);
         run_resize(path, images, material, shadow);
         run_resize(path, images, material, shadow, construction::TransportVariant::Crane);
         run_resize(path, images, material, shadow, construction::TransportVariant::PieceByPiece);
@@ -2831,18 +2862,18 @@ namespace {
             gl::CRawGlState<2, Shadow> guard({}, shadow);
             material.release();
         }
-        glDeleteProgram(native_program);
+        glDeleteProgram(nativeProgram);
         require(glGetError() == GL_NO_ERROR, "GLES error in replay");
     }
 }  // namespace
 int main(int argc, char **argv) try {
-    const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
-    if (argc != 2 && !es30) {
+    const bool eS30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
+    if (argc != 2 && !eS30) {
         std::fprintf(stderr, "usage: %s effect.json [--require-es30]\n", argv[0]);
         return 2;
     }
     try {
-        run(argv[1], es30);
+        run(argv[1], eS30);
     } catch (const std::runtime_error &e) {
         if (std::string_view(e.what()).starts_with("SKIP:")) {
             std::fprintf(stderr, "%s\n", e.what());

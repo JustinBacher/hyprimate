@@ -26,10 +26,10 @@ namespace hyprimate::workspace {
                     return entry.id;
                 }
             }
-            const auto IDENTITY = ++m_next;
+            const auto identity = ++m_next;
             m_entries.push_back(
-                {normal, special, static_cast<bool>(normal), static_cast<bool>(special), IDENTITY});
-            return IDENTITY;
+                {normal, special, static_cast<bool>(normal), static_cast<bool>(special), identity});
+            return identity;
         }
 
       private:
@@ -59,16 +59,16 @@ namespace hyprimate::workspace {
         };
         static std::uint64_t hash(View key) {
             std::uint64_t result = UINT64_C(14695981039346656037);
-            const auto APPEND = [&result](std::string_view text) {
-                for (const unsigned char BYTE : text) {
-                    result = (result ^ BYTE) * UINT64_C(1099511628211);
+            const auto append = [&result](std::string_view text) {
+                for (const unsigned char byte : text) {
+                    result = (result ^ byte) * UINT64_C(1099511628211);
                 }
             };
-            APPEND(key.normal);
+            append(key.normal);
             result =
                 (result ^ static_cast<unsigned>(key.special.has_value())) * UINT64_C(1099511628211);
             if (key.special) {
-                APPEND(*key.special);
+                append(*key.special);
             }
             return result;
         }
@@ -83,13 +83,13 @@ namespace hyprimate::workspace {
             if (numbered && !special) {
                 return static_cast<std::uint64_t>(*numbered) * 2;
             }
-            const View KEY{.normal = normalized(normal, "name:"),
+            const View key{.normal = normalized(normal, "name:"),
                 .special =
                     special ? std::optional{normalized(*special, "special:")} : std::nullopt};
-            const auto HASH = hash(KEY);
+            const auto HASH = hash(key);
             const auto [FIRST, LAST] = m_entries.equal_range(HASH);
             for (auto entry = FIRST; entry != LAST; ++entry) {
-                if (entry->second.normal == KEY.normal && entry->second.special == KEY.special) {
+                if (entry->second.normal == key.normal && entry->second.special == key.special) {
                     return entry->second.placement;
                 }
             }
@@ -101,9 +101,9 @@ namespace hyprimate::workspace {
             const auto PLACEMENT = (candidate * 2) + 1;
             m_occupied.insert(candidate);
             m_entries.emplace(HASH,
-                Entry{.normal = std::string(KEY.normal),
+                Entry{.normal = std::string(key.normal),
                     .special =
-                        KEY.special ? std::optional{std::string(*KEY.special)} : std::nullopt,
+                        key.special ? std::optional{std::string(*key.special)} : std::nullopt,
                     .placement = PLACEMENT});
             return PLACEMENT;
         }

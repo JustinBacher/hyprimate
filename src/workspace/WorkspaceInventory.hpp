@@ -49,14 +49,14 @@ namespace hyprimate::workspace {
             std::erase_if(m_entries, [](const auto &entry) {
                 return entry.workspace.expired() || entry.monitor.expired();
             });
-            const auto FOUND = std::ranges::find_if(m_entries,
+            const auto found = std::ranges::find_if(m_entries,
                 [&](const auto &entry) { return entry.workspace.lock() == workspace.lock(); });
             Image image{};
-            if (FOUND != m_entries.end()) {
-                if (FOUND->signature.allocation == signature.allocation) {
-                    image = std::move(FOUND->image);
+            if (found != m_entries.end()) {
+                if (found->signature.allocation == signature.allocation) {
+                    image = std::move(found->image);
                 }
-                m_entries.erase(FOUND);
+                m_entries.erase(found);
             } else if (m_entries.size() >= 64) {
                 m_entries.erase(m_entries.begin());
             }
@@ -68,11 +68,11 @@ namespace hyprimate::workspace {
         }
         [[nodiscard]] Image find(
             const Workspace &workspace, const Monitor &monitor, const Signature &signature) const {
-            const auto FOUND = std::ranges::find_if(m_entries, [&](const auto &entry) {
+            const auto found = std::ranges::find_if(m_entries, [&](const auto &entry) {
                 return entry.workspace.lock() == workspace.lock() &&
                        entry.monitor.lock() == monitor.lock() && entry.signature == signature;
             });
-            return FOUND == m_entries.end() ? Image{} : FOUND->image;
+            return found == m_entries.end() ? Image{} : found->image;
         }
         void remove_monitor(const Monitor &monitor) {
             std::erase_if(m_entries, [&](const auto &entry) {

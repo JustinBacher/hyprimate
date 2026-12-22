@@ -30,9 +30,9 @@ int main(int argc, char **argv) {
         if (auto result = instance.run_window(entry, host, nullptr, &stats); !result) {
             std::fprintf(stderr, "%s\n", result.error().c_str()); return 1;
         }
-        const std::uint64_t expected_ops = entry == 1 ? 64 : 0;
-        const std::uint64_t expected_crossings = entry == 1 ? 40 : 0;
-        if (stats.math_calls != expected_ops || stats.math_host_calls != expected_crossings || stats.host_calls != 0) {
+        const std::uint64_t expectedOps = entry == 1 ? 64 : 0;
+        const std::uint64_t expectedCrossings = entry == 1 ? 40 : 0;
+        if (stats.math_calls != expectedOps || stats.math_host_calls != expectedCrossings || stats.host_calls != 0) {
             std::fprintf(stderr, "%.*s stats mismatch: operations=%llu crossings=%llu data_calls=%llu\n",
                 static_cast<int>(exports[entry].size()), exports[entry].data(),
                 static_cast<unsigned long long>(stats.math_calls),

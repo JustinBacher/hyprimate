@@ -306,11 +306,11 @@ void main() {
         Backend mode) {
         const bool cpu = mode == Backend::Auto;
         const unsigned slots = chain ? 2 : STEPS + 1;
-        const unsigned fields_per_slot = particles ? 2 : 1;
+        const unsigned fieldsPerSlot = particles ? 2 : 1;
         const unsigned steps = particles || n == 1 ? 1 : STEPS;
         const Domain domain{n, particles ? 1U : n, 1};
         const Type type{Element::Float, particles ? 2U : 1U};
-        const auto parse_start = Clock::now();
+        const auto parseStart = Clock::now();
         KernelDesc desc;
         desc.name = particles ? "particles-step" : "stencil-step";
         desc.source =
@@ -325,12 +325,12 @@ void main() {
             desc.outputs = {{"energy", type}};
             desc.parameters = {{"diffusion", {Element::Float, 1}}};
         }
-        const auto parse_end = Clock::now();
+        const auto parseEnd = Clock::now();
         Device device;
-        const auto init_start = Clock::now();
+        const auto initStart = Clock::now();
         auto initialized =
             device.initialize({resolve, current, &context}, cpu ? Backend::Slibs : mode);
-        const auto init_end = Clock::now();
+        const auto initEnd = Clock::now();
         if (!initialized) {
             if (!cpu) {
                 out << "{\"workload\":\"" << (particles ? "particles" : "stencil")
@@ -344,7 +344,7 @@ void main() {
             }
             throw std::runtime_error(initialized.error());
         }
-        const auto prepare_start = Clock::now();
+        const auto prepareStart = Clock::now();
         Kernel kernel;
         if (!cpu) {
             auto prepared = device.prepare(desc);
@@ -360,14 +360,14 @@ void main() {
             }
             kernel = std::move(*prepared);
         }
-        const auto prepare_end = Clock::now();
+        const auto prepareEnd = Clock::now();
         Presentation presentation(type, root);
         std::vector<Instance> state(instances);
-        const auto allocation_start = Clock::now();
+        const auto allocationStart = Clock::now();
         for (auto &instance : state) {
-            const unsigned gpu_slots = cpu ? 1 : slots;
-            instance.fields.reserve(gpu_slots * fields_per_slot);
-            for (unsigned i = 0; i < gpu_slots * fields_per_slot; ++i)
+            const unsigned gpuSlots = cpu ? 1 : slots;
+            instance.fields.reserve(gpuSlots * fieldsPerSlot);
+            for (unsigned i = 0; i < gpuSlots * fieldsPerSlot; ++i)
                 instance.fields.push_back(require(device.allocate({type, domain})));
             if (cpu) {
                 if (particles) {
@@ -398,7 +398,7 @@ void main() {
                 require(device.upload(instance.fields[0], std::as_bytes(std::span{seed})));
             }
         }
-        const auto allocation_end = Clock::now();
+        const auto allocationEnd = Clock::now();
         const std::array<ParameterValue, 2> params =
             particles ? std::array<ParameterValue, 2>{{{std::array<float, 4>{.75F, 0, 0, 0}, 1},
                             {std::array<float, 4>{1.F / 60.F, 0, 0, 0}, 1}}}
@@ -418,7 +418,7 @@ void main() {
             const auto start = Clock::now();
             double cpu_time = 0;
             if (cpu) {
-                const auto sim_start = Clock::now();
+                const auto simStart = Clock::now();
                 for (auto &instance : state) {
                     const unsigned base = instance.active;
                     unsigned in = base, dest = 0;
@@ -437,7 +437,7 @@ void main() {
                     }
                     instance.active = dest;
                 }
-                cpu_time = us(Clock::now() - sim_start);
+                cpu_time = us(Clock::now() - simStart);
                 if (timer.available && tick >= WARM)
                     timer.begin(TIME_ELAPSED, timer.queries[tick - WARM]);
                 for (auto &instance : state) {
@@ -461,14 +461,14 @@ void main() {
                         dest = chain ? 1 - in : (base + 1 + step) % slots;
                         std::array<const Field *, 2> input{};
                         std::array<Field *, 2> output{};
-                        for (unsigned f = 0; f < fields_per_slot; ++f) {
-                            input[f] = &instance.fields[in * fields_per_slot + f];
-                            output[f] = &instance.fields[dest * fields_per_slot + f];
+                        for (unsigned f = 0; f < fieldsPerSlot; ++f) {
+                            input[f] = &instance.fields[in * fieldsPerSlot + f];
+                            output[f] = &instance.fields[dest * fieldsPerSlot + f];
                         }
                         require(batch.dispatch(kernel,
-                            std::span{input}.first(fields_per_slot),
-                            std::span{output}.first(fields_per_slot),
-                            std::span{params}.first(fields_per_slot)));
+                            std::span{input}.first(fieldsPerSlot),
+                            std::span{output}.first(fieldsPerSlot),
+                            std::span{params}.first(fieldsPerSlot)));
                         if (chain) in = dest;
                     }
                     instance.active = dest;
@@ -476,8 +476,8 @@ void main() {
             }
             for (auto &instance : state)
                 presentation.draw(device,
-                    instance.fields[cpu ? 0 : instance.active * fields_per_slot],
-                    particles ? &instance.fields[cpu ? 1 : instance.active * fields_per_slot + 1]
+                    instance.fields[cpu ? 0 : instance.active * fieldsPerSlot],
+                    particles ? &instance.fields[cpu ? 1 : instance.active * fieldsPerSlot + 1]
                               : nullptr);
             if (timer.available && tick >= WARM) timer.end(TIME_ELAPSED);
             const auto submitted = Clock::now();
@@ -528,10 +528,10 @@ void main() {
                     }
             }
             auto &instance = state[instance_index];
-            const unsigned candidate_base = cpu ? 0 : instance.active * fields_per_slot;
-            const Field &candidate = instance.fields[candidate_base];
+            const unsigned candidateBase = cpu ? 0 : instance.active * fieldsPerSlot;
+            const Field &candidate = instance.fields[candidateBase];
             const Field &candidate_velocity =
-                particles ? instance.fields[candidate_base + 1] : candidate;
+                particles ? instance.fields[candidateBase + 1] : candidate;
             if (particles) {
                 std::vector<fx::Vec2> actual_position(n), actual_velocity(n);
                 require(
@@ -567,15 +567,15 @@ void main() {
                     device.upload(reference_velocity, std::as_bytes(std::span{expected_velocity})));
             }
             presentation.draw(device, reference, particles ? &reference_velocity : nullptr);
-            const auto reference_pixels = presentation.pixels();
+            const auto referencePixels = presentation.pixels();
             presentation.draw(device, candidate, particles ? &candidate_velocity : nullptr);
-            const auto candidate_pixels = presentation.pixels();
+            const auto candidatePixels = presentation.pixels();
             bool asymmetric = false;
-            for (std::size_t i = 0; i < reference_pixels.size(); i += 4) {
-                asymmetric |= reference_pixels[i] != reference_pixels[i + 1] ||
-                              reference_pixels[i + 1] != reference_pixels[i + 2];
+            for (std::size_t i = 0; i < referencePixels.size(); i += 4) {
+                asymmetric |= referencePixels[i] != referencePixels[i + 1] ||
+                              referencePixels[i + 1] != referencePixels[i + 2];
                 for (unsigned c = 0; c < 4; ++c)
-                    if (std::abs(int(reference_pixels[i + c]) - int(candidate_pixels[i + c])) > 3)
+                    if (std::abs(int(referencePixels[i + c]) - int(candidatePixels[i + c])) > 3)
                         throw std::runtime_error(
                             "benchmark presentation differs from CPU-oracle render");
             }
@@ -601,11 +601,10 @@ void main() {
             << (cpu                          ? "cpu"
                    : mode == Backend::Native ? "native"
                                              : "slibs")
-            << "\",\"cold_parse_us\":" << us(parse_end - parse_start)
+            << "\",\"cold_parse_us\":" << us(parseEnd - parseStart)
             << ",\"oracle_validation\":\"cpu_oracle_and_render_match\",\"cold_initialize_us\":"
-            << us(init_end - init_start)
-            << ",\"cold_prepare_us\":" << us(prepare_end - prepare_start)
-            << ",\"cold_allocate_seed_us\":" << us(allocation_end - allocation_start)
+            << us(initEnd - initStart) << ",\"cold_prepare_us\":" << us(prepareEnd - prepareStart)
+            << ",\"cold_allocate_seed_us\":" << us(allocationEnd - allocationStart)
             << ",\"first_submit_us\":" << first_submit
             << ",\"first_complete_us\":" << first_complete
             << ",\"submitted_samples\":" << series.submit.size()

@@ -36,14 +36,14 @@ namespace hyprimate::workspace {
             renderer.context().active()) {
             return false;
         }
-        const auto BACKEND = renderer.glBackend();
-        if (renderer.type() != Render::IHyprRenderer::RT_GL || !BACKEND) {
+        const auto backend = renderer.glBackend();
+        if (renderer.type() != Render::IHyprRenderer::RT_GL || !backend) {
             return false;
         }
         // Mutation hooks can run outside a rendering session. Restore the caller's
         // exact EGL display, context and read/draw surfaces after the native pass.
-        const gl::ScopedCompositorContext CONTEXT{};
-        if (!CONTEXT) {
+        const gl::ScopedCompositorContext contextValue{};
+        if (!contextValue) {
             return false;
         }
         if (!gl::native_current(target) ||
@@ -52,7 +52,7 @@ namespace hyprimate::workspace {
         }
         // begin/end execute native GL work; draw() itself may only enqueue it.
         // Keep the query inside the compositor context and across pass execution.
-        const ProfileGpuScope GPU;
+        const ProfileGpuScope gpu;
 
         CRegion damage{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y};
         Render::SRenderOptions options;
@@ -60,7 +60,7 @@ namespace hyprimate::workspace {
         // Hyprland rolls back a partial begin itself. On refusal there is no
         // session to abort: a reentrant caller may already own the context.
         {
-            const gl::FramebufferAllocationState ALLOCATION;
+            const gl::FramebufferAllocationState allocation;
             if (!m_begin(&renderer,
                     monitor,
                     damage,
@@ -76,9 +76,9 @@ namespace hyprimate::workspace {
 
         auto &context = renderer.context();
         const WorkspaceCaptureScope capture{context, kind, *target, *options.sceneResources};
-        const auto OWNS = [&] { return capture.owns(context); };
+        const auto ownsValue = [&] { return capture.owns(context); };
         return run_capture_pass(
-            OWNS,
+            ownsValue,
             [&] {
                 // DestinationLive delivers surface feedback once for this output;
                 // FULL_FAKE transfers sampled buffers to the next normal submission.

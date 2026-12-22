@@ -406,10 +406,10 @@ int main() {
         CHECK(admitted.ready && admitted.ready->drawn_worker_close);
         CHECK(fixture.saw_before("monitor_facts", "select_serial"));
         CHECK(fixture.saw_before("select_serial", "identity"));
-        const auto identity_pos = std::find(fixture.order.begin(), fixture.order.end(), "identity");
-        CHECK(identity_pos != fixture.order.end());
-        CHECK(identity_pos != fixture.order.end() &&
-              std::find(identity_pos, fixture.order.end(), "public") != fixture.order.end());
+        const auto identityPos = std::find(fixture.order.begin(), fixture.order.end(), "identity");
+        CHECK(identityPos != fixture.order.end());
+        CHECK(identityPos != fixture.order.end() &&
+              std::find(identityPos, fixture.order.end(), "public") != fixture.order.end());
         CHECK(fixture.saw_before("public", "prepare_drawn:7"));
         CHECK(fixture.saw_before("blur", "prepare_drawn:7"));
 

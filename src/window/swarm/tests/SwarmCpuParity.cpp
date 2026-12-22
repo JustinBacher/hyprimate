@@ -200,7 +200,7 @@ namespace {
                 }
             }
         }
-        const auto setup_trajectory = [&](const double *capture, const double *body) {
+        const auto setupTrajectory = [&](const double *capture, const double *body) {
             c.edge = 17;
             c.event_seed = 0x53a9;
             c.requested_duration_s = 1200;
@@ -223,7 +223,7 @@ namespace {
         {
             const double capture[]{45, 90, 320, 220}, body[]{53, 98, 304, 204};
             c.scale = 1.25;
-            if (!setup_trajectory(capture, body)) return false;
+            if (!setupTrajectory(capture, body)) return false;
             c.event = 0;
             if (!check()) return false;
             for (int frame = 0; frame < 48; ++frame) {
@@ -243,7 +243,7 @@ namespace {
         {
             const double capture[]{45.25, 90.5, 320, 220}, body[]{53.25, 98.5, 304, 204};
             c.scale = 1.0;
-            if (!setup_trajectory(capture, body)) return false;
+            if (!setupTrajectory(capture, body)) return false;
             c.event = 1;
             if (!check()) return false;
             c.event = 2;

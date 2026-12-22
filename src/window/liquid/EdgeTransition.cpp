@@ -79,22 +79,22 @@ namespace hyprimate {
             if (progress <= 0.0 || progress >= 1.0) {
                 return 0.0;
             }
-            const double PEAK_RATIO = progress / SPLASH_PEAK_X;
-            return PEAK_RATIO * std::exp(1.0 - PEAK_RATIO) * (1.0 - smoothstep(0.7, 1.0, progress));
+            const double peakRatio = progress / SPLASH_PEAK_X;
+            return peakRatio * std::exp(1.0 - peakRatio) * (1.0 - smoothstep(0.7, 1.0, progress));
         }
 
         // Semi-implicit Euler toward `target`. Stable for omega * dt < 2; the largest omega used
         // (recoil, ~40 rad/s) gives omega * dt ~ 0.17 at 240 Hz substeps.
         template <typename S>
         void spring(S &state, double target, double omega, double zeta) {
-            const double ACCEL =
+            const double accel =
                 (-omega * omega * (state.value - target)) - (2.0 * zeta * omega * state.velocity);
-            state.velocity += ACCEL * LIQUID_SUBSTEP_SECONDS;
+            state.velocity += accel * LIQUID_SUBSTEP_SECONDS;
             state.value += state.velocity * LIQUID_SUBSTEP_SECONDS;
         }
 
         bool valid_frame(const EdgeFrame &frame) {
-            const std::array VALUES = {
+            const std::array values = {
                 frame.edge_distance,
                 frame.capture_far,
                 frame.body_near,
@@ -102,8 +102,8 @@ namespace hyprimate {
                 frame.body_t0,
                 frame.body_t1,
             };
-            for (const double VALUE : VALUES) {
-                if (!std::isfinite(VALUE)) {
+            for (const double value : values) {
+                if (!std::isfinite(value)) {
                     return false;
                 }
             }
@@ -117,17 +117,17 @@ namespace hyprimate {
         // roundness; every ray from the centre maps onto itself, so the image cannot fold. `inv_n`
         // is 1/n. Callers pass the rectangle through unchanged (roundness below 2e-4).
         Vec2 outline(Vec2 point, double n, double inv_n) {
-            const double ABS_X = std::abs(point.x);
-            const double ABS_Y = std::abs(point.y);
-            const double RHO = std::max(ABS_X, ABS_Y);
-            if (!(RHO > 0.0)) {
+            const double absX = std::abs(point.x);
+            const double absY = std::abs(point.y);
+            const double rho = std::max(absX, absY);
+            if (!(rho > 0.0)) {
                 return point;
             }
-            const double DIR_X = ABS_X / RHO;
-            const double DIR_Y = ABS_Y / RHO;  // direction on the rectangle outline, max = 1
-            const double OUTLINE_SCALE =
-                std::pow(std::pow(DIR_X, n) + std::pow(DIR_Y, n), inv_n);  // in [1, 2^(1/n)]
-            return {.x = point.x / OUTLINE_SCALE, .y = point.y / OUTLINE_SCALE};
+            const double dirX = absX / rho;
+            const double dirY = absY / rho;  // direction on the rectangle outline, max = 1
+            const double outlineScale =
+                std::pow(std::pow(dirX, n) + std::pow(dirY, n), inv_n);  // in [1, 2^(1/n)]
+            return {.x = point.x / outlineScale, .y = point.y / outlineScale};
         }
 
     }  // namespace
@@ -137,10 +137,10 @@ namespace hyprimate {
         const TransitionParams &params,
         double strength,
         bool close_splash) noexcept {
-        const bool CONTINUING = kind == Transition::Close && m_phase == Phase::Opening;
-        const EdgeTransition PREVIOUS = *this;
+        const bool continuing = kind == Transition::Close && m_phase == Phase::Opening;
+        const EdgeTransition previous = *this;
         reset();
-        const EdgeFrame &chosen = CONTINUING ? PREVIOUS.m_frame : frame;
+        const EdgeFrame &chosen = continuing ? previous.m_frame : frame;
         if (!valid_frame(chosen) || !std::isfinite(params.elasticity) ||
             !std::isfinite(params.momentum) || !std::isfinite(strength) || strength <= 0.0 ||
             (params.duration_ms != -1.0 &&
@@ -149,63 +149,63 @@ namespace hyprimate {
         }
 
         m_frame = chosen;
-        const double ELASTICITY = std::clamp(params.elasticity, 0.0, 1.0);
-        const double MOMENTUM = std::clamp(params.momentum, 0.0, 1.0);
+        const double elasticityValue = std::clamp(params.elasticity, 0.0, 1.0);
+        const double momentumValue = std::clamp(params.momentum, 0.0, 1.0);
         m_half_n = m_frame.capture_far - m_frame.edge_distance;
-        if (CONTINUING) {
+        if (continuing) {
             // The Close continues from the interrupted open's bead: the bead's size, and the
             // liquid geometry derived from it, survive the new strength.
-            m_radius = PREVIOUS.m_radius;
+            m_radius = previous.m_radius;
         } else {
-            const double STRENGTH_SCALE = std::clamp(strength / REFERENCE_STRENGTH, 0.25, 1.5);
-            const double WIDTH =
+            const double strengthScale = std::clamp(strength / REFERENCE_STRENGTH, 0.25, 1.5);
+            const double width =
                 std::min(m_frame.body_t1 - m_frame.body_t0, std::numeric_limits<double>::max());
-            const double DEPTH = m_frame.body_far - m_frame.body_near;
+            const double depth = m_frame.body_far - m_frame.body_near;
             // The capture contains the body, so its tangential half-extent is at least width / 2;
             // using that bound keeps the bead inside both capture half-extents without needing the
             // capture size here.
-            const double FIT = RADIUS_FIT * std::min(m_half_n, 0.5 * WIDTH);
+            const double fit = RADIUS_FIT * std::min(m_half_n, 0.5 * width);
             m_radius = std::min(
-                std::clamp(RADIUS_PER_SIDE * std::min(WIDTH, DEPTH), RADIUS_MIN, RADIUS_MAX) *
-                    STRENGTH_SCALE,
-                FIT);
+                std::clamp(RADIUS_PER_SIDE * std::min(width, depth), RADIUS_MIN, RADIUS_MAX) *
+                    strengthScale,
+                fit);
         }
         m_tuck = std::clamp(TUCK_PER_RADIUS * m_radius, TUCK_MIN, TUCK_MAX);
         m_pinch = std::clamp(PINCH_PER_RADIUS * m_radius, PINCH_MIN, PINCH_MAX);
         m_neck_skirt = std::clamp(NECK_PER_RADIUS * m_radius, NECK_MIN, NECK_MAX);
         m_cross_skirt = CROSS_SKIRT_PER_TUCK * m_tuck;
         m_hover = m_radius + (HOVER_PER_PINCH * m_pinch);
-        m_recoil_omega = RECOIL_OMEGA * std::exp2(ELASTICITY - 0.5);
-        m_recoil_zeta = lerp(RECOIL_ZETA_STIFF, RECOIL_ZETA_LOOSE, MOMENTUM);
-        m_grow_omega = GROW_OMEGA * std::exp2(ELASTICITY - 0.5);
-        m_grow_zeta = lerp(GROW_ZETA_STIFF, GROW_ZETA_LOOSE, MOMENTUM);
+        m_recoil_omega = RECOIL_OMEGA * std::exp2(elasticityValue - 0.5);
+        m_recoil_zeta = lerp(RECOIL_ZETA_STIFF, RECOIL_ZETA_LOOSE, momentumValue);
+        m_grow_omega = GROW_OMEGA * std::exp2(elasticityValue - 0.5);
+        m_grow_zeta = lerp(GROW_ZETA_STIFF, GROW_ZETA_LOOSE, momentumValue);
 
         if (kind == Transition::Open) {
-            m_hop_omega = HOP_OMEGA * std::exp2(ELASTICITY - 0.5);
-            m_hop_zeta = lerp(HOP_ZETA_STIFF, HOP_ZETA_LOOSE, MOMENTUM);
+            m_hop_omega = HOP_OMEGA * std::exp2(elasticityValue - 0.5);
+            m_hop_zeta = lerp(HOP_ZETA_STIFF, HOP_ZETA_LOOSE, momentumValue);
             m_hop = {.value = -m_radius, .velocity = 0.0};  // bead fully behind the edge
             m_nc = -m_radius;
             m_phase = Phase::Opening;
         } else {
-            m_duration = CLOSE_SECONDS * std::exp2(0.5 - ELASTICITY);
-            m_close_momentum = MOMENTUM;
+            m_duration = CLOSE_SECONDS * std::exp2(0.5 - elasticityValue);
+            m_close_momentum = momentumValue;
             m_close_splash = close_splash;
-            m_splash_duration = SPLASH_SECONDS * std::exp2(0.5 - ELASTICITY);
-            m_nc0 = CONTINUING ? PREVIOUS.m_nc : m_frame.edge_distance;
-            m_s_t0 = CONTINUING ? PREVIOUS.m_spread_t.value : 1.0;
-            m_s_n0 = CONTINUING ? PREVIOUS.m_spread_n.value : 1.0;
+            m_splash_duration = SPLASH_SECONDS * std::exp2(0.5 - elasticityValue);
+            m_nc0 = continuing ? previous.m_nc : m_frame.edge_distance;
+            m_s_t0 = continuing ? previous.m_spread_t.value : 1.0;
+            m_s_n0 = continuing ? previous.m_spread_n.value : 1.0;
             m_spread_t = {.value = m_s_t0, .velocity = 0.0};
             m_spread_n = {.value = m_s_n0, .velocity = 0.0};
             m_nc = m_nc0;
-            if (CONTINUING && PREVIOUS.m_recoiling) {
+            if (continuing && previous.m_recoiling) {
                 m_recoiling = true;
-                m_recoil = PREVIOUS.m_recoil;
-                m_snap = PREVIOUS.m_snap;
-                m_recoil_time = PREVIOUS.m_recoil_time;
-            } else if (CONTINUING && PREVIOUS.m_profile.peak() > 0.0) {
+                m_recoil = previous.m_recoil;
+                m_snap = previous.m_snap;
+                m_recoil_time = previous.m_recoil_time;
+            } else if (continuing && previous.m_profile.peak() > 0.0) {
                 // Visible open liquid (neck or fillets) snaps into a recoil from its current
                 // profile.
-                start_recoil(std::get<0>(PREVIOUS.m_profile.lobes));
+                start_recoil(std::get<0>(previous.m_profile.lobes));
             }
             m_phase = Phase::Closing;
         }
@@ -220,8 +220,8 @@ namespace hyprimate {
             // -- huge admitted frames can overflow the centre/spread arithmetic -- refuses the
             // transition instead of counting a non-convergent or non-finite trajectory. Refusal
             // resets to idle as for invalid input, so callers fall back to no edge transition.
-            const auto PROBE_FINITE = [](const EdgeTransition &candidate) {
-                const std::array VALUES = {
+            const auto probeFinite = [](const EdgeTransition &candidate) {
+                const std::array values = {
                     candidate.m_nc,
                     candidate.tangent_centre(),
                     candidate.e_normal(),
@@ -236,8 +236,8 @@ namespace hyprimate {
                     candidate.m_recoil.value,
                     candidate.m_recoil.velocity,
                 };
-                for (const double VALUE : VALUES) {
-                    if (!std::isfinite(VALUE)) {
+                for (const double valueValue : values) {
+                    if (!std::isfinite(valueValue)) {
                         return false;
                     }
                 }
@@ -245,14 +245,14 @@ namespace hyprimate {
             };
             EdgeTransition probe = *this;
             while (probe.active()) {
-                if (m_total_steps >= REQUESTED_PROBE_MAX_STEPS || !PROBE_FINITE(probe)) {
+                if (m_total_steps >= REQUESTED_PROBE_MAX_STEPS || !probeFinite(probe)) {
                     reset();
                     return;
                 }
                 probe.step_and_refresh();
                 ++m_total_steps;
             }
-            if (!PROBE_FINITE(probe)) {
+            if (!probeFinite(probe)) {
                 reset();
                 return;
             }
@@ -265,9 +265,9 @@ namespace hyprimate {
     }
 
     void EdgeTransition::abort() noexcept {
-        const bool CLOSING = m_phase == Phase::Closing;
+        const bool closing = m_phase == Phase::Closing;
         reset();
-        if (CLOSING) {
+        if (closing) {
             m_phase = Phase::Closed;
         }
     }
@@ -283,27 +283,27 @@ namespace hyprimate {
         if (!active()) {
             return {.x = 0.0, .y = 0.0};
         }
-        const bool HORIZONTAL = runs_horizontally(m_frame.edge);
-        const Vec2 INWARD = inward_normal(m_frame.edge);
-        const Vec2 ALONG = HORIZONTAL ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
-        const double TANGENT_CENTRE = tangent_centre();
-        const double NORMAL_CENTRE = m_nc - m_frame.edge_distance;
+        const bool horizontal = runs_horizontally(m_frame.edge);
+        const Vec2 inward = inward_normal(m_frame.edge);
+        const Vec2 along = horizontal ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
+        const double tangentCentre = tangent_centre();
+        const double normalCentre = m_nc - m_frame.edge_distance;
         return {
-            .x = (ALONG.x * TANGENT_CENTRE) + (INWARD.x * NORMAL_CENTRE),
-            .y = (ALONG.y * TANGENT_CENTRE) + (INWARD.y * NORMAL_CENTRE),
+            .x = (along.x * tangentCentre) + (inward.x * normalCentre),
+            .y = (along.y * tangentCentre) + (inward.y * normalCentre),
         };
     }
 
     Vec2 EdgeTransition::bead_half(Vec2 rest_size) const noexcept {
-        const bool HORIZONTAL = runs_horizontally(m_frame.edge);
-        const double HALF_T = 0.5 * (HORIZONTAL ? rest_size.x : rest_size.y);
-        const double HALF_N = 0.5 * (HORIZONTAL ? rest_size.y : rest_size.x);
+        const bool horizontal = runs_horizontally(m_frame.edge);
+        const double halfT = 0.5 * (horizontal ? rest_size.x : rest_size.y);
+        const double halfN = 0.5 * (horizontal ? rest_size.y : rest_size.x);
         if (!active()) {
             return {.x = 0.5 * rest_size.x, .y = 0.5 * rest_size.y};
         }
-        const double EXTENT_T = m_radius + ((HALF_T - m_radius) * m_spread_t.value);
-        const double EXTENT_N = m_radius + ((HALF_N - m_radius) * m_spread_n.value);
-        return HORIZONTAL ? Vec2{.x = EXTENT_T, .y = EXTENT_N} : Vec2{.x = EXTENT_N, .y = EXTENT_T};
+        const double extentT = m_radius + ((halfT - m_radius) * m_spread_t.value);
+        const double extentN = m_radius + ((halfN - m_radius) * m_spread_n.value);
+        return horizontal ? Vec2{.x = extentT, .y = extentN} : Vec2{.x = extentN, .y = extentT};
     }
 
     EdgeTransition::RestMap EdgeTransition::rest_map(Vec2 size) const noexcept {
@@ -313,32 +313,32 @@ namespace hyprimate {
             return mapping;
         }
         mapping.identity = false;
-        const bool HORIZONTAL = runs_horizontally(m_frame.edge);
-        mapping.horizontal = HORIZONTAL;
-        mapping.along = HORIZONTAL ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
+        const bool horizontalValue = runs_horizontally(m_frame.edge);
+        mapping.horizontal = horizontalValue;
+        mapping.along = horizontalValue ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
         mapping.inward = inward_normal(m_frame.edge);
-        mapping.half_t = 0.5 * (HORIZONTAL ? size.x : size.y);
-        mapping.half_n = 0.5 * (HORIZONTAL ? size.y : size.x);
+        mapping.half_t = 0.5 * (horizontalValue ? size.x : size.y);
+        mapping.half_n = 0.5 * (horizontalValue ? size.y : size.x);
 
-        const double SPREAD_T = m_spread_t.value;
-        const double SPREAD_N = m_spread_n.value;
-        const double ROUNDNESS =
-            std::pow(1.0 - std::clamp(std::min(SPREAD_T, SPREAD_N), 0.0, 1.0), 1.5);
+        const double spreadT = m_spread_t.value;
+        const double spreadN = m_spread_n.value;
+        const double roundness =
+            std::pow(1.0 - std::clamp(std::min(spreadT, spreadN), 0.0, 1.0), 1.5);
         mapping.rectangle =
-            !(ROUNDNESS >= 2e-4);  // exponent > 1e4 is indistinguishable from a rectangle
+            !(roundness >= 2e-4);  // exponent > 1e4 is indistinguishable from a rectangle
         if (!mapping.rectangle) {
-            mapping.exponent = 2.0 / ROUNDNESS;
+            mapping.exponent = 2.0 / roundness;
             mapping.inv_exponent = 1.0 / mapping.exponent;
         }
 
-        const double CENTRE_T = std::midpoint(m_frame.body_t0, m_frame.body_t1);
-        mapping.t_base = CENTRE_T * (1.0 - SPREAD_T);
-        mapping.t_scale = m_radius + ((mapping.half_t - m_radius) * SPREAD_T);
+        const double centreT = std::midpoint(m_frame.body_t0, m_frame.body_t1);
+        mapping.t_base = centreT * (1.0 - spreadT);
+        mapping.t_scale = m_radius + ((mapping.half_t - m_radius) * spreadT);
         // The normal extent comes from `size`, like the tangential one: the frame's capture is
         // taken when the open begins, before decorations (shadow) report their extents, and a stale
         // extent leaves the window short of its rest box.
         mapping.n_base = m_nc - m_frame.edge_distance;
-        mapping.n_scale = m_radius + ((mapping.half_n - m_radius) * SPREAD_N);
+        mapping.n_scale = m_radius + ((mapping.half_n - m_radius) * spreadN);
         return mapping;
     }
 
@@ -347,15 +347,15 @@ namespace hyprimate {
             return from_centre;
         }
         // Rest point in units of the capture half-extents.
-        const double REST_T = (horizontal ? from_centre.x : from_centre.y) / half_t;
-        const double REST_N = ((from_centre.x * inward.x) + (from_centre.y * inward.y)) / half_n;
-        const Vec2 SHAPE = rectangle ? Vec2{.x = REST_T, .y = REST_N}
-                                     : outline({.x = REST_T, .y = REST_N}, exponent, inv_exponent);
-        const double T_OUT = t_base + (t_scale * SHAPE.x);
-        const double N_OUT = n_base + (n_scale * SHAPE.y);
+        const double restT = (horizontal ? from_centre.x : from_centre.y) / half_t;
+        const double restN = ((from_centre.x * inward.x) + (from_centre.y * inward.y)) / half_n;
+        const Vec2 shape = rectangle ? Vec2{.x = restT, .y = restN}
+                                     : outline({.x = restT, .y = restN}, exponent, inv_exponent);
+        const double tOut = t_base + (t_scale * shape.x);
+        const double nOut = n_base + (n_scale * shape.y);
         return {
-            .x = (along.x * T_OUT) + (inward.x * N_OUT),
-            .y = (along.y * T_OUT) + (inward.y * N_OUT),
+            .x = (along.x * tOut) + (inward.x * nOut),
+            .y = (along.y * tOut) + (inward.y * nOut),
         };
     }
 
@@ -364,18 +364,18 @@ namespace hyprimate {
     }
 
     Vec2 EdgeTransition::take_travel() noexcept {
-        const bool KEEP = m_phase != Phase::Idle;  // Closed keeps the final substep's travel
-        const double TANGENT_CENTRE = tangent_centre();
-        const double DELTA_T = KEEP ? TANGENT_CENTRE - m_taken_t : 0.0;
-        const double DELTA_N = KEEP ? m_nc - m_taken : 0.0;
-        m_taken_t = TANGENT_CENTRE;
+        const bool keep = m_phase != Phase::Idle;  // Closed keeps the final substep's travel
+        const double tangentCentre = tangent_centre();
+        const double deltaT = keep ? tangentCentre - m_taken_t : 0.0;
+        const double deltaN = keep ? m_nc - m_taken : 0.0;
+        m_taken_t = tangentCentre;
         m_taken = m_nc;
-        const bool HORIZONTAL = runs_horizontally(m_frame.edge);
-        const Vec2 INWARD = inward_normal(m_frame.edge);
-        const Vec2 ALONG = HORIZONTAL ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
+        const bool horizontal = runs_horizontally(m_frame.edge);
+        const Vec2 inward = inward_normal(m_frame.edge);
+        const Vec2 along = horizontal ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
         return {
-            .x = (ALONG.x * DELTA_T) + (INWARD.x * DELTA_N),
-            .y = (ALONG.y * DELTA_T) + (INWARD.y * DELTA_N),
+            .x = (along.x * deltaT) + (inward.x * deltaN),
+            .y = (along.y * deltaT) + (inward.y * deltaN),
         };
     }
 
@@ -405,14 +405,14 @@ namespace hyprimate {
         }
         if (m_requested_ms > 0.0) {
             m_elapsed_ms += elapsed_seconds * 1000.0;
-            const int TARGET =
+            const int target =
                 m_elapsed_ms >= m_requested_ms
                     ? m_total_steps
                     : std::min(m_total_steps - 1,
                           static_cast<int>((m_elapsed_ms / m_requested_ms) * m_total_steps +
                                            ACCUMULATOR_TOLERANCE));
             // Finishing an opening resets the counters along with the rest of the transition.
-            while (active() && m_elapsed_steps < TARGET) {
+            while (active() && m_elapsed_steps < target) {
                 ++m_elapsed_steps;
                 step_and_refresh();
             }
@@ -432,20 +432,20 @@ namespace hyprimate {
     }
 
     bool EdgeTransition::quiet() const noexcept {
-        const bool HOP_QUIET = std::abs(m_hop.value - m_hover) < QUIET_PIXELS &&
-                               std::abs(m_hop.velocity) < QUIET_PIXELS_PER_SECOND;
-        const bool GROW_QUIET = std::abs(m_spread_t.value - 1.0) < QUIET_SPREAD &&
-                                std::abs(m_spread_t.velocity) < QUIET_SPREAD_PER_SECOND &&
-                                std::abs(m_spread_n.value - 1.0) < QUIET_SPREAD &&
-                                std::abs(m_spread_n.velocity) < QUIET_SPREAD_PER_SECOND;
-        const bool LIQUID_QUIET = m_recoiling && std::abs(m_recoil.value) < QUIET_PIXELS &&
-                                  std::abs(m_recoil.velocity) < QUIET_PIXELS_PER_SECOND;
-        return m_growing && HOP_QUIET && GROW_QUIET && LIQUID_QUIET;
+        const bool hopQuiet = std::abs(m_hop.value - m_hover) < QUIET_PIXELS &&
+                              std::abs(m_hop.velocity) < QUIET_PIXELS_PER_SECOND;
+        const bool growQuiet = std::abs(m_spread_t.value - 1.0) < QUIET_SPREAD &&
+                               std::abs(m_spread_t.velocity) < QUIET_SPREAD_PER_SECOND &&
+                               std::abs(m_spread_n.value - 1.0) < QUIET_SPREAD &&
+                               std::abs(m_spread_n.velocity) < QUIET_SPREAD_PER_SECOND;
+        const bool liquidQuiet = m_recoiling && std::abs(m_recoil.value) < QUIET_PIXELS &&
+                                 std::abs(m_recoil.velocity) < QUIET_PIXELS_PER_SECOND;
+        return m_growing && hopQuiet && growQuiet && liquidQuiet;
     }
 
     void EdgeTransition::step() noexcept {
         if (m_phase == Phase::Opening) {
-            const double BEFORE = m_hop.velocity;
+            const double before = m_hop.velocity;
             spring(m_hop, m_hover, m_hop_omega, m_hop_zeta);
             if (m_growing) {
                 spring(m_spread_t, 1.0, m_grow_omega, m_grow_zeta);
@@ -457,10 +457,10 @@ namespace hyprimate {
             if (m_recoiling) {
                 advance_recoil();
             } else if (near_side() >= 0.0) {
-                const bool APEX = BEFORE > 0.0 && m_hop.velocity <= 0.0;
-                const bool RESTING = std::abs(m_hop.value - m_hover) < REST_HOP_PIXELS &&
+                const bool apex = before > 0.0 && m_hop.velocity <= 0.0;
+                const bool resting = std::abs(m_hop.value - m_hover) < REST_HOP_PIXELS &&
                                      std::abs(m_hop.velocity) < REST_HOP_PIXELS_PER_SECOND;
-                if (near_side() >= m_pinch || APEX || RESTING) {
+                if (near_side() >= m_pinch || apex || resting) {
                     // m_profile still holds the attached profile from before this substep.
                     start_recoil(std::get<0>(m_profile.lobes));
                     m_growing = true;
@@ -474,21 +474,21 @@ namespace hyprimate {
 
         if (!m_drained) {
             m_time += LIQUID_SUBSTEP_SECONDS;
-            const double PROGRESS = std::min(m_time / m_duration, 1.0);
+            const double progress = std::min(m_time / m_duration, 1.0);
             // Shrink: the pill folds back into a circle, normal first, then tangential.
-            m_spread_n.value = m_s_n0 * (1.0 - ease_in_out_cubic(PROGRESS / SHRINK_END));
+            m_spread_n.value = m_s_n0 * (1.0 - ease_in_out_cubic(progress / SHRINK_END));
             m_spread_t.value =
                 m_s_t0 *
-                (1.0 - ease_in_out_cubic((PROGRESS - SHRINK_TANGENT_START) / SHRINK_TANGENT_SPAN));
+                (1.0 - ease_in_out_cubic((progress - SHRINK_TANGENT_START) / SHRINK_TANGENT_SPAN));
             // One continuous trajectory: shrinking must not stop the centre at a hover point.
             // Momentum advances the dive without introducing a second launch.
-            const double SQUARE = PROGRESS * PROGRESS;
-            const double CUBIC = SQUARE * PROGRESS;
-            const double DIVE =
+            const double square = progress * progress;
+            const double cubic = square * progress;
+            const double dive =
                 m_close_momentum < 0.5
-                    ? lerp(CUBIC, SQUARE, m_close_momentum * 2.0)
-                    : lerp(SQUARE, (2.0 * SQUARE) - CUBIC, (m_close_momentum - 0.5) * 2.0);
-            m_nc = lerp(m_nc0, -m_radius - DIVE_MARGIN, DIVE);
+                    ? lerp(cubic, square, m_close_momentum * 2.0)
+                    : lerp(square, (2.0 * square) - cubic, (m_close_momentum - 0.5) * 2.0);
+            m_nc = lerp(m_nc0, -m_radius - DIVE_MARGIN, dive);
             if (m_recoiling) {
                 advance_recoil();  // residual recoil from an interrupted opening keeps falling
             }
@@ -512,8 +512,8 @@ namespace hyprimate {
     }
 
     EdgeTransition::Lobe EdgeTransition::live_lobe() const noexcept {
-        const double NEAR_SIDE = near_side();
-        if (NEAR_SIDE < 0.0) {
+        const double nearSide = near_side();
+        if (nearSide < 0.0) {
             // Crossing: fillets hug the bead where it passes through the edge. They ramp in as the
             // bead's far side breaks the surface.
             return {
@@ -522,34 +522,34 @@ namespace hyprimate {
                 .skirt = m_cross_skirt,
             };
         }
-        if (NEAR_SIDE <= m_pinch) {
+        if (nearSide <= m_pinch) {
             // Attached: the tip stays tucked under the near side while the contact patch necks
             // down.
-            const double PINCH_BLEND = smoothstep(0.0, m_pinch, NEAR_SIDE);
+            const double pinchBlend = smoothstep(0.0, m_pinch, nearSide);
             return {
-                .height = NEAR_SIDE + m_tuck,
-                .plateau = m_radius * (1.0 - PINCH_BLEND),
-                .skirt = lerp(m_cross_skirt, m_neck_skirt, PINCH_BLEND),
+                .height = nearSide + m_tuck,
+                .plateau = m_radius * (1.0 - pinchBlend),
+                .skirt = lerp(m_cross_skirt, m_neck_skirt, pinchBlend),
             };
         }
         return {};
     }
 
     EdgeTransition::Lobe EdgeTransition::recoil_lobe() const noexcept {
-        const double RECOIL_TIME = m_recoil_time;
+        const double recoilTime = m_recoil_time;
         return {
             .height = std::max(0.0, m_recoil.value),
-            .plateau = m_snap.plateau * std::exp(-RECOIL_TIME / RECOIL_PLATEAU_SECONDS),
+            .plateau = m_snap.plateau * std::exp(-recoilTime / RECOIL_PLATEAU_SECONDS),
             .skirt =
                 m_snap.skirt * (1.0 + (RECOIL_SKIRT_GROWTH *
-                                          (1.0 - std::exp(-RECOIL_TIME / RECOIL_SKIRT_SECONDS)))),
+                                          (1.0 - std::exp(-recoilTime / RECOIL_SKIRT_SECONDS)))),
         };
     }
 
     EdgeTransition::Lobe EdgeTransition::splash_lobe() const noexcept {
-        const double PROGRESS = m_splash_time / m_splash_duration;
+        const double progress = m_splash_time / m_splash_duration;
         return {
-            .height = SPLASH_PER_RADIUS * m_radius * splash_impulse(PROGRESS),
+            .height = SPLASH_PER_RADIUS * m_radius * splash_impulse(progress),
             .plateau = 0.0,
             .skirt = SPLASH_SKIRT * m_radius,
         };
@@ -591,54 +591,54 @@ namespace hyprimate {
     }
 
     double EdgeTransition::meniscus(double tangent) const noexcept {
-        const double CENTRE = std::midpoint(m_frame.body_t0, m_frame.body_t1);
+        const double centre = std::midpoint(m_frame.body_t0, m_frame.body_t1);
         double peak_height = 0.0;
         for (const Lobe &lobe : m_profile.lobes) {
             if (!(lobe.height > 0.0)) {
                 continue;
             }
-            const double SKIRT_DISTANCE = std::abs(tangent - CENTRE) - lobe.plateau;
-            if (SKIRT_DISTANCE <= 0.0) {
+            const double skirtDistance = std::abs(tangent - centre) - lobe.plateau;
+            if (skirtDistance <= 0.0) {
                 peak_height = std::max(peak_height, lobe.height);
                 continue;
             }
-            const double SKIRT_FRACTION = SKIRT_DISTANCE / lobe.skirt;
-            if (SKIRT_FRACTION >= 1.0) {
+            const double skirtFraction = skirtDistance / lobe.skirt;
+            if (skirtFraction >= 1.0) {
                 continue;
             }
-            const double SKIRT_WEIGHT = 1.0 - (SKIRT_FRACTION * SKIRT_FRACTION);
+            const double skirtWeight = 1.0 - (skirtFraction * skirtFraction);
             peak_height = std::max(peak_height,
-                lobe.height * SKIRT_WEIGHT * SKIRT_WEIGHT);  // tangent to the edge at the skirt's
-                                                             // foot, like the bar's concave flanks
+                lobe.height * skirtWeight * skirtWeight);  // tangent to the edge at the skirt's
+                                                           // foot, like the bar's concave flanks
         }
         return peak_height;
     }
 
     double EdgeTransition::meniscus_low() const noexcept {
-        const double CENTRE = std::midpoint(m_frame.body_t0, m_frame.body_t1);
-        double low = CENTRE;
+        const double centre = std::midpoint(m_frame.body_t0, m_frame.body_t1);
+        double low = centre;
         bool any = false;
         for (const Lobe &lobe : m_profile.lobes) {
             if (!(lobe.height > 0.0)) {
                 continue;
             }
-            const double LOW_EDGE = CENTRE - lobe.plateau - lobe.skirt;
-            low = any ? std::min(low, LOW_EDGE) : LOW_EDGE;
+            const double lowEdge = centre - lobe.plateau - lobe.skirt;
+            low = any ? std::min(low, lowEdge) : lowEdge;
             any = true;
         }
         return low;
     }
 
     double EdgeTransition::meniscus_high() const noexcept {
-        const double CENTRE = std::midpoint(m_frame.body_t0, m_frame.body_t1);
-        double high = CENTRE;
+        const double centre = std::midpoint(m_frame.body_t0, m_frame.body_t1);
+        double high = centre;
         bool any = false;
         for (const Lobe &lobe : m_profile.lobes) {
             if (!(lobe.height > 0.0)) {
                 continue;
             }
-            const double HIGH_EDGE = CENTRE + lobe.plateau + lobe.skirt;
-            high = any ? std::max(high, HIGH_EDGE) : HIGH_EDGE;
+            const double highEdge = centre + lobe.plateau + lobe.skirt;
+            high = any ? std::max(high, highEdge) : highEdge;
             any = true;
         }
         return high;

@@ -35,8 +35,8 @@ namespace hyprimate {
             return std::isfinite(value.x) && std::isfinite(value.y);
         }
         bool within_domain(double value) {
-            constexpr double LIMIT = 1e9;
-            return std::isfinite(value) && std::abs(value) <= LIMIT;
+            constexpr double limit = 1e9;
+            return std::isfinite(value) && std::abs(value) <= limit;
         }
         double distance(Vec2 left, Vec2 right) {
             return std::hypot(left.x - right.x, left.y - right.y);
@@ -63,24 +63,26 @@ namespace hyprimate {
     }
 
     bool BubbleWake::accepts_trail(const BubbleTrailPoint &point, Vec2 origin) const noexcept {
-        const Vec2 POSITION{.x = origin.x + point.position.x, .y = origin.y + point.position.y};
-        return finite(POSITION) && finite(point.velocity) && std::isfinite(point.half_width) &&
+        const Vec2 positionValue{
+            .x = origin.x + point.position.x, .y = origin.y + point.position.y};
+        return finite(positionValue) && finite(point.velocity) && std::isfinite(point.half_width) &&
                std::isfinite(point.thickness) && point.half_width > 0 && point.thickness > 0;
     }
 
     bool BubbleWake::extend(const BubbleTrailPoint &point, Vec2 origin) noexcept {
-        const Vec2 POSITION{.x = origin.x + point.position.x, .y = origin.y + point.position.y};
+        const Vec2 positionValue{
+            .x = origin.x + point.position.x, .y = origin.y + point.position.y};
         if (!accepts_trail(point, origin)) {
             return true;
         }
         Strand *current = strand(point.strand);
         if (current == nullptr) {
-            const auto FREE =
+            const auto free =
                 std::ranges::find_if(strands, [](const Strand &item) { return item.count == 0; });
-            if (FREE == strands.end()) {
+            if (free == strands.end()) {
                 return false;
             }
-            current = &*FREE;
+            current = &*free;
             *current = {};
             current->id = point.strand;
             current->open = true;
@@ -97,14 +99,14 @@ namespace hyprimate {
             current->idle_closed = false;
         }
         Node node;
-        node.position = POSITION;
+        node.position = positionValue;
         node.velocity = point.velocity;
         node.half_width = point.half_width;
         node.provisional = point.provisional && !point.last;
-        const auto ACTIVE = std::span{current->nodes}.first(current->count);
-        if (!ACTIVE.empty() && ACTIVE.back().provisional) {
+        const auto active = std::span{current->nodes}.first(current->count);
+        if (!active.empty() && active.back().provisional) {
             // The window has moved on: its strand's newest point moves with it.
-            auto &head = ACTIVE.back();
+            auto &head = active.back();
             node.thickness = head.thickness;
             node.evaporation = head.evaporation;
             head = node;
@@ -112,14 +114,14 @@ namespace hyprimate {
             if (current->count == current->nodes.size()) {
                 // The oldest film makes room; its free tail keeps the place it had retracted to.
                 current->tail =
-                    std::max(0.0, current->tail - distance(ACTIVE[0].position, ACTIVE[1].position));
-                std::move(ACTIVE.begin() + 1, ACTIVE.end(), ACTIVE.begin());
+                    std::max(0.0, current->tail - distance(active[0].position, active[1].position));
+                std::move(active.begin() + 1, active.end(), active.begin());
                 --current->count;
             }
             // Every patch dries at its own pace: thicker liquid lasts longer, threads go first.
             node.thickness = point.thickness * (.85 + (.3 * unit_draw(random)));
-            const double SECONDS = (.75 + (.75 * unit_draw(random))) * (current->thread ? .6 : 1);
-            node.evaporation = node.thickness / SECONDS;
+            const double seconds = (.75 + (.75 * unit_draw(random))) * (current->thread ? .6 : 1);
+            node.evaporation = node.thickness / seconds;
             current->nodes[current->count++] = node;
         }
         if (point.last) {
@@ -130,45 +132,49 @@ namespace hyprimate {
     }
 
     bool BubbleWake::accepts_release(const BubbleRelease &bubble, Vec2 origin) const noexcept {
-        constexpr double LIMIT = 1e9;
+        constexpr double limit = 1e9;
         const auto &micro = bubble.micro;
-        const Vec2 CENTRE{.x = origin.x + micro.centre.x, .y = origin.y + micro.centre.y};
-        const Vec2 ANCHOR{.x = origin.x + micro.anchor.x, .y = origin.y + micro.anchor.y};
-        return finite(CENTRE) && finite(ANCHOR) && finite(bubble.velocity) &&
-               within_domain(CENTRE.x) && within_domain(CENTRE.y) && within_domain(ANCHOR.x) &&
-               within_domain(ANCHOR.y) && within_domain(bubble.velocity.x) &&
-               within_domain(bubble.velocity.y) && std::isfinite(micro.radius) &&
-               micro.radius > 0 && micro.radius <= LIMIT && within_domain(micro.thickness) &&
-               micro.thickness > 0 && within_domain(micro.flow) && std::isfinite(micro.seed) &&
-               within_domain(micro.squash.x) && within_domain(micro.squash.y) &&
-               std::isfinite(micro.attach) && std::isfinite(bubble.life) &&
-               std::abs(bubble.life) <= LIMIT;
+        const Vec2 centreValue{.x = origin.x + micro.centre.x, .y = origin.y + micro.centre.y};
+        const Vec2 anchorValue{.x = origin.x + micro.anchor.x, .y = origin.y + micro.anchor.y};
+        return finite(centreValue) && finite(anchorValue) && finite(bubble.velocity) &&
+               within_domain(centreValue.x) && within_domain(centreValue.y) &&
+               within_domain(anchorValue.x) && within_domain(anchorValue.y) &&
+               within_domain(bubble.velocity.x) && within_domain(bubble.velocity.y) &&
+               std::isfinite(micro.radius) && micro.radius > 0 && micro.radius <= limit &&
+               within_domain(micro.thickness) && micro.thickness > 0 && within_domain(micro.flow) &&
+               std::isfinite(micro.seed) && within_domain(micro.squash.x) &&
+               within_domain(micro.squash.y) && std::isfinite(micro.attach) &&
+               std::isfinite(bubble.life) && std::abs(bubble.life) <= limit;
     }
 
     bool BubbleWake::release(const BubbleRelease &bubble, Vec2 origin) noexcept {
-        constexpr double LIMIT = 1e9;
+        constexpr double limit = 1e9;
         const auto &micro = bubble.micro;
-        const Vec2 CENTRE{.x = origin.x + micro.centre.x, .y = origin.y + micro.centre.y};
-        const Vec2 ANCHOR{.x = origin.x + micro.anchor.x, .y = origin.y + micro.anchor.y};
+        const Vec2 centreValue{.x = origin.x + micro.centre.x, .y = origin.y + micro.centre.y};
+        const Vec2 anchorValue{.x = origin.x + micro.anchor.x, .y = origin.y + micro.anchor.y};
         if (!accepts_release(bubble, origin)) {
             return true;
         }
-        const int SLOT = foam.spawn(
-            CENTRE, bubble.velocity, micro.radius, micro.thickness, 1, std::max(.05, bubble.life));
-        if (SLOT < 0) {
+        const int slot = foam.spawn(centreValue,
+            bubble.velocity,
+            micro.radius,
+            micro.thickness,
+            1,
+            std::max(.05, bubble.life));
+        if (slot < 0) {
             return false;
         }
         // The same bubble as was drawn on the window: its film pattern, its outline still ringing.
-        auto &film = foam.wake_film(static_cast<std::size_t>(SLOT));
+        auto &film = foam.wake_film(static_cast<std::size_t>(slot));
         film.seed = std::clamp(micro.seed, 0.0, 1.0);
         film.phase = 0;
         film.flow = micro.flow;
         film.squash = {
             .x = std::clamp(micro.squash.x, -1.0, 1.0), .y = std::clamp(micro.squash.y, -1.0, 1.0)};
-        film.squash_rate = {.x = std::clamp(finite_or(bubble.squash_rate.x, 0.0), -LIMIT, LIMIT),
-            .y = std::clamp(finite_or(bubble.squash_rate.y, 0.0), -LIMIT, LIMIT)};
-        necks[static_cast<std::size_t>(SLOT)] = {
-            .anchor = ANCHOR, .attach = std::clamp(micro.attach, 0.0, 1.0)};
+        film.squash_rate = {.x = std::clamp(finite_or(bubble.squash_rate.x, 0.0), -limit, limit),
+            .y = std::clamp(finite_or(bubble.squash_rate.y, 0.0), -limit, limit)};
+        necks[static_cast<std::size_t>(slot)] = {
+            .anchor = anchorValue, .attach = std::clamp(micro.attach, 0.0, 1.0)};
         return true;
     }
 
@@ -182,12 +188,12 @@ namespace hyprimate {
         }
         // advance() closes an idle open strand and clears its newest point's provisional
         // flag before the film dries; both effects decide which leading nodes are gone.
-        const bool idle_closed = item.open && item.idle + delta_time > .1;
-        const bool open = item.open && !idle_closed;
+        const bool idleClosed = item.open && item.idle + delta_time > .1;
+        const bool open = item.open && !idleClosed;
         std::size_t gone = 0;
         while (gone < item.count) {
             const auto &node = item.nodes[gone];
-            const bool provisional = node.provisional && !(idle_closed && gone + 1 == item.count);
+            const bool provisional = node.provisional && !(idleClosed && gone + 1 == item.count);
             if (provisional) {
                 break;
             }
@@ -208,9 +214,9 @@ namespace hyprimate {
             }
             return free_count;
         }
-        const double delta_time = std::min(elapsed, STALL_SECONDS) * pace;
+        const double deltaTime = std::min(elapsed, STALL_SECONDS) * pace;
         for (const auto &item : strands) {
-            free_count += remaining_after(item, delta_time) == 0;
+            free_count += remaining_after(item, deltaTime) == 0;
         }
         return free_count;
     }
@@ -231,37 +237,37 @@ namespace hyprimate {
     std::size_t BubbleWake::free_bubbles_after(double elapsed) const noexcept {
         const std::size_t budget = foam.capacity();
         const std::size_t live = foam.live_count();
-        const std::size_t free_before = live < budget ? budget - live : 0;
+        const std::size_t freeBefore = live < budget ? budget - live : 0;
         if (!std::isfinite(elapsed) || elapsed <= 0) {
-            return free_before;
+            return freeBefore;
         }
-        const double delta_time = std::min(elapsed, STALL_SECONDS) * pace;
+        const double deltaTime = std::min(elapsed, STALL_SECONDS) * pace;
         // Cheap sound lower bound: advance() spawns at most one bubble per eligible
         // thread strand (and only while a slot is free), and its retirements -- burst or
         // coalescence -- only free further slots, so none of them are credited here.
         // Callers that need exactness when this bound is inconclusive check a copy.
         std::size_t spawns = 0;
         for (const auto &item : strands) {
-            spawns += item.thread && item.count > 3 && item.age + delta_time > .12;
+            spawns += item.thread && item.count > 3 && item.age + deltaTime > .12;
         }
-        return free_before - std::min(spawns, free_before);
+        return freeBefore - std::min(spawns, freeBefore);
     }
 
     void BubbleWake::advance(double elapsed) noexcept {
         if (!std::isfinite(elapsed) || elapsed <= 0) {
             return;
         }
-        const double DELTA_TIME = std::min(elapsed, STALL_SECONDS) * pace;
-        const double BRAKE = std::exp(-DELTA_TIME / FILM_BRAKE);
-        const double STRAIGHTENING = .5 * (1 - std::exp(-DELTA_TIME / STRAIGHTEN));
+        const double deltaTime = std::min(elapsed, STALL_SECONDS) * pace;
+        const double brake = std::exp(-deltaTime / FILM_BRAKE);
+        const double straightening = .5 * (1 - std::exp(-deltaTime / STRAIGHTEN));
         for (auto &item : strands) {
             if (item.count == 0) {
                 continue;
             }
-            item.age += DELTA_TIME;
+            item.age += deltaTime;
             // A strand the window stopped drawing without pinching it off (movement switched off,
             // the window gone) is free from here.
-            item.idle += DELTA_TIME;
+            item.idle += deltaTime;
             auto active = std::span{item.nodes}.first(item.count);
             if (item.open && item.idle > .1) {
                 item.open = false;
@@ -273,13 +279,13 @@ namespace hyprimate {
                     continue;
                 }
                 node.position = {
-                    .x = node.position.x + (node.velocity.x * (1 - BRAKE) * FILM_BRAKE),
-                    .y = node.position.y + (node.velocity.y * (1 - BRAKE) * FILM_BRAKE)};
-                node.velocity = {.x = node.velocity.x * BRAKE, .y = node.velocity.y * BRAKE};
-                node.evaporated += node.evaporation * DELTA_TIME;
+                    .x = node.position.x + (node.velocity.x * (1 - brake) * FILM_BRAKE),
+                    .y = node.position.y + (node.velocity.y * (1 - brake) * FILM_BRAKE)};
+                node.velocity = {.x = node.velocity.x * brake, .y = node.velocity.y * brake};
+                node.evaporated += node.evaporation * deltaTime;
                 if (node.cut > 0) {
                     node.cut = std::min(
-                        BREAK_GAP + (.2 * node.half_width), node.cut + (BREAK_SPEED * DELTA_TIME));
+                        BREAK_GAP + (.2 * node.half_width), node.cut + (BREAK_SPEED * deltaTime));
                 }
             }
             for (std::size_t i = 1; i + 1 < item.count; ++i) {
@@ -287,26 +293,26 @@ namespace hyprimate {
                 if (node.provisional) {
                     continue;
                 }
-                const Vec2 BEFORE = active[i - 1].position;
-                const Vec2 AFTER = active[i + 1].position;
+                const Vec2 before = active[i - 1].position;
+                const Vec2 after = active[i + 1].position;
                 node.position = {
                     .x = node.position.x +
-                         ((((BEFORE.x + AFTER.x) * .5) - node.position.x) * STRAIGHTENING),
+                         ((((before.x + after.x) * .5) - node.position.x) * straightening),
                     .y = node.position.y +
-                         ((((BEFORE.y + AFTER.y) * .5) - node.position.y) * STRAIGHTENING)};
+                         ((((before.y + after.y) * .5) - node.position.y) * straightening)};
             }
             // Free ends draw back into the film.
-            item.tail += RETRACT_SPEED * DELTA_TIME * std::min(1.0, item.age / .15);
+            item.tail += RETRACT_SPEED * deltaTime * std::min(1.0, item.age / .15);
             if (!item.open) {
-                item.head += RETRACT_SPEED * DELTA_TIME;
+                item.head += RETRACT_SPEED * deltaTime;
             }
             // A thread is unstable along its length (Rayleigh–Plateau): it breaks into pieces,
             // and now and then a break closes round a tiny bubble.
             if (item.thread && item.count > 3 && item.age > .12 &&
-                unit_draw(random) < 3 * DELTA_TIME) {
-                const auto INDEX = 1 + static_cast<std::size_t>(
+                unit_draw(random) < 3 * deltaTime) {
+                const auto index = 1 + static_cast<std::size_t>(
                                            unit_draw(random) * static_cast<double>(item.count - 2));
-                auto &node = active[INDEX];
+                auto &node = active[index];
                 if (node.cut == 0 && !node.provisional && !dry(node)) {
                     node.cut = .01;
                     if (unit_draw(random) < .35) {
@@ -337,14 +343,14 @@ namespace hyprimate {
             }
         }
 
-        substep += DELTA_TIME;
-        const BubbleFoamFlow STILL{};
+        substep += deltaTime;
+        const BubbleFoamFlow still{};
         while (substep >= STEP) {
-            foam.step(STEP, STILL, nullptr);
+            foam.step(STEP, still, nullptr);
             substep -= STEP;
         }
         // A neck left on a pinched-off bubble snaps back into it.
-        const double SNAP = std::exp(-DELTA_TIME / .05);
+        const double snap = std::exp(-deltaTime / .05);
         for (std::size_t i = 0; i < necks.size(); ++i) {
             auto &neck = necks[i];
             const auto &film = foam.wake_film(i);
@@ -352,12 +358,12 @@ namespace hyprimate {
                 neck = {};
                 continue;
             }
-            neck.attach *= std::exp(-DELTA_TIME / .06);
+            neck.attach *= std::exp(-deltaTime / .06);
             if (neck.attach < .01) {
                 neck.attach = 0;
             }
-            neck.anchor = {.x = film.position.x + ((neck.anchor.x - film.position.x) * SNAP),
-                .y = film.position.y + ((neck.anchor.y - film.position.y) * SNAP)};
+            neck.anchor = {.x = film.position.x + ((neck.anchor.x - film.position.x) * snap),
+                .y = film.position.y + ((neck.anchor.y - film.position.y) * snap)};
         }
     }
 
@@ -371,7 +377,7 @@ namespace hyprimate {
         double min_y = min_x;
         double max_x = -min_x;
         double max_y = -min_x;
-        const auto INCLUDE = [&](Vec2 centre_point, double extent_radius) {
+        const auto include = [&](Vec2 centre_point, double extent_radius) {
             min_x = std::min(min_x, centre_point.x - extent_radius);
             min_y = std::min(min_y, centre_point.y - extent_radius);
             max_x = std::max(max_x, centre_point.x + extent_radius);
@@ -379,7 +385,7 @@ namespace hyprimate {
         };
         for (const auto &item : strands) {
             for (const auto &node : std::span{item.nodes}.first(item.count)) {
-                INCLUDE(node.position, std::max(node.half_width * FRAY, 1.5) + 2);
+                include(node.position, std::max(node.half_width * FRAY, 1.5) + 2);
             }
         }
         for (std::size_t i = 0; i < foam.capacity(); ++i) {
@@ -387,9 +393,9 @@ namespace hyprimate {
             if (!film.live) {
                 continue;
             }
-            INCLUDE(film.position, (film.radius * 1.5) + 3);
+            include(film.position, (film.radius * 1.5) + 3);
             if (necks[i].attach > 0) {
-                INCLUDE(necks[i].anchor, 2);
+                include(necks[i].anchor, 2);
             }
         }
         if (!(max_x > min_x) || !(max_y > min_y)) {

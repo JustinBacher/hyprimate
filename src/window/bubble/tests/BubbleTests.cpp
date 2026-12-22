@@ -23,9 +23,9 @@ namespace {
 
     void advance_for(Bubble &bubble, double seconds, double step = 0.01) {
         while (seconds > 1e-12) {
-            const double DELTA_TIME = std::min(seconds, step);
-            bubble.advance(DELTA_TIME);
-            seconds -= DELTA_TIME;
+            const double deltaTime = std::min(seconds, step);
+            bubble.advance(deltaTime);
+            seconds -= deltaTime;
         }
     }
 
@@ -48,21 +48,21 @@ namespace {
     }
 
     void interrupted_close_is_continuous() {
-        for (const double TIME : {0.0, 0.2, 0.38, 0.44, 0.55, 0.62, 0.85, 0.9}) {
+        for (const double time : {0.0, 0.2, 0.38, 0.44, 0.55, 0.62, 0.85, 0.9}) {
             Bubble bubble;
             bubble.begin(Transition::Open, BubbleDuration{1}, 9, SIZE);
-            advance_for(bubble, TIME);
-            const auto BEFORE = bubble.frame(SIZE);
+            advance_for(bubble, time);
+            const auto before = bubble.frame(SIZE);
             bubble.begin(Transition::Close, BubbleDuration{.42}, 11, SIZE);
-            const auto AFTER = bubble.frame(SIZE);
+            const auto after = bubble.frame(SIZE);
             CHECK(bubble.active() && !bubble.opening());
-            CHECK(BEFORE.seed == AFTER.seed);
-            check_surface_continuity(BEFORE.window, AFTER.window);
-            CHECK(AFTER.window.rupture_visibility == BEFORE.window.visibility);
-            CHECK(AFTER.formation_count == BEFORE.formation_count);
-            const auto *after_film = AFTER.formation.begin();
-            for (const auto &film : std::span(BEFORE.formation)
-                     .first(std::min(BEFORE.formation_count, AFTER.formation_count))) {
+            CHECK(before.seed == after.seed);
+            check_surface_continuity(before.window, after.window);
+            CHECK(after.window.rupture_visibility == before.window.visibility);
+            CHECK(after.formation_count == before.formation_count);
+            const auto *after_film = after.formation.begin();
+            for (const auto &film : std::span(before.formation)
+                     .first(std::min(before.formation_count, after.formation_count))) {
                 CHECK(
                     film.centre.x == after_film->centre.x && film.centre.y == after_film->centre.y);
                 CHECK(
@@ -72,13 +72,14 @@ namespace {
                 ++after_film;
             }
             advance_for(bubble, .05);
-            const auto PROGRESSING = bubble.frame(SIZE);
-            CHECK(std::get<0>(PROGRESSING.window.holes).radius >=
-                  std::get<0>(AFTER.window.holes).radius);
+            const auto progressing = bubble.frame(SIZE);
+            CHECK(std::get<0>(progressing.window.holes).radius >=
+                  std::get<0>(after.window.holes).radius);
             advance_for(bubble, .5);
             CHECK(bubble.closed() && !bubble.active());
-            const auto CLOSED = bubble.frame(SIZE);
-            for (const auto &film : std::span(CLOSED.formation).first(CLOSED.formation_count)) {
+            const auto closedValue = bubble.frame(SIZE);
+            for (const auto &film :
+                std::span(closedValue.formation).first(closedValue.formation_count)) {
                 CHECK(film.visibility == 0);
             }
         }
@@ -110,65 +111,65 @@ namespace {
         if (surface.visibility <= 0) {
             return;
         }
-        const Vec2 CENTRE{
+        const Vec2 centre{
             .x = (size.x / 2) + surface.motion.carry.x, .y = (size.y / 2) + surface.motion.carry.y};
-        CHECK(box.x <= CENTRE.x - surface.half_size.x - std::abs(surface.ripple));
-        CHECK(box.y <= CENTRE.y - surface.half_size.y - std::abs(surface.ripple));
-        CHECK(box.x + box.w >= CENTRE.x + surface.half_size.x + std::abs(surface.ripple));
-        CHECK(box.y + box.h >= CENTRE.y + surface.half_size.y + std::abs(surface.ripple));
+        CHECK(box.x <= centre.x - surface.half_size.x - std::abs(surface.ripple));
+        CHECK(box.y <= centre.y - surface.half_size.y - std::abs(surface.ripple));
+        CHECK(box.x + box.w >= centre.x + surface.half_size.x + std::abs(surface.ripple));
+        CHECK(box.y + box.h >= centre.y + surface.half_size.y + std::abs(surface.ripple));
     }
 
     void bounds_contain_the_surfaces() {
-        for (const Vec2 WINDOW_SIZE :
+        for (const Vec2 windowSize :
             {Vec2{.x = 320, .y = 900}, Vec2{.x = 1100, .y = 320}, Vec2{.x = 640, .y = 640}, SIZE}) {
-            const auto VERIFY = [&](Transition direction) {
+            const auto verify = [&](Transition direction) {
                 Bubble bubble;
-                bubble.begin(direction, BubbleDuration{1}, 8, WINDOW_SIZE);
-                CHECK(bubble.bounds(WINDOW_SIZE).w > 0 && bubble.bounds(WINDOW_SIZE).h > 0);
+                bubble.begin(direction, BubbleDuration{1}, 8, windowSize);
+                CHECK(bubble.bounds(windowSize).w > 0 && bubble.bounds(windowSize).h > 0);
                 for (int i = 0; i < 100; ++i) {
-                    const auto FRAME = bubble.frame(WINDOW_SIZE);
-                    const auto BOX = bubble.bounds(WINDOW_SIZE);
-                    check_surface_bounds(BOX, WINDOW_SIZE, FRAME.window);
-                    check_surface_bounds(BOX, WINDOW_SIZE, FRAME.shell);
+                    const auto frameValue = bubble.frame(windowSize);
+                    const auto box = bubble.bounds(windowSize);
+                    check_surface_bounds(box, windowSize, frameValue.window);
+                    check_surface_bounds(box, windowSize, frameValue.shell);
                     for (const auto &film :
-                        std::span(FRAME.formation).first(FRAME.formation_count)) {
+                        std::span(frameValue.formation).first(frameValue.formation_count)) {
                         if (film.visibility <= 0) {
                             continue;
                         }
-                        const double REACH =
+                        const double reach =
                             film.radius * (1 + std::abs(film.squash.x) + std::abs(film.squash.y));
-                        CHECK(BOX.x <= (WINDOW_SIZE.x / 2) + film.centre.x - REACH);
-                        CHECK(BOX.y <= (WINDOW_SIZE.y / 2) + film.centre.y - REACH);
-                        CHECK(BOX.x + BOX.w >= (WINDOW_SIZE.x / 2) + film.centre.x + REACH);
-                        CHECK(BOX.y + BOX.h >= (WINDOW_SIZE.y / 2) + film.centre.y + REACH);
+                        CHECK(box.x <= (windowSize.x / 2) + film.centre.x - reach);
+                        CHECK(box.y <= (windowSize.y / 2) + film.centre.y - reach);
+                        CHECK(box.x + box.w >= (windowSize.x / 2) + film.centre.x + reach);
+                        CHECK(box.y + box.h >= (windowSize.y / 2) + film.centre.y + reach);
                     }
                     std::array<BubbleParticle, K_BUBBLE_MAX_PARTICLES> particles{};
-                    for (const auto *surface : {&FRAME.window, &FRAME.shell}) {
-                        const auto COUNT = bubble_particles(*surface, particles);
-                        for (const auto &particle : std::span(particles).first(COUNT)) {
+                    for (const auto *surface : {&frameValue.window, &frameValue.shell}) {
+                        const auto count = bubble_particles(*surface, particles);
+                        for (const auto &particle : std::span(particles).first(count)) {
                             CHECK(
-                                BOX.x <= (WINDOW_SIZE.x / 2) + particle.centre.x - particle.radius);
-                            CHECK(BOX.x + BOX.w >=
-                                  (WINDOW_SIZE.x / 2) + particle.centre.x + particle.radius);
+                                box.x <= (windowSize.x / 2) + particle.centre.x - particle.radius);
+                            CHECK(box.x + box.w >=
+                                  (windowSize.x / 2) + particle.centre.x + particle.radius);
                             CHECK(
-                                BOX.y <= (WINDOW_SIZE.y / 2) + particle.centre.y - particle.radius);
-                            CHECK(BOX.y + BOX.h >=
-                                  (WINDOW_SIZE.y / 2) + particle.centre.y + particle.radius);
-                            CHECK(BOX.x <=
-                                  (WINDOW_SIZE.x / 2) + particle.tail.x - particle.tail_radius);
-                            CHECK(BOX.x + BOX.w >=
-                                  (WINDOW_SIZE.x / 2) + particle.tail.x + particle.tail_radius);
-                            CHECK(BOX.y <=
-                                  (WINDOW_SIZE.y / 2) + particle.tail.y - particle.tail_radius);
-                            CHECK(BOX.y + BOX.h >=
-                                  (WINDOW_SIZE.y / 2) + particle.tail.y + particle.tail_radius);
+                                box.y <= (windowSize.y / 2) + particle.centre.y - particle.radius);
+                            CHECK(box.y + box.h >=
+                                  (windowSize.y / 2) + particle.centre.y + particle.radius);
+                            CHECK(box.x <=
+                                  (windowSize.x / 2) + particle.tail.x - particle.tail_radius);
+                            CHECK(box.x + box.w >=
+                                  (windowSize.x / 2) + particle.tail.x + particle.tail_radius);
+                            CHECK(box.y <=
+                                  (windowSize.y / 2) + particle.tail.y - particle.tail_radius);
+                            CHECK(box.y + box.h >=
+                                  (windowSize.y / 2) + particle.tail.y + particle.tail_radius);
                         }
                     }
                     bubble.advance(0.01);
                 }
             };
-            VERIFY(Transition::Open);
-            VERIFY(Transition::Close);
+            verify(Transition::Open);
+            verify(Transition::Close);
         }
     }
 
@@ -189,17 +190,17 @@ namespace {
         bubble.begin(Transition::Open, BubbleDuration{1}, 55, SIZE);
         advance_for(first_bubble, 0.84, 0.01);
         advance_for(bubble, 0.84, 0.02);
-        const auto FIRST_FRAME = first_bubble.frame(SIZE);
-        const auto SECOND_FRAME = bubble.frame(SIZE);
-        CHECK(std::abs(FIRST_FRAME.window.half_size.x - SECOND_FRAME.window.half_size.x) < 1e-9);
-        CHECK(std::abs(FIRST_FRAME.window.depth - SECOND_FRAME.window.depth) < 1e-9 &&
-              FIRST_FRAME.seed == SECOND_FRAME.seed);
-        CHECK(std::abs(FIRST_FRAME.window.core.x - SECOND_FRAME.window.core.x) < 1e-9 &&
-              std::abs(FIRST_FRAME.window.core.y - SECOND_FRAME.window.core.y) < 1e-9);
-        CHECK(FIRST_FRAME.formation_count == SECOND_FRAME.formation_count);
-        const auto *second_film = SECOND_FRAME.formation.begin();
-        for (const auto &film : std::span(FIRST_FRAME.formation)
-                 .first(std::min(FIRST_FRAME.formation_count, SECOND_FRAME.formation_count))) {
+        const auto firstFrame = first_bubble.frame(SIZE);
+        const auto secondFrame = bubble.frame(SIZE);
+        CHECK(std::abs(firstFrame.window.half_size.x - secondFrame.window.half_size.x) < 1e-9);
+        CHECK(std::abs(firstFrame.window.depth - secondFrame.window.depth) < 1e-9 &&
+              firstFrame.seed == secondFrame.seed);
+        CHECK(std::abs(firstFrame.window.core.x - secondFrame.window.core.x) < 1e-9 &&
+              std::abs(firstFrame.window.core.y - secondFrame.window.core.y) < 1e-9);
+        CHECK(firstFrame.formation_count == secondFrame.formation_count);
+        const auto *second_film = secondFrame.formation.begin();
+        for (const auto &film : std::span(firstFrame.formation)
+                 .first(std::min(firstFrame.formation_count, secondFrame.formation_count))) {
             CHECK(std::abs(film.radius - second_film->radius) < 1e-9);
             CHECK(std::abs(film.centre.x - second_film->centre.x) < 1e-9);
             CHECK(std::abs(film.centre.y - second_film->centre.y) < 1e-9);
@@ -208,7 +209,7 @@ namespace {
         }
         first_bubble.advance(-1);
         first_bubble.advance(std::numeric_limits<double>::quiet_NaN());
-        CHECK(first_bubble.frame(SIZE).window.half_size.x == FIRST_FRAME.window.half_size.x);
+        CHECK(first_bubble.frame(SIZE).window.half_size.x == firstFrame.window.half_size.x);
         first_bubble.advance(30);
         CHECK(std::isfinite(first_bubble.frame(SIZE).window.half_size.x));
         first_bubble.reset();
@@ -217,18 +218,18 @@ namespace {
         CHECK(!first_bubble.active() && !first_bubble.closed());
         first_bubble.begin(Transition::Open, BubbleDuration{1}, 1, {.x = 0, .y = 100});
         CHECK(!first_bubble.active());
-        const Box INVALID =
+        const Box invalid =
             first_bubble.bounds({.x = std::numeric_limits<double>::infinity(), .y = 2});
-        CHECK(INVALID.w == 0 && INVALID.h == 0);
+        CHECK(invalid.w == 0 && invalid.h == 0);
     }
     void seeded_rupture_draw_order() {
         for (std::uint64_t input = 0; input < 64; ++input) {
             auto random = input;
             const double material = unit_draw(random);
-            const double x_magnitude = .16 + (.12 * unit_draw(random));
-            const double x = x_magnitude * (unit_draw(random) < .5 ? -1 : 1);
-            const double y_magnitude = .12 + (.12 * unit_draw(random));
-            const double y = y_magnitude * (unit_draw(random) < .5 ? -1 : 1);
+            const double xMagnitude = .16 + (.12 * unit_draw(random));
+            const double x = xMagnitude * (unit_draw(random) < .5 ? -1 : 1);
+            const double yMagnitude = .12 + (.12 * unit_draw(random));
+            const double y = yMagnitude * (unit_draw(random) < .5 ? -1 : 1);
             Bubble bubble;
             bubble.begin(Transition::Close, BubbleDuration{1}, input, SIZE);
             BubbleFrame frame{};
@@ -239,13 +240,13 @@ namespace {
         }
     }
     void numeric_duration_and_resize_frames_are_finite() {
-        const double INF = std::numeric_limits<double>::infinity();
-        const double NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
-        const double TINY = std::numeric_limits<double>::denorm_min();
-        const double HUGE = std::numeric_limits<double>::max();
-        for (const double DURATION : {NAN_VALUE, INF, -INF, TINY, HUGE}) {
+        const double inf = std::numeric_limits<double>::infinity();
+        const double nanValue = std::numeric_limits<double>::quiet_NaN();
+        const double tiny = std::numeric_limits<double>::denorm_min();
+        const double huge = std::numeric_limits<double>::max();
+        for (const double duration : {nanValue, inf, -inf, tiny, huge}) {
             Bubble bubble;
-            bubble.begin(Transition::Close, BubbleDuration{DURATION}, 7, SIZE);
+            bubble.begin(Transition::Close, BubbleDuration{duration}, 7, SIZE);
             const auto FRAME = bubble.frame(SIZE);
             CHECK(std::isfinite(FRAME.window.clock));
             CHECK(std::isfinite(FRAME.window.rate));
@@ -254,9 +255,9 @@ namespace {
                 CHECK(std::isfinite(hole.radius) && std::isfinite(hole.rim));
             }
         }
-        for (const double SIDE : {NAN_VALUE, INF, -INF, TINY, HUGE}) {
+        for (const double side : {nanValue, inf, -inf, tiny, huge}) {
             Bubble bubble;
-            bubble.begin(Transition::Close, BubbleDuration{1}, 7, {.x = SIDE, .y = 100});
+            bubble.begin(Transition::Close, BubbleDuration{1}, 7, {.x = side, .y = 100});
             const auto FRAME = bubble.frame({.x = 100, .y = 100});
             CHECK(std::isfinite(FRAME.window.half_size.x));
             CHECK(std::isfinite(FRAME.window.motion.extent.x));
@@ -277,16 +278,16 @@ namespace {
         BubbleFrame second_frame{};
         first.frame(SIZE, first_frame);
         second.frame(SIZE, second_frame);
-        const double FIRST_HALF = first_frame.window.half_size.x;
-        const double SECOND_HALF = second_frame.window.half_size.x;
-        CHECK(FIRST_HALF > 0 && SECOND_HALF > 0);
+        const double firstHalf = first_frame.window.half_size.x;
+        const double secondHalf = second_frame.window.half_size.x;
+        CHECK(firstHalf > 0 && secondHalf > 0);
         // Projecting the other bubble, and the same bubble at another size into its own
         // scratch, must not disturb a retained scratch or by-value frame.
         const auto retained = first.frame(SIZE);
         second.frame({.x = SIZE.x * 2, .y = SIZE.y}, second_frame);
-        CHECK(first_frame.window.half_size.x == FIRST_HALF);
-        CHECK(retained.window.half_size.x == FIRST_HALF);
-        CHECK(second_frame.window.half_size.x > SECOND_HALF);
+        CHECK(first_frame.window.half_size.x == firstHalf);
+        CHECK(retained.window.half_size.x == firstHalf);
+        CHECK(second_frame.window.half_size.x > secondHalf);
         // The by-value convenience and the scratch overload agree exactly.
         BubbleFrame again{};
         first.frame(SIZE, again);

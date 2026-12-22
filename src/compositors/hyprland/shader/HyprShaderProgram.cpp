@@ -150,9 +150,9 @@ namespace hyprimate::shader {
             error = "no usable compositor GLES context";
             return {};
         }
-        const bool compute_package = has_compute_pass(package);
+        const bool computePackage = has_compute_pass(package);
         program->compute_backend = backend;
-        const compute::GlResolver compute_resolver{.resolve = resolve_compute_proc,
+        const compute::GlResolver computeResolver{.resolve = resolve_compute_proc,
             .is_current = compute_context_current,
             .owner = program->owner.get()};
         const auto owner = std::static_pointer_cast<void>(program->owner);
@@ -160,18 +160,18 @@ namespace hyprimate::shader {
                                                values,
                                                error,
                                                eglGetProcAddress,
-                                               compute_resolver,
+                                               computeResolver,
                                                backend,
                                                owner)
                                          : program->program.initialize(std::move(package),
                                                values,
                                                error,
                                                eglGetProcAddress,
-                                               compute_resolver,
+                                               computeResolver,
                                                backend,
                                                owner);
         if (!initialized) return {};
-        program->has_compute = compute_package;
+        program->has_compute = computePackage;
         program->values = values;
         cache.emplace_back(program);
         if (program->has_compute) {

@@ -141,17 +141,17 @@ hyprimate::animation::Frame SBubbleModule::advance(State &state,
                                         (motion.from_body.y + (motion.from_body.h * .5))},
                 motion.layout_animated && !motion.workspace_moving);
         }
-        const hyprimate::Box BODY{.x = step.body.x - (step.capture.x + (step.capture.w * .5)),
+        const hyprimate::Box bodyValue{.x = step.body.x - (step.capture.x + (step.capture.w * .5)),
             .y = step.body.y - (step.capture.y + (step.capture.h * .5)),
             .w = step.body.w,
             .h = step.body.h};
         state.bubble.advance(step.elapsed,
             {.x = step.capture.w, .y = step.capture.h},
-            BODY,
+            bodyValue,
             step.movement_enabled ? resources.prepared.movement : hyprimate::BubbleMotionParams{});
     }
     state.impacts.advance(step.elapsed);
-    const bool RUNNING = state.bubble.active() || (!step.dying && state.bubble.stirred());
+    const bool runningValue = state.bubble.active() || (!step.dying && state.bubble.stirred());
     if (!state.bubble.active() && state.impacts.running()) {
         state.impacts.release();
     }
@@ -162,7 +162,7 @@ hyprimate::animation::Frame SBubbleModule::advance(State &state,
         bounds.w += 4;
         bounds.h += 4;
     }
-    return {.running = RUNNING,
+    return {.running = runningValue,
         .bounds = bounds,
         .backdrop = step.dying || state.bubble.opening() || state.bubble.stirred()};
 }
@@ -197,8 +197,8 @@ bool SBubbleModule::draw(State &state,
     if (!*draw.image || draw.scale <= 0) {
         return false;
     }
-    const hyprimate::Vec2 SIZE{.x = draw.source.w / draw.scale, .y = draw.source.h / draw.scale};
-    const auto &FRAME = state.bubble.frame(SIZE);
+    const hyprimate::Vec2 size{.x = draw.source.w / draw.scale, .y = draw.source.h / draw.scale};
+    const auto &FRAME = state.bubble.frame(size);
     const auto &renderer = draw.canvas->pass() == hyprimate::animation::PassKind::Live
                                ? resources.renderer
                                : resources.scratch_renderer;
@@ -219,13 +219,13 @@ bool SBubbleModule::draw(State &state,
         return false;
     }
     if (draw.real_pass && draw.canvas->pass() == hyprimate::animation::PassKind::Live) {
-        const hyprimate::Vec2 CENTRE{.x = (draw.source.x + (draw.source.w * .5)) / draw.scale,
+        const hyprimate::Vec2 centre{.x = (draw.source.x + (draw.source.w * .5)) / draw.scale,
             .y = (draw.source.y + (draw.source.h * .5)) / draw.scale};
-        deposit_bubble_impacts(state, resources.vestige, FRAME, draw.monitor, CENTRE);
+        deposit_bubble_impacts(state, resources.vestige, FRAME, draw.monitor, centre);
         const auto &motion = state.bubble.motion();
         if (!motion.trail().empty() || !motion.releases().empty()) {
             state.wake = resources.vestige.trail(
-                draw.monitor, draw.window, state.wake, CENTRE, motion.trail(), motion.releases());
+                draw.monitor, draw.window, state.wake, centre, motion.trail(), motion.releases());
             state.bubble.clear_emissions();
         }
     }
@@ -248,16 +248,16 @@ bool SBubbleModule::Screen::needs_frame(
 
 void SBubbleModule::Screen::under_window(
     Resources &resources, const hyprimate::animation::ScreenDraw<CHyprAnimationCanvas> &draw) {
-    const bool LIVE = draw.canvas->pass() == hyprimate::animation::PassKind::Live && draw.real_pass;
-    const auto &renderer = LIVE ? resources.renderer : resources.scratch_renderer;
-    resources.vestige.queue_under(draw.canvas->context(), draw.screen, draw.window, renderer, LIVE);
+    const bool live = draw.canvas->pass() == hyprimate::animation::PassKind::Live && draw.real_pass;
+    const auto &renderer = live ? resources.renderer : resources.scratch_renderer;
+    resources.vestige.queue_under(draw.canvas->context(), draw.screen, draw.window, renderer, live);
 }
 
 void SBubbleModule::Screen::after_windows(
     Resources &resources, const hyprimate::animation::ScreenDraw<CHyprAnimationCanvas> &draw) {
-    const bool LIVE = draw.canvas->pass() == hyprimate::animation::PassKind::Live && draw.real_pass;
-    const auto &renderer = LIVE ? resources.renderer : resources.scratch_renderer;
-    resources.vestige.queue(draw.canvas->context(), draw.screen, renderer, LIVE);
+    const bool live = draw.canvas->pass() == hyprimate::animation::PassKind::Live && draw.real_pass;
+    const auto &renderer = live ? resources.renderer : resources.scratch_renderer;
+    resources.vestige.queue(draw.canvas->context(), draw.screen, renderer, live);
 }
 
 void SBubbleModule::Screen::clear(

@@ -122,24 +122,23 @@ namespace hyprimate::gl {
         const std::uint64_t limit = max_texture_size;
         std::optional<Gles2TextureAtlasLayout> best;
         std::pair<std::uint64_t, std::uint64_t> best_score{{}, {}};
-        const std::uint64_t max_tiles_per_row = volume.width == 0 ? 0 : limit / volume.width;
+        const std::uint64_t maxTilesPerRow = volume.width == 0 ? 0 : limit / volume.width;
         for (std::uint64_t tiles_per_row = 1;
-            tiles_per_row <= volume.depth && tiles_per_row <= max_tiles_per_row;
+            tiles_per_row <= volume.depth && tiles_per_row <= maxTilesPerRow;
             ++tiles_per_row) {
-            const std::uint64_t tiles_per_column =
-                (volume.depth + tiles_per_row - 1) / tiles_per_row;
-            const std::uint64_t atlas_width = tiles_per_row * volume.width;
-            const std::uint64_t atlas_height = tiles_per_column * volume.height;
-            if (atlas_height > limit) continue;
+            const std::uint64_t tilesPerColumn = (volume.depth + tiles_per_row - 1) / tiles_per_row;
+            const std::uint64_t atlasWidth = tiles_per_row * volume.width;
+            const std::uint64_t atlasHeight = tilesPerColumn * volume.height;
+            if (atlasHeight > limit) continue;
             const std::pair<std::uint64_t, std::uint64_t> score{
-                std::max(atlas_width, atlas_height), atlas_width * atlas_height};
+                std::max(atlasWidth, atlasHeight), atlasWidth * atlasHeight};
             if (best && score >= best_score) continue;
             best_score = score;
             best = Gles2TextureAtlasLayout{static_cast<std::uint32_t>(tiles_per_row),
-                static_cast<std::uint32_t>(tiles_per_column),
-                static_cast<std::uint32_t>(tiles_per_row * tiles_per_column),
-                static_cast<std::uint32_t>(atlas_width),
-                static_cast<std::uint32_t>(atlas_height)};
+                static_cast<std::uint32_t>(tilesPerColumn),
+                static_cast<std::uint32_t>(tiles_per_row * tilesPerColumn),
+                static_cast<std::uint32_t>(atlasWidth),
+                static_cast<std::uint32_t>(atlasHeight)};
         }
         if (best) return *best;
         if (volume.width > max_texture_size)
@@ -158,35 +157,35 @@ namespace hyprimate::gl {
         std::uint32_t depth,
         const Gles2TextureAtlasLayout &layout,
         std::span<std::uint8_t> atlas) {
-        const Gles2VolumeDescriptor volume_descriptor{width, height, depth};
-        if (!layout_matches(volume_descriptor, layout))
+        const Gles2VolumeDescriptor volumeDescriptor{width, height, depth};
+        if (!layout_matches(volumeDescriptor, layout))
             return std::unexpected("atlas layout is inconsistent with the volume dimensions");
-        const std::uint64_t volume_bytes = static_cast<std::uint64_t>(width) * height * depth;
-        if (volume.size() != volume_bytes)
+        const std::uint64_t volumeBytes = static_cast<std::uint64_t>(width) * height * depth;
+        if (volume.size() != volumeBytes)
             return std::unexpected("R8 volume byte length " + std::to_string(volume.size()) +
                                    " does not match " + std::to_string(width) + "x" +
                                    std::to_string(height) + "x" + std::to_string(depth) + " (" +
-                                   std::to_string(volume_bytes) + " bytes)");
-        const std::uint64_t atlas_bytes =
+                                   std::to_string(volumeBytes) + " bytes)");
+        const std::uint64_t atlasBytes =
             static_cast<std::uint64_t>(layout.atlas_width) * layout.atlas_height;
-        if (atlas.size() != atlas_bytes)
+        if (atlas.size() != atlasBytes)
             return std::unexpected("atlas buffer holds " + std::to_string(atlas.size()) +
                                    " bytes, expected " + std::to_string(layout.atlas_width) + "x" +
                                    std::to_string(layout.atlas_height) + " (" +
-                                   std::to_string(atlas_bytes) + " bytes)");
+                                   std::to_string(atlasBytes) + " bytes)");
 
         std::fill(atlas.begin(), atlas.end(), std::uint8_t{0});
         for (std::uint32_t slice = 0; slice < depth; ++slice) {
-            const std::uint32_t tile_row = slice / layout.tiles_per_row;
-            const std::uint32_t tile_column = slice % layout.tiles_per_row;
-            const std::uint64_t row_base =
-                static_cast<std::uint64_t>(tile_row) * height * layout.atlas_width +
-                static_cast<std::uint64_t>(tile_column) * width;
-            const std::uint64_t volume_base = static_cast<std::uint64_t>(slice) * height * width;
+            const std::uint32_t tileRow = slice / layout.tiles_per_row;
+            const std::uint32_t tileColumn = slice % layout.tiles_per_row;
+            const std::uint64_t rowBase =
+                static_cast<std::uint64_t>(tileRow) * height * layout.atlas_width +
+                static_cast<std::uint64_t>(tileColumn) * width;
+            const std::uint64_t volumeBase = static_cast<std::uint64_t>(slice) * height * width;
             for (std::uint32_t row = 0; row < height; ++row) {
                 std::memcpy(
-                    atlas.data() + row_base + static_cast<std::uint64_t>(row) * layout.atlas_width,
-                    volume.data() + volume_base + static_cast<std::uint64_t>(row) * width,
+                    atlas.data() + rowBase + static_cast<std::uint64_t>(row) * layout.atlas_width,
+                    volume.data() + volumeBase + static_cast<std::uint64_t>(row) * width,
                     width);
             }
         }
@@ -206,7 +205,7 @@ namespace hyprimate::gl {
             return std::unexpected("atlas layout is inconsistent with the volume descriptor");
 
         const std::string identifier = volume_identifier(sampler_name);
-        const std::string function_name = "hypr_volume3_" + identifier;
+        const std::string functionName = "hypr_volume3_" + identifier;
         const std::string tiles_per_row = float_literal(layout.tiles_per_row);
         const std::string atlas_width = float_literal(layout.atlas_width);
         const std::string atlas_height = float_literal(layout.atlas_height);
@@ -242,7 +241,7 @@ float hypr_r8_lerp(float a, float b, float weight) {
 #endif
 )";
         }
-        source += "float " + function_name + "(sampler2D atlas, vec3 coord) {\n";
+        source += "float " + functionName + "(sampler2D atlas, vec3 coord) {\n";
         if (volume.filter == Gles2VolumeFilter::Linear) {
             source += "#ifdef HYPRIMATE_GRID_R8\n    vec3 units = 256.0 * vec3(" +
                       float_literal(volume.width) + ", " + float_literal(volume.height) + ", " +
@@ -316,6 +315,6 @@ float hypr_r8_lerp(float a, float b, float weight) {
         }
         source += "}\n#endif\n";
 
-        return Gles2VolumeSamplerRewrite{identifier, function_name, std::move(source), {}};
+        return Gles2VolumeSamplerRewrite{identifier, functionName, std::move(source), {}};
     }
 }  // namespace hyprimate::gl

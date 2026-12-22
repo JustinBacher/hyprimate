@@ -76,7 +76,7 @@ namespace swarm_acceptance {
     inline double percentile(std::vector<double> samples, double q) {
         if (samples.empty() || !std::isfinite(q) || q < 0 || q > 1)
             throw std::invalid_argument("percentile requires samples and q in [0,1]");
-        for (double sample : samples)
+        for (double const sample : samples)
             if (!std::isfinite(sample) || sample < 0)
                 throw std::invalid_argument("percentile samples must be finite and nonnegative");
         std::sort(samples.begin(), samples.end());
@@ -90,7 +90,7 @@ namespace swarm_acceptance {
     inline TimingStats summarize(std::span<const double> samples) {
         if (samples.empty()) throw std::invalid_argument("timing samples must not be empty");
         std::vector<double> sorted(samples.begin(), samples.end());
-        for (double sample : sorted)
+        for (double const sample : sorted)
             if (!std::isfinite(sample) || sample < 0)
                 throw std::invalid_argument("timing samples must be finite and nonnegative");
         std::sort(sorted.begin(), sorted.end());

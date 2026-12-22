@@ -66,8 +66,8 @@ namespace {
                 job.advance_s = .05;
             }
             const auto previous = stats.worker_fuel;
-            const auto result =
-                guest.run_worker(job, params, {}, packet, {}, &stats, w::MaxWorkerFuelPerQuantum);
+            const auto result = guest.run_worker(
+                job, params, {}, packet, {}, &stats, w::MAX_WORKER_FUEL_PER_QUANTUM);
             std::printf(
                 "count=%u extreme=%u requested_work=%.3f iterations=%u call=%u total_fuel=%llu "
                 "call_fuel=%llu",

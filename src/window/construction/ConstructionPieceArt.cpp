@@ -22,15 +22,15 @@ namespace hyprimate::construction {
                 const auto &a = worker.arms[i];
                 // The study's hand tip is a contact socket, not a wrist. Put the painted palm
                 // there and start the forearm at the elbow, shortening the cutout to the wrist.
-                constexpr double PALM = .76;
+                constexpr double palm = .76;
                 const Vec3 delta = a.tip - a.joint;
                 const double distance = length(delta);
-                const Vec3 to_palm =
+                const Vec3 toPalm =
                     distance > 0 ? delta * std::min(.055 * height / distance, .5) : Vec3{};
-                const Vec3 wrist = a.tip - to_palm;
+                const Vec3 wrist = a.tip - toPalm;
                 paint.link(SLEEVES[i], a.root, a.joint, facing, i == 0 ? vest : color);
                 paint.link(FOREARMS[i], a.joint, wrist, facing, color);
-                paint_hand(paint, wrist, wrist + to_palm * (1 / PALM), facing, color);
+                paint_hand(paint, wrist, wrist + toPalm * (1 / palm), facing, color);
             };
             leg(1);
             arm(1);
@@ -48,24 +48,24 @@ namespace hyprimate::construction {
             const Box source = face.source;
             // The model tiles the body in double precision. Allow only roundoff at a shared outer
             // edge.
-            const double x_eps = 2 * std::numeric_limits<double>::epsilon() * body.w;
-            const double y_eps = 2 * std::numeric_limits<double>::epsilon() * body.h;
+            const double xEps = 2 * std::numeric_limits<double>::epsilon() * body.w;
+            const double yEps = 2 * std::numeric_limits<double>::epsilon() * body.h;
             if (!valid_box(source) || source.x < 0 || source.y < 0 ||
-                right(source) > body.w + x_eps || bottom(source) > body.h + y_eps) {
+                right(source) > body.w + xEps || bottom(source) > body.h + yEps) {
                 paint.reject();
                 return;
             }
             const double left = local_body.x + source.x, top = local_body.y + source.y;
             const double far = local_body.x + std::min(body.w, right(source));
-            const double bottom_edge = local_body.y + std::min(body.h, bottom(source));
+            const double bottomEdge = local_body.y + std::min(body.h, bottom(source));
             // Ordinary trim belongs to its nearest outer piece, never a flat rectangle underneath.
             // Oversized scene outsets instead stay outside the body at identity, as in crew carry.
             const double x0 = !separate_backdrop && source.x == 0 ? 0 : left;
             const double y0 = !separate_backdrop && source.y == 0 ? 0 : top;
             const double x1 =
-                !separate_backdrop && right(source) >= body.w - x_eps ? capture.w : far;
+                !separate_backdrop && right(source) >= body.w - xEps ? capture.w : far;
             const double y1 =
-                !separate_backdrop && bottom(source) >= body.h - y_eps ? capture.h : bottom_edge;
+                !separate_backdrop && bottom(source) >= body.h - yEps ? capture.h : bottomEdge;
             const Box crop{x0, y0, x1 - x0, y1 - y0};
             if (face.origin.x == body.x + source.x && face.origin.y == body.y + source.y &&
                 face.origin.z == 0 && face.u.x == source.w && face.u.y == 0 && face.u.z == 0 &&
@@ -86,8 +86,8 @@ namespace hyprimate::construction {
             Box local_body,
             Box capture) noexcept {
             using Pieces = studies::PieceRelocation;
-            const bool separate_backdrop = has_scene_outset(local_body, capture);
-            if (separate_backdrop) paint.backdrop(local_body);
+            const bool separateBackdrop = has_scene_outset(local_body, capture);
+            if (separateBackdrop) paint.backdrop(local_body);
             // Each model publication groups a piece's rectangular faces and its crew. Keep the
             // model's far-to-near order, interleaving that crew ahead of its piece but behind
             // any nearer one, so later loads can naturally occlude earlier workers.
@@ -110,7 +110,7 @@ namespace hyprimate::construction {
             const auto faces = model.faces();
             for (std::size_t i = 0; i < faces.size(); ++i) {
                 const auto &face = faces[i];
-                paint_piece_face(paint, face, body, local_body, capture, separate_backdrop);
+                paint_piece_face(paint, face, body, local_body, capture, separateBackdrop);
                 const auto piece = face.piece;
                 if (piece >= crews.size()) {
                     paint.reject();

@@ -98,13 +98,13 @@ namespace hyprimate {
 
     // World-space extent of the fluid around the window centre. The margin bounds the wake.
     [[nodiscard]] inline Vec2 smoke_domain(Vec2 size, double trail_length = 0) noexcept {
-        const double AUTO_MARGIN = std::clamp(0.85 * std::max(size.x, size.y), 200.0, 800.0);
+        const double autoMargin = std::clamp(0.85 * std::max(size.x, size.y), 200.0, 800.0);
         // Make room for the reach, including the feather at the domain edge and the largest
         // shift of the domain toward the wake. Short reaches trim the wake, not the fluid grid.
-        const double MARGIN = trail_length > 0
-                                  ? std::max(AUTO_MARGIN, trail_length + 64.0 + 0.6 * AUTO_MARGIN)
-                                  : AUTO_MARGIN;
-        return {.x = size.x + (2.0 * MARGIN), .y = size.y + (2.0 * MARGIN)};
+        const double margin = trail_length > 0
+                                  ? std::max(autoMargin, trail_length + 64.0 + 0.6 * autoMargin)
+                                  : autoMargin;
+        return {.x = size.x + (2.0 * margin), .y = size.y + (2.0 * margin)};
     }
 
     class Smoke {

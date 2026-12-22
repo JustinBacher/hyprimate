@@ -190,18 +190,18 @@ namespace {
     // and the owner's position within it is fractional. Render the native parent first,
     // then destination-over the private guest layer into that same framebuffer.
     void expanded_owner(const s::Package &package, Native &native, std::uint64_t seed) {
-        constexpr unsigned W = 401, H = 307;
-        constexpr hyprimate::Vec2 SIZE{320, 230};
+        constexpr unsigned w = 401, h = 307;
+        constexpr hyprimate::Vec2 size{320, 230};
         const SBubbleTarget placement{
-            .canvas = {W, H}, .origin = {0, 0}, .source_pos = {37.25, 29.75}, .source_size = SIZE};
-        const std::array<float, 4> domain{float(-placement.source_pos.x / SIZE.x),
-            float(-placement.source_pos.y / SIZE.y),
-            float(W / SIZE.x),
-            float(H / SIZE.y)};
-        Target guest(W, H), actual(W, H), reference(W, H), transparent(W, H);
+            .canvas = {w, h}, .origin = {0, 0}, .source_pos = {37.25, 29.75}, .source_size = size};
+        const std::array<float, 4> domain{float(-placement.source_pos.x / size.x),
+            float(-placement.source_pos.y / size.y),
+            float(w / size.x),
+            float(h / size.y)};
+        Target guest(w, h), actual(w, h), reference(w, h), transparent(w, h);
         s::Program program;
         s::Instance instance;
-        initialize(program, instance, package, W, H, true);
+        initialize(program, instance, package, w, h, true);
         const auto composite = gl_harness::build_program(
             R"(#version 300 es
 void main() {
@@ -217,27 +217,27 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
         GLuint vao = 0;
         glGenVertexArrays(1, &vao);
         hyprimate::Bubble bubble;
-        bubble.begin(hyprimate::Transition::Open, hyprimate::BubbleDuration{2}, seed, SIZE);
+        bubble.begin(hyprimate::Transition::Open, hyprimate::BubbleDuration{2}, seed, size);
         transparent.clear();
         bool overlap = false, visible = false;
         for (unsigned tick = 1; tick <= 64 && bubble.opening(); ++tick) {
             bubble.advance(.025);
             const auto sample = bubble.formation_sample();
-            const auto &frame = bubble.frame(SIZE);
+            const auto &frame = bubble.frame(size);
             std::string error;
             instance.advance({.tick = tick,
                 .seed = sample.seed,
                 .event = s::Event::Open,
                 .progress = sample.progress(),
-                .width = float(SIZE.x),
-                .height = float(SIZE.y),
+                .width = float(size.x),
+                .height = float(size.y),
                 .geometry = domain});
             auto target = guest.descriptor();
             target.domain = domain;
             require(instance.render_source_free(target, true, error), error);
             SBubbleImages images{};
             images.window = transparent.texture;
-            images.texture_size = {W, H};
+            images.texture_size = {w, h};
             auto parent = frame;
             parent.formation_count = 0;
             reference.clear();
@@ -249,9 +249,9 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
             glDisable(GL_BLEND);
             native.material.draw_membranes(parent, placement, images);
             const auto front = actual.pixels(), layer = guest.pixels();
-            for (unsigned y = 0; y < H; ++y)
-                for (unsigned x = 0; x < W; ++x) {
-                    const auto i = std::size_t(y) * W + x;
+            for (unsigned y = 0; y < h; ++y)
+                for (unsigned x = 0; x < w; ++x) {
+                    const auto i = std::size_t(y) * w + x;
                     overlap |= front[i][3] > 0 && front[i][3] < 255 && layer[i][3] > 0;
                     visible |= layer[i][3] > 0;
                 }
@@ -327,8 +327,8 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
     }
 
     void neck_and_parent(s::Package package, Native &native) {
-        constexpr unsigned W = 256, H = 192;
-        Target result(W, H), reference(W, H), parent(W, H), transparent(W, H);
+        constexpr unsigned w = 256, h = 192;
+        Target result(w, h), reference(w, h), parent(w, h), transparent(w, h);
         // This synthetic, overlapping pair exercises the exact same material with a neck, collapse,
         // squashing, and unequal thicknesses; formation itself currently emits no attached films.
         std::array<hyprimate::BubbleMicro, 3> bubbles{};
@@ -383,8 +383,8 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
         std::memcpy(package.buffers[0].initial.data(), data.data(), sizeof(data));
         s::Program program;
         s::Instance instance;
-        initialize(program, instance, std::move(package), W, H);
-        render(instance, result, {.tick = 1, .width = W, .height = H});
+        initialize(program, instance, std::move(package), w, h);
+        render(instance, result, {.tick = 1, .width = w, .height = h});
         const Image layer = result.pixels();
         reference.clear();
         native.bubbles(reference, bubbles);
@@ -403,7 +403,7 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
         // A native parent membrane is rendered first, then native companions are drawn behind it.
         parent.clear();
         hyprimate::BubbleFrame frame{};
-        frame.size = {W, H};
+        frame.size = {w, h};
         frame.window.half_size = {72, 52};
         frame.window.corner = 20;
         frame.window.visibility = .8;
@@ -415,7 +415,7 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
         glDisable(GL_BLEND);
         SBubbleImages images{};
         images.window = transparent.texture;
-        images.texture_size = {W, H};
+        images.texture_size = {w, h};
         native.material.draw_membranes(frame, native.target(parent), images);
         const auto front = parent.pixels();
         bool overlap = false;

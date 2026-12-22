@@ -84,7 +84,7 @@ namespace {
                 eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
                 return;
             const EGLint renderable = version >= 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 renderable,
@@ -99,17 +99,17 @@ namespace {
                 EGL_NONE};
             EGLConfig config{};
             EGLint count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &count) == EGL_FALSE ||
+            if (eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_FALSE ||
                 count != 1)
                 return;
-            const EGLint surface_attributes[] = {EGL_WIDTH,
+            const EGLint surfaceAttributes[] = {EGL_WIDTH,
                 static_cast<EGLint>(WIDTH),
                 EGL_HEIGHT,
                 static_cast<EGLint>(HEIGHT),
                 EGL_NONE};
-            const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surface_attributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
             valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
                     eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
         }
@@ -263,8 +263,8 @@ namespace {
         check(narrow && narrow->passes.front().texel_width <= 16 &&
                   narrow->passes.front().layout.elements == 18,
             "packed fields wrap rows against the physical texture width");
-        const auto too_narrow = gles2_compute_plan(cases[0].desc, kDomain, 3, 8);
-        check(!too_narrow && too_narrow.error().find("packed texel width") != std::string::npos,
+        const auto tooNarrow = gles2_compute_plan(cases[0].desc, kDomain, 3, 8);
+        check(!tooNarrow && tooNarrow.error().find("packed texel width") != std::string::npos,
             "reject when one logical vector cannot fit in a packed row");
 
         // A uint input on a float-family plan is a mixed plan; signed bindings
@@ -879,11 +879,11 @@ namespace {
     };
 
     void gpu_chain_parity() {
-        const auto first_kernel = uint_kernel("gpu-chain-first", "out_val = hc_read_val(id);", 4);
-        const auto second_kernel =
+        const auto firstKernel = uint_kernel("gpu-chain-first", "out_val = hc_read_val(id);", 4);
+        const auto secondKernel =
             uint_kernel("gpu-chain-second", "out_val = hc_read_val(id) + uvec4(1u);", 4);
-        auto plan_first = gles2_compute_plan(first_kernel, kDomain);
-        auto plan_second = gles2_compute_plan(second_kernel, kDomain);
+        auto plan_first = gles2_compute_plan(firstKernel, kDomain);
+        auto plan_second = gles2_compute_plan(secondKernel, kDomain);
         if (!plan_first.has_value() || !plan_second.has_value()) {
             const std::string reason =
                 plan_first.has_value() ? plan_second.error() : plan_first.error();
@@ -932,10 +932,10 @@ namespace {
         const auto &layout = plan_first->input_layouts[0];
         auto texels = gles2_pack_input(field, layout, bytes_of(chain_inputs));
         check(texels.has_value(), "the chain input packs");
-        const Gles2ComputeBinding input_binding{
+        const Gles2ComputeBinding inputBinding{
             .width = layout.width * 4, .height = layout.height, .texels = std::move(*texels)};
         Gles2ComputeExecutor first_executor;
-        auto first_initialized = first_executor.initialize(*plan_first, std::array{input_binding});
+        auto first_initialized = first_executor.initialize(*plan_first, std::array{inputBinding});
         check(first_initialized.has_value(),
             "the first executor initializes: " +
                 (first_initialized.has_value() ? std::string{} : first_initialized.error()));
@@ -947,12 +947,12 @@ namespace {
         check(chained != 0, "the first executor exposes its output texture");
 
         Gles2ComputeExecutor second_executor;
-        const Gles2ComputeGpuBinding chained_binding{.texture = chained,
+        const Gles2ComputeGpuBinding chainedBinding{.texture = chained,
             .width = plan_second->passes[0].texel_width,
             .height = plan_second->passes[0].texel_height,
             .domain = plan_second->domain};
         auto second_initialized = second_executor.initialize_gpu(
-            *plan_second, std::array<Gles2ComputeGpuBinding, 1>{chained_binding});
+            *plan_second, std::array<Gles2ComputeGpuBinding, 1>{chainedBinding});
         check(second_initialized.has_value(),
             "the chained executor binds the first executor's output texture: " +
                 (second_initialized.has_value() ? std::string{} : second_initialized.error()));
@@ -973,26 +973,26 @@ namespace {
         Gles2ComputeExecutor refuser;
         auto rejected = refuser.initialize_gpu(*plan_second,
             std::array<Gles2ComputeGpuBinding, 1>{Gles2ComputeGpuBinding{.texture = 0,
-                .width = chained_binding.width,
-                .height = chained_binding.height,
-                .domain = chained_binding.domain}});
+                .width = chainedBinding.width,
+                .height = chainedBinding.height,
+                .domain = chainedBinding.domain}});
         check(!rejected.has_value() &&
                   rejected.error().find("live texture object") != std::string::npos,
             "a zero texture name is refused");
-        auto mismatched_binding = chained_binding;
+        auto mismatched_binding = chainedBinding;
         ++mismatched_binding.width;
         rejected = refuser.initialize_gpu(
             *plan_second, std::array<Gles2ComputeGpuBinding, 1>{mismatched_binding});
         check(!rejected.has_value() &&
                   rejected.error().find("planned input grid") != std::string::npos,
             "a mismatched producer grid is refused");
-        const KernelDesc alias_kernel{"gpu-chain-alias",
+        const KernelDesc aliasKernel{"gpu-chain-alias",
             "void kernel(ivec3 id, inout uvec4 out_val) { "
             "out_val = hc_read_val(id) ^ hc_read_other(id); }",
             {{"val", Type{Element::Uint, 4}}, {"other", Type{Element::Uint, 4}}},
             {{"out_val", Type{Element::Uint, 4}}},
             {}};
-        auto plan_alias = gles2_compute_plan(alias_kernel, kDomain);
+        auto plan_alias = gles2_compute_plan(aliasKernel, kDomain);
         check(plan_alias.has_value() || plan_alias.error().find("sidecar") != std::string::npos,
             "the alias kernel plans or declines on the sidecar");
         if (plan_alias.has_value()) {
@@ -1019,10 +1019,10 @@ namespace {
         glBindBuffer(GL_ARRAY_BUFFER, caller_buffer);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, reinterpret_cast<void *>(0x1234));
-        const CallerState enabled_before = CallerState::capture();
+        const CallerState enabledBefore = CallerState::capture();
         Gles2ComputeExecutor third_executor;
         auto third_initialized = third_executor.initialize_gpu(
-            *plan_second, std::array<Gles2ComputeGpuBinding, 1>{chained_binding});
+            *plan_second, std::array<Gles2ComputeGpuBinding, 1>{chainedBinding});
         check(third_initialized.has_value(),
             "the third executor initializes: " +
                 (third_initialized.has_value() ? std::string{} : third_initialized.error()));
@@ -1030,7 +1030,7 @@ namespace {
         check(third_issued.has_value(),
             "the third executor issues: " +
                 (third_issued.has_value() ? std::string{} : third_issued.error()));
-        enabled_before.verify_restored("gpu-chain attrib-0");
+        enabledBefore.verify_restored("gpu-chain attrib-0");
 
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &caller_texture);
@@ -1186,9 +1186,9 @@ namespace {
             layout.width,
             layout.height);
         check(!rejected.has_value(), "a mismatched input width is refused");
-        const std::array<std::uint32_t, 1> zero_output{0};
+        const std::array<std::uint32_t, 1> zeroOutput{0};
         rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{input},
-            zero_output,
+            zeroOutput,
             std::span<const ParameterValue>{},
             kDomain,
             layout.width,
@@ -1228,8 +1228,8 @@ namespace {
         const FieldDesc field{kernel.inputs[0].type, kDomain};
         std::vector<std::uint32_t> vals(std::size_t{kDomain.x} * kDomain.y * kDomain.z);
         for (std::size_t i = 0; i < vals.size(); ++i) vals[i] = static_cast<std::uint32_t>(i + 1U);
-        const auto input_bytes = bytes_of(vals);
-        auto texels = gles2_pack_input(field, plan->input_layouts[0], input_bytes);
+        const auto inputBytes = bytes_of(vals);
+        auto texels = gles2_pack_input(field, plan->input_layouts[0], inputBytes);
         check(texels.has_value(), "lifecycle pack failed");
         const std::array<Gles2ComputeBinding, 1> bindings{
             Gles2ComputeBinding{.width = plan->input_layouts[0].width,
@@ -1245,13 +1245,13 @@ namespace {
         const char *fs_src = "precision mediump float; void main() { gl_FragColor = vec4(1.0); }\n";
         glShaderSource(fs, 1, &fs_src, nullptr);
         glCompileShader(fs);
-        const GLuint caller_prog = glCreateProgram();
-        glAttachShader(caller_prog, vs);
-        glAttachShader(caller_prog, fs);
-        glLinkProgram(caller_prog);
+        const GLuint callerProg = glCreateProgram();
+        glAttachShader(callerProg, vs);
+        glAttachShader(callerProg, fs);
+        glLinkProgram(callerProg);
         glDeleteShader(vs);
         glDeleteShader(fs);
-        glUseProgram(caller_prog);
+        glUseProgram(callerProg);
         check(glGetError() == GL_NO_ERROR, "lifecycle caller program setup failed");
 
         {
@@ -1260,7 +1260,7 @@ namespace {
                 "lifecycle initial initialize failed");
             GLint bound = 0;
             glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
-            check(static_cast<GLuint>(bound) == caller_prog,
+            check(static_cast<GLuint>(bound) == callerProg,
                 "initialize clobbered caller GL_CURRENT_PROGRAM");
 
             executor.release();
@@ -1273,7 +1273,7 @@ namespace {
             auto out = executor.run(std::span<const ParameterValue>{});
             check(out.has_value() && out->size() == 1, "re-initialized executor run failed");
             glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
-            check(static_cast<GLuint>(bound) == caller_prog,
+            check(static_cast<GLuint>(bound) == callerProg,
                 "run clobbered caller GL_CURRENT_PROGRAM");
         }
         check(glGetError() == GL_NO_ERROR, "executor destruction after release left a GL error");
@@ -1288,7 +1288,7 @@ namespace {
             check(glGetError() == GL_NO_ERROR, "failed prepare_gpu left a GL error");
             GLint bound = 0;
             glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
-            check(static_cast<GLuint>(bound) == caller_prog,
+            check(static_cast<GLuint>(bound) == callerProg,
                 "failed prepare_gpu clobbered caller GL_CURRENT_PROGRAM");
             // Executor must be cleanly uninitialized so a subsequent valid prepare_gpu succeeds.
             const auto recovered = executor.prepare_gpu(*plan, 64, 64);
@@ -1296,11 +1296,11 @@ namespace {
                 "prepare_gpu after failed prepare_gpu did not recover: " +
                     (recovered.has_value() ? std::string{} : recovered.error()));
             glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
-            check(static_cast<GLuint>(bound) == caller_prog,
+            check(static_cast<GLuint>(bound) == callerProg,
                 "recovered prepare_gpu clobbered caller GL_CURRENT_PROGRAM");
         }
         glUseProgram(0);
-        glDeleteProgram(caller_prog);
+        glDeleteProgram(callerProg);
         check(glGetError() == GL_NO_ERROR, "executor lifecycle test left a GL error");
     }
 

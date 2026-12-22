@@ -52,10 +52,10 @@ namespace {
             EGLint count = 0;
             if (eglChooseConfig(display, attributes, &config, 1, &count) == EGL_FALSE || count != 1)
                 return;
-            constexpr EGLint surface_attributes[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
-            constexpr EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surface_attributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            constexpr EGLint surfaceAttributes[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+            constexpr EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
             valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
                     eglMakeCurrent(display, surface, surface, context) == EGL_TRUE;
         }
@@ -188,10 +188,10 @@ namespace {
             std::array<Field *, 1> first_output{&*intermediate};
             check(static_cast<bool>(batch->dispatch(*add_kernel, inputs, first_output, {})),
                 "repeated-input uvec2 dispatch failed");
-            const std::array<const Field *, 2> second_inputs{&*intermediate, &*input};
+            const std::array<const Field *, 2> secondInputs{&*intermediate, &*input};
             std::array<Field *, 1> second_output{&*output};
             check(
-                static_cast<bool>(batch->dispatch(*twice_kernel, second_inputs, second_output, {})),
+                static_cast<bool>(batch->dispatch(*twice_kernel, secondInputs, second_output, {})),
                 "chained uvec2 dispatch failed");
         }
         const auto actual = read(device, *output);
@@ -263,9 +263,9 @@ namespace {
                 probe_source[i] = static_cast<std::uint32_t>(i) * 0x11111111U + 0x22222222U;
             check(static_cast<bool>(device.upload(*probe_field, bytes(probe_source))),
                 "lane probe upload failed");
-            const auto probe_round = read(device, *probe_field);
+            const auto probeRound = read(device, *probe_field);
             for (std::size_t i = 0; i < probe_source.size(); ++i)
-                check(probe_round[i] == probe_source[i],
+                check(probeRound[i] == probe_source[i],
                     "lane probe round-trip changed a per-lane value");
 
             KernelDesc swap{.name = "device-lane-swap",
@@ -280,13 +280,13 @@ namespace {
             auto swap_output = device.allocate({{Element::Uint, 2}, domain});
             check(static_cast<bool>(swap_output), "lane probe output allocation failed");
             {
-                const std::array<std::reference_wrapper<const Kernel>, 1> swap_kernels{
+                const std::array<std::reference_wrapper<const Kernel>, 1> swapKernels{
                     std::cref(*swap_kernel)};
-                auto batch = device.begin(swap_kernels);
+                auto batch = device.begin(swapKernels);
                 check(static_cast<bool>(batch), "lane probe batch creation failed");
-                const std::array<const Field *, 1> swap_inputs{&*probe_field};
+                const std::array<const Field *, 1> swapInputs{&*probe_field};
                 std::array<Field *, 1> swap_out{&*swap_output};
-                check(static_cast<bool>(batch->dispatch(*swap_kernel, swap_inputs, swap_out, {})),
+                check(static_cast<bool>(batch->dispatch(*swap_kernel, swapInputs, swap_out, {})),
                     "lane probe dispatch failed");
             }
             const auto swapped = read(device, *swap_output);

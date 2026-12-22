@@ -122,7 +122,7 @@ void main() {
     }
 
     void vertex_id_and_derivative_extensions() {
-        constexpr const char *vertex_source = R"(#version 310 es
+        constexpr const char *vertexSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 uniform sampler2D vertex_tex;
@@ -139,8 +139,8 @@ void main() {
     gl_Position = vec4(value * 0.000001, value * 0.000001, 0.0, 1.0);
 }
 )";
-        const auto vertex_spirv = compile_vertex(vertex_source);
-        const auto vertex = translate_gles2(vertex_spirv, Gles2Stage::Vertex);
+        const auto vertexSpirv = compile_vertex(vertexSource);
+        const auto vertex = translate_gles2(vertexSpirv, Gles2Stage::Vertex);
         check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
         check(vertex->source.find("attribute highp float a_vertex_id;") != std::string::npos,
             "gl_VertexID uses a highp float vertex attribute");
@@ -168,13 +168,13 @@ void main() {
                   vertex->reflection.attributes.front().type == Gles2ScalarType::Float,
             "the synthetic vertex ID attribute is reflected");
 
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl_FragCoord.x), 1.0); }
 )";
         const auto fragment =
-            translate_gles2(compile_fragment(fragment_source), Gles2Stage::Fragment);
+            translate_gles2(compile_fragment(fragmentSource), Gles2Stage::Fragment);
         check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
         check(fragment->source.find("#extension GL_OES_standard_derivatives : require") !=
                   std::string::npos,
@@ -338,7 +338,7 @@ void main() { first = vec4(1.0); second = vec4(0.0, 1.0, 0.0, 1.0); }
                 eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
                 return;
             const EGLint renderable = version >= 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 renderable,
@@ -353,17 +353,17 @@ void main() { first = vec4(1.0); second = vec4(0.0, 1.0, 0.0, 1.0); }
                 EGL_NONE};
             EGLConfig config{};
             EGLint count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &count) == EGL_FALSE ||
+            if (eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_FALSE ||
                 count != 1)
                 return;
-            const EGLint surface_attributes[] = {EGL_WIDTH,
+            const EGLint surfaceAttributes[] = {EGL_WIDTH,
                 static_cast<EGLint>(WIDTH),
                 EGL_HEIGHT,
                 static_cast<EGLint>(HEIGHT),
                 EGL_NONE};
-            const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surface_attributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
             valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
                     eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
         }
@@ -431,7 +431,7 @@ void main() { first = vec4(1.0); second = vec4(0.0, 1.0, 0.0, 1.0); }
     }
 
     [[nodiscard]] GLuint make_source_texture() {
-        constexpr std::array<std::uint8_t, 16> PIXELS = {
+        constexpr std::array<std::uint8_t, 16> pixels = {
             255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255};
         GLuint texture = 0;
         glGenTextures(1, &texture);
@@ -441,7 +441,7 @@ void main() { first = vec4(1.0); second = vec4(0.0, 1.0, 0.0, 1.0); }
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, PIXELS.data());
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         return texture;
     }
 
@@ -455,11 +455,11 @@ void main() { first = vec4(1.0); second = vec4(0.0, 1.0, 0.0, 1.0); }
         const GLint size = glGetUniformLocation(program, "hypr_texsize_source_tex");
         if (size >= 0) glUniform2f(size, 2.0F, 2.0F);
 
-        constexpr std::array<float, 4> VERTEX_IDS = {0.0F, 1.0F, 2.0F, 3.0F};
+        constexpr std::array<float, 4> vertexIds = {0.0F, 1.0F, 2.0F, 3.0F};
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(VERTEX_IDS), VERTEX_IDS.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(vertexIds), vertexIds.data(), GL_STATIC_DRAW);
         if (translated && reflection) {
             const GLint location = glGetAttribLocation(program, "a_vertex_id");
             if (location < 0) {
@@ -529,7 +529,7 @@ void main() {
     }
 
     [[nodiscard]] RenderStatus render_translated(Pixels &pixels) {
-        constexpr const char *VERTEX_SOURCE = R"(#version 310 es
+        constexpr const char *vertexSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 void main() {
@@ -538,7 +538,7 @@ void main() {
     gl_Position = vec4(vec2(x, y) * 2.0 - 1.0, 0.0, 1.0);
 }
 )";
-        constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 layout(binding = 0) uniform sampler2D source_tex;
@@ -550,10 +550,10 @@ void main() {
     color = vec4(texel.rgb, float(size.x + size.y) * 0.25);
 }
 )";
-        const auto vertex_spirv = compile_vertex(VERTEX_SOURCE);
-        const auto fragment_spirv = compile_fragment(FRAGMENT_SOURCE);
-        const auto vertex = translate_gles2(vertex_spirv, Gles2Stage::Vertex);
-        const auto fragment = translate_gles2(fragment_spirv, Gles2Stage::Fragment);
+        const auto vertexSpirv = compile_vertex(vertexSource);
+        const auto fragmentSpirv = compile_fragment(fragmentSource);
+        const auto vertex = translate_gles2(vertexSpirv, Gles2Stage::Vertex);
+        const auto fragment = translate_gles2(fragmentSpirv, Gles2Stage::Fragment);
         check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
         check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
         EglContext context{2};
@@ -644,9 +644,9 @@ void main() {
     [[nodiscard]] int reference_process() {
         Pixels pixels{};
         const RenderStatus status = render_reference(pixels);
-        const std::uint8_t status_value = static_cast<std::uint8_t>(status);
-        if (!write_all(STDOUT_FILENO, &status_value, sizeof(status_value))) return EXIT_FAILURE;
-        if (status != RenderStatus::Success) return status_value;
+        const std::uint8_t statusValue = static_cast<std::uint8_t>(status);
+        if (!write_all(STDOUT_FILENO, &statusValue, sizeof(statusValue))) return EXIT_FAILURE;
+        if (status != RenderStatus::Success) return statusValue;
         return write_all(STDOUT_FILENO, pixels.data(), pixels.size()) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 
@@ -668,7 +668,7 @@ void main() {
     // is compiled and linked on a genuine GLES 2.0 context, not merely matched
     // as text.
     void int_varying_array_constant_and_modulo() {
-        constexpr const char *VERTEX_SOURCE = R"(#version 310 es
+        constexpr const char *vertexSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 out vec2 uv;
@@ -683,7 +683,7 @@ void main() {
     gl_Position = vec4(mix(lo, hi, uv) * 2.0 - 1.0, 0.0, 1.0);
 }
 )";
-        constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 flat in int panel;
@@ -692,21 +692,21 @@ void main() {
     color = panel == 0 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.0, 1.0, 1.0);
 }
 )";
-        const auto vertex = translate_gles2(compile_vertex(VERTEX_SOURCE), Gles2Stage::Vertex);
+        const auto vertex = translate_gles2(compile_vertex(vertexSource), Gles2Stage::Vertex);
         check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
         const auto fragment =
-            translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment);
+            translate_gles2(compile_fragment(fragmentSource), Gles2Stage::Fragment);
         check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
         EglContext context{2};
         if (!context.valid) return;
-        const GLuint vertex_shader = compile_gl_shader(GL_VERTEX_SHADER, vertex->source.c_str());
-        const GLuint fragment_shader =
+        const GLuint vertexShader = compile_gl_shader(GL_VERTEX_SHADER, vertex->source.c_str());
+        const GLuint fragmentShader =
             compile_gl_shader(GL_FRAGMENT_SHADER, fragment->source.c_str());
-        check(vertex_shader != 0 && fragment_shader != 0,
+        check(vertexShader != 0 && fragmentShader != 0,
             "the translated int-varying/array-constant/modulo pair compiles under ESSL 1.00");
         const GLuint program = glCreateProgram();
-        glAttachShader(program, vertex_shader);
-        glAttachShader(program, fragment_shader);
+        glAttachShader(program, vertexShader);
+        glAttachShader(program, fragmentShader);
         for (const auto &attribute : vertex->reflection.attributes)
             glBindAttribLocation(program, attribute.location, attribute.name.c_str());
         glLinkProgram(program);
@@ -718,7 +718,7 @@ void main() {
     }
 
     void packed_texel_fetch_lowering() {
-        constexpr const char *VERTEX_SOURCE = R"(#version 310 es
+        constexpr const char *vertexSource = R"(#version 310 es
 precision highp float;
 out vec2 uv;
 void main() { uv = vec2(0.0); gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
@@ -734,7 +734,7 @@ out vec4 color;
 void main() { uvec2 v = texelFetch(hypr_packed, ivec2(0, 0), 0).xy; color = vec4(float(v.x), float(v.y), 0.0, 1.0); }
 )";
             options.packed_fields = {{"hypr_packed", 2}};
-            const auto vertex = translate_gles2(compile_vertex(VERTEX_SOURCE), Gles2Stage::Vertex);
+            const auto vertex = translate_gles2(compile_vertex(vertexSource), Gles2Stage::Vertex);
             check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
             const auto fragment =
                 translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
@@ -750,10 +750,10 @@ void main() { uvec2 v = texelFetch(hypr_packed, ivec2(0, 0), 0).xy; color = vec4
                 "the packed sampler is reflected");
             EglContext context{2};
             if (context.valid) {
-                const GLuint fragment_shader =
+                const GLuint fragmentShader =
                     compile_gl_shader(GL_FRAGMENT_SHADER, fragment->source.c_str());
-                check(fragment_shader != 0, "the uvec2 packed fetch compiles under ESSL 1.00");
-                glDeleteShader(fragment_shader);
+                check(fragmentShader != 0, "the uvec2 packed fetch compiles under ESSL 1.00");
+                glDeleteShader(fragmentShader);
             }
         }
         // uvec4 fetch translates.
@@ -868,7 +868,7 @@ void main() { color = vec4(float(texelFetch(hypr_packed, ivec2(0, 0), 0).x)); }
 void packed_sampler_declared_only_in_vertex_stage() {
     // The raster source appends the field helpers to every stage, so the vertex
     // stage declares the packed sampler and size without ever sampling it.
-    constexpr const char *VERTEX_SOURCE = R"(#version 310 es
+    constexpr const char *vertexSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 uniform highp usampler2D hc_tex_packed2;
@@ -882,7 +882,7 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
 )";
     Gles2Options options;
     options.packed_fields = {{"hc_tex_packed2", 2}};
-    const auto vertex = translate_gles2(compile_vertex(VERTEX_SOURCE), Gles2Stage::Vertex, options);
+    const auto vertex = translate_gles2(compile_vertex(vertexSource), Gles2Stage::Vertex, options);
     check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
     check(vertex->source.find("uniform highp sampler2D hc_tex_packed2;") != std::string::npos,
         "a vertex stage that only declares the packed sampler lowers its declaration");
@@ -893,7 +893,7 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
 void packed_sampler_function_use() {
     // Exact S6 shape: packed sampler used inside a helper function via
     // textureSize + texelFetch, with an ivec3 size uniform.
-    constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+    constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 uniform highp usampler2D hc_tex_packed2;
@@ -909,7 +909,7 @@ void main() { color = vec4(float(hc_read_packed2(0).x), 0.0, 0.0, 1.0); }
     Gles2Options options;
     options.packed_fields = {{"hc_tex_packed2", 2}};
     const auto fragment =
-        translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+        translate_gles2(compile_fragment(fragmentSource), Gles2Stage::Fragment, options);
     check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
     check(fragment->source.find("uniform highp sampler2D hc_tex_packed2;") != std::string::npos,
         "the packed sampler is declared as highp sampler2D, not usampler2D");

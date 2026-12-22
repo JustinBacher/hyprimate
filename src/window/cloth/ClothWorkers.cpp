@@ -69,7 +69,7 @@ namespace hyprimate {
             // Publish-then-wake: callers store their flag before wake(), whose lock
             // synchronizes with the reaper predicate, so no retirement wakeup is lost.
             void wake() {
-                const std::scoped_lock LOCK(mutex);
+                const std::scoped_lock lock(mutex);
                 changed.notify_all();
             }
             // Each run owns a thread, so cap the runs that are still simulating for a live
@@ -80,19 +80,19 @@ namespace hyprimate {
             [[nodiscard]] bool has_capacity(const Run *replaced = nullptr) {
                 static const auto LIMIT =
                     std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
-                const std::scoped_lock LOCK(mutex);
+                const std::scoped_lock lock(mutex);
                 // `replaced` is the caller's exclusively leased run: superseding it stops and
                 // releases it, so it cannot block its own replacement.
-                const auto RUNNING =
+                const auto running =
                     std::ranges::count_if(runs, [&](const std::shared_ptr<Run> &run) {
                         return run.get() != replaced && !run->finished() &&
                                !run->released.load(std::memory_order_acquire);
                     });
-                return static_cast<unsigned>(RUNNING) < LIMIT;
+                return static_cast<unsigned>(running) < LIMIT;
             }
             template <typename Work>
             void launch(const std::shared_ptr<Run> &run, Work &&work) {
-                const std::scoped_lock LOCK(mutex);
+                const std::scoped_lock lock(mutex);
                 runs.push_back(run);
                 try {
                     // A terminal reason can be published before the thread constructor returns.
@@ -152,7 +152,7 @@ namespace hyprimate {
                             done->worker.join();
                         }
                         {
-                            const perf::CpuScope PROFILE{
+                            const perf::CpuScope profile{
                                 {perf::Domain::Window,
                                     "cloth",
                                     done->live
@@ -234,7 +234,7 @@ namespace hyprimate {
     }  // namespace cloth_detail
 
     ClothPhysics::ClothPhysics() {
-        const std::scoped_lock LOCK(s_lifecycle_mutex);
+        const std::scoped_lock lock(s_lifecycle_mutex);
         if (s_physics_owners != 0) {
             ++s_physics_owners;
             return;
@@ -243,7 +243,7 @@ namespace hyprimate {
         s_physics_owners = 1;
     }
     ClothPhysics::~ClothPhysics() {
-        const std::scoped_lock LOCK(s_lifecycle_mutex);
+        const std::scoped_lock lock(s_lifecycle_mutex);
         if (--s_physics_owners != 0) {
             return;
         }

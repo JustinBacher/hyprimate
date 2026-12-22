@@ -234,10 +234,10 @@ int main() {
     reset();
     start();
     {
-        const auto stale_sess = generation();
+        const auto staleSess = generation();
         reset();
         start();
-        output_sample(stale_sess,
+        output_sample(staleSess,
             11,
             300'000'000,
             60'000'000,
@@ -333,24 +333,23 @@ int main() {
     {
         std::atomic<unsigned> failures{0};
         const auto coherent = [](const std::string &text) {
-            constexpr std::string_view generation_prefix = "\"generation\":";
-            constexpr std::string_view enabled_prefix = "\"enabled\":";
+            constexpr std::string_view generationPrefix = "\"generation\":";
+            constexpr std::string_view enabledPrefix = "\"enabled\":";
             if (text.size() < 2 || text.front() != '{' || text.back() != '}' ||
                 text.find("\"styles\":[") == std::string::npos)
                 return false;
-            const auto enabled_at = text.find(enabled_prefix);
-            if (enabled_at == std::string::npos) return false;
-            const bool is_enabled =
-                text.compare(enabled_at + enabled_prefix.size(), 4, "true") == 0;
-            const auto generation_at = text.find(generation_prefix);
-            if (generation_at == std::string::npos) {
+            const auto enabledAt = text.find(enabledPrefix);
+            if (enabledAt == std::string::npos) return false;
+            const bool isEnabled = text.compare(enabledAt + enabledPrefix.size(), 4, "true") == 0;
+            const auto generationAt = text.find(generationPrefix);
+            if (generationAt == std::string::npos) {
                 return text == "{\"schema_version\":1,\"enabled\":true,\"styles\":[]}" ||
                        text == "{\"schema_version\":1,\"enabled\":false,\"styles\":[]}";
             }
             try {
                 const auto generation =
-                    std::stoull(text.substr(generation_at + generation_prefix.size()));
-                return ((generation & 1U) != 0) == is_enabled;
+                    std::stoull(text.substr(generationAt + generationPrefix.size()));
+                return ((generation & 1U) != 0) == isEnabled;
             } catch (...) {
                 return false;
             }
@@ -390,27 +389,27 @@ int main() {
         synthetic_ns.store(1'000'000'000ULL, std::memory_order_relaxed);
         synthetic_clock.store(true, std::memory_order_relaxed);
         const auto reads = [] { return statm_reads.load(std::memory_order_relaxed); };
-        const int disabled_base = reads();
+        const int disabledBase = reads();
         sample_memory(11);  // Disabled (stopped above): must skip I/O entirely.
-        if (reads() != disabled_base) return 1;
+        if (reads() != disabledBase) return 1;
         start();
-        const int first_base = reads();
+        const int firstBase = reads();
         sample_memory(11);
-        if (reads() != first_base + 1) return 1;
+        if (reads() != firstBase + 1) return 1;
         for (int i = 0; i < 10; ++i) sample_memory(11);  // Same frozen time: no re-read.
-        if (reads() != first_base + 1) return 1;
+        if (reads() != firstBase + 1) return 1;
         synthetic_ns.fetch_add(249'000'000ULL, std::memory_order_relaxed);
         sample_memory(11);  // Still inside the 250ms interval.
-        if (reads() != first_base + 1) return 1;
+        if (reads() != firstBase + 1) return 1;
         synthetic_ns.fetch_add(1'000'000ULL, std::memory_order_relaxed);
         sample_memory(11);  // At the 250ms boundary: exactly one new read.
-        if (reads() != first_base + 2) return 1;
+        if (reads() != firstBase + 2) return 1;
         for (int i = 0; i < 10; ++i) sample_memory(11);
-        if (reads() != first_base + 2) return 1;
+        if (reads() != firstBase + 2) return 1;
         reset();
-        const int reset_base = reads();
+        const int resetBase = reads();
         sample_memory(11);  // New generation at the same time: immediate sample.
-        if (reads() != reset_base + 1) return 1;
+        if (reads() != resetBase + 1) return 1;
         synthetic_clock.store(false, std::memory_order_relaxed);
     }
     stop();

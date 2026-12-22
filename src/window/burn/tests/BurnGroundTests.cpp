@@ -36,18 +36,18 @@ namespace {
     const CBurnGround::Area &area(
         const CBurnGround &ground, MonitorId monitor = 1, WorkspaceId workspace = 11) {
         auto areas = ground.areas();
-        const auto FOUND = std::ranges::find_if(areas, [&](const auto &item) {
+        const auto found = std::ranges::find_if(areas, [&](const auto &item) {
             return item.monitor == monitor && item.workspace == workspace;
         });
-        CHECK(FOUND != areas.end());
-        return *FOUND;
+        CHECK(found != areas.end());
+        return *found;
     }
     const CBurnGround::Cell &cell(const CBurnGround::Area &area, Vec2 point) {
-        const auto COLUMN = static_cast<std::size_t>(
+        const auto column = static_cast<std::size_t>(
             (point.x - area.screen.x) / area.screen.w * CBurnGround::WIDTH);
-        const auto ROW = static_cast<std::size_t>(
+        const auto row = static_cast<std::size_t>(
             (point.y - area.screen.y) / area.screen.h * CBurnGround::HEIGHT);
-        return area.cells[ROW * CBurnGround::WIDTH + COLUMN];
+        return area.cells[row * CBurnGround::WIDTH + column];
     }
     float total(const CBurnGround::Area &area) {
         float result = 0;
@@ -76,13 +76,13 @@ namespace {
         return {field.particles.data(), field.particle_count};
     }
     const Particle *find_particle(const CBurnGround::Area &field, const Particle &sample) {
-        const auto LIVE = particles(field);
-        const auto FOUND = std::ranges::find_if(LIVE, [&](const Particle &p) {
+        const auto live = particles(field);
+        const auto found = std::ranges::find_if(live, [&](const Particle &p) {
             return p.owner == sample.owner && p.kind == sample.kind &&
                    p.source.x == sample.source.x && p.source.y == sample.source.y &&
                    p.shape == sample.shape;
         });
-        return FOUND == LIVE.end() ? nullptr : &*FOUND;
+        return found == live.end() ? nullptr : &*found;
     }
     BurnParams debris_settings() {
         BurnParams result;
@@ -140,9 +140,9 @@ int main() {
         CHECK(field.particle_count > 0);
         CHECK(field.particle_count <= CBurnGround::MAX_PARTICLES);
         ground.tick(screen(0));
-        const float INITIAL_HEAT = cell(field, {255, 255}).movement_heat();
+        const float initialHeat = cell(field, {255, 255}).movement_heat();
         ground.tick(screen(.5, 1, 12));  // A hidden workspace ages without being discarded.
-        CHECK(cell(field, {255, 255}).movement_heat() < INITIAL_HEAT);
+        CHECK(cell(field, {255, 255}).movement_heat() < initialHeat);
         CHECK(cell(field, {255, 255}).movement_damage() > 0);
         ground.cancel(17);  // Interruption leaves deposited movement history.
         CHECK(cell(field, {255, 255}).movement_damage() > 0);
@@ -163,12 +163,12 @@ int main() {
         CHECK(INITIAL > 0);  // A subpixel exposure need not reach the cell center.
         CHECK(INITIAL < .5);  // Nor should half a pixel get a full-strength char.
         CHECK(!particles(field).empty());
-        const std::size_t COUNT = field.particle_count;
+        const std::size_t countValue = field.particle_count;
         ground.tick(screen(.05));
-        const float COOLED = cell(field, {105, 215}).movement_heat();
+        const float cooled = cell(field, {105, 215}).movement_heat();
         for (int index = 0; index < 64; ++index) move(ground, FROM, TO, debris, 71);
-        CHECK(field.particle_count == COUNT);
-        CHECK(cell(field, {105, 215}).movement_heat() == COOLED);
+        CHECK(field.particle_count == countValue);
+        CHECK(cell(field, {105, 215}).movement_heat() == cooled);
         CHECK(cell(field, {105, 215}).movement_damage() == INITIAL);
 
         move(ground, TO, {110, 70, 180, 400}, debris, 71);
@@ -242,10 +242,10 @@ int main() {
             move(slow, FROM, TO, debris, 81, 0, .18);
             move(fast, FROM, TO, debris, 81, 0, .01);
             move(subdivided, FROM, TO, debris, 81, 0, .01);
-            const auto SLOW = particles(area(slow));
-            const auto paper = std::ranges::find(SLOW, Particle::Kind::Paper, &Particle::kind);
-            CHECK(paper != SLOW.end());
-            if (paper == SLOW.end()) continue;
+            const auto slowValue = particles(area(slow));
+            const auto paper = std::ranges::find(slowValue, Particle::Kind::Paper, &Particle::kind);
+            CHECK(paper != slowValue.end());
+            if (paper == slowValue.end()) continue;
             const auto *faster = find_particle(area(fast), *paper);
             CHECK(faster && (RIGHT ? faster->velocity.x > paper->velocity.x
                                    : faster->velocity.x < paper->velocity.x));
@@ -271,20 +271,20 @@ int main() {
         CBurnGround ground;
         ground.tick(screen(0));
         const BurnParams debris = debris_settings();
-        const Box UPPER{160, 30, 150, 275}, LOWER{160, 335, 150, 275};
+        const Box upperValue{160, 30, 150, 275}, lowerValue{160, 335, 150, 275};
         const auto translated = [](Box box, double distance) {
             box.x += distance;
             return box;
         };
-        move(ground, UPPER, translated(UPPER, 45), debris, 201, 74);
-        move(ground, LOWER, translated(LOWER, 45), debris, 202, 75);
+        move(ground, upperValue, translated(upperValue, 45), debris, 201, 74);
+        move(ground, lowerValue, translated(lowerValue, 45), debris, 202, 75);
         const auto &field = area(ground);
         const auto before = field.particles;
-        const auto count_before = field.particle_count;
-        move(ground, translated(UPPER, 45), translated(UPPER, 49), debris, 203, 74);
-        move(ground, translated(LOWER, 45), translated(LOWER, 49), debris, 204, 75);
+        const auto countBefore = field.particle_count;
+        move(ground, translated(upperValue, 45), translated(upperValue, 49), debris, 203, 74);
+        move(ground, translated(lowerValue, 45), translated(lowerValue, 49), debris, 204, 75);
         const auto following = [&](std::uint64_t owner) -> const Particle * {
-            for (std::size_t i = 0; i < count_before; ++i) {
+            for (std::size_t i = 0; i < countBefore; ++i) {
                 const auto &sample = before[i];
                 if (sample.owner != owner || sample.kind != Particle::Kind::Paper) continue;
                 const auto *p = find_particle(field, sample);
@@ -296,27 +296,33 @@ int main() {
         const auto *lower = following(75);
         CHECK(upper && lower);
         if (upper && lower) {
-            const Particle ATTACHED = *upper, LOWER_PAPER = *lower;
+            const Particle attached = *upper, lowerPaper = *lower;
             ground.tick(screen(.01));
-            move(ground, translated(UPPER, 49), translated(UPPER, 129), debris, 205, 74, .01);
-            const auto *fast = find_particle(field, ATTACHED);
-            CHECK(fast && std::abs(fast->position.x - ATTACHED.position.x - 80) < .001);
+            move(ground,
+                translated(upperValue, 49),
+                translated(upperValue, 129),
+                debris,
+                205,
+                74,
+                .01);
+            const auto *fast = find_particle(field, attached);
+            CHECK(fast && std::abs(fast->position.x - attached.position.x - 80) < .001);
             if (!fast) return 1;
-            const Particle UPPER_PAPER = *fast;
-            move(ground, translated(UPPER, 129), translated(UPPER, 123), debris, 206, 74);
+            const Particle upperPaper = *fast;
+            move(ground, translated(upperValue, 129), translated(upperValue, 123), debris, 206, 74);
             ground.cancel(75);  // A coincident acquisition seed is not the live window ID.
             ground.tick(screen(.03));
-            const auto *reversed = find_particle(field, UPPER_PAPER);
-            CHECK(reversed && reversed->position.x < UPPER_PAPER.position.x);
-            const auto *still_held = find_particle(field, LOWER_PAPER);
-            CHECK(still_held && still_held->position.x == LOWER_PAPER.position.x);
+            const auto *reversed = find_particle(field, upperPaper);
+            CHECK(reversed && reversed->position.x < upperPaper.position.x);
+            const auto *still_held = find_particle(field, lowerPaper);
+            CHECK(still_held && still_held->position.x == lowerPaper.position.x);
             auto hidden = step();
             hidden.window = 75;
             hidden.workspace_visible = false;
             ground.stamp({hidden.capture, 1, false, 206}, debris, hidden, false);
             ground.tick(screen(.06));
-            const auto *cancelled = find_particle(field, LOWER_PAPER);
-            CHECK(cancelled && cancelled->position.x < LOWER_PAPER.position.x);
+            const auto *cancelled = find_particle(field, lowerPaper);
+            CHECK(cancelled && cancelled->position.x < lowerPaper.position.x);
         }
         ground.clear(1);
         CHECK(!ground.active(1));
@@ -331,43 +337,43 @@ int main() {
         closing.dying = true;
         ground.stamp({{100, 100, 180, 180}, 0, true, 76}, params, closing);
         const auto &field = area(ground);
-        const Vec2 TEST_POINT{165, 165};
-        const float CLOSED = cell(field, TEST_POINT).damage();
-        CHECK(CLOSED > 0);
-        CHECK(cell(field, TEST_POINT).movement_damage() == 0);
+        const Vec2 testPoint{165, 165};
+        const float closed = cell(field, testPoint).damage();
+        CHECK(closed > 0);
+        CHECK(cell(field, testPoint).movement_damage() == 0);
 
         auto debris = debris_settings();
         debris.scorch_lifetime = .06;
         debris.healing_duration = .16;
         const Box FROM{120, 120, 180, 160}, TO{210, 120, 180, 160};
         move(ground, FROM, TO, debris, 77);
-        const float BURNED = cell(field, TEST_POINT).movement_damage();
-        CHECK(BURNED > .8);
-        CHECK(cell(field, TEST_POINT).damage() == CLOSED);
+        const float burned = cell(field, testPoint).movement_damage();
+        CHECK(burned > .8);
+        CHECK(cell(field, testPoint).damage() == closed);
         ground.tick(screen(.04));
-        const float COOLING = cell(field, TEST_POINT).movement_heat();
+        const float cooling = cell(field, testPoint).movement_heat();
         move(ground, FROM, TO, debris, 77);
-        CHECK(cell(field, TEST_POINT).movement_heat() == COOLING);
+        CHECK(cell(field, testPoint).movement_heat() == cooling);
         ground.tick(screen(.148));  // About 55% through healing, not yet a fresh field.
-        const float HEALING = cell(field, TEST_POINT).movement_damage();
-        CHECK(HEALING > 0 && HEALING < BURNED);
-        const float HEALING_HEAT = cell(field, TEST_POINT).movement_heat();
+        const float healingValue = cell(field, testPoint).movement_damage();
+        CHECK(healingValue > 0 && healingValue < burned);
+        const float healingHeat = cell(field, testPoint).movement_heat();
         move(ground, TO, FROM, debris, 77);
         move(ground, FROM, TO, debris, 77);
-        CHECK(cell(field, TEST_POINT).movement_damage() > HEALING);
-        CHECK(cell(field, TEST_POINT).movement_heat() > HEALING_HEAT);
+        CHECK(cell(field, testPoint).movement_damage() > healingValue);
+        CHECK(cell(field, testPoint).movement_heat() > healingHeat);
         CHECK(std::ranges::any_of(particles(field), [](const Particle &p) {
             return p.kind == Particle::Kind::Paper && p.age == 0 && p.source.x < 210;
         }));
         ground.tick(screen(.4));
-        CHECK(cell(field, TEST_POINT).movement_damage() == 0);
-        CHECK(cell(field, TEST_POINT).movement_heat() == 0);
-        CHECK(cell(field, TEST_POINT).damage() == CLOSED);
-        const float CLOSING_HEAT = cell(field, TEST_POINT).heat();
+        CHECK(cell(field, testPoint).movement_damage() == 0);
+        CHECK(cell(field, testPoint).movement_heat() == 0);
+        CHECK(cell(field, testPoint).damage() == closed);
+        const float closingHeat = cell(field, testPoint).heat();
         move(ground, FROM, TO, debris, 77);
-        CHECK(cell(field, TEST_POINT).movement_damage() == BURNED);
-        CHECK(cell(field, TEST_POINT).movement_heat() > 0);
-        CHECK(cell(field, TEST_POINT).heat() == CLOSING_HEAT);
+        CHECK(cell(field, testPoint).movement_damage() == burned);
+        CHECK(cell(field, testPoint).movement_heat() > 0);
+        CHECK(cell(field, testPoint).heat() == closingHeat);
         CHECK(std::ranges::any_of(particles(field),
             [](const Particle &p) { return p.kind == Particle::Kind::Paper && p.age == 0; }));
     }
@@ -377,8 +383,8 @@ int main() {
         ground.tick(screen(0));
         auto no_debris = params;
         no_debris.fragment_density = no_debris.ember_density = no_debris.smoke_density = 0;
-        const Box SMALL{190, 190, 100, 100}, LARGE{170, 170, 140, 140};
-        move(ground, SMALL, LARGE, no_debris, 78);
+        const Box small{190, 190, 100, 100}, large{170, 170, 140, 140};
+        move(ground, small, large, no_debris, 78);
         const auto &lip = area(ground);
         CHECK(cell(lip, {155, 225}).movement_heat() == 0);
         CHECK(cell(lip, {325, 225}).movement_heat() == 0);
@@ -389,7 +395,7 @@ int main() {
         CHECK(particles(lip).empty());
         ground.tick(screen(.3));
         CHECK(!ground.active(1));
-        move(ground, LARGE, SMALL, no_debris, 78);
+        move(ground, large, small, no_debris, 78);
         const auto &field = area(ground);
         CHECK(cell(field, {175, 225}).movement_damage() > 0);
         CHECK(cell(field, {305, 225}).movement_damage() > 0);
@@ -406,8 +412,8 @@ int main() {
         ground.tick(screen(0, 2, 22));
         const BurnParams debris = debris_settings();
         for (int i = 0; i < 27; ++i) {
-            const double X = 40 * static_cast<double>(i);
-            move(ground, {X, 100, 180, 300}, {X + 40, 100, 180, 300}, debris, 79);
+            const double xValue = 40 * static_cast<double>(i);
+            move(ground, {xValue, 100, 180, 300}, {xValue + 40, 100, 180, 300}, debris, 79);
         }
         const auto &first = area(ground);
         const auto &second = area(ground, 2, 22);
@@ -446,20 +452,20 @@ int main() {
         auto closing = step();
         closing.movement_enabled = false;
         closing.dying = true;
-        const Box CAPTURE{100, 100, 400, 400};
-        ground.stamp({CAPTURE, .6, true, 31}, params, closing);
+        const Box captureValue{100, 100, 400, 400};
+        ground.stamp({captureValue, .6, true, 31}, params, closing);
         ground.tick(screen(0));
         CHECK(cell(area(ground), {105, 105}).damage() > 0);
         CHECK(cell(area(ground), {295, 295}).damage() == 0);
         ground.tick(screen(.4));
-        const double EDGE_AGE = cell(area(ground), {105, 105}).age;
-        ground.stamp({CAPTURE, 0, true, 31}, params, closing);
+        const double edgeAge = cell(area(ground), {105, 105}).age;
+        ground.stamp({captureValue, 0, true, 31}, params, closing);
         CHECK(cell(area(ground), {295, 295}).damage() > 0);
         CHECK(cell(area(ground), {105, 105}).age ==
-              EDGE_AGE);  // The advancing front never reheats old rim.
-        const float FINAL_SCORCH = total(area(ground));
+              edgeAge);  // The advancing front never reheats old rim.
+        const float finalScorch = total(area(ground));
         ground.cancel(31);
-        CHECK(total(area(ground)) == FINAL_SCORCH);
+        CHECK(total(area(ground)) == finalScorch);
         ground.tick(screen(4));
         CHECK(!ground.active(1));
     }
@@ -521,7 +527,7 @@ int main() {
             ground.stamp({capture, 1, true, seed}, burn_params, stamp_step);
             ground.stamp({capture, 0, true, seed}, burn_params, stamp_step);
         };
-        const auto stamp_regions = [&] {
+        const auto stampRegions = [&] {
             first.tick(screen(0));
             second.tick(screen(0));
             scorch(first, closing, {100, 100, 200, 200}, short_params, 61);
@@ -529,7 +535,7 @@ int main() {
             scorch(second, closing, {100, 100, 200, 200}, short_params, 61);
             scorch(second, closing, {600, 400, 200, 200}, long_params, 62);
         };
-        const auto exactly_equal = [&] {
+        const auto exactlyEqual = [&] {
             const auto &left = area(first);
             const auto &right = area(second);
             CHECK(left.cell_left == right.cell_left && left.cell_top == right.cell_top &&
@@ -543,10 +549,10 @@ int main() {
                 CHECK(left.cells[index].healing == right.cells[index].healing);
             }
         };
-        stamp_regions();
+        stampRegions();
         CHECK(cell(area(first), {150, 150}).damage() > 0);
         CHECK(cell(area(first), {650, 450}).damage() > 0);
-        exactly_equal();
+        exactlyEqual();
 
         // A hidden-workspace stamp is protection, not a write: replaying it in
         // both grounds must change nothing.
@@ -554,7 +560,7 @@ int main() {
         hidden.workspace_visible = false;
         first.stamp({{300, 300, 200, 200}, 1, true, 63}, params, hidden);
         second.stamp({{300, 300, 200, 200}, 1, true, 63}, params, hidden);
-        exactly_equal();
+        exactlyEqual();
 
         first.tick(screen(.3));
         second.tick(screen(.3));
@@ -564,7 +570,7 @@ int main() {
         // Bounds shrink to the surviving 600,400..800,600 region (10px cells).
         CHECK(area(first).cell_left == 60 && area(first).cell_top == 40 &&
               area(first).cell_right == 80 && area(first).cell_bottom == 60);
-        exactly_equal();
+        exactlyEqual();
 
         // A later write into the healed region expands the bounds and shows.
         scorch(first, closing, {100, 100, 200, 200}, short_params, 64);
@@ -601,8 +607,8 @@ int main() {
         // Zero delta is a no-op: nothing is burned and no debris is born.
         CBurnGround ground;
         ground.tick(screen(0));
-        const Box FIXED{200, 200, 100, 100};
-        move(ground, FIXED, FIXED, debris_settings(), 92);
+        const Box fixed{200, 200, 100, 100};
+        move(ground, fixed, fixed, debris_settings(), 92);
         CHECK(!ground.active(1));
     }
     return g_failures == 0 ? 0 : 1;

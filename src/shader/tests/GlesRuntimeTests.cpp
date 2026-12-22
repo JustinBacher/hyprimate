@@ -88,13 +88,12 @@ extern "C" void GL_APIENTRY glBindTexture(GLenum target, GLuint texture) {
 
 extern "C" void GL_APIENTRY glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     static const auto draw = driver_probe::resolve<decltype(&glDrawArrays)>("glDrawArrays");
-    const bool scheduled_failure =
+    const bool scheduledFailure =
         driver_probe::draws_until_failure && !--driver_probe::draws_until_failure;
     if (driver_probe::capture_draw_framebuffer)
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &driver_probe::draw_framebuffer);
-    draw((std::exchange(driver_probe::fail_draw, false) || scheduled_failure)
-             ? GLenum{GL_TEXTURE_2D}
-             : mode,
+    draw((std::exchange(driver_probe::fail_draw, false) || scheduledFailure) ? GLenum{GL_TEXTURE_2D}
+                                                                             : mode,
         first,
         count);
 }
@@ -236,11 +235,11 @@ namespace {
     Pixel pixel(const Target &target, int x, int y, GLenum slot = GL_COLOR_ATTACHMENT0) {
         const auto before = integer(GL_READ_FRAMEBUFFER_BINDING);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
-        const auto read_slot = integer(GL_READ_BUFFER);
+        const auto readSlot = integer(GL_READ_BUFFER);
         glReadBuffer(slot);
         Pixel value{};
         glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, value.data());
-        glReadBuffer(read_slot);
+        glReadBuffer(readSlot);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, before);
         return value;
     }
@@ -319,27 +318,27 @@ void main() {
             !checked(instance.initialize(program, 64, 64, error), error) ||
             !checked(other.initialize(program, 64, 64, error), error))
             return;
-        const auto render_at = [&](Instance &executing, float source_x, float source_y) {
+        const auto renderAt = [&](Instance &executing, float source_x, float source_y) {
             layers.target.physical_placement =
                 PhysicalPlacement{{0.F, 0.F}, {source_x, source_y, 439.F, 299.F}};
             return checked(executing.render(layers.source, layers.target, true, error), error);
         };
         // Each placement is drawn; the chosen pixel must reflect the active placement.
-        if (render_at(instance, 0.5F, 0.5F)) {
+        if (renderAt(instance, 0.5F, 0.5F)) {
             CHECK(near(pixel(layers.target, 0, 0), {96, 96, 0, 191}));
             CHECK(near(pixel(layers.target, 63, 63), {96, 96, 0, 191}));
         }
-        if (render_at(other, 30.5F, 30.5F)) {
+        if (renderAt(other, 30.5F, 30.5F)) {
             CHECK(near(pixel(layers.target, 0, 0), {0, 0, 0, 191}));
             CHECK(near(pixel(layers.target, 40, 40), {96, 96, 0, 191}));
         }
-        if (render_at(instance, 0.5F, 0.5F))
+        if (renderAt(instance, 0.5F, 0.5F))
             CHECK(near(pixel(layers.target, 0, 0), {96, 96, 0, 191}));
-        const auto before_release = driver_probe::program_deletes;
+        const auto beforeRelease = driver_probe::program_deletes;
         program.release();
         instance.release();
         other.release();
-        CHECK(driver_probe::program_deletes - before_release == 1);
+        CHECK(driver_probe::program_deletes - beforeRelease == 1);
 
         // Block-bearing passes never alias: each clone keeps its own link
         // and draws its own uniform-buffer values.
@@ -355,14 +354,14 @@ void main() {
         blocked.buffers = {floats({0.25F, 0.F, 0.F, 0.5F}), floats({0.F, 0.25F, 0.F, 0.5F})};
         blocked.buffers[0].name = "red";
         blocked.buffers[1].name = "green";
-        constexpr std::string_view BLOCKED = R"(
+        constexpr std::string_view blockedValue = R"(
 layout(std140) uniform Data { vec4 value; };
 layout(location=0) out vec4 color;
 void main() { color = value; }
 )";
-        auto first = raster("blocked@under_owner", std::string{BLOCKED});
+        auto first = raster("blocked@under_owner", std::string{blockedValue});
         first.blocks = {{"Data", {ResourceKind::Buffer, 0}}};
-        auto second = raster("blocked@post_windows", std::string{BLOCKED});
+        auto second = raster("blocked@post_windows", std::string{blockedValue});
         second.blocks = {{"Data", {ResourceKind::Buffer, 1}}};
         second.blend = BlendMode::Premultiplied;
         second.clear = false;
@@ -375,15 +374,15 @@ void main() { color = value; }
         layers.target.physical_placement = std::nullopt;
         if (checked(blocked_instance.render(layers.source, layers.target, true, error), error))
             CHECK(near(pixel(layers.target, 0, 0), {32, 64, 0, 191}));
-        const auto blocked_before_release = driver_probe::program_deletes;
+        const auto blockedBeforeRelease = driver_probe::program_deletes;
         blocked_program.release();
         blocked_instance.release();
-        CHECK(driver_probe::program_deletes - blocked_before_release == 2);
+        CHECK(driver_probe::program_deletes - blockedBeforeRelease == 2);
     }
 
     void physical_window_coordinates() {
-        constexpr unsigned WIDTH = 440, HEIGHT = 300;
-        Layers layers(WIDTH, HEIGHT);
+        constexpr unsigned widthValue = 440, heightValue = 300;
+        Layers layers(widthValue, heightValue);
         Program program;
         Instance instance;
         std::string error;
@@ -396,16 +395,23 @@ void main() {
 }
 )");
         if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error) ||
-            !checked(instance.initialize(program, WIDTH, HEIGHT, error), error))
+            !checked(instance.initialize(program, widthValue, heightValue, error), error))
             return;
-        constexpr std::array<Pixel, WIDTH * HEIGHT> untouched = [] {
-            std::array<Pixel, WIDTH * HEIGHT> pixels{};
+        constexpr std::array<Pixel, widthValue * heightValue> untouched = [] {
+            std::array<Pixel, widthValue * heightValue> pixels{};
             pixels.fill(Pixel{17, 29, 43, 255});
             return pixels;
         }();
         glBindTexture(GL_TEXTURE_2D, layers.target.texture);
-        glTexSubImage2D(
-            GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, untouched.data());
+        glTexSubImage2D(GL_TEXTURE_2D,
+            0,
+            0,
+            0,
+            widthValue,
+            heightValue,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            untouched.data());
         const auto unchanged = [&] {
             CHECK((pixel(layers.target, 0, 0) == Pixel{17, 29, 43, 255}));
             CHECK((pixel(layers.target, 219, 149) == Pixel{17, 29, 43, 255}));
@@ -424,8 +430,8 @@ void main() {
         reject(PhysicalPlacement{{0.F, 0.F}, {0.F, 0.F, 0.F, 299.F}});
         layers.target.origin_x = 0;
         layers.target.origin_y = 0;
-        layers.target.width = WIDTH;
-        layers.target.height = HEIGHT;
+        layers.target.width = widthValue;
+        layers.target.height = heightValue;
         layers.target.domain = {
             -float(0.5 / 439.0), -float(0.5 / 299.0), float(440.0 / 439.0), float(300.0 / 299.0)};
         layers.target.physical_placement =
@@ -450,7 +456,7 @@ void main() {
 
         // A-B-A on separate instances sharing one program catches stale placement uniforms.
         Instance other;
-        if (!checked(other.initialize(program, WIDTH, HEIGHT, error), error)) return;
+        if (!checked(other.initialize(program, widthValue, heightValue, error), error)) return;
         layers.target.origin_x = layers.target.origin_y = 0;
         layers.target.width = layers.target.height = 24;
         layers.target.physical_placement =
@@ -623,7 +629,7 @@ void main() {
             GL_UNPACK_SKIP_IMAGES};
         constexpr std::array<GLint, 6> values{8, 7, 9, 1, 2, 3};
         for (std::size_t i = 0; i < properties.size(); ++i) glPixelStorei(properties[i], values[i]);
-        const auto state_is_preserved = [&] {
+        const auto stateIsPreserved = [&] {
             CHECK(integer(GL_ACTIVE_TEXTURE) == GL_TEXTURE3);
             CHECK(integer(GL_TEXTURE_BINDING_2D) == static_cast<GLint>(layers.target.texture));
             CHECK(integer(GL_TEXTURE_BINDING_3D) == static_cast<GLint>(host3d[1]));
@@ -644,13 +650,13 @@ void main() {
                 checked(program.initialize(make_package(linear), {}, error, eglGetProcAddress),
                     error) &&
                 checked(instance.initialize(program, 1, 1, error), error);
-            state_is_preserved();
+            stateIsPreserved();
             if (prepared) {
                 Instance over_budget;
                 CHECK(!over_budget.initialize(program, 1, 1, error, MAX_INSTANCE_BYTES - 7));
                 CHECK(error.find("budget") != std::string::npos);
                 CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
-                state_is_preserved();
+                stateIsPreserved();
                 CHECK(near(pixel(layers.target, 0, 0),
                     linear ? Pixel{112, 16, 32, 64} : Pixel{32, 64, 128, 224}));
             }
@@ -671,20 +677,20 @@ void main() { color = texture(volumeSampler, vec2(0.5)); }
         wrong_image.textures[0].image = std::vector<std::uint8_t>(16, 255);
         CHECK(!mismatch.initialize(std::move(wrong_image), {}, error, eglGetProcAddress));
         CHECK(error.find("unsupported or unmapped uniform: volumeSampler") != std::string::npos);
-        state_is_preserved();
+        stateIsPreserved();
 
         Program plain;
         Instance plain_instance;
         const auto before = driver_probe::touches_3d;
         driver_probe::observe_3d = true;
-        const bool plain_ready =
+        const bool plainReady =
             checked(plain.initialize(simple(), {}, error, eglGetProcAddress), error) &&
             checked(plain_instance.initialize(plain, 1, 1, error), error);
-        if (plain_ready)
+        if (plainReady)
             CHECK(checked(plain_instance.render(layers.source, layers.target, true, error), error));
         driver_probe::observe_3d = false;
         CHECK(driver_probe::touches_3d == before);
-        state_is_preserved();
+        stateIsPreserved();
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         for (std::size_t i = 0; i < properties.size(); ++i)
             glPixelStorei(properties[i], i == 0 ? 4 : 0);
@@ -698,13 +704,13 @@ void main() { color = texture(volumeSampler, vec2(0.5)); }
 
     void workspace_views_are_borrowed_and_validated_before_ticks() {
         const Pixel red{200, 0, 0, 255}, green{0, 180, 0, 255};
-        const GLuint red_name = texture(1, 1, &red), green_name = texture(1, 1, &green);
+        const GLuint redName = texture(1, 1, &red), greenName = texture(1, 1, &green);
         Layers layers(1, 1);
         std::array<GLuint, WORKSPACE_VIEW_COUNT> views{};
         const auto before = workspace_view_index(false, WorkspaceView::BeforeWindows);
         const auto after = workspace_view_index(true, WorkspaceView::AfterWindows);
-        views[before] = red_name;
-        views[after] = green_name;
+        views[before] = redName;
+        views[after] = greenName;
         Source source{.width = 1, .height = 1, .workspace_views = views};
         auto package = simple(R"(
 layout(location=0) out vec4 color;
@@ -743,24 +749,24 @@ void main() {
             views[after] = 0;
             CHECK(!instance.render(source, layers.target, true, error));
             CHECK(instance.statistics().draws == 0);
-            views[after] = red_name;
+            views[after] = redName;
             CHECK(!instance.render(source, layers.target, true, error));
             GLuint cube = 0;
             glGenTextures(1, &cube);
             glBindTexture(GL_TEXTURE_CUBE_MAP, cube);
             views[after] = cube;
             glActiveTexture(GL_TEXTURE1);
-            const auto active_before = integer(GL_ACTIVE_TEXTURE);
-            const auto binding_before = integer(GL_TEXTURE_BINDING_2D);
-            const auto framebuffer_before = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            const auto activeBefore = integer(GL_ACTIVE_TEXTURE);
+            const auto bindingBefore = integer(GL_TEXTURE_BINDING_2D);
+            const auto framebufferBefore = integer(GL_DRAW_FRAMEBUFFER_BINDING);
             CHECK(!instance.render(source, layers.target, true, error));
-            CHECK(integer(GL_ACTIVE_TEXTURE) == active_before);
-            CHECK(integer(GL_TEXTURE_BINDING_2D) == binding_before);
-            CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == framebuffer_before);
+            CHECK(integer(GL_ACTIVE_TEXTURE) == activeBefore);
+            CHECK(integer(GL_TEXTURE_BINDING_2D) == bindingBefore);
+            CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == framebufferBefore);
             CHECK(instance.statistics().draws == 0);
             glDeleteTextures(1, &cube);
             glActiveTexture(GL_TEXTURE0);
-            views[after] = green_name;
+            views[after] = greenName;
             CHECK(checked(instance.render(source, layers.target, true, error), error));
             CHECK(near(pixel(layers.target, 0, 0), {200, 180, 64, 255}));
             frame.tick = 3;
@@ -776,10 +782,10 @@ void main() {
             instance.advance(frame);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
             glFramebufferTexture2D(
-                GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, red_name, 0);
-            const auto draws_before_alias = instance.statistics().draws;
+                GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, redName, 0);
+            const auto drawsBeforeAlias = instance.statistics().draws;
             CHECK(!instance.render(source, layers.target, true, error));
-            CHECK(instance.statistics().draws == draws_before_alias);
+            CHECK(instance.statistics().draws == drawsBeforeAlias);
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
             CHECK(checked(instance.render(source, layers.target, false, error), error));
             CHECK(near(pixel(layers.target, 0, 0), {200, 180, 64, 255}));
@@ -791,7 +797,7 @@ void main() {
             views[before] = depth;
             CHECK(!instance.render(source, layers.target, true, error));
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
-            views[before] = red_name;
+            views[before] = redName;
             glDeleteTextures(1, &depth);
             CHECK(checked(instance.render(source, layers.target, true, error), error));
             CHECK(near(pixel(layers.target, 0, 0), {200, 180, 191, 255}));
@@ -806,8 +812,8 @@ void main() {
             CHECK(near(pixel(layers.target, 0, 0), {191, 180, 255, 255}));
             glDeleteTextures(1, &hdr);
         }
-        glDeleteTextures(1, &red_name);
-        glDeleteTextures(1, &green_name);
+        glDeleteTextures(1, &redName);
+        glDeleteTextures(1, &greenName);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
@@ -904,15 +910,15 @@ void main() {
 
         auto alias = layers.target;
         alias.texture = 0;  // No reliance on the supplied output texture name.
-        const Source spare_source{spare, 4, 2};
+        const Source spareSource{spare, 4, 2};
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, spare, 0);
-        CHECK(!instance.render(spare_source, alias, true, error));
+        CHECK(!instance.render(spareSource, alias, true, error));
         CHECK(error.find("alias") != std::string::npos);
         glFramebufferTexture2D(
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layers.target.texture, 0);
-        const GLenum color_zero = GL_COLOR_ATTACHMENT0;
-        glDrawBuffers(1, &color_zero);  // Inactive attachment can still feed back.
-        CHECK(!instance.render(spare_source, layers.target, true, error));
+        const GLenum colorZero = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &colorZero);  // Inactive attachment can still feed back.
+        CHECK(!instance.render(spareSource, layers.target, true, error));
         CHECK(error.find("alias") != std::string::npos);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
         CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
@@ -1203,7 +1209,7 @@ void main() {
     void empty_raster_pass_preserves_pixels_but_not_required_clears() {
         constexpr Ref scratch{ResourceKind::Texture, 0};
         Layers layers(2, 2);
-        const auto empty_mesh = [](Package &package) {
+        const auto emptyMesh = [](Package &package) {
             package.parameters = {{.name = "instances",
                 .initial = {.type = ValueType::Int, .integer = 0},
                 .minimum = 0,
@@ -1215,7 +1221,7 @@ void main() {
             Package package;
             package.version = 2;
             package.textures = {{.name = "scratch", .lifetime = Lifetime::Transient}};
-            empty_mesh(package);
+            emptyMesh(package);
             auto seed = raster("seed",
                 R"(
 layout(location=0) out vec4 color;
@@ -1258,14 +1264,14 @@ void main() { color = texture(saved,hypr_uv); }
             package.version = 2;
             package.textures = {
                 {.name = "state", .lifetime = Lifetime::Transient, .ping_pong = true}};
-            empty_mesh(package);
-            const auto seed_fragment = R"(
+            emptyMesh(package);
+            const auto seedFragment = R"(
 layout(location=0) out vec4 color;
 void main() { color = vec4(1,0,0,1); }
 )";
-            auto seed_a = raster("seed_a", seed_fragment, {STATE_WRITE});
+            auto seed_a = raster("seed_a", seedFragment, {STATE_WRITE});
             seed_a.clear = true;
-            auto seed_b = raster("seed_b", seed_fragment, {STATE_WRITE});
+            auto seed_b = raster("seed_b", seedFragment, {STATE_WRITE});
             seed_b.clear = true;
             auto empty = raster("empty",
                 R"(
@@ -1298,15 +1304,15 @@ void main() { color = texture(saved,hypr_uv); }
         // An empty final pass still clears an explicitly private pooled output,
         // whether the clear is explicit (pass.clear) or implicit
         // (clear_before_render), and a later nonempty pass still draws.
-        for (const bool explicit_clear : {true, false}) {
+        for (const bool explicitClear : {true, false}) {
             auto package = simple(R"(
 layout(location=0) out vec4 color;
 void main() { color = vec4(0,0,1,1); }
 )");
             package.version = 2;
-            empty_mesh(package);
+            emptyMesh(package);
             package.passes[0].mesh = 0;
-            package.passes[0].clear = explicit_clear;
+            package.passes[0].clear = explicitClear;
             package.passes.push_back(raster("present", R"(
 layout(location=0) out vec4 color;
 void main() {
@@ -1317,23 +1323,23 @@ void main() {
             Program program;
             Instance instance;
             std::string error;
-            layers.target.clear_before_render = !explicit_clear;
+            layers.target.clear_before_render = !explicitClear;
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
             constexpr std::array<GLfloat, 4> blue{0, 0, 1, 1};
             glClearBufferfv(GL_COLOR, 0, blue.data());
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D, layers.source.texture);
-            const auto active_before = integer(GL_ACTIVE_TEXTURE);
-            const auto binding_before = integer(GL_TEXTURE_BINDING_2D);
-            const auto framebuffer_before = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            const auto activeBefore = integer(GL_ACTIVE_TEXTURE);
+            const auto bindingBefore = integer(GL_TEXTURE_BINDING_2D);
+            const auto framebufferBefore = integer(GL_DRAW_FRAMEBUFFER_BINDING);
             const Values values{package.parameters[0].initial};
             if (checked(program.initialize(std::move(package), values, error, eglGetProcAddress),
                     error) &&
                 checked(instance.initialize(program, 2, 2, error), error) &&
                 checked(instance.render(layers.source, layers.target, true, error), error)) {
-                CHECK(integer(GL_ACTIVE_TEXTURE) == active_before);
-                CHECK(integer(GL_TEXTURE_BINDING_2D) == binding_before);
-                CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == framebuffer_before);
+                CHECK(integer(GL_ACTIVE_TEXTURE) == activeBefore);
+                CHECK(integer(GL_TEXTURE_BINDING_2D) == bindingBefore);
+                CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == framebufferBefore);
                 CHECK(glGetError() == GL_NO_ERROR);
                 CHECK(near(pixel(layers.target, 0, 0), {0, 255, 0, 255}));
                 CHECK(near(pixel(layers.target, 1, 1), {}));
@@ -1420,22 +1426,22 @@ void main() { color = texture(accumulated, hypr_uv); }
                 integer(GL_BLEND_SRC_ALPHA),
                 integer(GL_BLEND_DST_ALPHA),
                 integer(GL_BLEND_EQUATION_RGB)};
-            const auto before_alpha_equation = integer(GL_BLEND_EQUATION_ALPHA);
+            const auto beforeAlphaEquation = integer(GL_BLEND_EQUATION_ALPHA);
             CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
             CHECK(glIsEnabled(GL_BLEND));
             CHECK(integer(GL_BLEND_SRC_RGB) == before[0] && integer(GL_BLEND_DST_RGB) == before[1]);
             CHECK(integer(GL_BLEND_SRC_ALPHA) == before[2] &&
                   integer(GL_BLEND_DST_ALPHA) == before[3]);
             CHECK(integer(GL_BLEND_EQUATION_RGB) == before[4]);
-            CHECK(integer(GL_BLEND_EQUATION_ALPHA) == before_alpha_equation);
+            CHECK(integer(GL_BLEND_EQUATION_ALPHA) == beforeAlphaEquation);
             CHECK(near(pixel(layers.target, 0, 0), test.expected));
             glDisable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ZERO);
             glBlendEquation(GL_FUNC_ADD);
         }
-        constexpr std::array alpha_modes{
+        constexpr std::array alphaModes{
             BlendMode::DestinationIn, BlendMode::SourceIn, BlendMode::DestinationOver};
-        for (const auto mode : alpha_modes) {
+        for (const auto mode : alphaModes) {
             Package package;
             package.version = 2;
             package.textures = {{.name = "scratch", .lifetime = Lifetime::Transient}};
@@ -1527,7 +1533,7 @@ void main() {
         step.phase = Phase::Update;
         step.inputs.push_back({"previous", STATE_READ});
         step.iterations = iterations;
-        constexpr Ref A{ResourceKind::Texture, 1}, B{ResourceKind::Texture, 2};
+        constexpr Ref a{ResourceKind::Texture, 1}, b{ResourceKind::Texture, 2};
         auto mix = raster("mix",
             R"(
 uniform highp sampler2D stateField;
@@ -1536,7 +1542,7 @@ layout(location=0) out vec4 a;
 layout(location=1) out vec4 b;
 void main() { a = texture(stateField, hypr_uv); b = texture(artField, hypr_uv); }
 )",
-            {A, B});
+            {a, b});
         mix.inputs = {{"stateField", STATE_READ}, {"artField", {ResourceKind::Texture, 3}}};
         auto draw = raster("draw", R"(
 uniform highp sampler2D fieldA;
@@ -1546,7 +1552,7 @@ void main() {
     color = vec4(texture(fieldA,hypr_uv).r, texture(fieldB,hypr_uv).r, hypr_delta, 1);
 }
 )");
-        draw.inputs = {{"fieldA", A}, {"fieldB", B}};
+        draw.inputs = {{"fieldA", a}, {"fieldB", b}};
         package.passes = {std::move(init), std::move(step), std::move(mix), std::move(draw)};
         return package;
     }
@@ -1625,29 +1631,29 @@ void main() {
         Package package;
         package.version = 2;
         package.textures = {{.name = "capacity", .size = {.scale = {2, 1}, .padding = {2, 0}}}};
-        constexpr Ref CAPACITY{ResourceKind::Texture, 0};
+        constexpr Ref capacity{ResourceKind::Texture, 0};
         auto initialize = raster("initialize",
             R"(
 layout(location=0) out vec4 color;
 void main() { color = vec4(gl_FragCoord.x / 10.0, gl_FragCoord.y / 2.0, 0.0, 1.0); }
 )",
-            {CAPACITY});
+            {capacity});
         initialize.phase = Phase::Initialize;
         auto draw = raster("read_last", R"(
 uniform highp sampler2D capacity;
 layout(location=0) out vec4 color;
 void main() { color = texelFetch(capacity, textureSize(capacity, 0) - ivec2(1), 0); }
 )");
-        draw.inputs.push_back({"capacity", CAPACITY});
+        draw.inputs.push_back({"capacity", capacity});
         package.passes = {std::move(initialize), std::move(draw)};
         Program program;
         Instance instance;
         std::string error;
         if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error))
             return;
-        const auto prior_textures = driver_probe::texture_calls;
+        const auto priorTextures = driver_probe::texture_calls;
         CHECK(!instance.initialize(program, 4096, 4, error));
-        CHECK(driver_probe::texture_calls == prior_textures);
+        CHECK(driver_probe::texture_calls == priorTextures);
         CHECK(error.find("texture dimensions exceed") != std::string::npos);
         if (!checked(instance.initialize(program, 4, 2, error), error) ||
             !checked(instance.render(layers.source, layers.target, true, error), error)) {
@@ -1744,10 +1750,10 @@ void main() { color = texelFetch(frame, ivec2(0), 0); }
             CHECK(near(pixel(target, 3, 3), second));
 
             instance.advance({.tick = 3, .elapsed = 0.9F, .delta = 0.15F});
-            const auto before_failure = instance.statistics().draws;
+            const auto beforeFailure = instance.statistics().draws;
             driver_probe::draws_until_failure = 3;
             CHECK(!instance.render_source_free(target, true, error));
-            CHECK(instance.statistics().draws == before_failure + 2);
+            CHECK(instance.statistics().draws == beforeFailure + 2);
             CHECK(near(pixel(target, 0, 0), {0, 0, 0, 0}));
             // A persistent texture already changed. No replay can use the
             // failed candidate or reinterpret it as the old committed frame.
@@ -1784,23 +1790,23 @@ void main() { color = hypr_sample_source(window_source, hypr_window_uv()); }
         named_source.passes[0].inputs.push_back({"window_source", {ResourceKind::Source}});
         Program named_program;
         Instance named_instance;
-        const Pixel source_pixel{40, 80, 120, 255};
-        const auto source_texture = texture(1, 1, &source_pixel);
-        const Source source{source_texture, 1, 1};
+        const Pixel sourcePixel{40, 80, 120, 255};
+        const auto sourceTexture = texture(1, 1, &sourcePixel);
+        const Source source{sourceTexture, 1, 1};
         if (checked(named_program.initialize(std::move(named_source), {}, error, eglGetProcAddress),
                 error) &&
             checked(named_instance.initialize(named_program, 4, 4, error), error) &&
             checked(named_instance.render(source, target, true, error), error)) {
-            CHECK(near(pixel(target, 0, 0), source_pixel));
-            const auto before_rejection = named_instance.statistics().draws;
+            CHECK(near(pixel(target, 0, 0), sourcePixel));
+            const auto beforeRejection = named_instance.statistics().draws;
             CHECK(!named_instance.render_source_free(target, true, error));
             CHECK(error ==
                   "source-free rendering requires an eligible package and private color target");
-            CHECK(named_instance.statistics().draws == before_rejection);
-            CHECK(near(pixel(target, 0, 0), source_pixel));
-            CHECK(near(pixel(target, 3, 3), source_pixel));
+            CHECK(named_instance.statistics().draws == beforeRejection);
+            CHECK(near(pixel(target, 0, 0), sourcePixel));
+            CHECK(near(pixel(target, 3, 3), sourcePixel));
         }
-        glDeleteTextures(1, &source_texture);
+        glDeleteTextures(1, &sourceTexture);
         glDeleteFramebuffers(1, &framebuffer);
         glDeleteTextures(1, &output_texture);
         CHECK(glGetError() == GL_NO_ERROR);
@@ -1818,11 +1824,11 @@ void main() { color = hypr_sample_source(window_source, hypr_window_uv()); }
             !checked(instance.render(layers.source, layers.target, true, error), error)) {
             return;
         }
-        const auto prior_textures = driver_probe::texture_calls;
-        const auto prior_buffers = driver_probe::buffer_calls;
+        const auto priorTextures = driver_probe::texture_calls;
+        const auto priorBuffers = driver_probe::buffer_calls;
         CHECK(!instance.initialize(program, 2, 2, error));
-        CHECK(driver_probe::texture_calls == prior_textures);
-        CHECK(driver_probe::buffer_calls == prior_buffers);
+        CHECK(driver_probe::texture_calls == priorTextures);
+        CHECK(driver_probe::buffer_calls == priorBuffers);
         CHECK(error.find("incompatible GLES output dimensions") != std::string::npos);
         CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
         CHECK(near(pixel(layers.target, 3, 3), {16, 76, 0, 255}));
@@ -2161,12 +2167,12 @@ void main() { sent=vec4(0); gl_Position=vec4(0,0,0,1); gl_PointSize=1.0; }
         glUseProgram(host);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, other.target.framebuffer);
-        const auto ubo_alignment = integer(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
+        const auto uboAlignment = integer(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
         std::array<GLuint, 5> buffers{};
         glGenBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
         for (auto name : buffers) {
             glBindBuffer(GL_ARRAY_BUFFER, name);
-            glBufferData(GL_ARRAY_BUFFER, ubo_alignment + 128, nullptr, GL_STATIC_DRAW);
+            glBufferData(GL_ARRAY_BUFFER, uboAlignment + 128, nullptr, GL_STATIC_DRAW);
         }
         GLuint vao = 0, tf = 0;
         glGenVertexArrays(1, &vao);
@@ -2176,7 +2182,7 @@ void main() { sent=vec4(0); gl_Position=vec4(0,0,0,1); gl_PointSize=1.0; }
         glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, tf);
         glBindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffers[0], 4, 32);
         glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, buffers[1]);
-        glBindBufferRange(GL_UNIFORM_BUFFER, 0, buffers[2], ubo_alignment, 32);
+        glBindBufferRange(GL_UNIFORM_BUFFER, 0, buffers[2], uboAlignment, 32);
         glBindBuffer(GL_UNIFORM_BUFFER, buffers[3]);
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffers[4]);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[3]);
@@ -2340,10 +2346,10 @@ void main() { color = vec4(intensity,0,0,1); }
             {.name = "large", .format = Format::RGBA32F, .ping_pong = true});
         CHECK(
             checked(program.initialize(std::move(oversized), {}, error, eglGetProcAddress), error));
-        const auto storage_calls = driver_probe::texture_calls;
+        const auto storageCalls = driver_probe::texture_calls;
         const auto buffer_calls = driver_probe::buffer_calls;
         CHECK(!fresh.initialize(program, 4096, 4096, error));
-        CHECK(driver_probe::texture_calls == storage_calls);
+        CHECK(driver_probe::texture_calls == storageCalls);
         CHECK(driver_probe::buffer_calls == buffer_calls);
         CHECK(
             error.find("budget") != std::string::npos || error.find("extent") != std::string::npos);
@@ -2369,21 +2375,21 @@ void main() { color = vec4(intensity,0,0,1); }
     }
 
     void float_outputs_follow_actual_framebuffer_support() {
-        constexpr std::array FORMATS{std::pair{Format::RGBA16F, GLenum{GL_RGBA16F}},
+        constexpr std::array formats{std::pair{Format::RGBA16F, GLenum{GL_RGBA16F}},
             std::pair{Format::RGBA32F, GLenum{GL_RGBA32F}}};
         Layers layers(2, 2);
-        for (const auto &[format, gl_format] : FORMATS) {
-            const auto test_texture = texture(2, 2, nullptr, gl_format);
+        for (const auto &[format, gl_format] : formats) {
+            const auto testTexture = texture(2, 2, nullptr, gl_format);
             GLuint fbo = 0;
             glGenFramebuffers(1, &fbo);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
             glFramebufferTexture2D(
-                GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, test_texture, 0);
+                GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, testTexture, 0);
             const bool supported =
                 glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
             glDeleteFramebuffers(1, &fbo);
-            glDeleteTextures(1, &test_texture);
+            glDeleteTextures(1, &testTexture);
             auto package = simple(R"(
 uniform highp sampler2D scratchField;
 layout(location=0) out vec4 c;
@@ -2437,7 +2443,7 @@ void main(){ c=vec4(2,3,1,1); }
     }
 
     void raster_outputs_must_match_the_manifest_locations_and_types() {
-        constexpr std::array BAD{
+        constexpr std::array bad{
             R"(
 layout(location=0) out vec4 a;
 void main() { a = vec4(1); }
@@ -2470,7 +2476,7 @@ void main() { a = vec4(1); b = vec4(2); }
         Program program;
         std::string error;
         const auto calls = driver_probe::texture_calls;
-        for (const auto *fragment : BAD) {
+        for (const auto *fragment : bad) {
             auto fixture = diffusion();
             fixture.passes[2].fragment = fragment;
             CHECK(!program.initialize(std::move(fixture), {}, error, eglGetProcAddress));
@@ -2507,9 +2513,9 @@ void main() { shade(color); }
         Layers layers(8, 8);
         const EGLDisplay display = eglGetCurrentDisplay();
         EGLContext context = eglGetCurrentContext();
-        const EGLSurface draw_surface = eglGetCurrentSurface(EGL_DRAW);
-        const EGLSurface read_surface = eglGetCurrentSurface(EGL_READ);
-        const hyprimate::compute::GlResolver compute_resolver{
+        const EGLSurface drawSurface = eglGetCurrentSurface(EGL_DRAW);
+        const EGLSurface readSurface = eglGetCurrentSurface(EGL_READ);
+        const hyprimate::compute::GlResolver computeResolver{
             driver_probe::resolve_compute, driver_probe::compute_context_current, &context};
         Program program;
         Instance first, second;
@@ -2518,7 +2524,7 @@ void main() { shade(color); }
         CHECK(values.has_value());
         if (!values) return;
         if (!checked(program.initialize(
-                         std::move(*loaded), *values, error, eglGetProcAddress, compute_resolver),
+                         std::move(*loaded), *values, error, eglGetProcAddress, computeResolver),
                 error) ||
             !checked(first.initialize(program, 8, 8, error), error) ||
             !checked(second.initialize(program, 8, 8, error), error))
@@ -2529,7 +2535,7 @@ void main() { shade(color); }
         // nothing about the owner context and must not retire shared resources.
         first.abandon();
         CHECK(!first.render(layers.source, layers.target, false, error));
-        CHECK(eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE);
+        CHECK(eglMakeCurrent(display, drawSurface, readSurface, context) == EGL_TRUE);
         // The shared Program stays armed; the sibling still renders its owned objects.
         CHECK(checked(second.render(layers.source, layers.target, true, error), error));
         CHECK(second.compute_statistics().native_dispatches +
@@ -2541,8 +2547,8 @@ void main() { shade(color); }
     void owner_proof_controls_program_and_instance_deletion() {
         const auto display = eglGetCurrentDisplay();
         const auto context = eglGetCurrentContext();
-        const auto draw_surface = eglGetCurrentSurface(EGL_DRAW);
-        const auto read_surface = eglGetCurrentSurface(EGL_READ);
+        const auto drawSurface = eglGetCurrentSurface(EGL_DRAW);
+        const auto readSurface = eglGetCurrentSurface(EGL_READ);
         enum class Cleanup { Owner, Unbound, Vetoed, Revoked };
         for (const auto cleanup :
             {Cleanup::Owner, Cleanup::Unbound, Cleanup::Vetoed, Cleanup::Revoked}) {
@@ -2577,7 +2583,7 @@ void main() { shade(color); }
             CHECK(driver_probe::program_deletes - programs == expected);
             CHECK(driver_probe::vao_deletes - vaos == expected);
             if (cleanup == Cleanup::Unbound &&
-                !checked(eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE,
+                !checked(eglMakeCurrent(display, drawSurface, readSurface, context) == EGL_TRUE,
                     "restore the owner context"))
                 return;
         }
@@ -2592,7 +2598,7 @@ void main() { shade(color); }
         if (!loaded) return;
         Layers layers(8, 8);
         EGLContext context = eglGetCurrentContext();
-        const hyprimate::compute::GlResolver compute_resolver{
+        const hyprimate::compute::GlResolver computeResolver{
             driver_probe::resolve_compute, driver_probe::compute_context_current, &context};
         Program program;
         Instance first, second;
@@ -2602,23 +2608,21 @@ void main() { shade(color); }
         if (!values) return;
         auto fixture_package = std::move(*loaded);
         auto replacement = fixture_package;
-        if (!checked(program.initialize(std::move(fixture_package),
-                         *values,
-                         error,
-                         eglGetProcAddress,
-                         compute_resolver),
+        if (!checked(
+                program.initialize(
+                    std::move(fixture_package), *values, error, eglGetProcAddress, computeResolver),
                 error) ||
             !checked(first.initialize(program, 8, 8, error), error) ||
             !checked(second.initialize(program, 8, 8, error), error))
             return;
-        constexpr std::size_t INSTANCE_BUDGET = 128ULL * 1024 * 1024;
-        const auto prior_texture_calls = driver_probe::texture_calls;
+        constexpr std::size_t instanceBudget = 128ULL * 1024 * 1024;
+        const auto priorTextureCalls = driver_probe::texture_calls;
         Instance ancillary_over_budget;
-        CHECK(!ancillary_over_budget.initialize(program, 8, 8, error, INSTANCE_BUDGET));
+        CHECK(!ancillary_over_budget.initialize(program, 8, 8, error, instanceBudget));
         CHECK(error.find("128 MiB") != std::string::npos);
-        CHECK(driver_probe::texture_calls == prior_texture_calls);
+        CHECK(driver_probe::texture_calls == priorTextureCalls);
         CHECK(!first.initialize(
-            program, 8, 8, error, INSTANCE_BUDGET - first.statistics().allocated_bytes + 1));
+            program, 8, 8, error, instanceBudget - first.statistics().allocated_bytes + 1));
 
         CHECK(!first.render(layers.source, layers.target, false, error));
         CHECK(first.compute_statistics().native_dispatches == 0);
@@ -2638,25 +2642,24 @@ void main() { shade(color); }
         first.advance({.tick = 1, .seed = 17, .delta = 0.1F});
         second.advance({.tick = 1, .seed = 23, .delta = 0.2F});
         CHECK(checked(first.render(layers.source, layers.target, true, error), error));
-        const auto first_committed_pixel = pixel(layers.target, 3, 3);
+        const auto firstCommittedPixel = pixel(layers.target, 3, 3);
         CHECK(checked(second.render(layers.source, layers.target, true, error), error));
-        const auto before_pending_replay = first.compute_statistics();
-        const auto committed_pixel = first_committed_pixel;
+        const auto beforePendingReplay = first.compute_statistics();
+        const auto committedPixel = firstCommittedPixel;
         first.advance({.tick = 2, .seed = 17, .delta = 0.75F});
         CHECK(checked(first.render(layers.source, layers.target, false, error), error));
-        CHECK(pixel(layers.target, 3, 3) == committed_pixel);
-        CHECK(first.compute_statistics().native_dispatches ==
-              before_pending_replay.native_dispatches);
+        CHECK(pixel(layers.target, 3, 3) == committedPixel);
         CHECK(
-            first.compute_statistics().slibs_dispatches == before_pending_replay.slibs_dispatches);
+            first.compute_statistics().native_dispatches == beforePendingReplay.native_dispatches);
+        CHECK(first.compute_statistics().slibs_dispatches == beforePendingReplay.slibs_dispatches);
         CHECK(checked(first.render(layers.source, layers.target, true, error), error));
         const auto committed = first.compute_statistics();
         CHECK(committed.native_dispatches + committed.slibs_dispatches >
-              before_pending_replay.native_dispatches + before_pending_replay.slibs_dispatches);
-        const auto resized_pixel = pixel(layers.target, 3, 3);
+              beforePendingReplay.native_dispatches + beforePendingReplay.slibs_dispatches);
+        const auto resizedPixel = pixel(layers.target, 3, 3);
         CHECK(checked(first.initialize(program, 10, 9, error), error));
         CHECK(checked(first.render(layers.source, layers.target, false, error), error));
-        CHECK(pixel(layers.target, 3, 3) == resized_pixel);
+        CHECK(pixel(layers.target, 3, 3) == resizedPixel);
         CHECK(first.compute_statistics().native_dispatches == committed.native_dispatches);
         CHECK(first.compute_statistics().slibs_dispatches == committed.slibs_dispatches);
 
@@ -2671,16 +2674,15 @@ void main() { shade(color); }
         }
         Program oversized_program;
         Instance rejected;
-        CHECK(
-            checked(oversized_program.initialize(
-                        std::move(oversized), *values, error, eglGetProcAddress, compute_resolver),
-                error));
+        CHECK(checked(oversized_program.initialize(
+                          std::move(oversized), *values, error, eglGetProcAddress, computeResolver),
+            error));
         CHECK(!rejected.initialize(oversized_program, 2048, 2048, error));
         CHECK(error.find("128 MiB") != std::string::npos);
         CHECK(checked(first.render(layers.source, layers.target, false, error), error));
         replacement.passes.back().fragment += "\nthis is not valid GLSL;\n";
         CHECK(!program.initialize(
-            std::move(replacement), *values, error, eglGetProcAddress, compute_resolver));
+            std::move(replacement), *values, error, eglGetProcAddress, computeResolver));
         CHECK(first.compute_statistics().native_dispatches == committed.native_dispatches);
         CHECK(first.compute_statistics().slibs_dispatches == committed.slibs_dispatches);
         first.abandon();
@@ -2697,15 +2699,15 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         Program constant_program;
         Instance constant_instance;
         if (!checked(constant_program.initialize(
-                         std::move(*constant), *values, error, eglGetProcAddress, compute_resolver),
+                         std::move(*constant), *values, error, eglGetProcAddress, computeResolver),
                 error) ||
             !checked(constant_instance.initialize(constant_program, 8, 8, error), error))
             return;
-        const auto prior_draw_fbo = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+        const auto priorDrawFbo = integer(GL_DRAW_FRAMEBUFFER_BINDING);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
         glFramebufferTexture2D(
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, layers.source.texture, 0);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(prior_draw_fbo));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(priorDrawFbo));
         CHECK(checked(constant_instance.render(layers.source, layers.target, true, error), error));
         const auto statistics = constant_instance.compute_statistics();
         CHECK(statistics.native_dispatches + statistics.slibs_dispatches > 0);
@@ -2739,9 +2741,9 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         using Equation = void(GL_APIENTRYP)(GLuint, GLenum, GLenum);
         using Factors = void(GL_APIENTRYP)(GLuint, GLenum, GLenum, GLenum, GLenum);
         const auto name = [suffix](const char *stem) { return std::string(stem) + suffix; };
-        const auto enable_slot = driver_probe::resolve<Enable>(name("glEnablei").c_str());
-        const auto enabled_slot = driver_probe::resolve<Enabled>(name("glIsEnabledi").c_str());
-        const auto mask_slot = driver_probe::resolve<Mask>(name("glColorMaski").c_str());
+        const auto enableSlot = driver_probe::resolve<Enable>(name("glEnablei").c_str());
+        const auto enabledSlot = driver_probe::resolve<Enabled>(name("glIsEnabledi").c_str());
+        const auto maskSlot = driver_probe::resolve<Mask>(name("glColorMaski").c_str());
         const auto equation =
             driver_probe::resolve<Equation>(name("glBlendEquationSeparatei").c_str());
         const auto factors = driver_probe::resolve<Factors>(name("glBlendFuncSeparatei").c_str());
@@ -2758,7 +2760,7 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
             for (GLuint i = 0; i < slots.size(); ++i) {
                 auto &slot = slots[i];
                 glGetIntegeri_v(GL_COLOR_WRITEMASK, i, slot.data());
-                slot[4] = enabled_slot(GL_BLEND, i);
+                slot[4] = enabledSlot(GL_BLEND, i);
                 for (std::size_t j = 0; j < tokens.size(); ++j) {
                     glGetIntegeri_v(tokens[j], i, &slot[5 + j]);
                 }
@@ -2769,9 +2771,9 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFunc(GL_ONE, GL_ZERO);
-        enable_slot(GL_BLEND, 1);
-        mask_slot(1, GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
-        mask_slot(2, GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
+        enableSlot(GL_BLEND, 1);
+        maskSlot(1, GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+        maskSlot(2, GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
         equation(1, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT);
         factors(1, GL_SRC_ALPHA, GL_ONE, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA);
         const auto before = snapshot();
@@ -2816,21 +2818,21 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         bad.passes.back().depth_test = DepthTest::Less;
         CHECK(validate_package(bad));
 
-        constexpr unsigned WIDTH = 16, HEIGHT = 16;
-        Layers layers{WIDTH, HEIGHT};
+        constexpr unsigned width = 16, height = 16;
+        Layers layers{width, height};
         GLint original_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
         GLint original_depth_func = integer(GL_DEPTH_FUNC);
-        const auto original_depth_mask = integer(GL_DEPTH_WRITEMASK);
-        const bool original_depth_test = glIsEnabled(GL_DEPTH_TEST);
+        const auto originalDepthMask = integer(GL_DEPTH_WRITEMASK);
+        const bool originalDepthTest = glIsEnabled(GL_DEPTH_TEST);
         GLuint caller_depth = 0;
         glGenRenderbuffers(1, &caller_depth);
         glBindRenderbuffer(GL_RENDERBUFFER, caller_depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, WIDTH, HEIGHT);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
         glFramebufferRenderbuffer(
             GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, caller_depth);
-        constexpr GLfloat CALLER_NEAR = 0;
+        constexpr GLfloat callerNear = 0;
         glDepthMask(GL_TRUE);
-        glClearBufferfv(GL_DEPTH, 0, &CALLER_NEAR);
+        glClearBufferfv(GL_DEPTH, 0, &callerNear);
         glDepthMask(GL_FALSE);
         glDepthFunc(GL_GREATER);
         glDisable(GL_DEPTH_TEST);
@@ -2852,11 +2854,11 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
             Instance instance;
             std::string error;
             if (checked(program.initialize(*loaded, {}, error, eglGetProcAddress), error) &&
-                checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
+                checked(instance.initialize(program, width, height, error), error)) {
                 untouched(false);
                 // Exactly enough for the color intermediate, not for its depth scratch.
                 CHECK(!instance.initialize(
-                    program, WIDTH, HEIGHT, error, MAX_INSTANCE_BYTES - WIDTH * HEIGHT * 4));
+                    program, width, height, error, MAX_INSTANCE_BYTES - width * height * 4));
                 CHECK(error.find("storage budget") != std::string::npos);
 
                 Frame frame{.tick = 1, .progress = 0.25F};
@@ -2865,7 +2867,7 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
                 CHECK(near(pixel(layers.target, 8, 8), {242, 153, 140, 255}));
                 untouched(false);
 
-                const auto has_extension = [](std::string_view name) {
+                const auto hasExtension = [](std::string_view name) {
                     const auto count = integer(GL_NUM_EXTENSIONS);
                     for (GLint i = 0; i < count; ++i) {
                         const auto *value = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
@@ -2873,29 +2875,29 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
                     }
                     return false;
                 };
-                if (has_extension("GL_EXT_clip_control")) {
+                if (hasExtension("GL_EXT_clip_control")) {
                     using ClipControl = void(GL_APIENTRYP)(GLenum, GLenum);
                     auto clip_control = driver_probe::resolve<ClipControl>("glClipControlEXT");
-                    constexpr GLenum ORIGIN = 0x935C, MODE = 0x935D;
-                    constexpr GLenum LOWER_LEFT = 0x8CA1, NEGATIVE_ONE_TO_ONE = 0x935E,
-                                     ZERO_TO_ONE = 0x935F;
-                    clip_control(LOWER_LEFT, ZERO_TO_ONE);
-                    CHECK(!instance.initialize(program, WIDTH, HEIGHT, error));
+                    constexpr GLenum origin = 0x935C, mode = 0x935D;
+                    constexpr GLenum lowerLeft = 0x8CA1, negativeOneToOne = 0x935E,
+                                     zeroToOne = 0x935F;
+                    clip_control(lowerLeft, zeroToOne);
+                    CHECK(!instance.initialize(program, width, height, error));
                     CHECK(!instance.render(layers.source, layers.target, false, error));
                     CHECK(error.find("clip_control") != std::string::npos);
-                    CHECK(integer(ORIGIN) == LOWER_LEFT && integer(MODE) == ZERO_TO_ONE);
+                    CHECK(integer(origin) == lowerLeft && integer(mode) == zeroToOne);
                     CHECK(near(pixel(layers.target, 8, 8), {242, 153, 140, 255}));
-                    clip_control(LOWER_LEFT, NEGATIVE_ONE_TO_ONE);
+                    clip_control(lowerLeft, negativeOneToOne);
                     std::fprintf(stderr, "Private depth: checked nondefault clip control\n");
                 }
-                if (has_extension("GL_EXT_depth_clamp") || has_extension("GL_NV_depth_clamp")) {
-                    constexpr GLenum CLAMP = 0x864F;
-                    glEnable(CLAMP);
+                if (hasExtension("GL_EXT_depth_clamp") || hasExtension("GL_NV_depth_clamp")) {
+                    constexpr GLenum clamp = 0x864F;
+                    glEnable(clamp);
                     CHECK(!instance.render(layers.source, layers.target, false, error));
                     CHECK(error.find("depth clamp") != std::string::npos);
-                    CHECK(glIsEnabled(CLAMP));
+                    CHECK(glIsEnabled(clamp));
                     CHECK(near(pixel(layers.target, 8, 8), {242, 153, 140, 255}));
-                    glDisable(CLAMP);
+                    glDisable(clamp);
                     std::fprintf(stderr, "Private depth: checked active depth clamp\n");
                 }
 
@@ -2924,7 +2926,7 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
                 equal.passes.front().depth_test = DepthTest::LessEqual;
                 if (checked(program.initialize(std::move(equal), {}, error, eglGetProcAddress),
                         error) &&
-                    checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
+                    checked(instance.initialize(program, width, height, error), error)) {
                     instance.advance(frame);
                     CHECK(
                         checked(instance.render(layers.source, layers.target, true, error), error));
@@ -2933,18 +2935,18 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
                 }
             }
         }
-        if (original_depth_test)
+        if (originalDepthTest)
             glEnable(GL_DEPTH_TEST);
         else
             glDisable(GL_DEPTH_TEST);
         glDepthFunc(static_cast<GLenum>(original_depth_func));
-        glDepthMask(static_cast<GLboolean>(original_depth_mask));
+        glDepthMask(static_cast<GLboolean>(originalDepthMask));
         glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(original_renderbuffer));
         glDeleteRenderbuffers(1, &caller_depth);
         CHECK(glGetError() == GL_NO_ERROR);
     }
     void shared_depth_layers_render_and_replay_without_borrowing_host_depth() {
-        constexpr unsigned WIDTH = 64, HEIGHT = 64;
+        constexpr unsigned width = 64, height = 64;
         const auto manifest =
             std::filesystem::path{HYPRIMATE_SHADER_EXAMPLES} / "depth/layers.json";
         const auto loaded = load_package(manifest.string());
@@ -2964,12 +2966,12 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
                std::optional<DepthAttachmentOptions>{
                    DepthAttachmentOptions{"scene_depth", false, true}}));
 
-        const auto original_read_framebuffer = integer(GL_READ_FRAMEBUFFER_BINDING);
-        const auto original_draw_framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
-        const auto original_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
-        const auto original_depth_function = integer(GL_DEPTH_FUNC);
-        const auto original_depth_mask = integer(GL_DEPTH_WRITEMASK);
-        const auto original_depth_test = glIsEnabled(GL_DEPTH_TEST);
+        const auto originalReadFramebuffer = integer(GL_READ_FRAMEBUFFER_BINDING);
+        const auto originalDrawFramebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+        const auto originalRenderbuffer = integer(GL_RENDERBUFFER_BINDING);
+        const auto originalDepthFunction = integer(GL_DEPTH_FUNC);
+        const auto originalDepthMask = integer(GL_DEPTH_WRITEMASK);
+        const auto originalDepthTest = glIsEnabled(GL_DEPTH_TEST);
         auto mismatched = *loaded;
         Texture small;
         small.name = "small_scene";
@@ -2988,25 +2990,25 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         CHECK(checked(
             mismatched_program.initialize(std::move(mismatched), {}, error, eglGetProcAddress),
             error));
-        CHECK(!mismatched_instance.initialize(mismatched_program, WIDTH, HEIGHT, error));
+        CHECK(!mismatched_instance.initialize(mismatched_program, width, height, error));
         CHECK(!error.empty());
-        Layers layers{WIDTH, HEIGHT};
+        Layers layers{width, height};
         GLuint caller_depth = 0;
         glGenRenderbuffers(1, &caller_depth);
         glBindRenderbuffer(GL_RENDERBUFFER, caller_depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, WIDTH, HEIGHT);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
         glFramebufferRenderbuffer(
             GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, caller_depth);
-        const GLfloat caller_value = 0.23F;
+        const GLfloat callerValue = 0.23F;
         glDepthMask(GL_TRUE);
-        glClearBufferfv(GL_DEPTH, 0, &caller_value);
+        glClearBufferfv(GL_DEPTH, 0, &callerValue);
         glDepthFunc(GL_GREATER);
         glDepthMask(GL_FALSE);
         glDisable(GL_DEPTH_TEST);
         CHECK(glGetError() == GL_NO_ERROR);
 
-        const auto depth_probe = gl_harness::build_program(R"(#version 300 es
+        const auto depthProbe = gl_harness::build_program(R"(#version 300 es
 void main() {
     vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
     gl_Position = vec4(p, 0.0, 1.0);
@@ -3018,8 +3020,8 @@ void main() {
     gl_FragDepth = gl_FragCoord.x < 32.0 ? 0.1 : 0.35;
     color = vec4(0.0, 1.0, 0.0, 1.0);
 })");
-        CHECK(depth_probe != 0);
-        const auto caller_depth_is_retained = [&] {
+        CHECK(depthProbe != 0);
+        const auto callerDepthIsRetained = [&] {
             GLint attached = 0;
             glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,
                 GL_DEPTH_ATTACHMENT,
@@ -3029,19 +3031,19 @@ void main() {
             CHECK(integer(GL_DEPTH_FUNC) == GL_GREATER);
             CHECK(integer(GL_DEPTH_WRITEMASK) == GL_FALSE);
             CHECK(!glIsEnabled(GL_DEPTH_TEST));
-            if (depth_probe == 0) return;
-            const auto current_program = integer(GL_CURRENT_PROGRAM);
+            if (depthProbe == 0) return;
+            const auto currentProgram = integer(GL_CURRENT_PROGRAM);
             std::array<GLint, 4> viewport{};
             glGetIntegerv(GL_VIEWPORT, viewport.data());
             constexpr std::array black{0.F, 0.F, 0.F, 1.F};
             glClearBufferfv(GL_COLOR, 0, black.data());
-            glUseProgram(depth_probe);
-            glViewport(0, 0, WIDTH, HEIGHT);
+            glUseProgram(depthProbe);
+            glViewport(0, 0, width, height);
             glEnable(GL_DEPTH_TEST);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             glDisable(GL_DEPTH_TEST);
             glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-            glUseProgram(static_cast<GLuint>(current_program));
+            glUseProgram(static_cast<GLuint>(currentProgram));
             CHECK(near(pixel(layers.target, 16, 32), {0, 0, 0, 255}));
             CHECK(near(pixel(layers.target, 48, 32), {0, 255, 0, 255}));
         };
@@ -3051,21 +3053,21 @@ void main() {
         if (checked(program.initialize(*loaded, {}, error, eglGetProcAddress), error)) {
             Instance under_budget;
             CHECK(!under_budget.initialize(
-                program, WIDTH, HEIGHT, error, MAX_INSTANCE_BYTES - WIDTH * HEIGHT * 4));
+                program, width, height, error, MAX_INSTANCE_BYTES - width * height * 4));
             CHECK(error.find("storage budget") != std::string::npos);
-            if (checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
-                caller_depth_is_retained();
+            if (checked(instance.initialize(program, width, height, error), error)) {
+                callerDepthIsRetained();
                 instance.advance({.tick = 1});
                 CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
                 CHECK(near(pixel(layers.target, 23, 32), {14, 206, 92, 255}));
                 CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
                 CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
-                caller_depth_is_retained();
+                callerDepthIsRetained();
                 CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
                 CHECK(near(pixel(layers.target, 23, 32), {14, 206, 92, 255}));
                 CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
                 CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
-                caller_depth_is_retained();
+                callerDepthIsRetained();
             }
         }
 
@@ -3077,25 +3079,25 @@ void main() {
         Instance isolated_instance;
         if (checked(isolated_program.initialize(std::move(isolated), {}, error, eglGetProcAddress),
                 error) &&
-            checked(isolated_instance.initialize(isolated_program, WIDTH, HEIGHT, error), error)) {
+            checked(isolated_instance.initialize(isolated_program, width, height, error), error)) {
             isolated_instance.advance({.tick = 1});
             CHECK(checked(
                 isolated_instance.render(layers.source, layers.target, true, error), error));
             CHECK(near(pixel(layers.target, 40, 32), {14, 206, 92, 255}));
             CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
-            caller_depth_is_retained();
+            callerDepthIsRetained();
         }
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(original_read_framebuffer));
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(original_draw_framebuffer));
-        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(original_renderbuffer));
-        glDepthFunc(static_cast<GLenum>(original_depth_function));
-        glDepthMask(static_cast<GLboolean>(original_depth_mask));
-        if (original_depth_test)
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(originalReadFramebuffer));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(originalDrawFramebuffer));
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(originalRenderbuffer));
+        glDepthFunc(static_cast<GLenum>(originalDepthFunction));
+        glDepthMask(static_cast<GLboolean>(originalDepthMask));
+        if (originalDepthTest)
             glEnable(GL_DEPTH_TEST);
         else
             glDisable(GL_DEPTH_TEST);
         glDeleteRenderbuffers(1, &caller_depth);
-        glDeleteProgram(depth_probe);
+        glDeleteProgram(depthProbe);
         CHECK(glGetError() == GL_NO_ERROR);
     }
     Package output_depth_layers() {
@@ -3110,35 +3112,35 @@ void main() {
     }
 
     void private_output_depth_preserves_host_and_rejects_invalid_targets() {
-        constexpr unsigned WIDTH = 64, HEIGHT = 64;
+        constexpr unsigned width = 64, height = 64;
         const auto package = output_depth_layers();
         Program program;
         Instance instance;
         std::string error;
         const bool ready =
             checked(program.initialize(package, {}, error, eglGetProcAddress), error) &&
-            checked(instance.initialize(program, WIDTH, HEIGHT, error), error);
+            checked(instance.initialize(program, width, height, error), error);
         if (!ready) return;
-        Layers layers{WIDTH, HEIGHT};
+        Layers layers{width, height};
         layers.target.clear_before_render = true;
-        layers.target.private_output = PrivateOutput{WIDTH, HEIGHT, WIDTH * HEIGHT * 4};
-        const auto original_depth_func = integer(GL_DEPTH_FUNC);
-        const auto original_depth_mask = integer(GL_DEPTH_WRITEMASK);
-        const bool original_depth_test = glIsEnabled(GL_DEPTH_TEST);
-        const auto original_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
+        layers.target.private_output = PrivateOutput{width, height, width * height * 4};
+        const auto originalDepthFunc = integer(GL_DEPTH_FUNC);
+        const auto originalDepthMask = integer(GL_DEPTH_WRITEMASK);
+        const bool originalDepthTest = glIsEnabled(GL_DEPTH_TEST);
+        const auto originalRenderbuffer = integer(GL_RENDERBUFFER_BINDING);
         GLuint host_depth = 0;
         glGenRenderbuffers(1, &host_depth);
         glBindRenderbuffer(GL_RENDERBUFFER, host_depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, WIDTH, HEIGHT);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
         glFramebufferRenderbuffer(
             GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, host_depth);
         glDepthFunc(GL_GREATER);
         glDepthMask(GL_FALSE);
         glEnable(GL_DEPTH_TEST);
-        constexpr std::array<float, 4> SENTINEL{1.F, 0.F, 0.F, 1.F};
-        glClearBufferfv(GL_COLOR, 0, SENTINEL.data());
-        const auto host_state = [&] {
+        constexpr std::array<float, 4> sentinel{1.F, 0.F, 0.F, 1.F};
+        glClearBufferfv(GL_COLOR, 0, sentinel.data());
+        const auto hostState = [&] {
             CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) ==
                   static_cast<GLint>(layers.target.framebuffer));
             CHECK(integer(GL_RENDERBUFFER_BINDING) == static_cast<GLint>(host_depth));
@@ -3160,7 +3162,7 @@ void main() {
         const auto rejected = [&](const Source &source, const Target &target) {
             CHECK(!instance.render(source, target, true, error));
             CHECK(near(pixel(layers.target, 32, 32), {255, 0, 0, 255}));
-            host_state();
+            hostState();
         };
         instance.advance({.tick = 1});
         auto bad = layers.target;
@@ -3182,13 +3184,13 @@ void main() {
         bad.texture = layers.source.texture;
         rejected(layers.source, bad);
         bad = layers.target;
-        bad.private_output = PrivateOutput{WIDTH / 2, HEIGHT, WIDTH * HEIGHT * 4};
+        bad.private_output = PrivateOutput{width / 2, height, width * height * 4};
         rejected(layers.source, bad);
         bad = layers.target;
         bad.origin_x = 1;
         rejected(layers.source, bad);
         bad = layers.target;
-        bad.private_output->ancillary_bytes = WIDTH * HEIGHT * 4 - 1;
+        bad.private_output->ancillary_bytes = width * height * 4 - 1;
         rejected(layers.source, bad);
         bad = layers.target;
         bad.private_output->ancillary_bytes = MAX_INSTANCE_BYTES;
@@ -3200,9 +3202,9 @@ void main() {
         GLuint mip = 0;
         glGenTextures(1, &mip);
         glBindTexture(GL_TEXTURE_2D, mip);
-        glTexStorage2D(GL_TEXTURE_2D, 2, GL_RGBA8, WIDTH * 2, HEIGHT * 2);
+        glTexStorage2D(GL_TEXTURE_2D, 2, GL_RGBA8, width * 2, height * 2);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mip, 1);
-        glClearBufferfv(GL_COLOR, 0, SENTINEL.data());
+        glClearBufferfv(GL_COLOR, 0, sentinel.data());
         bad = layers.target;
         bad.texture = mip;
         CHECK(!instance.render(layers.source, bad, true, error));
@@ -3210,19 +3212,19 @@ void main() {
         glFramebufferTexture2D(
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layers.target.texture, 0);
         glDeleteTextures(1, &mip);
-        host_state();
+        hostState();
 
         driver_probe::capture_draw_framebuffer = true;
         CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
         driver_probe::capture_draw_framebuffer = false;
-        const auto private_fbo = driver_probe::draw_framebuffer;
-        CHECK(private_fbo != 0 && private_fbo != static_cast<GLint>(layers.target.framebuffer));
+        const auto privateFbo = driver_probe::draw_framebuffer;
+        CHECK(privateFbo != 0 && privateFbo != static_cast<GLint>(layers.target.framebuffer));
         CHECK(near(pixel(layers.target, 23, 32), {14, 206, 92, 255}));
         CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
         CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
-        host_state();
-        if (private_fbo && private_fbo != static_cast<GLint>(layers.target.framebuffer)) {
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(private_fbo));
+        hostState();
+        if (privateFbo && privateFbo != static_cast<GLint>(layers.target.framebuffer)) {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(privateFbo));
             GLint type = 0;
             glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,
                 GL_COLOR_ATTACHMENT0,
@@ -3233,9 +3235,9 @@ void main() {
         }
         driver_probe::fail_draw = true;
         CHECK(!instance.render(layers.source, layers.target, false, error));
-        host_state();
-        if (private_fbo && private_fbo != static_cast<GLint>(layers.target.framebuffer)) {
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(private_fbo));
+        hostState();
+        if (privateFbo && privateFbo != static_cast<GLint>(layers.target.framebuffer)) {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(privateFbo));
             GLint type = 0;
             glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,
                 GL_COLOR_ATTACHMENT0,
@@ -3255,7 +3257,7 @@ void main() {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
         CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
         CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
-        host_state();
+        hostState();
 
         auto distinct = package;
         distinct.passes[1].depth_attachment->name = "other_depth";
@@ -3265,24 +3267,24 @@ void main() {
         Instance other_instance;
         if (checked(other_program.initialize(std::move(distinct), {}, error, eglGetProcAddress),
                 error) &&
-            checked(other_instance.initialize(other_program, WIDTH, HEIGHT, error), error)) {
+            checked(other_instance.initialize(other_program, width, height, error), error)) {
             other_instance.advance({.tick = 1});
             CHECK(checked(other_instance.render(layers.source, layers.target, true, error), error));
             CHECK(near(pixel(layers.target, 40, 32), {14, 206, 92, 255}));
             CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
-            host_state();
+            hostState();
 
             // Fail the second group's replacement after the first candidate was allocated.
             const auto initial = other_instance.statistics();
-            const auto initial_capacity = MAX_INSTANCE_BYTES - initial.allocated_bytes;
-            CHECK(other_instance.fits_ancillary(initial_capacity, 0));
-            CHECK(!other_instance.fits_ancillary(initial_capacity, 1));
+            const auto initialCapacity = MAX_INSTANCE_BYTES - initial.allocated_bytes;
+            CHECK(other_instance.fits_ancillary(initialCapacity, 0));
+            CHECK(!other_instance.fits_ancillary(initialCapacity, 1));
             driver_probe::renderbuffers_until_failure = 2;
             CHECK(!other_instance.render(larger.source, larger.target, false, error));
             CHECK(std::exchange(driver_probe::renderbuffers_until_failure, 0) == 0);
             CHECK(other_instance.statistics().allocations == initial.allocations);
-            CHECK(!other_instance.fits_ancillary(initial_capacity, 1));
-            host_state();
+            CHECK(!other_instance.fits_ancillary(initialCapacity, 1));
+            hostState();
             CHECK(
                 checked(other_instance.render(layers.source, layers.target, false, error), error));
             CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
@@ -3290,20 +3292,20 @@ void main() {
 
             CHECK(
                 checked(other_instance.render(larger.source, larger.target, false, error), error));
-            constexpr std::uint64_t GROWTH = 2 * (96 - WIDTH) * HEIGHT * 4;
+            constexpr std::uint64_t growth = 2 * (96 - width) * height * 4;
             CHECK(other_instance.statistics().allocations == initial.allocations + 2);
-            CHECK(other_instance.fits_ancillary(initial_capacity - GROWTH, 0));
-            CHECK(!other_instance.fits_ancillary(initial_capacity - GROWTH, 1));
-            host_state();
+            CHECK(other_instance.fits_ancillary(initialCapacity - growth, 0));
+            CHECK(!other_instance.fits_ancillary(initialCapacity - growth, 1));
+            hostState();
         }
 
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
         glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
-        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(original_renderbuffer));
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(originalRenderbuffer));
         glDeleteRenderbuffers(1, &host_depth);
-        glDepthFunc(static_cast<GLenum>(original_depth_func));
-        glDepthMask(static_cast<GLboolean>(original_depth_mask));
-        if (original_depth_test)
+        glDepthFunc(static_cast<GLenum>(originalDepthFunc));
+        glDepthMask(static_cast<GLboolean>(originalDepthMask));
+        if (originalDepthTest)
             glEnable(GL_DEPTH_TEST);
         else
             glDisable(GL_DEPTH_TEST);
@@ -3311,22 +3313,22 @@ void main() {
     }
 
     void private_output_depth_float_color() {
-        constexpr unsigned WIDTH = 64, HEIGHT = 64;
-        Layers layers{WIDTH, HEIGHT};
+        constexpr unsigned width = 64, height = 64;
+        Layers layers{width, height};
         const auto rgba8 = layers.target.texture;
-        const auto float_color = texture(WIDTH, HEIGHT, nullptr, GL_RGBA16F);
+        const auto floatColor = texture(width, height, nullptr, GL_RGBA16F);
         glBindFramebuffer(GL_FRAMEBUFFER, layers.target.framebuffer);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, float_color, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, floatColor, 0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-            layers.target.texture = float_color;
+            layers.target.texture = floatColor;
             layers.target.clear_before_render = true;
-            layers.target.private_output = PrivateOutput{WIDTH, HEIGHT, WIDTH * HEIGHT * 8};
+            layers.target.private_output = PrivateOutput{width, height, width * height * 8};
             Program program;
             Instance instance;
             std::string error;
             if (checked(program.initialize(output_depth_layers(), {}, error, eglGetProcAddress),
                     error) &&
-                checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
+                checked(instance.initialize(program, width, height, error), error)) {
                 instance.advance({.tick = 1});
                 CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
                 glBindFramebuffer(GL_FRAMEBUFFER, layers.target.framebuffer);
@@ -3336,15 +3338,15 @@ void main() {
                 copy_target.texture = rgba8;
                 copy_target.private_output.reset();
                 copy_target.clear_before_render = false;
-                const Source float_source{float_color, WIDTH, HEIGHT};
+                const Source floatSource{floatColor, width, height};
                 Program copy_program;
                 Instance copy_instance;
                 if (checked(
                         copy_program.initialize(simple(), {}, error, eglGetProcAddress), error) &&
-                    checked(copy_instance.initialize(copy_program, WIDTH, HEIGHT, error), error)) {
+                    checked(copy_instance.initialize(copy_program, width, height, error), error)) {
                     copy_instance.advance({.tick = 1});
                     CHECK(checked(
-                        copy_instance.render(float_source, copy_target, true, error), error));
+                        copy_instance.render(floatSource, copy_target, true, error), error));
                     CHECK(near(pixel(copy_target, 40, 32), {20, 110, 242, 255}));
                 }
                 std::fprintf(stderr, "Private output depth: RGBA16F executed\n");
@@ -3356,7 +3358,7 @@ void main() {
         }
         glBindFramebuffer(GL_FRAMEBUFFER, layers.target.framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rgba8, 0);
-        glDeleteTextures(1, &float_color);
+        glDeleteTextures(1, &floatColor);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
@@ -3381,13 +3383,13 @@ void main() {
         CHECK(near(pixel(larger.target, 48, 32), {255, 0, 0, 255}));
         Layers matching{64, 64};
         matching.target.clear_before_render = true;
-        constexpr std::uint64_t LIMIT = MAX_INSTANCE_BYTES - 2 * (64 * 64 * 4);
-        matching.target.private_output = PrivateOutput{64, 64, LIMIT + 1};
+        constexpr std::uint64_t limit = MAX_INSTANCE_BYTES - 2 * (64 * 64 * 4);
+        matching.target.private_output = PrivateOutput{64, 64, limit + 1};
         glClearBufferfv(GL_COLOR, 0, red.data());
         CHECK(!instance.render(matching.source, matching.target, true, error));
         CHECK(instance.statistics().draws == before);
         CHECK(near(pixel(matching.target, 32, 32), {255, 0, 0, 255}));
-        matching.target.private_output = PrivateOutput{64, 64, LIMIT};
+        matching.target.private_output = PrivateOutput{64, 64, limit};
         CHECK(checked(instance.render(matching.source, matching.target, true, error), error));
         CHECK(near(pixel(matching.target, 40, 32), {0, 0, 0, 0}));
         CHECK(near(pixel(matching.target, 27, 32), {245, 46, 138, 255}));
@@ -3413,8 +3415,8 @@ void main() {
     void private_output_depth_context_recreation() {
         const auto display = eglGetCurrentDisplay();
         const auto original = eglGetCurrentContext();
-        const auto draw_surface = eglGetCurrentSurface(EGL_DRAW);
-        const auto read_surface = eglGetCurrentSurface(EGL_READ);
+        const auto drawSurface = eglGetCurrentSurface(EGL_DRAW);
+        const auto readSurface = eglGetCurrentSurface(EGL_READ);
         EGLint config_id = 0, count = 0;
         EGLConfig config{};
         CHECK(display != EGL_NO_DISPLAY && original != EGL_NO_CONTEXT);
@@ -3424,14 +3426,14 @@ void main() {
         CHECK(eglChooseConfig(display, attributes.data(), &config, 1, &count) == EGL_TRUE &&
               count == 1);
         if (count != 1) return;
-        const std::array<EGLint, 3> context_attributes{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-        auto context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes.data());
+        const std::array<EGLint, 3> contextAttributes{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+        auto context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes.data());
         CHECK(context != EGL_NO_CONTEXT);
         if (context == EGL_NO_CONTEXT) return;
-        const bool first_current =
-            eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE;
-        CHECK(first_current);
-        if (!first_current) {
+        const bool firstCurrent =
+            eglMakeCurrent(display, drawSurface, readSurface, context) == EGL_TRUE;
+        CHECK(firstCurrent);
+        if (!firstCurrent) {
             eglDestroyContext(display, context);
             return;
         }
@@ -3459,13 +3461,13 @@ void main() {
         }
         CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE);
         CHECK(eglDestroyContext(display, context) == EGL_TRUE);
-        context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes.data());
+        context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes.data());
         CHECK(context != EGL_NO_CONTEXT);
-        const bool second_current =
+        const bool secondCurrent =
             context != EGL_NO_CONTEXT &&
-            eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE;
-        CHECK(second_current);
-        if (second_current) {
+            eglMakeCurrent(display, drawSurface, readSurface, context) == EGL_TRUE;
+        CHECK(secondCurrent);
+        if (secondCurrent) {
             Layers layers{64, 64};
             layers.target.clear_before_render = true;
             layers.target.private_output = PrivateOutput{64, 64, 64 * 64 * 4};
@@ -3481,14 +3483,14 @@ void main() {
             instance.release();
             program.release();
         }
-        CHECK(eglMakeCurrent(display, draw_surface, read_surface, original) == EGL_TRUE);
+        CHECK(eglMakeCurrent(display, drawSurface, readSurface, original) == EGL_TRUE);
         if (context != EGL_NO_CONTEXT) CHECK(eglDestroyContext(display, context) == EGL_TRUE);
     }
 
 }  // namespace
 
 int main(int argc, char **argv) {
-    const bool require_es30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
+    const bool requireEs30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
     const gl_harness::CContext context(32, 32);
     if (!context.valid()) {
         return 77;
@@ -3501,7 +3503,7 @@ int main(int argc, char **argv) {
         (void)std::fprintf(stderr, "test requires the RTX 5060 Ti; no tests executed\n");
         return 77;
     }
-    if (require_es30 && (integer(GL_MAJOR_VERSION) != 3 || integer(GL_MINOR_VERSION) != 0)) {
+    if (requireEs30 && (integer(GL_MAJOR_VERSION) != 3 || integer(GL_MINOR_VERSION) != 0)) {
         (void)std::fprintf(stderr, "test requires an actual GLES 3.0 context\n");
         return 77;
     }

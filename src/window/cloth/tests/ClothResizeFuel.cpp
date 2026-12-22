@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
     constexpr std::array specs{WorkerOutputSpec{WorkerOutputFormat::F32, 129960, 0},
         WorkerOutputSpec{WorkerOutputFormat::U16, 37632, 6498},
         WorkerOutputSpec{WorkerOutputFormat::F32, 16, 0}};
-    std::vector<std::byte> storage(WorkerMaxPayloadBytes);
+    std::vector<std::byte> storage(WORKER_MAX_PAYLOAD_BYTES);
     WorkerExchange exchange{};
     exchange.handoff_bytes = 78008;
     exchange.presentation_checkpoints = true;
@@ -104,8 +104,14 @@ int main(int argc, char **argv) {
             for (unsigned i = 0; i < 4; ++i) o.capture[i] = o.body[i] = o.motion_capture[i];
         }
         ExecutionStatistics stats{};
-        auto result = instance.run_worker(
-            job, parameters, specs, packet, storage, &stats, MaxWorkerFuelPerQuantum, &exchange);
+        auto result = instance.run_worker(job,
+            parameters,
+            specs,
+            packet,
+            storage,
+            &stats,
+            MAX_WORKER_FUEL_PER_QUANTUM,
+            &exchange);
         std::cout << (tick == 0 ? "BEGIN" : "ADVANCE") << " tick=" << tick << " steps=" << steps
                   << " fuel=" << stats.worker_fuel << '\n';
         if (!result) {
@@ -127,5 +133,5 @@ int main(int argc, char **argv) {
     }
     std::cout << "fuel: BEGIN=" << begin_fuel << " zero-step=" << maximum[0]
               << " one-step=" << maximum[1] << " two-step=" << maximum[2]
-              << "; configured cap=" << MaxWorkerFuelPerQuantum << '\n';
+              << "; configured cap=" << MAX_WORKER_FUEL_PER_QUANTUM << '\n';
 }

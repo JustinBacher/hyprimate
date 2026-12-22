@@ -1103,7 +1103,7 @@ void main() {
             {second.logical_x, second.logical_y, second.logical_width, second.logical_height}, 0};
         if (host.last_wallpaper_evidence)
             CHECK(host.validate_original_wallpaper(second, request, *host.last_wallpaper_evidence));
-        const auto painted_before_replay = host.composites;
+        const auto paintedBeforeReplay = host.composites;
         CHECK(host.acquire(third));
         if (host.last_wallpaper_evidence) {
             CHECK(!host.validate_original_wallpaper(third, request, *host.last_wallpaper_evidence));
@@ -1117,7 +1117,7 @@ void main() {
             ContinuationConsumer::Paint::Replay, third, ContinuationPlacement::PostWallpaper, 42));
         CHECK(consumer.draw(
             ContinuationConsumer::Paint::Replay, third, ContinuationPlacement::PostWallpaper, 42));
-        CHECK(!consumer.retired() && host.composites == painted_before_replay &&
+        CHECK(!consumer.retired() && host.composites == paintedBeforeReplay &&
               host.output.pixel()[3] == 0 && host.images.size() == 1 &&
               host.wallpaper_identity_checks > 0);
         CHECK(host.close(third, 103));

@@ -77,12 +77,12 @@ namespace hyprimate {
         };
 
         double matching_lobe(double wavelength_nm, const MatchingLobe &lobe) {
-            const double INVERSE_WIDTH = wavelength_nm < lobe.centre_nm
-                                             ? lobe.left_inverse_width_per_nm
-                                             : lobe.right_inverse_width_per_nm;
-            const double NORMALIZED_OFFSET = (wavelength_nm - lobe.centre_nm) * INVERSE_WIDTH;
+            const double inverseWidth = wavelength_nm < lobe.centre_nm
+                                            ? lobe.left_inverse_width_per_nm
+                                            : lobe.right_inverse_width_per_nm;
+            const double normalizedOffset = (wavelength_nm - lobe.centre_nm) * inverseWidth;
             // Unit Gaussian exp(-x^2 / 2), scaled by the fitted amplitude.
-            return lobe.amplitude * std::exp(-0.5 * NORMALIZED_OFFSET * NORMALIZED_OFFSET);
+            return lobe.amplitude * std::exp(-0.5 * normalizedOffset * normalizedOffset);
         }
 
         Colour colour_matching(double wavelength_nm) {
@@ -124,21 +124,21 @@ namespace hyprimate {
 
     BubbleThinFilmTable bubble_thin_film_table(
         int thickness_samples, int cosine_samples, double max_thickness) {
-        constexpr int K_MINIMUM_GRID_SAMPLES = 2;  // Both endpoints must be represented.
-        if (thickness_samples < K_MINIMUM_GRID_SAMPLES || cosine_samples < K_MINIMUM_GRID_SAMPLES ||
+        constexpr int kMinimumGridSamples = 2;  // Both endpoints must be represented.
+        if (thickness_samples < kMinimumGridSamples || cosine_samples < kMinimumGridSamples ||
             !std::isfinite(max_thickness) || max_thickness <= 0) {
             return {};
         }
-        const auto WIDTH = static_cast<std::size_t>(thickness_samples);
-        const auto HEIGHT = static_cast<std::size_t>(cosine_samples);
-        if (WIDTH > std::vector<float>{}.max_size() / COLOUR_CHANNELS / HEIGHT) {
+        const auto width = static_cast<std::size_t>(thickness_samples);
+        const auto height = static_cast<std::size_t>(cosine_samples);
+        if (width > std::vector<float>{}.max_size() / COLOUR_CHANNELS / height) {
             return {};
         }
         BubbleThinFilmTable table{
             .thickness_samples = thickness_samples,
             .cosine_samples = cosine_samples,
             .max_thickness = max_thickness,
-            .rgb = std::vector<float>(WIDTH * HEIGHT * COLOUR_CHANNELS),
+            .rgb = std::vector<float>(width * height * COLOUR_CHANNELS),
         };
         // Colour matching is evaluated once per wavelength, not once per table cell.
         std::array<Colour, WAVELENGTH_SAMPLES> matching_by_wavelength{};
@@ -153,60 +153,55 @@ namespace hyprimate {
             }
         }
         // Normalize each channel against a perfect reflector under an equal-energy spectrum.
-        const auto PERFECT_MIRROR_RGB = linear_srgb(equal_energy_white_xyz);
+        const auto perfectMirrorRgb = linear_srgb(equal_energy_white_xyz);
         auto output = table.rgb.begin();
         for (int row = 0; row < cosine_samples; ++row) {
             ++output;
             ++output;
             ++output;
-            const double INCIDENCE_COSINE = static_cast<double>(row) / (cosine_samples - 1);
+            const double incidenceCosine = static_cast<double>(row) / (cosine_samples - 1);
             // Snell's law, with air's refractive index treated as one.
-            const double TRANSMISSION_COSINE =
-                std::sqrt(1.0 - ((1.0 - (INCIDENCE_COSINE * INCIDENCE_COSINE)) /
+            const double transmissionCosine =
+                std::sqrt(1.0 - ((1.0 - (incidenceCosine * incidenceCosine)) /
                                     (FILM_REFRACTIVE_INDEX * FILM_REFRACTIVE_INDEX)));
-            const double S_REFLECTION_AMPLITUDE =
-                (INCIDENCE_COSINE - (FILM_REFRACTIVE_INDEX * TRANSMISSION_COSINE)) /
-                (INCIDENCE_COSINE + (FILM_REFRACTIVE_INDEX * TRANSMISSION_COSINE));
-            const double P_REFLECTION_AMPLITUDE =
-                ((FILM_REFRACTIVE_INDEX * INCIDENCE_COSINE) - TRANSMISSION_COSINE) /
-                ((FILM_REFRACTIVE_INDEX * INCIDENCE_COSINE) + TRANSMISSION_COSINE);
+            const double sReflectionAmplitude =
+                (incidenceCosine - (FILM_REFRACTIVE_INDEX * transmissionCosine)) /
+                (incidenceCosine + (FILM_REFRACTIVE_INDEX * transmissionCosine));
+            const double pReflectionAmplitude =
+                ((FILM_REFRACTIVE_INDEX * incidenceCosine) - transmissionCosine) /
+                ((FILM_REFRACTIVE_INDEX * incidenceCosine) + transmissionCosine);
             // The zero-thickness column remains zero: the two interfaces cancel exactly.
             for (int col = 1; col < thickness_samples; ++col) {
-                const double THICKNESS_NM = max_thickness * col / (thickness_samples - 1);
+                const double thicknessNm = max_thickness * col / (thickness_samples - 1);
                 Colour reflected_xyz{};
                 int spectral_index = 0;
                 for (const auto &matching : matching_by_wavelength) {
-                    const double ROUND_TRIP_PHASE =
-                        ROUND_TRIP_PHASE_FACTOR * FILM_REFRACTIVE_INDEX * THICKNESS_NM *
-                        TRANSMISSION_COSINE / wavelength_nm(spectral_index++);
-                    const double HALF_PHASE_SINE = std::sin(ROUND_TRIP_PHASE * 0.5);
+                    const double roundTripPhase = ROUND_TRIP_PHASE_FACTOR * FILM_REFRACTIVE_INDEX *
+                                                  thicknessNm * transmissionCosine /
+                                                  wavelength_nm(spectral_index++);
+                    const double halfPhaseSine = std::sin(roundTripPhase * 0.5);
                     // Airy interference terms for each polarization of an air/film/air layer.
-                    const double S_INTERFERENCE = 4 * S_REFLECTION_AMPLITUDE *
-                                                  S_REFLECTION_AMPLITUDE * HALF_PHASE_SINE *
-                                                  HALF_PHASE_SINE;
-                    const double P_INTERFERENCE = 4 * P_REFLECTION_AMPLITUDE *
-                                                  P_REFLECTION_AMPLITUDE * HALF_PHASE_SINE *
-                                                  HALF_PHASE_SINE;
-                    const double S_TRANSMISSION =
-                        1 - (S_REFLECTION_AMPLITUDE * S_REFLECTION_AMPLITUDE);
-                    const double P_TRANSMISSION =
-                        1 - (P_REFLECTION_AMPLITUDE * P_REFLECTION_AMPLITUDE);
-                    const double REFLECTANCE =
+                    const double sInterference = 4 * sReflectionAmplitude * sReflectionAmplitude *
+                                                 halfPhaseSine * halfPhaseSine;
+                    const double pInterference = 4 * pReflectionAmplitude * pReflectionAmplitude *
+                                                 halfPhaseSine * halfPhaseSine;
+                    const double sTransmission = 1 - (sReflectionAmplitude * sReflectionAmplitude);
+                    const double pTransmission = 1 - (pReflectionAmplitude * pReflectionAmplitude);
+                    const double reflectance =
                         UNPOLARIZED_WEIGHT *
-                        ((S_INTERFERENCE / ((S_TRANSMISSION * S_TRANSMISSION) + S_INTERFERENCE)) +
-                            (P_INTERFERENCE /
-                                ((P_TRANSMISSION * P_TRANSMISSION) + P_INTERFERENCE)));
+                        ((sInterference / ((sTransmission * sTransmission) + sInterference)) +
+                            (pInterference / ((pTransmission * pTransmission) + pInterference)));
                     auto *reflected = reflected_xyz.begin();
                     for (const auto MATCH_VALUE : matching) {
-                        *reflected += MATCH_VALUE * REFLECTANCE;
+                        *reflected += MATCH_VALUE * reflectance;
                         ++reflected;
                     }
                 }
-                const auto REFLECTED_RGB = linear_srgb(reflected_xyz);
-                const auto *mirror = PERFECT_MIRROR_RGB.begin();
-                for (const auto REFLECTED_VALUE : REFLECTED_RGB) {
+                const auto reflectedRgb = linear_srgb(reflected_xyz);
+                const auto *mirror = perfectMirrorRgb.begin();
+                for (const auto reflectedValue : reflectedRgb) {
                     *output++ =
-                        static_cast<float>(std::clamp(REFLECTED_VALUE / *mirror++, 0.0, 1.0));
+                        static_cast<float>(std::clamp(reflectedValue / *mirror++, 0.0, 1.0));
                 }
             }
         }

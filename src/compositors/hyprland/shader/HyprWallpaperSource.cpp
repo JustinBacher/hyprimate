@@ -48,15 +48,15 @@ namespace hyprimate::shader {
             }
             // For alpha-bearing wl_shm, require the entire committed surface to be opaque.
             // The bounds of a region alone would also accept regions with holes.
-            constexpr auto LIMIT = std::numeric_limits<int32_t>::max();
-            if (state.size.x > LIMIT || state.size.y > LIMIT) {
+            constexpr auto limit = std::numeric_limits<int32_t>::max();
+            if (state.size.x > limit || state.size.y > limit) {
                 return false;
             }
-            const pixman_box32_t BOX{.x1 = 0,
+            const pixman_box32_t box{.x1 = 0,
                 .y1 = 0,
                 .x2 = static_cast<int32_t>(std::ceil(state.size.x)),
                 .y2 = static_cast<int32_t>(std::ceil(state.size.y))};
-            return pixman_region32_contains_rectangle(state.opaque.pixman(), &BOX) ==
+            return pixman_region32_contains_rectangle(state.opaque.pixman(), &box) ==
                    PIXMAN_REGION_IN;
         }
 
@@ -86,14 +86,14 @@ namespace hyprimate::shader {
             // the asset into an output-sized texture; do not crop the PNG a second time.
             const auto &output = monitor->m_transformedSize;
             const auto &image = texture->m_size;
-            const double COVER = std::max(output.x / image.x, output.y / image.y);
-            const double SPAN_X = std::min(output.x / (image.x * COVER), 1.0);
-            const double SPAN_Y = std::min(output.y / (image.y * COVER), 1.0);
+            const double cover = std::max(output.x / image.x, output.y / image.y);
+            const double spanX = std::min(output.x / (image.x * cover), 1.0);
+            const double spanY = std::min(output.y / (image.y * cover), 1.0);
             return {.texture = texture,
-                .uv = {static_cast<float>((1.0 - SPAN_X) * 0.5),
-                    static_cast<float>((1.0 - SPAN_Y) * 0.5),
-                    static_cast<float>(SPAN_X),
-                    static_cast<float>(SPAN_Y)},
+                .uv = {static_cast<float>((1.0 - spanX) * 0.5),
+                    static_cast<float>((1.0 - spanY) * 0.5),
+                    static_cast<float>(spanX),
+                    static_cast<float>(spanY)},
                 .owner = {}};
         }
 
@@ -103,14 +103,14 @@ namespace hyprimate::shader {
             // Mirror getTexBox()/drawSurface() for an untransformed layer root:
             // global animated placement, integer monitor origin, then scaled/rounded.
             using Desktop::View::IGeometric;
-            const auto POS =
+            const auto posValue =
                 layer.position(IGeometric::GEOMETRIC_CURRENT) -
                 Vector2D{std::trunc(monitor.m_position.x), std::trunc(monitor.m_position.y)};
-            CBox draw{POS, layer.size(IGeometric::GEOMETRIC_CURRENT)};
+            CBox draw{posValue, layer.size(IGeometric::GEOMETRIC_CURRENT)};
             CBox clip{{}, monitor.m_size};
-            const double SCALE = monitor.m_scale;
-            draw.scale(SCALE).round();
-            clip.scale(SCALE).round();
+            const double scaleValue = monitor.m_scale;
+            draw.scale(scaleValue).round();
+            clip.scale(scaleValue).round();
             const auto &output = monitor.m_transformedSize;
             if (draw.w <= 1 || draw.h <= 1 || !positive_size(draw.size()) ||
                 draw.pos() != Vector2D{} || draw.size() != output || !covers_output(clip, output)) {
@@ -120,22 +120,22 @@ namespace hyprimate::shader {
             const auto &buffer = state.bufferSize;
             // Native fractional-scale v1 changes both the endpoint and sampler
             // for small buffer mismatches. That special path is not this affine.
-            if (SCALE != std::floor(SCALE) && state.scale == 1 && draw.size() != buffer &&
+            if (scaleValue != std::floor(scaleValue) && state.scale == 1 && draw.size() != buffer &&
                 std::abs(draw.w - buffer.x) < 3 && std::abs(draw.h - buffer.y) < 3) {
                 return std::nullopt;
             }
 
             const auto &viewport = state.viewport;
-            const bool SCALE_UNAWARE =
-                SCALE != 1.F && (std::ceil(SCALE) == state.scale || !viewport.hasDestination);
+            const bool scaleUnaware = scaleValue != 1.F && (std::ceil(scaleValue) == state.scale ||
+                                                               !viewport.hasDestination);
             static const auto EXPAND =
                 CConfigValue<Config::INTEGER>("render:expand_undersized_textures");
-            if (*EXPAND != 0 && !SCALE_UNAWARE) {
+            if (*EXPAND != 0 && !scaleUnaware) {
                 auto expected = viewport.hasSource ? viewport.source.size() : draw.size();
                 if (viewport.hasDestination) {
                     expected = viewport.destination;
                 }
-                expected = (expected * SCALE).round();
+                expected = (expected * scaleValue).round();
                 if (draw.w > expected.x || draw.h > expected.y) {
                     return std::nullopt;
                 }
@@ -183,17 +183,17 @@ namespace hyprimate::shader {
             }
 
             const auto &view = layer->wlSurface();
-            const auto SURFACE = view ? view->resource() : nullptr;
-            if (!SURFACE || !SURFACE->m_mapped || !SURFACE->m_role ||
-                SURFACE->m_role->role() != SURFACE_ROLE_LAYER_SHELL ||
+            const auto surface = view ? view->resource() : nullptr;
+            if (!surface || !surface->m_mapped || !surface->m_role ||
+                surface->m_role->role() != SURFACE_ROLE_LAYER_SHELL ||
                 std::ranges::any_of(
-                    SURFACE->m_subsurfaces, [](const auto &child) { return !child.expired(); }) ||
+                    surface->m_subsurfaces, [](const auto &child) { return !child.expired(); }) ||
                 view->m_alphaModifier != 1.F || view->m_overallOpacity != 1.F ||
                 !view->m_visibleRegion.empty() || view->m_hasBackgroundEffect) {
                 return {};
             }
 
-            const auto &state = SURFACE->m_current;
+            const auto &state = surface->m_current;
             const auto &texture = state.texture;
             // commitState uploads synchronous buffers to a host GL texture and then
             // drops the buffer reference. Never borrow a client's DMA-BUF texture:
@@ -202,12 +202,12 @@ namespace hyprimate::shader {
                 texture->m_size != state.bufferSize || !positive_size(state.size) ||
                 state.transform != WL_OUTPUT_TRANSFORM_NORMAL || state.scale < 1 ||
                 state.offset != Vector2D{} || !solid(state) ||
-                !source_matches(*SURFACE, *texture, monitor->workBufferImageDescription())) {
+                !source_matches(*surface, *texture, monitor->workBufferImageDescription())) {
                 return {};
             }
-            const auto UV = layer_uv(*monitor, *layer, state);
-            return UV ? OriginalWallpaper{.texture = texture, .uv = *UV, .owner = SURFACE}
-                      : OriginalWallpaper{};
+            const auto uvValue = layer_uv(*monitor, *layer, state);
+            return uvValue ? OriginalWallpaper{.texture = texture, .uv = *uvValue, .owner = surface}
+                           : OriginalWallpaper{};
         }
     }  // namespace
 
@@ -237,17 +237,17 @@ namespace hyprimate::shader {
         PHLLS selected;
         for (const auto &entry :
             monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND]) {
-            const auto LAYER = entry.lock();
-            if (!LAYER || !LAYER->mapped()) {
+            const auto layer = entry.lock();
+            if (!layer || !layer->mapped()) {
                 continue;
             }
             // The effect executes after all native BACKGROUND roots. It cannot
             // preserve a second root on that plane, even if the root is protected
             // or its namespace differs. Later native planes are not inputs.
-            if (source_namespace.empty() || LAYER->m_namespace != source_namespace || selected) {
+            if (source_namespace.empty() || layer->m_namespace != source_namespace || selected) {
                 return {};
             }
-            selected = LAYER;
+            selected = layer;
         }
 
         if (source_namespace.empty()) {

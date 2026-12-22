@@ -34,7 +34,7 @@ inline bool pack(const View &v, const HyprimateContinuationOutputV1 &output,
         const auto &segment=v.segments[s];
         const auto first=static_cast<std::size_t>(segment[0]), count=static_cast<std::size_t>(segment[1]);
         if (count<2 || first+count>static_cast<std::size_t>(v.counts[0])) return false;
-        const auto film_vertex = [&](std::size_t i, float side) {
+        const auto filmVertex = [&](std::size_t i, float side) {
             const auto &n=v.nodes[2*i], &state=v.nodes[2*i+1];
             const float reach=std::max(state[0]*1.15f,1.5f/scale);
             const auto p=point(cx+n[0]-n[3]*side*reach,cy+n[1]+n[2]*side*reach);
@@ -43,8 +43,8 @@ inline bool pack(const View &v, const HyprimateContinuationOutputV1 &output,
             out.data1={state[0],v.material[0],segment[2],segment[3]}; return out;
         };
         for (std::size_t i=0; i+1<count; ++i) {
-            const auto a=film_vertex(first+i,-1), b=film_vertex(first+i,1);
-            const auto c=film_vertex(first+i+1,-1), d=film_vertex(first+i+1,1);
+            const auto a=filmVertex(first+i,-1), b=filmVertex(first+i,1);
+            const auto c=filmVertex(first+i+1,-1), d=filmVertex(first+i+1,1);
             if (!append(a)||!append(b)||!append(c)||!append(c)||!append(b)||!append(d)) return false;
         }
     }

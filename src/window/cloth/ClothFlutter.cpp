@@ -62,9 +62,9 @@ namespace hyprimate {
         }
 
         void report_worker_failure(ClothFlutter::Run &run) noexcept {
-            const char *const MESSAGE =
+            const char *const message =
                 failure_message(run.terminal.load(std::memory_order_acquire));
-            if (!MESSAGE || run.report_closed.exchange(true, std::memory_order_relaxed)) {
+            if (!message || run.report_closed.exchange(true, std::memory_order_relaxed)) {
                 return;
             }
             std::fprintf(stderr,
@@ -72,7 +72,7 @@ namespace hyprimate {
                 run.live ? "move" : (run.kind == Transition::Close ? "close" : "open"),
                 run.seed,
                 run.recorded.load(std::memory_order_relaxed),
-                MESSAGE);
+                message);
         }
 
         bool valid_close_geometry(const std::optional<ClothCloseGeometry> &geometry) noexcept {
@@ -100,8 +100,8 @@ namespace hyprimate {
             // would overflow for the 0.9 s Close length. Downstream divisions by
             // the rate are clamped or clamp-to-max-speed, never NaN.
             for (const Transition kind : {Transition::Open, Transition::Close}) {
-                const double RATE = cloth_detail::transition_length(kind) / params.duration;
-                if (!std::isfinite(RATE) || RATE <= 0) {
+                const double rate = cloth_detail::transition_length(kind) / params.duration;
+                if (!std::isfinite(rate) || rate <= 0) {
                     return false;
                 }
             }
@@ -181,30 +181,30 @@ namespace hyprimate {
             reset();
             return;
         }
-        const auto RUN = std::make_shared<Run>();
-        RUN->live = true;
-        RUN->seed = seed;
-        RUN->window = capture;
-        RUN->movement = movement;
-        const double ALPHA = opacity();
-        sample_vertices(RUN->start, RUN->velocity);
+        const auto run = std::make_shared<Run>();
+        run->live = true;
+        run->seed = seed;
+        run->window = capture;
+        run->movement = movement;
+        const double alpha = opacity();
+        sample_vertices(run->start, run->velocity);
         auto playback = std::make_unique<MovementPlayback>();
         playback->target = playback->previous = capture;
         playback->params = movement;
-        seed_movement_pair(playback->snapshots, playback->newest, RUN->start, RUN->velocity);
-        const double PHASE = cloth_detail::movement_phase(seed, RUN->movement.variation);
-        const auto LEASE = admission.launch_movement(RUN, PHASE);
-        m_run = std::shared_ptr<Run>(LEASE, RUN.get());
+        seed_movement_pair(playback->snapshots, playback->newest, run->start, run->velocity);
+        const double phase = cloth_detail::movement_phase(seed, run->movement.variation);
+        const auto lease = admission.launch_movement(run, phase);
+        m_run = std::shared_ptr<Run>(lease, run.get());
         m_seed = seed;
         m_movement = std::move(playback);
         m_params = {
             .duration = 1,
-            .flutter = RUN->movement.flutter,
-            .shading = RUN->movement.shading,
-            .variation = RUN->movement.variation,
-            .shine = RUN->movement.shine,
+            .flutter = run->movement.flutter,
+            .shading = run->movement.shading,
+            .variation = run->movement.variation,
+            .shine = run->movement.shine,
         };
-        m_initial_opacity = ALPHA;
+        m_initial_opacity = alpha;
         m_t = 0;
         m_rate = 1;
         m_startup_wait = m_fallback_time = 0;
@@ -233,15 +233,15 @@ namespace hyprimate {
             reset();
             return;
         }
-        const Box OLD = m_movement->target;
-        if (capture.x != OLD.x || capture.y != OLD.y || capture.w != OLD.w || capture.h != OLD.h) {
+        const Box old = m_movement->target;
+        if (capture.x != old.x || capture.y != old.y || capture.w != old.w || capture.h != old.h) {
             if (m_fallback && m_movement->settling) {
                 // Motion during the exact-flat transition restarts from its displayed pose.
                 // Replay the seed retained at acquisition (m_seed outlives the released run
                 // lease) instead of collapsing every restart onto the fixed base seed.
-                const auto PARAMS = m_movement->params;
-                const std::uint64_t SEED = m_seed;
-                begin_movement(PARAMS, SEED, OLD);
+                const auto paramsValue = m_movement->params;
+                const std::uint64_t seed = m_seed;
+                begin_movement(paramsValue, seed, old);
             }
             if (!m_movement) {
                 return;
@@ -274,57 +274,57 @@ namespace hyprimate {
             reset();
             return;
         }
-        const auto RUN = std::make_shared<Run>();
-        RUN->kind = kind;
-        RUN->seed = seed;
-        RUN->window = window;
-        RUN->screen = geometry ? geometry->screen
+        const auto run = std::make_shared<Run>();
+        run->kind = kind;
+        run->seed = seed;
+        run->window = window;
+        run->screen = geometry ? geometry->screen
                                : Box{.x = window.x, .y = window.y, .w = window.w, .h = window.h};
-        RUN->edge = geometry ? geometry->edge : Edge::Bottom;
-        const double OLD_OPACITY = opacity();
+        run->edge = geometry ? geometry->edge : Edge::Bottom;
+        const double oldOpacity = opacity();
         if (kind == Transition::Close && active() && m_phase != Phase::Closing) {
-            sample_vertices(RUN->start, RUN->velocity);
+            sample_vertices(run->start, run->velocity);
             // Preserve the exact displayed startup pose while solving from the binary32
             // continuation checkpoint shared with package playback.
-            RUN->solver_input = std::make_unique<Run::SolverInput>(RUN->start, RUN->velocity);
-            const auto checkpoint_component = [](double value) {
+            run->solver_input = std::make_unique<Run::SolverInput>(run->start, run->velocity);
+            const auto checkpointComponent = [](double value) {
                 return std::abs(value) <= std::numeric_limits<float>::max()
                            ? static_cast<double>(static_cast<float>(value))
                            : value;
             };
-            for (std::size_t i = 0; i < RUN->start.size(); ++i) {
-                auto &position = RUN->solver_input->start[i];
-                auto &velocity = RUN->solver_input->velocity[i];
-                position = {checkpoint_component(position.x),
-                    checkpoint_component(position.y),
-                    checkpoint_component(position.z)};
-                velocity = {checkpoint_component(velocity.x),
-                    checkpoint_component(velocity.y),
-                    checkpoint_component(velocity.z)};
+            for (std::size_t i = 0; i < run->start.size(); ++i) {
+                auto &position = run->solver_input->start[i];
+                auto &velocity = run->solver_input->velocity[i];
+                position = {checkpointComponent(position.x),
+                    checkpointComponent(position.y),
+                    checkpointComponent(position.z)};
+                velocity = {checkpointComponent(velocity.x),
+                    checkpointComponent(velocity.y),
+                    checkpointComponent(velocity.z)};
             }
         } else {
-            RUN->start = rest_grid();
+            run->start = rest_grid();
         }
-        RUN->gap = cloth_detail::edge_gap(window, RUN->screen, RUN->edge);
+        run->gap = cloth_detail::edge_gap(window, run->screen, run->edge);
         if (kind == Transition::Open) {
-            cloth_detail::open_start(RUN->edge, RUN->gap, RUN->start, RUN->velocity);
+            cloth_detail::open_start(run->edge, run->gap, run->start, run->velocity);
         }
-        RUN->length = cloth_detail::transition_length(kind);
-        RUN->frames = cloth_detail::transition_frames(kind);
-        RUN->length = (RUN->frames - 1) * STEP_SECONDS;
-        const double RATE = RUN->length / cloth_params.duration;
+        run->length = cloth_detail::transition_length(kind);
+        run->frames = cloth_detail::transition_frames(kind);
+        run->length = (run->frames - 1) * STEP_SECONDS;
+        const double rate = run->length / cloth_params.duration;
         if (kind == Transition::Open) {
             // open_start velocity is already in simulation units: do not rescale it.
             double maximum = 0;
-            for (const auto &v : RUN->velocity) {
+            for (const auto &v : run->velocity) {
                 maximum = std::max(maximum, std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z));
             }
-            RUN->max_initial_speed = maximum;
+            run->max_initial_speed = maximum;
         } else {
-            RUN->max_initial_speed = cloth_detail::scale_inherited_velocity(RUN->velocity, RATE);
-            if (RUN->solver_input) {
-                RUN->max_initial_speed =
-                    cloth_detail::scale_inherited_velocity(RUN->solver_input->velocity, RATE);
+            run->max_initial_speed = cloth_detail::scale_inherited_velocity(run->velocity, rate);
+            if (run->solver_input) {
+                run->max_initial_speed =
+                    cloth_detail::scale_inherited_velocity(run->solver_input->velocity, rate);
             }
         }
         const auto drive = cloth_detail::transition_drive(cloth_params, seed);
@@ -333,21 +333,21 @@ namespace hyprimate {
         input.phase_a = drive.phase_a;
         input.phase_b = drive.phase_b;
         input.freq_a = drive.freq_a;
-        cloth_detail::collect_obstacles(input.obstacles, obstacles, window, RUN->edge);
-        RUN->outside_frame.store(RUN->frames, std::memory_order_relaxed);
-        const auto LEASE = admission.launch_transition(RUN, std::move(input));
-        m_run = std::shared_ptr<Run>(LEASE, RUN.get());
+        cloth_detail::collect_obstacles(input.obstacles, obstacles, window, run->edge);
+        run->outside_frame.store(run->frames, std::memory_order_relaxed);
+        const auto lease = admission.launch_transition(run, std::move(input));
+        m_run = std::shared_ptr<Run>(lease, run.get());
         m_seed = seed;
         m_params = cloth_params;
         m_movement.reset();
-        m_rate = RATE;
+        m_rate = rate;
         m_t = 0;
         m_startup_wait = 0;
         m_startup_recorded = 0;
         m_transition_held = false;
         m_fallback_time = 0;
         m_fallback.reset();
-        m_initial_opacity = kind == Transition::Close ? OLD_OPACITY : 1;
+        m_initial_opacity = kind == Transition::Close ? oldOpacity : 1;
         m_phase = kind == Transition::Open ? Phase::Opening : Phase::Closing;
     } catch (...) {
         reset();
@@ -395,10 +395,10 @@ namespace hyprimate {
             return false;
         }
         if (moving() && m_movement && elapsed_seconds > 0) {
-            const Box OLD = m_movement->previous;
-            const Box NOW = m_movement->target;
-            m_movement->rigid_velocity = movement_rigid_velocity(OLD, NOW, elapsed_seconds);
-            m_movement->previous = NOW;
+            const Box old = m_movement->previous;
+            const Box now = m_movement->target;
+            m_movement->rigid_velocity = movement_rigid_velocity(old, now, elapsed_seconds);
+            m_movement->previous = now;
         }
         if (m_fallback) {
             m_fallback_time += elapsed_seconds;
@@ -421,17 +421,17 @@ namespace hyprimate {
             }
             if (elapsed_seconds > 0) {
                 m_t += elapsed_seconds;
-                const unsigned HEAD = m_run->input_head.load(std::memory_order_relaxed);
-                if (HEAD - m_run->input_tail.load(std::memory_order_acquire) ==
+                const unsigned head = m_run->input_head.load(std::memory_order_relaxed);
+                if (head - m_run->input_tail.load(std::memory_order_acquire) ==
                     Run::INPUT_CAPACITY) {
                     m_run->overflow.store(true, std::memory_order_release);
                 } else {
-                    m_run->targets.at(HEAD % Run::INPUT_CAPACITY) = {
+                    m_run->targets.at(head % Run::INPUT_CAPACITY) = {
                         .time = m_t,
                         .box = playback.target,
                         .movement = playback.params,
                     };
-                    m_run->input_head.store(HEAD + 1, std::memory_order_release);
+                    m_run->input_head.store(head + 1, std::memory_order_release);
                     // The target slot and input head are published above; wake the worker
                     // only now. notify never blocks this producer thread.
                     cloth_detail::wake_simulation_workers();
@@ -440,14 +440,14 @@ namespace hyprimate {
             // Consume snapshots only until the pair brackets the displayed time; later ones stay
             // queued for later frames.
             const double WANTED = wanted_movement_time(m_t);
-            const bool PROGRESSED = cloth_detail::consume_movement(*m_run, playback, WANTED);
+            const bool progressed = cloth_detail::consume_movement(*m_run, playback, WANTED);
             if (m_run->recorded.load(std::memory_order_acquire) < 2) {
                 m_startup_wait += elapsed_seconds;
                 if (m_startup_wait >= STALL_SECONDS || m_run->finished()) {
                     start_fallback();
                 }
             } else {
-                m_startup_wait = PROGRESSED || WANTED <= playback.b().time + 1e-8
+                m_startup_wait = progressed || WANTED <= playback.b().time + 1e-8
                                      ? 0
                                      : m_startup_wait + elapsed_seconds;
                 playback.settling = movement_settled(m_t, playback.last_motion);
@@ -458,19 +458,19 @@ namespace hyprimate {
             }
             return active();
         }
-        const bool FINISHED = m_run->finished();
-        const int RECORDED = m_run->recorded.load(std::memory_order_acquire);
-        const bool COMPLETE = RECORDED >= m_run->frames;
-        if (FINISHED && !COMPLETE) {
+        const bool finishedValue = m_run->finished();
+        const int recordedValue = m_run->recorded.load(std::memory_order_acquire);
+        const bool complete = recordedValue >= m_run->frames;
+        if (finishedValue && !complete) {
             start_fallback();
             return active();
         }
-        if (RECORDED < 2) {
+        if (recordedValue < 2) {
             if (elapsed_seconds > 0) {
                 m_transition_held = true;
             }
-            if (RECORDED > m_startup_recorded) {
-                m_startup_recorded = RECORDED;
+            if (recordedValue > m_startup_recorded) {
+                m_startup_recorded = recordedValue;
                 m_startup_wait = 0;
             }
             m_startup_wait += elapsed_seconds;
@@ -487,35 +487,35 @@ namespace hyprimate {
             }
             return active();
         }
-        const double OLD_TIME = m_t;
-        const double WANTED = std::min(OLD_TIME + (elapsed_seconds * m_rate), m_run->length);
-        const double FRONTIER =
-            std::min(m_run->length, ((RECORDED - 1) * STEP_SECONDS) + STEP_SECONDS);
-        m_t = std::min(WANTED, FRONTIER);
-        const bool WAITING =
-            !COMPLETE && (WANTED > FRONTIER + 1e-10 || WANTED >= m_run->length - 1e-10);
+        const double oldTime = m_t;
+        const double WANTED = std::min(oldTime + (elapsed_seconds * m_rate), m_run->length);
+        const double frontier =
+            std::min(m_run->length, ((recordedValue - 1) * STEP_SECONDS) + STEP_SECONDS);
+        m_t = std::min(WANTED, frontier);
+        const bool waiting =
+            !complete && (WANTED > frontier + 1e-10 || WANTED >= m_run->length - 1e-10);
         if (elapsed_seconds > 0) {
-            m_transition_held = m_t <= OLD_TIME + 1e-10;
+            m_transition_held = m_t <= oldTime + 1e-10;
         }
-        if (COMPLETE) {
+        if (complete) {
             m_startup_wait = 0;
-        } else if (FRONTIER > OLD_TIME + 1e-10) {
-            const double SERVED = std::clamp((FRONTIER - OLD_TIME) / m_rate, 0.0, elapsed_seconds);
-            m_startup_wait = WAITING ? elapsed_seconds - SERVED : 0;
-        } else if (WAITING) {
+        } else if (frontier > oldTime + 1e-10) {
+            const double served = std::clamp((frontier - oldTime) / m_rate, 0.0, elapsed_seconds);
+            m_startup_wait = waiting ? elapsed_seconds - served : 0;
+        } else if (waiting) {
             m_startup_wait += elapsed_seconds;
         }
-        if (WAITING && m_startup_wait >= STALL_SECONDS) {
+        if (waiting && m_startup_wait >= STALL_SECONDS) {
             const bool FINISHED_NOW = m_run->finished();
             const int RECORDED_NOW = m_run->recorded.load(std::memory_order_acquire);
-            if ((!FINISHED_NOW || RECORDED_NOW >= m_run->frames) && RECORDED_NOW > RECORDED) {
+            if ((!FINISHED_NOW || RECORDED_NOW >= m_run->frames) && RECORDED_NOW > recordedValue) {
                 m_startup_wait = 0;
             } else {
                 start_fallback();
             }
             return active();
         }
-        if (COMPLETE && m_t >= m_run->length - 1e-10) {
+        if (complete && m_t >= m_run->length - 1e-10) {
             if (m_phase == Phase::Opening) {
                 reset();
             } else {
@@ -558,9 +558,9 @@ namespace hyprimate {
             if (m_phase != Phase::Closing) {
                 return movement_fallback_opacity(m_fallback->alpha, m_fallback_time);
             }
-            const double PROGRESS = fallback_progress(m_fallback_time);
-            const double RAMP = PROGRESS * PROGRESS * (3 - (2 * PROGRESS));
-            return m_fallback->alpha * (1 - RAMP);
+            const double progress = fallback_progress(m_fallback_time);
+            const double ramp = progress * progress * (3 - (2 * progress));
+            return m_fallback->alpha * (1 - ramp);
         }
         if (m_phase == Phase::Opening) {
             return cloth_detail::transition_opacity(Transition::Open, m_t, m_run->length, 1, 0);

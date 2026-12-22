@@ -101,11 +101,11 @@ std::optional<RetainedFrame<CHyprWindowPort::Canvas>> CHyprWindowPort::retained_
     if (cache == nullptr || !cache->image || !cache->image_owner.ensure_current()) {
         return std::nullopt;
     }
-    const auto TEXTURE = cache->image->getTexture();
-    const auto SIZE = TEXTURE ? vec_of(TEXTURE->m_size) : hyprimate::Vec2{};
+    const auto texture = cache->image->getTexture();
+    const auto size = texture ? vec_of(texture->m_size) : hyprimate::Vec2{};
     return RetainedFrame<Canvas>{.image = &cache->image,
         .image_origin = cache->image_origin,
-        .image_size = SIZE,
+        .image_size = size,
         .capture = cache->capture,
         .frame = cache->frame};
 }

@@ -74,13 +74,13 @@ namespace {
         std::size_t offset = 5;
         while (offset < spirv.size()) {
             const std::uint32_t word = spirv[offset];
-            const std::uint32_t word_count = word >> 16;
+            const std::uint32_t wordCount = word >> 16;
             const std::uint32_t opcode = word & 0xffff;
-            if (word_count == 0 || offset + word_count > spirv.size())
+            if (wordCount == 0 || offset + wordCount > spirv.size())
                 throw std::runtime_error("test SPIR-V stream is truncated");
-            if (opcode == 5 /* OpName */ && word_count >= 3) {
+            if (opcode == 5 /* OpName */ && wordCount >= 3) {
                 std::string candidate;
-                for (std::uint32_t index = 2; index < word_count; ++index) {
+                for (std::uint32_t index = 2; index < wordCount; ++index) {
                     const std::uint32_t chunk = spirv[offset + index];
                     for (unsigned byte = 0; byte < 4; ++byte) {
                         const char value = static_cast<char>((chunk >> (byte * 8)) & 0xff);
@@ -90,7 +90,7 @@ namespace {
                 }
                 if (candidate == name) return spirv[offset + 1];
             }
-            offset += word_count;
+            offset += wordCount;
         }
         throw std::runtime_error("no SPIR-V name matches " + std::string{name});
     }
@@ -101,13 +101,13 @@ namespace {
         std::size_t offset = 5;
         while (offset < spirv.size()) {
             const std::uint32_t word = spirv[offset];
-            const std::uint32_t word_count = word >> 16;
+            const std::uint32_t wordCount = word >> 16;
             const std::uint32_t opcode = word & 0xffff;
-            if (word_count == 0 || offset + word_count > spirv.size())
+            if (wordCount == 0 || offset + wordCount > spirv.size())
                 throw std::runtime_error("test SPIR-V stream is truncated");
-            if (opcode == 5 /* OpName */ && word_count >= 3) {
+            if (opcode == 5 /* OpName */ && wordCount >= 3) {
                 std::string candidate;
-                for (std::uint32_t index = 2; index < word_count; ++index) {
+                for (std::uint32_t index = 2; index < wordCount; ++index) {
                     const std::uint32_t chunk = spirv[offset + index];
                     for (unsigned byte = 0; byte < 4; ++byte) {
                         const char value = static_cast<char>((chunk >> (byte * 8)) & 0xff);
@@ -117,7 +117,7 @@ namespace {
                 }
                 if (candidate.starts_with(name)) return spirv[offset + 1];
             }
-            offset += word_count;
+            offset += wordCount;
         }
         throw std::runtime_error("no SPIR-V name starts with " + std::string{name});
     }
@@ -154,21 +154,20 @@ void main() {
         check(split->at(1).location == 1 && split->at(1).name == "predicted_age",
             "variant 1 maps to location 1 named 'predicted_age'");
 
-        const std::uint32_t scale_id = named_id(spirv, "u_scale");
-        const std::uint32_t dead_id = named_id(spirv, "u_dead_only");
-        const std::uint32_t shared_function = named_id_prefix(spirv, "shared_term");
-        const std::uint32_t age_variable = named_id(spirv, "predicted_age");
+        const std::uint32_t scaleId = named_id(spirv, "u_scale");
+        const std::uint32_t deadId = named_id(spirv, "u_dead_only");
+        const std::uint32_t sharedFunction = named_id_prefix(spirv, "shared_term");
+        const std::uint32_t ageVariable = named_id(spirv, "predicted_age");
 
-        check(contains_id(split->at(0).spirv, scale_id) &&
-                  contains_id(split->at(0).spirv, shared_function),
+        check(contains_id(split->at(0).spirv, scaleId) &&
+                  contains_id(split->at(0).spirv, sharedFunction),
             "variant 0 keeps the shared computation");
-        check(!contains_id(split->at(0).spirv, dead_id),
+        check(!contains_id(split->at(0).spirv, deadId),
             "variant 0 removes the computation feeding only the dropped output");
-        check(!contains_id(split->at(0).spirv, age_variable),
+        check(!contains_id(split->at(0).spirv, ageVariable),
             "variant 0 removes the dropped output variable");
-        check(contains_id(split->at(1).spirv, dead_id) &&
-                  contains_id(split->at(1).spirv, scale_id) &&
-                  contains_id(split->at(1).spirv, shared_function),
+        check(contains_id(split->at(1).spirv, deadId) && contains_id(split->at(1).spirv, scaleId) &&
+                  contains_id(split->at(1).spirv, sharedFunction),
             "variant 1 keeps every computation its output needs");
 
         for (const auto &variant : *split) {
@@ -266,9 +265,9 @@ void main() { first = vec4(1.0); }
 precision highp float;
 void main() { gl_Position = vec4(0.0); }
 )");
-        const auto vertex_result = split_gles2_mrt(vertex);
-        check(!vertex_result, "a vertex module declines the split");
-        check(vertex_result.error().find("Fragment") != std::string::npos,
+        const auto vertexResult = split_gles2_mrt(vertex);
+        check(!vertexResult, "a vertex module declines the split");
+        check(vertexResult.error().find("Fragment") != std::string::npos,
             "the vertex-stage decline names the execution model");
     }
 
@@ -286,7 +285,7 @@ void main() { gl_Position = vec4(0.0); }
                 eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
                 return;
             const EGLint renderable = version >= 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 renderable,
@@ -301,17 +300,17 @@ void main() { gl_Position = vec4(0.0); }
                 EGL_NONE};
             EGLConfig config{};
             EGLint count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &count) == EGL_FALSE ||
+            if (eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_FALSE ||
                 count != 1)
                 return;
-            const EGLint surface_attributes[] = {EGL_WIDTH,
+            const EGLint surfaceAttributes[] = {EGL_WIDTH,
                 static_cast<EGLint>(WIDTH),
                 EGL_HEIGHT,
                 static_cast<EGLint>(HEIGHT),
                 EGL_NONE};
-            const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surface_attributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
             valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
                     eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
         }
@@ -382,10 +381,10 @@ void main() { gl_Position = vec4(0.0); }
         }
 
         void draw() {
-            constexpr std::array<float, 4> VERTEX_IDS = {0.0F, 1.0F, 2.0F, 3.0F};
+            constexpr std::array<float, 4> vertexIds = {0.0F, 1.0F, 2.0F, 3.0F};
             glGenBuffers(1, &buffer);
             glBindBuffer(GL_ARRAY_BUFFER, buffer);
-            glBufferData(GL_ARRAY_BUFFER, sizeof(VERTEX_IDS), VERTEX_IDS.data(), GL_STATIC_DRAW);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(vertexIds), vertexIds.data(), GL_STATIC_DRAW);
             glEnableVertexAttribArray(0);
             glVertexAttribPointer(0, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
             enabled = true;
@@ -572,9 +571,9 @@ void main() {
     [[nodiscard]] int reference_process() {
         ReferenceAttachments attachments;
         const RenderStatus status = render_reference(attachments.first, attachments.second);
-        const std::uint8_t status_value = static_cast<std::uint8_t>(status);
-        if (!write_all(STDOUT_FILENO, &status_value, sizeof(status_value))) return EXIT_FAILURE;
-        if (status != RenderStatus::Success) return status_value;
+        const std::uint8_t statusValue = static_cast<std::uint8_t>(status);
+        if (!write_all(STDOUT_FILENO, &statusValue, sizeof(statusValue))) return EXIT_FAILURE;
+        if (status != RenderStatus::Success) return statusValue;
         if (!write_all(STDOUT_FILENO, attachments.first.data(), attachments.first.size()))
             return EXIT_FAILURE;
         return write_all(STDOUT_FILENO, attachments.second.data(), attachments.second.size())
@@ -592,8 +591,8 @@ void main() {
         if (!context.valid) return 77;
         // Real-context tests report the driver version so a harness can tell a
         // genuine GLES 2.0 result from a fallback skip.
-        const char *const gl_version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
-        std::cerr << "GL_VERSION: " << (gl_version ? gl_version : "?") << '\n';
+        const char *const glVersion = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        std::cerr << "GL_VERSION: " << (glVersion ? glVersion : "?") << '\n';
         for (std::size_t index = 0; index < split->size(); ++index) {
             const auto translated = translate_gles2(split->at(index).spirv, Gles2Stage::Fragment);
             check(static_cast<bool>(translated), translated ? "" : translated.error());

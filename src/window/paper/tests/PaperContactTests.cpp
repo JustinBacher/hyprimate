@@ -94,7 +94,7 @@ int main() {
     // even when the number of faces and nodes did not change.
     {
         ContactSolver reused;
-        const auto compare_fresh = [&](Topology input) {
+        const auto compareFresh = [&](Topology input) {
             auto expected = input;
             ContactSolver fresh;
             reused.solve(input, 0.01, 0.2);
@@ -109,15 +109,15 @@ int main() {
             }
         };
         auto topology = layers(-0.4);
-        compare_fresh(topology);
+        compareFresh(topology);
         std::swap(topology.faces[0], topology.faces[1]);
-        compare_fresh(topology);
+        compareFresh(topology);
         topology.faces[0].v[0] = 0;
-        compare_fresh(topology);
-        compare_fresh(converged_tip(true));
-        compare_fresh(layers(-0.4));
+        compareFresh(topology);
+        compareFresh(converged_tip(true));
+        compareFresh(layers(-0.4));
         reused.reset();
-        compare_fresh(topology);
+        compareFresh(topology);
     }
     ContactSolver contact;
     auto mesh = layers(-0.4);
@@ -167,9 +167,9 @@ int main() {
     // friction. Only the small post-impact displacement may stick.
     auto late = layers(-0.0909, 0.05);
     contact.solve(late, 0.01, 1);
-    const double free_slide = 0.05 * (0.1 - 0.01) / 0.0909;
+    const double freeSlide = 0.05 * (0.1 - 0.01) / 0.0909;
     for (unsigned i = 3; i < 6; ++i) {
-        CHECK(std::abs(late.nodes[i].x.x - late.nodes[i].prev.x - free_slide) < 2e-6);
+        CHECK(std::abs(late.nodes[i].x.x - late.nodes[i].prev.x - freeSlide) < 2e-6);
         CHECK(late.nodes[i].x.z >= 0.00999);
     }
 
@@ -185,12 +185,12 @@ int main() {
 
     // Adjacent wings of a closed book still collide away from their hinge.
     Topology book;
-    const std::array<Vec3, 4> book_positions = {{{-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 1, 0.02}}};
-    const std::array<Vec2, 4> book_uv = {{{0, 0.5}, {1, 0.5}, {0.5, 1}, {0.5, 0}}};
+    const std::array<Vec3, 4> bookPositions = {{{-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 1, 0.02}}};
+    const std::array<Vec2, 4> bookUv = {{{0, 0.5}, {1, 0.5}, {0.5, 1}, {0.5, 0}}};
     for (unsigned i = 0; i < 4; ++i) {
         Node node{};
-        node.prev = node.x = book_positions[i];
-        node.uv = book_uv[i];
+        node.prev = node.x = bookPositions[i];
+        node.uv = bookUv[i];
         node.inv_mass = i == 3 ? 1 : 0;
         book.nodes.push_back(node);
     }
@@ -278,11 +278,11 @@ int main() {
     // The two prescribed vertices are driven through each other, so normal
     // refinement cannot resolve their impact. Neither prescribed endpoint may
     // be moved when the remaining movable vertex's component is limited.
-    for (const bool moving_first : {false, true}) {
+    for (const bool movingFirst : {false, true}) {
         auto blocked = layers(-0.4);
         blocked.nodes[3].inv_mass = 0;
         blocked.nodes[4].inv_mass = 0;
-        if (moving_first) {
+        if (movingFirst) {
             std::swap(blocked.nodes[0], blocked.nodes[3]);
             std::swap(blocked.nodes[1], blocked.nodes[4]);
             for (auto &face : blocked.faces)
@@ -351,7 +351,7 @@ int main() {
     // grid faces. Packed contact must preserve ordering and physical clearance,
     // not merely stop one isolated vertex from crossing one pinned triangle.
     Topology packed;
-    constexpr unsigned side = 5, layer_nodes = side * side;
+    constexpr unsigned side = 5, layerNodes = side * side;
     constexpr double thickness = 0.004;
     for (unsigned layer = 0; layer < 8; ++layer) {
         for (unsigned y = 0; y < side; ++y) {
@@ -368,7 +368,7 @@ int main() {
         }
         for (unsigned y = 0; y + 1 < side; ++y) {
             for (unsigned x = 0; x + 1 < side; ++x) {
-                const auto a = layer * layer_nodes + y * side + x;
+                const auto a = layer * layerNodes + y * side + x;
                 packed.faces.push_back({{a, a + 1, a + side + 1}});
                 packed.faces.push_back({{a, a + side + 1, a + side}});
             }
@@ -380,7 +380,7 @@ int main() {
             for (unsigned i = 0; i < packed.nodes.size(); ++i) {
                 auto &node = packed.nodes[i];
                 node.prev = node.x;
-                const auto layer = i / layer_nodes;
+                const auto layer = i / layerNodes;
                 if (tick < 16) {
                     node.x.z -= layer * 0.00001;
                     node.x.x += layer * (tick < 8 ? 0.00001 : -0.00001);
@@ -391,9 +391,9 @@ int main() {
         }
         contact.solve(packed, thickness, 0.5);
         if (tick == 15) release_height = packed.nodes.back().x.z;
-        for (unsigned i = layer_nodes; i < packed.nodes.size(); ++i) {
+        for (unsigned i = layerNodes; i < packed.nodes.size(); ++i) {
             CHECK(std::isfinite(packed.nodes[i].x.z));
-            CHECK(packed.nodes[i].x.z - packed.nodes[i - layer_nodes].x.z >= thickness * 0.95);
+            CHECK(packed.nodes[i].x.z - packed.nodes[i - layerNodes].x.z >= thickness * 0.95);
         }
     }
     CHECK(packed.nodes.back().x.z > release_height + 0.001);
@@ -431,7 +431,7 @@ int main() {
     CHECK(!tip_pierces(tip, 5));
 
     auto transported = converged_tip(true, {0.2, 0.3, 0.4});
-    const std::array<Vec3, 3> wing_goal = {
+    const std::array<Vec3, 3> wingGoal = {
         transported.nodes[6].x, transported.nodes[7].x, transported.nodes[8].x};
     Vec3 intended_center{}, actual_center{};
     double total_mass = 0;
@@ -454,10 +454,10 @@ int main() {
     CHECK(std::abs(actual_center.x - intended_center.x) / total_mass < 1e-12);
     CHECK(std::abs(actual_center.y - intended_center.y) / total_mass < 1e-12);
     CHECK(std::abs(actual_center.z - intended_center.z) / total_mass < 1e-12);
-    for (unsigned i = 0; i < wing_goal.size(); ++i) {
-        CHECK(std::abs(transported.nodes[i + 6].x.x - wing_goal[i].x) < 1e-12);
-        CHECK(std::abs(transported.nodes[i + 6].x.y - wing_goal[i].y) < 1e-12);
-        CHECK(std::abs(transported.nodes[i + 6].x.z - wing_goal[i].z) < 1e-12);
+    for (unsigned i = 0; i < wingGoal.size(); ++i) {
+        CHECK(std::abs(transported.nodes[i + 6].x.x - wingGoal[i].x) < 1e-12);
+        CHECK(std::abs(transported.nodes[i + 6].x.y - wingGoal[i].y) < 1e-12);
+        CHECK(std::abs(transported.nodes[i + 6].x.z - wingGoal[i].z) < 1e-12);
     }
     return g_failures != 0;
 }

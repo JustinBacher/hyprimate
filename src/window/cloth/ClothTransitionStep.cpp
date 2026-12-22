@@ -40,35 +40,36 @@ namespace hyprimate::cloth_detail {
             for (int j = 1; j < GRID; ++j)
                 z[static_cast<std::size_t>(j)] =
                     z[static_cast<std::size_t>(j - 1)] + (((j / 6) % 2 == 0) ? dz : -dz);
-            const double min_z = *std::min_element(z.begin(), z.end());
-            const double shift = 46.0 / 560.0 - min_z;
+            const double minZ = *std::min_element(z.begin(), z.end());
+            const double SHIFT = 46.0 / 560.0 - minZ;
             for (int j = 0; j < GRID; ++j) {
                 for (int i = 0; i < GRID; ++i) {
                     auto &p = positions[index(i, j)];
                     p.x = rest[index(i, j)].x;
                     p.y = -(static_cast<double>(j) / SHEET_CELLS) * squeeze + gap + squeeze +
                           40.0 / 560.0 + (50.0 / 560.0) * (static_cast<double>(i) / SHEET_CELLS);
-                    p.z = z[static_cast<std::size_t>(j)] + shift;
+                    p.z = z[static_cast<std::size_t>(j)] + SHIFT;
                     velocities[index(i, j)] = {0, -900.0 / 560.0, 0};
                 }
             }
         } else if (edge == Edge::Right || edge == Edge::Left) {
             const double sign = edge == Edge::Right ? 1.0 : -1.0;
-            const double shift = sign * (gap + 1.0 + 30.0 / 840.0);
+            const double SHIFT = sign * (gap + 1.0 + 30.0 / 840.0);
             for (std::size_t v = 0; v < positions.size(); ++v) {
                 positions[v] = rest[v];
-                positions[v].x += shift;
-                velocities[v] = {-2.0 * shift / 0.56, 0, 0};
+                positions[v].x += SHIFT;
+                velocities[v] = {-2.0 * SHIFT / 0.56, 0, 0};
             }
         } else {  // Bottom
             const double lift = gap + 1.0 + 30.0 / 560.0;
             const double vy = std::sqrt(2.0 * GRAVITY * (lift + 90.0 / 560.0));
             for (int j = 0; j < GRID; ++j) {
                 for (int i = 0; i < GRID; ++i) {
-                    const std::size_t v = index(i, j);
-                    positions[v] = rest[v];
-                    positions[v].y -= lift;
-                    velocities[v] = {(60.0 / 840.0) * (static_cast<double>(i) / SHEET_CELLS - 0.5),
+                    const std::size_t vValue = index(i, j);
+                    positions[vValue] = rest[vValue];
+                    positions[vValue].y -= lift;
+                    velocities[vValue] = {
+                        (60.0 / 840.0) * (static_cast<double>(i) / SHEET_CELLS - 0.5),
                         vy,
                         (220.0 / 560.0) * (static_cast<double>(j) / SHEET_CELLS)};
                 }
@@ -77,7 +78,7 @@ namespace hyprimate::cloth_detail {
     }
 
     double scale_inherited_velocity(SheetGrid &velocity, double rate) noexcept {
-        constexpr double max_speed = 500;
+        constexpr double maxSpeed = 500;
         double maximum = 0;
         for (auto &v : velocity) {
             const double component = std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)});
@@ -85,8 +86,8 @@ namespace hyprimate::cloth_detail {
                 const Vec3 direction{v.x / component, v.y / component, v.z / component};
                 const double length = std::hypot(direction.x, direction.y, direction.z);
                 const double scaled = component / rate;
-                if (!std::isfinite(scaled) || scaled > max_speed / length)
-                    v = mul(direction, max_speed / length);
+                if (!std::isfinite(scaled) || scaled > maxSpeed / length)
+                    v = mul(direction, maxSpeed / length);
                 else
                     v = mul(v, 1 / rate);
             }
@@ -241,43 +242,43 @@ namespace hyprimate::cloth_detail {
     cloth::Point TransitionStepper::grip_target(double time) const noexcept {
         const cloth::Point start = m_grip_start;
         if (m_kind == Transition::Open) {
-            const double u = std::min(time / 0.56, 1.0);
-            const double ease = 1.0 - (1.0 - u) * (1.0 - u);
+            const double U = std::min(time / 0.56, 1.0);
+            const double ease = 1.0 - (1.0 - U) * (1.0 - U);
             const cloth::Point rest = to_point(m_rest[m_grip_vertex]);
             return {start.x + (rest.x - start.x) * static_cast<float>(ease),
                 start.y + (rest.y - start.y) * static_cast<float>(ease),
                 start.z + (rest.z - start.z) * static_cast<float>(ease)};
         }
         const double inh = time * std::pow(1.0 - time / m_length, 2);
-        const float inh_x = m_top_velocity.x * static_cast<float>(inh);
-        const float inh_y = m_top_velocity.y * static_cast<float>(inh);
+        const float inhX = m_top_velocity.x * static_cast<float>(inh);
+        const float inhY = m_top_velocity.y * static_cast<float>(inh);
         if (m_edge == Edge::Top) {
-            const double u = std::max(0.0, (time - 0.14) / (0.9 - 0.14));
-            const double exit = m_gap + 1.5 + 60.0 / 560.0;
-            return {start.x + inh_x +
+            const double U = std::max(0.0, (time - 0.14) / (0.9 - 0.14));
+            const double EXIT = m_gap + 1.5 + 60.0 / 560.0;
+            return {start.x + inhX +
                         static_cast<float>(
-                            (30.0 / 840.0) * std::sin(std::numbers::pi * std::min(1.4 * u, 1.0))),
-                start.y + inh_y + static_cast<float>(exit * u * u * (1.6 - 0.6 * u)),
-                start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * u, 1.0))};
+                            (30.0 / 840.0) * std::sin(std::numbers::pi * std::min(1.4 * U, 1.0))),
+                start.y + inhY + static_cast<float>(EXIT * U * U * (1.6 - 0.6 * U)),
+                start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * U, 1.0))};
         }
         if (m_edge == Edge::Right || m_edge == Edge::Left) {
             const double sign = m_edge == Edge::Right ? 1.0 : -1.0;
-            const double u = std::max(0.0, (time - 0.16) / (0.9 - 0.16));
-            const double exit = m_gap + 1.4;
-            return {start.x + inh_x + static_cast<float>(sign * exit * u * u * (1.6 - 0.6 * u)),
-                start.y + inh_y +
+            const double U = std::max(0.0, (time - 0.16) / (0.9 - 0.16));
+            const double EXIT = m_gap + 1.4;
+            return {start.x + inhX + static_cast<float>(sign * EXIT * U * U * (1.6 - 0.6 * U)),
+                start.y + inhY +
                     static_cast<float>(
-                        (60.0 / 560.0) * std::sin(std::numbers::pi * std::min(1.4 * u, 1.0))),
-                start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * u, 1.0))};
+                        (60.0 / 560.0) * std::sin(std::numbers::pi * std::min(1.4 * U, 1.0))),
+                start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * U, 1.0))};
         }
         // Bottom
         const double tau = std::max(0.0, time - 0.12);
-        const double u = std::min(tau / 0.55, 1.0);
+        const double U = std::min(tau / 0.55, 1.0);
         const double pull = 9000.0 / 560.0;
         return {
-            start.x + inh_x + static_cast<float>((30.0 / 840.0) * std::sin(std::numbers::pi * u)),
-            start.y + inh_y + static_cast<float>(-0.5 * pull * tau * tau),
-            start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * u, 1.0))};
+            start.x + inhX + static_cast<float>((30.0 / 840.0) * std::sin(std::numbers::pi * U)),
+            start.y + inhY + static_cast<float>(-0.5 * pull * tau * tau),
+            start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * U, 1.0))};
     }
 
     bool TransitionStepper::step(int frame) noexcept {
@@ -316,11 +317,11 @@ namespace hyprimate::cloth_detail {
             m_settings.rod.order = {};
             for (int i = 0; i < GRID; ++i) {
                 if (i == m_grip_column) continue;
-                const std::size_t v = index(i, 0);
-                if (!m_solver.pinned(v)) m_solver.pin(v);
+                const std::size_t V = index(i, 0);
+                if (!m_solver.pinned(V)) m_solver.pin(V);
                 auto &hook = m_hooks[static_cast<std::size_t>(i)];
                 hook.hooked = true;
-                hook.from = m_solver.positions()[v];
+                hook.from = m_solver.positions()[V];
                 hook.start = 0.56;
                 hook.seconds = 0.22;
             }
@@ -329,16 +330,16 @@ namespace hyprimate::cloth_detail {
         if (m_kind == Transition::Open) {
             if (m_edge == Edge::Top) {
                 for (int i = 0; i < GRID; ++i) {
-                    const std::size_t v = index(i, 0);
+                    const std::size_t V = index(i, 0);
                     if (!m_hooks[static_cast<std::size_t>(i)].hooked &&
-                        m_solver.positions()[v].y <= 4.0 / 560.0)
+                        m_solver.positions()[V].y <= 4.0 / 560.0)
                         hook(i, time, 0.04);
                 }
             } else if (m_edge == Edge::Bottom) {
                 for (int i = 0; i < GRID; ++i) {
-                    const std::size_t v = index(i, 0);
+                    const std::size_t V = index(i, 0);
                     if (!m_hooks[static_cast<std::size_t>(i)].hooked &&
-                        m_solver.positions()[v].y >= 0.0) {
+                        m_solver.positions()[V].y >= 0.0) {
                         hook(i, time, 0.03);
                         m_hooked_any = true;
                     }
@@ -378,40 +379,40 @@ namespace hyprimate::cloth_detail {
                 if (i == m_grip_column) continue;
                 const auto &hook = m_hooks[static_cast<std::size_t>(i)];
                 if (hook.hooked && hook.start >= 0) {
-                    const double k = smoothstep(0.0, 1.0, (time - hook.start) / hook.seconds);
-                    const cloth::Point rest = to_point(m_rest[index(i, 0)]);
+                    const double K = smoothstep(0.0, 1.0, (time - hook.start) / hook.seconds);
+                    const cloth::Point REST = to_point(m_rest[index(i, 0)]);
                     drive_vertex(index(i, 0),
-                        {hook.from.x * static_cast<float>(1 - k) + rest.x * static_cast<float>(k),
-                            hook.from.y * static_cast<float>(1 - k) +
-                                rest.y * static_cast<float>(k),
-                            hook.from.z * static_cast<float>(1 - k) +
-                                rest.z * static_cast<float>(k)});
+                        {hook.from.x * static_cast<float>(1 - K) + REST.x * static_cast<float>(K),
+                            hook.from.y * static_cast<float>(1 - K) +
+                                REST.y * static_cast<float>(K),
+                            hook.from.z * static_cast<float>(1 - K) +
+                                REST.z * static_cast<float>(K)});
                 }
             }
         } else {
             // Easing hooks (Open Top/Bottom) and Close hold rings.
             for (int i = 0; i < GRID; ++i) {
-                const std::size_t v = index(i, 0);
-                if (m_kind == Transition::Close && v == m_grip_vertex) continue;
+                const std::size_t V = index(i, 0);
+                if (m_kind == Transition::Close && V == m_grip_vertex) continue;
                 const auto &hook = m_hooks[static_cast<std::size_t>(i)];
                 if (!hook.hooked) continue;
                 if (m_kind == Transition::Open) {
                     if (hook.start >= 0) {
-                        const double k = smoothstep(0.0, 1.0, (time - hook.start) / hook.seconds);
-                        const cloth::Point rest = to_point(m_rest[v]);
-                        drive_vertex(v,
-                            {hook.from.x * static_cast<float>(1 - k) +
-                                    rest.x * static_cast<float>(k),
-                                hook.from.y * static_cast<float>(1 - k) +
-                                    rest.y * static_cast<float>(k),
-                                hook.from.z * static_cast<float>(1 - k) +
-                                    rest.z * static_cast<float>(k)});
+                        const double K = smoothstep(0.0, 1.0, (time - hook.start) / hook.seconds);
+                        const cloth::Point REST = to_point(m_rest[V]);
+                        drive_vertex(V,
+                            {hook.from.x * static_cast<float>(1 - K) +
+                                    REST.x * static_cast<float>(K),
+                                hook.from.y * static_cast<float>(1 - K) +
+                                    REST.y * static_cast<float>(K),
+                                hook.from.z * static_cast<float>(1 - K) +
+                                    REST.z * static_cast<float>(K)});
                     }
                 } else {
                     const double decay = 1.0 - time / m_length;
                     const double factor = time * decay * decay;
                     const auto &shared = m_top_velocity;
-                    drive_vertex(v,
+                    drive_vertex(V,
                         {hook.hold.x + shared.x * static_cast<float>(factor),
                             hook.hold.y + shared.y * static_cast<float>(factor),
                             hook.hold.z});
@@ -424,7 +425,7 @@ namespace hyprimate::cloth_detail {
 
         // Air drag + flutter gust on free vertices.
         for (int j = 0; j < GRID; ++j) {
-            const double row_gust =
+            const double rowGust =
                 m_drive.flutter > 0
                     ? std::sin(m_drive.freq_a * time + .8 * static_cast<double>(j) / SHEET_CELLS +
                                m_drive.phase_b)
@@ -437,25 +438,26 @@ namespace hyprimate::cloth_detail {
                     continue;
                 }
                 auto &velocity = velocities[vertex];
-                const auto tangent_x = positions[index(std::min(i + 1, SHEET_CELLS), j)] -
-                                       positions[index(std::max(i - 1, 0), j)];
-                const auto tangent_y = positions[index(i, std::min(j + 1, SHEET_CELLS))] -
-                                       positions[index(i, std::max(j - 1, 0))];
-                const auto cross = cloth::cross(tangent_x, tangent_y);
-                const float square = cloth::lengthSquared(cross);
-                const auto normal = square > 0 ? cross / std::sqrt(square) : cloth::Point{0, 0, 1};
+                const auto tangentX = positions[index(std::min(i + 1, SHEET_CELLS), j)] -
+                                      positions[index(std::max(i - 1, 0), j)];
+                const auto tangentY = positions[index(i, std::min(j + 1, SHEET_CELLS))] -
+                                      positions[index(i, std::max(j - 1, 0))];
+                const auto crossValue = cloth::cross(tangentX, tangentY);
+                const float square = cloth::lengthSquared(crossValue);
+                const auto normal =
+                    square > 0 ? crossValue / std::sqrt(square) : cloth::Point{0, 0, 1};
                 const float vn = cloth::dot(velocity, normal);
                 velocity -=
                     normal *
                     (vn * std::min(1.8F * std::abs(vn) * static_cast<float>(STEP_SECONDS), 0.6F));
-                const cloth::Point tangent_velocity =
+                const cloth::Point tangentVelocity =
                     velocity - normal * cloth::dot(velocity, normal);
                 velocity =
                     normal * cloth::dot(velocity, normal) +
-                    tangent_velocity *
+                    tangentVelocity *
                         std::max(0.0F, 1.0F - m_tangent_drag * static_cast<float>(STEP_SECONDS));
                 if (m_drive.flutter > 0) {
-                    const double wave = *gust * row_gust;
+                    const double wave = *gust * rowGust;
                     velocity += normal * static_cast<float>(
                                              5 * m_drive.flutter * wave * STEP_SECONDS * normal.z *
                                              (cloth_inverse_mass(j) / CLOTH_INV_MASS));
@@ -469,19 +471,20 @@ namespace hyprimate::cloth_detail {
 
     bool TransitionStepper::record(TransitionFrame &out) const noexcept {
         const double travel = m_gap + 3.0;
-        const double position_limit =
+        const double positionLimit =
             16 + travel + GRAVITY * m_length * m_length + m_max_initial_speed * m_length;
-        const double velocity_limit =
+        const double velocityLimit =
             50 + 8 * travel / m_length + 3 * GRAVITY * m_length + 1.5 * m_max_initial_speed;
         const auto bounded = [](cloth::Point p, double limit) {
             return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
                    std::abs(p.x) <= limit && std::abs(p.y) <= limit && std::abs(p.z) <= limit;
         };
-        const auto positions = m_solver.positions(), velocities = m_solver.velocities();
-        for (std::size_t i = 0; i < positions.size(); ++i) {
-            if (!bounded(positions[i], position_limit) || !bounded(velocities[i], velocity_limit))
+        const auto positionsValue = m_solver.positions(), velocitiesValue = m_solver.velocities();
+        for (std::size_t i = 0; i < positionsValue.size(); ++i) {
+            if (!bounded(positionsValue[i], positionLimit) ||
+                !bounded(velocitiesValue[i], velocityLimit))
                 return false;
-            out[i] = {positions[i], velocities[i]};
+            out[i] = {positionsValue[i], velocitiesValue[i]};
         }
         return true;
     }
@@ -490,12 +493,13 @@ namespace hyprimate::cloth_detail {
         const double scale = std::sqrt(window.w * window.h), focal = 3 * scale;
         for (const auto p : m_solver.positions()) {
             const double projection = focal / std::max(.25 * focal, focal - p.z * scale);
-            const double x = window.x + window.w / 2 + p.x * window.w * projection;
-            const double y =
+            const double xValue = window.x + window.w / 2 + p.x * window.w * projection;
+            const double yValue =
                 window.y + window.h / 2 + (-p.y * window.h - window.h / 2) * projection;
-            if ((edge == Edge::Bottom && y <= screen.y + screen.h) ||
-                (edge == Edge::Top && y >= screen.y) || (edge == Edge::Left && x >= screen.x) ||
-                (edge == Edge::Right && x <= screen.x + screen.w))
+            if ((edge == Edge::Bottom && yValue <= screen.y + screen.h) ||
+                (edge == Edge::Top && yValue >= screen.y) ||
+                (edge == Edge::Left && xValue >= screen.x) ||
+                (edge == Edge::Right && xValue <= screen.x + screen.w))
                 return false;
         }
         return true;
@@ -510,21 +514,21 @@ namespace hyprimate::cloth_detail {
                     obstacle.y < window.y + window.h && obstacle.y + obstacle.h > window.y)) {
                 continue;
             }
-            const bool OVERLAP_X =
+            const bool overlapX =
                 obstacle.x < window.x + window.w && obstacle.x + obstacle.w > window.x;
-            const bool OVERLAP_Y =
+            const bool overlapY =
                 obstacle.y < window.y + window.h && obstacle.y + obstacle.h > window.y;
-            if ((edge == Edge::Bottom && OVERLAP_X && obstacle.y >= window.y + window.h) ||
-                (edge == Edge::Top && OVERLAP_X && obstacle.y + obstacle.h <= window.y) ||
-                (edge == Edge::Left && OVERLAP_Y && obstacle.x + obstacle.w <= window.x) ||
-                (edge == Edge::Right && OVERLAP_Y && obstacle.x >= window.x + window.w)) {
+            if ((edge == Edge::Bottom && overlapX && obstacle.y >= window.y + window.h) ||
+                (edge == Edge::Top && overlapX && obstacle.y + obstacle.h <= window.y) ||
+                (edge == Edge::Left && overlapY && obstacle.x + obstacle.w <= window.x) ||
+                (edge == Edge::Right && overlapY && obstacle.x >= window.x + window.w)) {
                 continue;
             }
-            const double GAP_X = std::max(
+            const double gapX = std::max(
                 {window.x - obstacle.x - obstacle.w, obstacle.x - window.x - window.w, 0.0});
-            const double GAP_Y = std::max(
+            const double gapY = std::max(
                 {window.y - obstacle.y - obstacle.h, obstacle.y - window.y - window.h, 0.0});
-            nearest.push_back({std::hypot(GAP_X, GAP_Y),
+            nearest.push_back({std::hypot(gapX, gapY),
                 {.x = (obstacle.x - window.x - (window.w / 2)) / window.w,
                     .y = -(obstacle.y + obstacle.h - window.y) / window.h,
                     .w = obstacle.w / window.w,
@@ -543,12 +547,12 @@ namespace hyprimate::cloth_detail {
         SheetGrid &positions,
         SheetGrid &velocities) noexcept {
         const int count = static_cast<int>(published.size());
-        const double frame_pos =
+        const double framePos =
             std::clamp(time / STEP_SECONDS, 0.0, static_cast<double>(count - 1));
-        const int frame_before = std::min(static_cast<int>(frame_pos), count - 2);
-        sample_transition(published[static_cast<std::size_t>(frame_before)],
-            published[static_cast<std::size_t>(frame_before + 1)],
-            time - frame_before * STEP_SECONDS,
+        const int frameBefore = std::min(static_cast<int>(framePos), count - 2);
+        sample_transition(published[static_cast<std::size_t>(frameBefore)],
+            published[static_cast<std::size_t>(frameBefore + 1)],
+            time - frameBefore * STEP_SECONDS,
             positions,
             velocities);
     }
@@ -558,9 +562,9 @@ namespace hyprimate::cloth_detail {
         double time,
         SheetGrid &positions,
         SheetGrid &velocities) noexcept {
-        const double frame_pos = std::clamp(time / STEP_SECONDS, 0.0, 1.0);
-        constexpr int frame_before = 0;
-        const double f = frame_pos - frame_before, f2 = f * f, f3 = f2 * f;
+        const double framePos = std::clamp(time / STEP_SECONDS, 0.0, 1.0);
+        constexpr int frameBefore = 0;
+        const double f = framePos - frameBefore, f2 = f * f, f3 = f2 * f;
         const double h00 = 2 * f3 - 3 * f2 + 1, h10 = f3 - 2 * f2 + f;
         const double h01 = -2 * f3 + 3 * f2, h11 = f3 - f2;
         const double d00 = (6 * f2 - 6 * f) / STEP_SECONDS, d10 = 3 * f2 - 4 * f + 1;

@@ -33,8 +33,8 @@ namespace {
     // widths and heights that differ in the last bits. Workers compare extents exactly.
     double wire_extent(double value) noexcept {
         // Far coarser than that noise, far finer than the 1e-6 source-size tolerance.
-        constexpr double STEPS_PER_PIXEL = 1 << 24;
-        return std::round(value * STEPS_PER_PIXEL) / STEPS_PER_PIXEL;
+        constexpr double stepsPerPixel = 1 << 24;
+        return std::round(value * stepsPerPixel) / stepsPerPixel;
     }
 
     bool same_wire_extent(const double (&wire)[4], const Box &box) noexcept {
@@ -396,31 +396,31 @@ namespace {
     }
 
     hyprimate::animation::Frame tick(SPackageWindowState &state, const Step &step) noexcept {
-        const bool MOTION = motion_event(state.event);
-        const auto DELTA = static_cast<float>(step.elapsed);
-        const auto PREVIOUS = state.plain_timing.elapsed;
+        const bool motion = motion_event(state.event);
+        const auto deltaValue = static_cast<float>(step.elapsed);
+        const auto previousValue = state.plain_timing.elapsed;
         // Natural timing (negative duration): the guest ends Open/Close.
-        const bool NATURAL = !MOTION && state.plain_timing.duration < 0;
-        state.plain_timing.elapsed = MOTION || NATURAL
-                                         ? PREVIOUS + DELTA
-                                         : std::min(state.plain_timing.duration, PREVIOUS + DELTA);
+        const bool natural = !motion && state.plain_timing.duration < 0;
+        state.plain_timing.elapsed =
+            motion || natural ? previousValue + deltaValue
+                              : std::min(state.plain_timing.duration, previousValue + deltaValue);
         const auto *sample = step.motion_geometry ? &*step.motion_geometry : nullptr;
-        const bool SETTLING = MOTION && sample && !sample->active;
-        if (MOTION) {
-            state.plain_timing.settle_elapsed = SETTLING
-                                                    ? std::min(state.plain_timing.duration,
-                                                          state.plain_timing.settle_elapsed + DELTA)
-                                                    : 0;
+        const bool settlingValue = motion && sample && !sample->active;
+        if (motion) {
+            state.plain_timing.settle_elapsed =
+                settlingValue ? std::min(state.plain_timing.duration,
+                                    state.plain_timing.settle_elapsed + deltaValue)
+                              : 0;
         }
         shader::Frame frame{.tick = ++state.plain_timing.tick,
             .seed = state.plain_timing.seed,
             .event = state.event,
-            .progress = NATURAL ? 0.F
-                                : (MOTION ? state.plain_timing.settle_elapsed
+            .progress = natural ? 0.F
+                                : (motion ? state.plain_timing.settle_elapsed
                                           : state.plain_timing.elapsed) /
                                       state.plain_timing.duration,
             .elapsed = state.plain_timing.elapsed,
-            .delta = MOTION ? DELTA : state.plain_timing.elapsed - PREVIOUS,
+            .delta = motion ? deltaValue : state.plain_timing.elapsed - previousValue,
             .duration = state.plain_timing.duration,
             .width = static_cast<float>(step.capture.w),
             .height = static_cast<float>(step.capture.h),
@@ -431,8 +431,8 @@ namespace {
             .fullscreen = step.fullscreen,
             .geometry = geometry(sample ? sample->current : step.body),
             .previous_geometry = geometry(sample ? sample->previous : step.body),
-            .held = MOTION && (state.event == shader::Event::Move ? step.held : step.resize_held),
-            .settling = SETTLING};
+            .held = motion && (state.event == shader::Event::Move ? step.held : step.resize_held),
+            .settling = settlingValue};
         if (sample && sample->active && sample->sample_seconds > 0) {
             const auto &from = sample->previous;
             const auto &to = sample->current;
@@ -513,11 +513,11 @@ bool SPackageWindowBackend::prepare_package_selection(ResourceData &resources,
             .selected = true};
         next.wallpaper = resources.wallpaper;
         auto &current = resources.prepared[index];
-        const bool values_unchanged =
+        const bool valuesUnchanged =
             current.values.size() == next.values.size() &&
             std::equal(
                 current.values.begin(), current.values.end(), next.values.begin(), same_value_bits);
-        if (current.program == next.program && values_unchanged &&
+        if (current.program == next.program && valuesUnchanged &&
             std::bit_cast<std::uint32_t>(current.duration) ==
                 std::bit_cast<std::uint32_t>(next.duration) &&
             current.selected && current.request_valid)
@@ -679,9 +679,9 @@ bool SPackageWindowBackend::supports_mapped_capture(const State &state, Resource
 
 bool SPackageWindowBackend::rebind_window_lifecycle(State &state, const Step &step) noexcept {
     try {
-        const auto event_index = static_cast<std::size_t>(state.event);
+        const auto eventIndex = static_cast<std::size_t>(state.event);
         if (!state.renderer || state.failed || state.event == shader::Event::Close ||
-            event_index >= EVENT_COUNT || !uses_window_lifecycle(state) ||
+            eventIndex >= EVENT_COUNT || !uses_window_lifecycle(state) ||
             state.renderer->uses_window_worker())
             return false;
         if (step.monitor == state.route.monitor && step.scale == state.route.scale) return true;
@@ -784,29 +784,29 @@ bool SPackageWindowBackend::close_uses_native_blur(const State &state) noexcept 
 
 bool SPackageWindowBackend::begin_motion(
     State &state, const Place &place, ResourceData &resources, MotionKind kind) {
-    const auto INDEX = motion_index(kind);
+    const auto index = motion_index(kind);
     const bool configured = kind == MotionKind::ConfiguredMove;
     const auto *configured_move = configured ? &resources.configured_move : nullptr;
     if (!state.renderer)
-        return begin(state, place, resources.prepared, EVENTS[INDEX], {}, configured_move);
+        return begin(state, place, resources.prepared, EVENTS[index], {}, configured_move);
     const auto *target = retained_motion_target(state, resources, kind);
     if (!target) return false;
     const auto &selected = motion_selection(resources, kind);
     if (uses_window_lifecycle(state) && target->program == selected.program &&
         target->program == state.banks[static_cast<std::size_t>(state.event)].program &&
         active_duration(*target)) {
-        if (target != &state.banks[INDEX]) {
-            state.banks[INDEX] = *target;
+        if (target != &state.banks[index]) {
+            state.banks[index] = *target;
             state.using_configured_move = configured;
         }
-        retain_live_package_bank(state, selected, INDEX);
-        return configure_event(state, place, EVENTS[INDEX], true);
+        retain_live_package_bank(state, selected, index);
+        return configure_event(state, place, EVENTS[index], true);
     }
     auto handoff = uses_window_lifecycle(state) ? state.renderer->take_window_handoff()
                                                 : shader::WindowHandoff{};
     if (handoff.bytes.empty()) return false;
     return begin(
-        state, place, resources.prepared, EVENTS[INDEX], std::move(handoff), configured_move);
+        state, place, resources.prepared, EVENTS[index], std::move(handoff), configured_move);
 }
 
 bool SPackageWindowBackend::uses_drawn_open_close(const State &state) noexcept {
@@ -1307,7 +1307,7 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(
         // resizes the window before the Open finishes, restart it at the new
         // geometry instead of faulting to native presentation (bounded per
         // window). Later geometry changes belong to Move/Resize, not Open.
-        const bool OPEN_GEOMETRY_CHANGED =
+        const bool openGeometryChanged =
             state.event == shader::Event::Open && state.renderer->uses_window_worker() &&
             state.source.observation.tick &&
             (!same_wire_box(state.source.observation.capture, step.capture) ||
@@ -1315,10 +1315,10 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(
                 !same_wire_box(state.source.observation.goal_body, step.goal_body));
         // A finished Open retained for later events ends normally when the
         // window is reshaped, instead of faulting its lease.
-        if (OPEN_GEOMETRY_CHANGED && !(state.plain_timing.duration > 0 &&
-                                         state.window_elapsed < state.plain_timing.duration))
+        if (openGeometryChanged && !(state.plain_timing.duration > 0 &&
+                                       state.window_elapsed < state.plain_timing.duration))
             return {};
-        if (OPEN_GEOMETRY_CHANGED) {
+        if (openGeometryChanged) {
             if (state.open_restarts >= MAX_OPEN_RESTARTS) return {.interrupted = true};
             const auto restarts = state.open_restarts + 1;
             const Place place{.body = step.body,
@@ -1348,20 +1348,20 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(
             return {.interrupted = true};
         return result;
     }
-    const bool CLOSING = state.event == shader::Event::Close;
-    const bool MOTION = motion_event(state.event);
+    const bool closing = state.event == shader::Event::Close;
+    const bool motionValue = motion_event(state.event);
     if (!state.renderer || state.failed ||
         (state.event == shader::Event::Open && !step.open_enabled) ||
-        (MOTION && (!step.movement_enabled || !step.motion_geometry))) {
+        (motionValue && (!step.movement_enabled || !step.motion_geometry))) {
         return {.interrupted = true};
     }
-    if (MOTION ? (!step.motion_geometry->active &&
-                     state.plain_timing.settle_elapsed >= state.plain_timing.duration)
+    if (motionValue ? (!step.motion_geometry->active &&
+                          state.plain_timing.settle_elapsed >= state.plain_timing.duration)
         : state.plain_timing.duration < 0
             ? state.plain_timing.elapsed >= NATURAL_LIMIT_S
             : state.plain_timing.elapsed >= state.plain_timing.duration)
         return {};
-    if (!CLOSING) {
+    if (!closing) {
         try {
             std::string error;
             if (!state.renderer->resize(step.capture, step.scale, error)) {
@@ -1429,24 +1429,24 @@ namespace {
     std::optional<hyprimate::animation::Frame> retired_close_bridge_frame(
         SPackageWindowState &state, const Step &actual, const Box &source) {
         const auto &accepted = state.worker_handoff.accepted.source;
-        const bool same_anchor = source.x == accepted.x && source.y == accepted.y;
-        const bool same_extent = source.w == accepted.w && source.h == accepted.h;
+        const bool sameAnchor = source.x == accepted.x && source.y == accepted.y;
+        const bool sameExtent = source.w == accepted.w && source.h == accepted.h;
         const bool compatible =
             state.worker_handoff.close_bridge && state.worker_handoff.bridge_source_bound &&
             state.worker_handoff.accepted.serial &&
             state.worker_handoff.accepted.monitor == actual.monitor &&
             state.worker_handoff.accepted.workspace == actual.workspace &&
             !actual.workspace_bypass && state.worker_handoff.accepted.scale == 1 &&
-            actual.scale == 1 && same_anchor &&
-            (state.worker_handoff.close_bridge->uses_normalized_worker() || same_extent) &&
+            actual.scale == 1 && sameAnchor &&
+            (state.worker_handoff.close_bridge->uses_normalized_worker() || sameExtent) &&
             std::floor(source.w) == source.w && std::floor(source.h) == source.h;
         if (compatible) {
             const auto *pose = state.worker_handoff.close_bridge->retired_window_pose(
                 state.worker_handoff.accepted.serial);
-            const bool fixed_geometry =
+            const bool fixedGeometry =
                 pose && (state.worker_handoff.close_bridge->uses_normalized_worker() ||
                             (pose->frame.width == accepted.w && pose->frame.height == accepted.h));
-            const auto bounds = fixed_geometry
+            const auto bounds = fixedGeometry
                                     ? state.worker_handoff.close_bridge->retired_window_bounds(
                                           state.worker_handoff.accepted.serial, actual.capture)
                                     : Box{};
@@ -1467,25 +1467,25 @@ namespace {
                     state.worker_handoff.accepted.serial) {
                 const auto *committed = state.worker_handoff.close_bridge->window_pose(
                     shader::WindowPoseSelection::Committed);
-                const bool motion_pose =
+                const bool motionPose =
                     committed && (committed->frame.event == shader::Event::Move ||
                                      committed->frame.event == shader::Event::Resize);
                 const bool fixed =
-                    motion_pose && (state.worker_handoff.close_bridge->uses_normalized_worker() ||
-                                       (committed->frame.width == accepted.w &&
-                                           committed->frame.height == accepted.h));
+                    motionPose && (state.worker_handoff.close_bridge->uses_normalized_worker() ||
+                                      (committed->frame.width == accepted.w &&
+                                          committed->frame.height == accepted.h));
                 if (fixed) {
                     const auto &v = committed->pose.bounds;
-                    const Box committed_bounds =
+                    const Box committedBounds =
                         state.worker_handoff.close_bridge->uses_normalized_worker()
                             ? Box{actual.capture.w * (0.5 + v[0]) - 4,
                                   actual.capture.h * (0.5 + v[1]) - 4,
                                   std::max(1.0, actual.capture.w * v[2]) + 8,
                                   std::max(1.0, actual.capture.h * v[3]) + 8}
                             : Box{v[0], v[1], v[2], v[3]};
-                    if (is_usable(committed_bounds))
+                    if (is_usable(committedBounds))
                         return hyprimate::animation::Frame{.running = true,
-                            .bounds = committed_bounds,
+                            .bounds = committedBounds,
                             .owner_pending = true,
                             .publish_projected_work = true,
                             .close_bridge_serial = state.worker_handoff.accepted.serial};
@@ -1498,8 +1498,8 @@ namespace {
     std::optional<hyprimate::animation::Frame> committed_open_close_bridge_frame(
         SPackageWindowState &state, const Step &actual, const Box &source) {
         const auto &accepted = state.worker_handoff.accepted.source;
-        const bool same_anchor = source.x == accepted.x && source.y == accepted.y;
-        const bool same_extent = source.w == accepted.w && source.h == accepted.h;
+        const bool sameAnchor = source.x == accepted.x && source.y == accepted.y;
+        const bool sameExtent = source.w == accepted.w && source.h == accepted.h;
         // Same-package Open->Close: the suspended worker's committed
         // Open pose is the authorized predecessor. Publish it as the
         // bridge only while it is still the accepted serial, on the
@@ -1510,15 +1510,15 @@ namespace {
             state.worker_handoff.accepted.monitor == actual.monitor &&
             state.worker_handoff.accepted.workspace == actual.workspace &&
             !actual.workspace_bypass && state.worker_handoff.accepted.scale == actual.scale &&
-            same_anchor && same_extent && std::floor(source.w) == source.w &&
+            sameAnchor && sameExtent && std::floor(source.w) == source.w &&
             std::floor(source.h) == source.h) {
             const auto *pose = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
-            const bool fixed_geometry = pose && pose->frame.event == shader::Event::Open &&
-                                        pose->frame.scale == static_cast<float>(actual.scale) &&
-                                        pose->frame.width == static_cast<float>(actual.capture.w) &&
-                                        pose->frame.height == static_cast<float>(actual.capture.h);
+            const bool fixedGeometry = pose && pose->frame.event == shader::Event::Open &&
+                                       pose->frame.scale == static_cast<float>(actual.scale) &&
+                                       pose->frame.width == static_cast<float>(actual.capture.w) &&
+                                       pose->frame.height == static_cast<float>(actual.capture.h);
             const auto bounds =
-                fixed_geometry ? state.renderer->window_bounds(actual.capture) : Box{};
+                fixedGeometry ? state.renderer->window_bounds(actual.capture) : Box{};
             if (is_usable(bounds))
                 return hyprimate::animation::Frame{.running = true,
                     .bounds = bounds,
@@ -1836,13 +1836,13 @@ bool SPackageWindowBackend::confirm_mapped_worker_presented(
     const auto &current = state.banks[static_cast<std::size_t>(state.event)];
     const auto *profile =
         current.program ? &current.program->program.package().window_lifecycle : nullptr;
-    const bool opted_in = profile && *profile && (*profile)->presentation_checkpoints;
-    const bool exact = opted_in && state.renderer->confirm_presented(candidate.serial,
-                                       candidate.monitor,
-                                       candidate.frame,
-                                       shader::PresentationProvenance::Exact);
+    const bool optedIn = profile && *profile && (*profile)->presentation_checkpoints;
+    const bool exact = optedIn && state.renderer->confirm_presented(candidate.serial,
+                                      candidate.monitor,
+                                      candidate.frame,
+                                      shader::PresentationProvenance::Exact);
     const bool legacy = state.renderer->accept_window_worker_raster(candidate.serial);
-    if (opted_in ? !exact : !legacy) return false;
+    if (optedIn ? !exact : !legacy) return false;
     state.worker_handoff.accept(candidate.serial,
         draw.source,
         draw.monitor,

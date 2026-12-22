@@ -132,13 +132,13 @@ namespace hyprimate::gl {
     std::uint16_t gles2_float_to_half(float value) noexcept {
         const std::uint32_t bits = float_bits(value);
         const std::uint32_t sign = static_cast<std::uint32_t>((bits >> 16) & 0x8000U);
-        const std::int32_t raw_exponent = static_cast<std::int32_t>((bits >> 23) & 0xFFU);
+        const std::int32_t rawExponent = static_cast<std::int32_t>((bits >> 23) & 0xFFU);
         const std::uint32_t mantissa = bits & 0x7FFFFFU;
-        if (raw_exponent == 0xFF) {
+        if (rawExponent == 0xFF) {
             // Infinity, or a quiet/NaN payload the half keeps in its 10 bits.
             return static_cast<std::uint16_t>(sign | 0x7C00U | (mantissa != 0 ? 0x0200U : 0U));
         }
-        const std::int32_t exponent = raw_exponent - 127;
+        const std::int32_t exponent = rawExponent - 127;
         if (exponent > 15) return static_cast<std::uint16_t>(sign | 0x7C00U);
         if (exponent >= -14) {
             // Normal half: round the 13 dropped mantissa bits to nearest even.
@@ -156,9 +156,9 @@ namespace hyprimate::gl {
         // field, rounding to nearest even. A carry into bit 10 lands on the
         // smallest normal, which is the correct round-up target.
         const std::uint32_t shift = static_cast<std::uint32_t>(-1 - exponent);
-        const std::uint32_t mantissa_with_implicit = mantissa | 0x800000U;
-        std::uint32_t quotient = mantissa_with_implicit >> shift;
-        const std::uint32_t remainder = mantissa_with_implicit & ((1U << shift) - 1U);
+        const std::uint32_t mantissaWithImplicit = mantissa | 0x800000U;
+        std::uint32_t quotient = mantissaWithImplicit >> shift;
+        const std::uint32_t remainder = mantissaWithImplicit & ((1U << shift) - 1U);
         const std::uint32_t midpoint = 1U << (shift - 1);
         if (remainder > midpoint || (remainder == midpoint && (quotient & 1U))) ++quotient;
         return static_cast<std::uint16_t>(sign | quotient);

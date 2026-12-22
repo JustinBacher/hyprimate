@@ -16,11 +16,11 @@ namespace hyprimate {
         ClothPocket(const Samples &positions, const Samples &velocities) noexcept
             : m_positions(positions), m_velocities(velocities) {
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
-                const float START = m_positions[i] = std::clamp(m_positions[i], -LIMIT, LIMIT);
-                m_rail[i] = {START, 0, -LIMIT - START, LIMIT - START};
+                const float start = m_positions[i] = std::clamp(m_positions[i], -LIMIT, LIMIT);
+                m_rail[i] = {start, 0, -LIMIT - start, LIMIT - start};
                 if (i != 0) {
-                    const float PREVIOUS = m_positions[i - 1];
-                    m_links[i - 1] = {(PREVIOUS + MIN_SPACING) - PREVIOUS, 0, 0, 1};
+                    const float previous = m_positions[i - 1];
+                    m_links[i - 1] = {(previous + MIN_SPACING) - previous, 0, 0, 1};
                 }
             }
         }
@@ -54,23 +54,23 @@ namespace hyprimate {
 
         bool apply_forces(
             double acceleration, double rod_velocity, double quiet, double springiness) noexcept {
-            const float STRENGTH = static_cast<float>(springiness);
-            const float DIRECTION = static_cast<float>(std::clamp(rod_velocity / .05, -1.0, 1.0));
-            const float TRAILING = .5F * std::abs(DIRECTION);
+            const float strength = static_cast<float>(springiness);
+            const float direction = static_cast<float>(std::clamp(rod_velocity / .05, -1.0, 1.0));
+            const float trailing = .5F * std::abs(direction);
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
-                const float REST = static_cast<float>((static_cast<double>(i) / SHEET_CELLS) - .5);
-                const float EFFECTIVE_SPRING =
-                    SPRING * (4 - (3 * STRENGTH)) * (1 + (3 * (TRAILING - (DIRECTION * REST))));
-                const float EFFECTIVE_DAMPING = DAMPING * std::sqrt(EFFECTIVE_SPRING / SPRING);
-                const float FORCE = static_cast<float>(
-                    (-acceleration * STRENGTH) +
-                    ((EFFECTIVE_SPRING + (quiet * 8)) * (REST - m_positions[i])) -
-                    (EFFECTIVE_DAMPING * m_velocities[i]));
-                const float VELOCITY = m_velocities[i] + (FORCE * STEP);
-                if (!std::isfinite(m_positions[i]) || !std::isfinite(VELOCITY)) {
+                const float rest = static_cast<float>((static_cast<double>(i) / SHEET_CELLS) - .5);
+                const float effectiveSpring =
+                    SPRING * (4 - (3 * strength)) * (1 + (3 * (trailing - (direction * rest))));
+                const float effectiveDamping = DAMPING * std::sqrt(effectiveSpring / SPRING);
+                const float force =
+                    static_cast<float>((-acceleration * strength) +
+                                       ((effectiveSpring + (quiet * 8)) * (rest - m_positions[i])) -
+                                       (effectiveDamping * m_velocities[i]));
+                const float velocity = m_velocities[i] + (force * STEP);
+                if (!std::isfinite(m_positions[i]) || !std::isfinite(velocity)) {
                     return false;
                 }
-                m_velocities[i] = std::clamp(VELOCITY, -MAX_SPEED, MAX_SPEED);
+                m_velocities[i] = std::clamp(velocity, -MAX_SPEED, MAX_SPEED);
             }
             return true;
         }
@@ -89,8 +89,8 @@ namespace hyprimate {
                 float &left_speed,
                 float &right_speed,
                 float inverse_left) noexcept {
-                const float DISTANCE = separation(left, right);
-                direction = DISTANCE <= lower ? 1 : DISTANCE >= upper ? -1 : 0;
+                const float distance = separation(left, right);
+                direction = distance <= lower ? 1 : distance >= upper ? -1 : 0;
                 if (direction == 0) {
                     impulse = 0;
                 } else {
@@ -103,23 +103,23 @@ namespace hyprimate {
                 if (direction == 0) {
                     return false;
                 }
-                const float REQUEST = (left_speed - right_speed) * (inverse_left == 0 ? 1 : .5F);
-                const float TOTAL = direction > 0 ? std::max(0.0F, impulse + REQUEST)
-                                                  : std::min(0.0F, impulse + REQUEST);
-                const float CHANGE = TOTAL - impulse;
-                impulse = TOTAL;
-                left_speed -= inverse_left * CHANGE;
-                right_speed += CHANGE;
-                return CHANGE != 0;
+                const float request = (left_speed - right_speed) * (inverse_left == 0 ? 1 : .5F);
+                const float total = direction > 0 ? std::max(0.0F, impulse + request)
+                                                  : std::min(0.0F, impulse + request);
+                const float change = total - impulse;
+                impulse = total;
+                left_speed -= inverse_left * change;
+                right_speed += change;
+                return change != 0;
             }
 
             bool project(float &left, float &right, float inverse_left) const noexcept {
-                const float DISTANCE = separation(left, right);
-                const float RESIDUAL = DISTANCE - std::clamp(DISTANCE, lower, upper);
-                const float CHANGE = -RESIDUAL * (inverse_left == 0 ? 1 : .5F);
-                left -= inverse_left * CHANGE;
-                right += CHANGE;
-                return CHANGE != 0;
+                const float distance = separation(left, right);
+                const float residual = distance - std::clamp(distance, lower, upper);
+                const float change = -residual * (inverse_left == 0 ? 1 : .5F);
+                left -= inverse_left * change;
+                right += change;
+                return change != 0;
             }
         };
 

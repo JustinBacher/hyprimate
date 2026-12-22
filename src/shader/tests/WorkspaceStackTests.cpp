@@ -45,12 +45,12 @@ namespace {
             glDeleteTextures(1, &target.texture);
         }
         void clear(Pixel value) const {
-            const std::array<GLfloat, 4> COLOR{static_cast<float>(value[0]) / 255.F,
+            const std::array<GLfloat, 4> color{static_cast<float>(value[0]) / 255.F,
                 static_cast<float>(value[1]) / 255.F,
                 static_cast<float>(value[2]) / 255.F,
                 static_cast<float>(value[3]) / 255.F};
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
-            glClearBufferfv(GL_COLOR, 0, COLOR.data());
+            glClearBufferfv(GL_COLOR, 0, color.data());
         }
         Pixel pixel() const {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
@@ -182,47 +182,42 @@ void main() {
         Pixel old_destination_layer,
         float source_mix,
         float destination_mix) {
-        const auto source_now = over(source_background, source_layer);
-        const auto source_old = over(old_source_background, old_source_layer);
-        const auto destination_now = over(destination_background, destination_layer);
-        const auto destination_old = over(old_destination_background, old_destination_layer);
-        const float source_red = source_old[0] * (1.F - source_mix) + source_now[0] * source_mix;
-        const float source_blue = source_old[2] * (1.F - source_mix) + source_now[2] * source_mix;
-        const float destination_green =
-            destination_old[1] * (1.F - destination_mix) + destination_now[1] * destination_mix;
-        return {static_cast<std::uint8_t>(std::lround(source_red * 255.F)),
-            static_cast<std::uint8_t>(std::lround(destination_green * 255.F)),
-            static_cast<std::uint8_t>(std::lround(source_blue * 255.F)),
+        const auto sourceNow = over(source_background, source_layer);
+        const auto sourceOld = over(old_source_background, old_source_layer);
+        const auto destinationNow = over(destination_background, destination_layer);
+        const auto destinationOld = over(old_destination_background, old_destination_layer);
+        const float sourceRed = sourceOld[0] * (1.F - source_mix) + sourceNow[0] * source_mix;
+        const float sourceBlue = sourceOld[2] * (1.F - source_mix) + sourceNow[2] * source_mix;
+        const float destinationGreen =
+            destinationOld[1] * (1.F - destination_mix) + destinationNow[1] * destination_mix;
+        return {static_cast<std::uint8_t>(std::lround(sourceRed * 255.F)),
+            static_cast<std::uint8_t>(std::lround(destinationGreen * 255.F)),
+            static_cast<std::uint8_t>(std::lround(sourceBlue * 255.F)),
             255};
     }
 
     void workspace_stack_sampling_and_validation() {
-        const Pixel source_bg{20, 40, 60, 255}, source_layer{220, 100, 20, 128};
-        const Pixel destination_bg{10, 80, 120, 255}, destination_layer{210, 30, 90, 64};
-        const Pixel old_source_bg{100, 20, 10, 255}, old_source_layer{40, 240, 60, 192};
-        const Pixel old_destination_bg{70, 30, 150, 255}, old_destination_layer{50, 200, 10, 160};
+        const Pixel sourceBg{20, 40, 60, 255}, sourceLayer{220, 100, 20, 128};
+        const Pixel destinationBg{10, 80, 120, 255}, destinationLayer{210, 30, 90, 64};
+        const Pixel oldSourceBg{100, 20, 10, 255}, oldSourceLayer{40, 240, 60, 192};
+        const Pixel oldDestinationBg{70, 30, 150, 255}, oldDestinationLayer{50, 200, 10, 160};
         std::array<GLuint, WORKSPACE_VIEW_COUNT> views{};
-        fill_bank(views, false, false, source_bg, {5, 7, 11, 255}, source_layer, {13, 17, 19, 255});
+        fill_bank(views, false, false, sourceBg, {5, 7, 11, 255}, sourceLayer, {13, 17, 19, 255});
         fill_bank(views,
             true,
             false,
-            destination_bg,
+            destinationBg,
             {23, 29, 31, 255},
-            destination_layer,
+            destinationLayer,
             {37, 41, 43, 255});
-        fill_bank(views,
-            false,
-            true,
-            old_source_bg,
-            {47, 53, 59, 255},
-            old_source_layer,
-            {61, 67, 71, 255});
+        fill_bank(
+            views, false, true, oldSourceBg, {47, 53, 59, 255}, oldSourceLayer, {61, 67, 71, 255});
         fill_bank(views,
             true,
             true,
-            old_destination_bg,
+            oldDestinationBg,
             {73, 79, 83, 255},
-            old_destination_layer,
+            oldDestinationLayer,
             {89, 97, 101, 255});
 
         const auto package = stack_package();
@@ -250,14 +245,14 @@ void main() {
         instance.advance({.tick = 1, .event = Event::Workspace, .progress = 0.5F});
         CHECK(instance.render(source, output.target, true, error));
         CHECK(near(output.pixel(),
-            expected(source_bg,
-                source_layer,
-                destination_bg,
-                destination_layer,
-                old_source_bg,
-                old_source_layer,
-                old_destination_bg,
-                old_destination_layer,
+            expected(sourceBg,
+                sourceLayer,
+                destinationBg,
+                destinationLayer,
+                oldSourceBg,
+                oldSourceLayer,
+                oldDestinationBg,
+                oldDestinationLayer,
                 0.25F,
                 0.75F)));
 
@@ -268,18 +263,18 @@ void main() {
         output.clear({17, 29, 43, 255});
         CHECK(instance.render(source, output.target, false, error));
         CHECK(near(output.pixel(),
-            expected(source_bg,
-                source_layer,
-                destination_bg,
-                destination_layer,
-                source_bg,
-                source_layer,
-                destination_bg,
-                destination_layer,
+            expected(sourceBg,
+                sourceLayer,
+                destinationBg,
+                destinationLayer,
+                sourceBg,
+                sourceLayer,
+                destinationBg,
+                destinationLayer,
                 1.F,
                 1.F)));
 
-        const auto expect_rejected_without_draw =
+        const auto expectRejectedWithoutDraw =
             [&](std::array<GLuint, WORKSPACE_VIEW_COUNT> &bad_views, std::array<float, 2> mix) {
                 source.workspace_views = bad_views;
                 source.workspace_view_mix = mix;
@@ -292,21 +287,21 @@ void main() {
 
         auto incomplete = views;
         incomplete[workspace_view_index(false, WorkspaceView::AfterShell)] = 0;
-        expect_rejected_without_draw(incomplete, {1.F, 1.F});
-        expect_rejected_without_draw(views, {0.5F, 1.F});
+        expectRejectedWithoutDraw(incomplete, {1.F, 1.F});
+        expectRejectedWithoutDraw(views, {0.5F, 1.F});
         auto aliased = views;
         aliased[workspace_view_index(false, WorkspaceView::AfterShell)] =
             aliased[workspace_view_index(false, WorkspaceView::BeforeWindows)];
-        expect_rejected_without_draw(aliased, {1.F, 1.F});
+        expectRejectedWithoutDraw(aliased, {1.F, 1.F});
         delete_views(views);
     }
 }  // namespace
 
 int main(int argc, char **argv) {
-    const bool require_es30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
+    const bool requireEs30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
     const gl_harness::CContext context(32, 32);
     if (!context.valid()) return 77;
-    if (require_es30) {
+    if (requireEs30) {
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);

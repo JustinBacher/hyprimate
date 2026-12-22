@@ -14,9 +14,9 @@ namespace hyprimate {
     std::optional<SwarmSpriteImage> load_swarm_sprite_png(
         std::string_view name, std::string_view directory, bool allow_embedded) {
         const auto path = sprite_path(SpriteName{name}, SpriteDirectory{directory});
-        const auto close_file = [](FILE *file) { std::fclose(file); };
-        const std::unique_ptr<FILE, decltype(close_file)> file{
-            std::fopen(path.c_str(), "rb"), close_file};
+        const auto closeFile = [](FILE *file) { std::fclose(file); };
+        const std::unique_ptr<FILE, decltype(closeFile)> file{
+            std::fopen(path.c_str(), "rb"), closeFile};
         if (!file && errno != ENOENT) return std::nullopt;
 
         png_image png{};

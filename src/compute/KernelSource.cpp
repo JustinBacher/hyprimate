@@ -187,10 +187,10 @@ namespace hyprimate::compute {
                     return fail("line " + std::to_string(lex.error_line()) +
                                 ": unsupported token unterminated comment");
                 if (tok.empty()) break;
-                const char bad_char = tok.text.front();
+                const char badChar = tok.text.front();
                 if (tok.text.size() == 1 &&
-                    (bad_char == '#' || bad_char == '\\' || bad_char == '\0')) {
-                    const std::string bad = bad_char == '\0' ? "NUL" : std::string(tok.text);
+                    (badChar == '#' || badChar == '\\' || badChar == '\0')) {
+                    const std::string bad = badChar == '\0' ? "NUL" : std::string(tok.text);
                     return fail("line " + std::to_string(tok.line) + ": unsupported token " + bad);
                 }
             }

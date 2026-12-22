@@ -157,9 +157,9 @@ namespace {
             State &state, const Step &step, Resources &resources, Effects &effects) {
             resources.log.events.push_back(2);
             resources.log.steps.push_back(step);
-            const std::weak_ptr<int> LIFETIME = state.lifetime;
+            const std::weak_ptr<int> lifetimeValue = state.lifetime;
             if (resources.log.during_advance) resources.log.during_advance(step.window);
-            CHECK(!LIFETIME.expired());
+            CHECK(!lifetimeValue.expired());
             state.progress += step.elapsed * resources.prepared.speed;
             effects.drive_body = resources.log.drive;
             effects.release_body = resources.log.release;
@@ -209,14 +209,14 @@ namespace {
             resources.log.draw_frame = draw.frame;
             resources.log.draw_backdrop = draw.backdrop != nullptr ? draw.backdrop->id : 0;
             draw.canvas->draws.push_back(draw.image->id);
-            const auto SEED = state.seed;
-            const std::weak_ptr<int> LIFETIME = state.lifetime;
+            const auto seedValue = state.seed;
+            const std::weak_ptr<int> lifetimeValue = state.lifetime;
             if (resources.log.during_draw) {
                 resources.log.during_draw();
             }
-            CHECK(!LIFETIME.expired());
-            if (!LIFETIME.expired()) {
-                CHECK(state.seed == SEED);
+            CHECK(!lifetimeValue.expired());
+            if (!lifetimeValue.expired()) {
+                CHECK(state.seed == seedValue);
             }
             return resources.log.draw_succeeds;
         }
@@ -773,8 +773,8 @@ namespace {
         SwarmLifecycleFixture fixture;
         fixture.window();
         fixture.frame(1);
-        const auto old_handle = fixture.handle();
-        fixture.state(old_handle)->allow_output_rebind = false;
+        const auto oldHandle = fixture.handle();
+        fixture.state(oldHandle)->allow_output_rebind = false;
         const auto projected = fixture.probe().projected.size();
         auto &current = fixture.port.windows.at(1);
         current.monitor = 2;
@@ -785,7 +785,7 @@ namespace {
         current.screen = fixture.port.monitors.at(2).screen;
         current.work_area = fixture.port.monitors.at(2).work_area;
         fixture.frame(2);
-        CHECK(!fixture.module.active(old_handle));
+        CHECK(!fixture.module.active(oldHandle));
         CHECK(fixture.probe().projected.size() == projected);
         CHECK(fixture.port.detached.size() == 1);
         // Recovery requires a new motion event, not an automatic retry of the failed Open.
@@ -795,7 +795,7 @@ namespace {
         current.goal_body = current.body;
         fixture.frame(2);
         CHECK(fixture.module.active(fixture.handle()));
-        CHECK(fixture.handle() != old_handle);
+        CHECK(fixture.handle() != oldHandle);
     }
 
     void swarm_lifecycle_rebind_keeps_state_and_damages_both_outputs() {
@@ -806,7 +806,7 @@ namespace {
         auto *const state = fixture.state(handle);
         const auto seed = state->seed;
         const auto starts = fixture.probe().starts;
-        const auto previous_steps = fixture.probe().observed.size();
+        const auto previousSteps = fixture.probe().observed.size();
         Box old_footprint = fixture.probe().project_bounds;
         old_footprint.x += fixture.port.windows.at(1).capture.x;
         old_footprint.y += fixture.port.windows.at(1).capture.y;
@@ -840,7 +840,7 @@ namespace {
         CHECK(state->output_rebinds == 1);
         CHECK(state->output_monitor == 2);
         CHECK(state->output_scale == 1.5);
-        CHECK(fixture.probe().observed.size() == previous_steps + 1);
+        CHECK(fixture.probe().observed.size() == previousSteps + 1);
         CHECK(fixture.probe().observed.back().monitor == 2);
         CHECK(fixture.probe().observed.back().scale == 1.5);
         CHECK(std::ranges::find(fixture.port.scheduled, 1) != fixture.port.scheduled.end());
@@ -1086,7 +1086,7 @@ namespace {
     };
 
     void lifecycle_close_clock_interrupts_on_stalls_and_long_gap() {
-        for (const bool long_gap : {false, true}) {
+        for (const bool longGap : {false, true}) {
             LifecycleFixture fixture;
             fixture.policy.closing = true;
             fixture.policy.close_available = true;
@@ -1115,7 +1115,7 @@ namespace {
                 *handle, fade.fadeout, view->staged->revision, fixture.port.now));
             fixture.frame();
             CHECK(fixture.module.active(*handle));
-            if (long_gap) {
+            if (longGap) {
                 fixture.frame(1, STALL_WINDOW_SECONDS + 0.01);
             } else {
                 fixture.frame(1, STALL_SECONDS + 0.01);
@@ -1130,14 +1130,14 @@ namespace {
     }
 
     void lifecycle_close_terminal_empty_pose_completes_after_commit() {
-        const auto confirm_staged = [](LifecycleFixture &fixture, std::uint64_t fadeout) {
+        const auto confirmStaged = [](LifecycleFixture &fixture, std::uint64_t fadeout) {
             const auto view = fixture.module.dying_view_for(fadeout);
             CHECK(view && view->staged);
             if (!view || !view->staged) return;
             CHECK(fixture.module.confirm_lifecycle_close_presented(
                 view->handle, fadeout, view->staged->revision, fixture.port.now));
         };
-        const auto begin_close =
+        const auto beginClose =
             [&](LifecycleFixture &fixture, std::uint64_t fadeout, const Box &initial_bounds) {
                 fixture.policy.closing = true;
                 fixture.policy.close_available = true;
@@ -1172,18 +1172,18 @@ namespace {
             // reach completion and the normal live-facts tombstone, which
             // native_finished then releases.
             LifecycleFixture fixture;
-            const auto handle = begin_close(fixture, 841, {.x = 10, .y = 12, .w = 40, .h = 30});
+            const auto handle = beginClose(fixture, 841, {.x = 10, .y = 12, .w = 40, .h = 30});
             CHECK(handle && fixture.module.active(*handle));
             if (!handle) return;
             fixture.probe().advance_bounds = {.x = 10, .y = -124.6, .w = 40, .h = 30};
             fixture.frame();
             CHECK(fixture.module.active(*handle));
-            confirm_staged(fixture, 841);
+            confirmStaged(fixture, 841);
             fixture.probe().advance_bounds = {.x = 10, .y = -125.5, .w = 40, .h = 30};
             fixture.frame();
             CHECK(fixture.module.active(*handle));
             CHECK(fixture.module.suppresses(841) && fixture.port.suppressed.contains(841));
-            confirm_staged(fixture, 841);
+            confirmStaged(fixture, 841);
             fixture.probe().running = false;
             fixture.frame();
             CHECK(!fixture.module.active(*handle));
@@ -1197,7 +1197,7 @@ namespace {
             // still interrupts to the native fade.
             LifecycleFixture fixture;
             const auto handle =
-                begin_close(fixture, 842, {.x = -1000, .y = -1000, .w = 40, .h = 30});
+                beginClose(fixture, 842, {.x = -1000, .y = -1000, .w = 40, .h = 30});
             CHECK(handle && !fixture.module.active(*handle));
             CHECK(fixture.log().last_end == End::Interrupted);
             CHECK(!fixture.module.suppresses(842));
@@ -1208,14 +1208,14 @@ namespace {
             // the terminal frame end it Completed, then native_finished
             // releases the tombstone.
             LifecycleFixture fixture;
-            const auto handle = begin_close(fixture, 844, {.x = 10, .y = 12, .w = 40, .h = 30});
+            const auto handle = beginClose(fixture, 844, {.x = 10, .y = 12, .w = 40, .h = 30});
             CHECK(handle && fixture.module.active(*handle));
             if (!handle) return;
             fixture.probe().advance_bounds = {.x = 10000, .y = 12, .w = 40, .h = 30};
             fixture.frame();
             CHECK(fixture.module.active(*handle));
             CHECK(fixture.module.suppresses(844) && fixture.port.suppressed.contains(844));
-            confirm_staged(fixture, 844);
+            confirmStaged(fixture, 844);
             fixture.probe().running = false;
             fixture.frame();
             CHECK(!fixture.module.active(*handle));
@@ -1228,7 +1228,7 @@ namespace {
             // Raster-unsafe mid-close geometry still interrupts even after a
             // commit.
             LifecycleFixture fixture;
-            const auto handle = begin_close(fixture, 843, {.x = 10, .y = 12, .w = 40, .h = 30});
+            const auto handle = beginClose(fixture, 843, {.x = 10, .y = 12, .w = 40, .h = 30});
             CHECK(handle && fixture.module.active(*handle));
             if (!handle) continue;
             fixture.probe().advance_bounds = bad;
@@ -1292,7 +1292,7 @@ namespace {
         // reach the selected movement style immediately, not be swallowed by
         // its previous owner.
         window.goal_body.w += 20;
-        const double PREVIOUS_WIDTH = window.body.w;
+        const double previousWidth = window.body.w;
         window.body.x -= 5;
         window.body.w += 10;
         window.capture.x -= 5;
@@ -1302,8 +1302,8 @@ namespace {
         CHECK(f.handle().style == Style::KIND && f.log().opens == 0);
         CHECK(f.log().steps.size() == 1 && f.log().steps.back().motion &&
               f.log().steps.back().motion->resized &&
-              f.log().steps.back().motion->from_body.w == PREVIOUS_WIDTH &&
-              f.log().steps.back().motion->body.w == PREVIOUS_WIDTH + 10);
+              f.log().steps.back().motion->from_body.w == previousWidth &&
+              f.log().steps.back().motion->body.w == previousWidth + 10);
         CHECK(f.resources.get<Effect>().log.last_end == End::Interrupted);
         f.module.close(1, f.port.now);
         CHECK(f.module.pending_for(1) && f.module.pending_for(1)->style == Style::KIND);
@@ -1330,26 +1330,26 @@ namespace {
     }
 
     void failed_explicit_open_keeps_native_opening_motion() {
-        for (const bool BLURRED : {false, true}) {
+        for (const bool blurred : {false, true}) {
             Fixture f;
             f.policy.open_style = Effect::KIND;
             f.module.configure(f.policy);
             auto &effect = f.resources.get<Effect>().log;
             effect.accept_open = false;
             f.window(1);
-            if (BLURRED) f.port.blurred_windows.insert(1);
+            if (blurred) f.port.blurred_windows.insert(1);
             auto &window = f.port.windows.at(1);
             window.layout_animated = true;
             f.frame(1);
             CHECK(!f.port.transformers.contains(1));
-            CHECK(effect.opens == (BLURRED ? 0 : 1));
+            CHECK(effect.opens == (blurred ? 0 : 1));
 
             window.body.x += 10;
             window.capture.x += 10;
             f.frame(1);
             CHECK(!f.port.transformers.contains(1));
             CHECK(f.log().opens == 0 && f.log().steps.empty());
-            CHECK(effect.opens == (BLURRED ? 0 : 1));
+            CHECK(effect.opens == (blurred ? 0 : 1));
 
             // Independent movement after the native opening still uses the base style.
             window.animating_in = false;
@@ -1363,11 +1363,11 @@ namespace {
     }
 
     void floating_window_begins_open_animation() {
-        for (const bool ANIMATING_IN : {false, true}) {
+        for (const bool animatingIn : {false, true}) {
             Fixture f;
             f.policy.open_style = Effect::KIND;
             f.module.configure(f.policy);
-            f.window(1, 1, ANIMATING_IN);
+            f.window(1, 1, animatingIn);
             f.port.windows.at(1).floating = true;
             f.port.blurred_windows.insert(1);
             f.resources.get<Effect>().log.blur_safe = true;
@@ -1597,7 +1597,7 @@ namespace {
     }
 
     void completed_override_close_stays_suppressed_across_reload() {
-        for (const bool finish_natively : {false, true}) {
+        for (const bool finishNatively : {false, true}) {
             Fixture f;
             f.policy.close_style = Effect::KIND;
             f.module.configure(f.policy);
@@ -1614,7 +1614,7 @@ namespace {
             f.module.reload();
             f.module.configure(f.policy);
             CHECK(f.module.suppresses(54) && f.port.suppressed.contains(54));
-            if (finish_natively) {
+            if (finishNatively) {
                 f.module.native_finished(54);
             } else {
                 f.policy.closing = false;
@@ -1780,9 +1780,9 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         CHECK(fixture.log().opens == 1);
-        CHECK(fixture.module.active(HANDLE));
+        CHECK(fixture.module.active(handleValue));
         fixture.frame(1);
         CHECK(fixture.log().opens == 1);
         fixture.log().drive = Box{.x = 130, .y = 110, .w = 80, .h = 60};
@@ -1793,7 +1793,7 @@ namespace {
         CHECK(!fixture.log().steps.back().motion.has_value());
         fixture.log().running = false;
         fixture.frame(1);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         CHECK(fixture.log().ends == 1);
         CHECK(fixture.log().last_end == End::Completed);
         CHECK(fixture.port.windows.at(1).body.x == 100);
@@ -1801,7 +1801,7 @@ namespace {
         fixture.port.windows.at(1).body.x += 10;
         fixture.port.windows.at(1).capture.x += 10;
         fixture.frame(1);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
     }
 
     void settled_opening_edge_survives_until_close() {
@@ -1809,10 +1809,10 @@ namespace {
         fixture.log().reported_opening_edge = Edge::Left;
         fixture.window(1);
         fixture.frame(1);
-        const auto ORIGINAL = fixture.handle();
+        const auto original = fixture.handle();
         fixture.log().running = false;
         fixture.frame(1);
-        CHECK(!fixture.module.active(ORIGINAL));
+        CHECK(!fixture.module.active(original));
         CHECK(fixture.log().last_end == End::Completed);
         fixture.module.close(1, fixture.port.now);
         CHECK(fixture.module.pending_for(1).has_value());
@@ -1825,7 +1825,7 @@ namespace {
     }
 
     void new_opening_attempt_clears_previous_edge() {
-        for (const bool DISABLE_OPEN : {false, true}) {
+        for (const bool disableOpen : {false, true}) {
             Fixture fixture;
             fixture.log().reported_opening_edge = Edge::Right;
             fixture.window(1);
@@ -1835,7 +1835,7 @@ namespace {
             fixture.port.windows.at(1).animating_in = false;
             fixture.frame(1);
             fixture.log().accept_open = false;
-            if (DISABLE_OPEN) {
+            if (disableOpen) {
                 fixture.policy.opening = false;
                 fixture.module.configure(fixture.policy);
             }
@@ -1844,7 +1844,7 @@ namespace {
             fixture.module.close(1, fixture.port.now);
             CHECK(fixture.module.pending_for(1).has_value());
             CHECK(!fixture.log().closed_opening_edge.has_value());
-            CHECK(fixture.log().opens == (DISABLE_OPEN ? 1 : 2));
+            CHECK(fixture.log().opens == (disableOpen ? 1 : 2));
         }
     }
     void disabled_open_and_move() {
@@ -1865,58 +1865,58 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
-        auto const *state = fixture.state(HANDLE);
-        const auto COUNT = fixture.log().steps.size();
+        const auto handleValue = fixture.handle();
+        auto const *state = fixture.state(handleValue);
+        const auto count = fixture.log().steps.size();
         fixture.frame(2);
-        CHECK(fixture.log().steps.size() == COUNT);
+        CHECK(fixture.log().steps.size() == count);
         fixture.module.frame({.monitor = 1, .frame = fixture.frame_a, .now = fixture.port.now});
-        CHECK(fixture.log().steps.size() == COUNT);
+        CHECK(fixture.log().steps.size() == count);
         fixture.port.transformers.erase(1);
         CHECK(fixture.module.needs_frame(1));
         FakeCanvas canvas;
         fixture.module.before_window(1, canvas);
-        CHECK(fixture.handle() == HANDLE);
-        CHECK(fixture.state(HANDLE) == state);
+        CHECK(fixture.handle() == handleValue);
+        CHECK(fixture.state(handleValue) == state);
         CHECK(fixture.port.scheduled.size() >= 2);
         fixture.port.windows.at(1).monitor = 2;
         fixture.frame(1);
-        CHECK(fixture.log().steps.size() == COUNT);
+        CHECK(fixture.log().steps.size() == count);
         fixture.frame(2);
         CHECK(fixture.log().steps.back().elapsed == 0);
-        CHECK(fixture.state(HANDLE) == state);
+        CHECK(fixture.state(handleValue) == state);
     }
     void close_continuity_and_association() {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
-        auto const *state = fixture.state(HANDLE);
+        const auto handleValue = fixture.handle();
+        auto const *state = fixture.state(handleValue);
         fixture.frame(1, 0.1);
-        const double PROGRESS = state->progress;
+        const double progressValue = state->progress;
         fixture.module.close(1, fixture.port.now);
-        CHECK(fixture.module.pending_for(1) == HANDLE);
+        CHECK(fixture.module.pending_for(1) == handleValue);
         CHECK(fixture.log().closed_state == state);
-        CHECK(fixture.log().close_progress == PROGRESS);
+        CHECK(fixture.log().close_progress == progressValue);
         CHECK(fixture.log().closes == 1);
         fixture.module.close(1, fixture.port.now);
         CHECK(fixture.log().closes == 1);
         fixture.module.unmap(1);
         fixture.module.destroyed(1);
-        CHECK(fixture.module.active(HANDLE));
-        auto const FADE = fixture.fade(10);
-        fixture.module.bind_fadeout(2, FADE, {.id = 10});
-        CHECK(fixture.module.pending_for(1) == HANDLE);
-        fixture.module.bind_fadeout(1, FADE, {.id = 10});
-        CHECK(fixture.module.active(HANDLE));
+        CHECK(fixture.module.active(handleValue));
+        auto const fadeValue = fixture.fade(10);
+        fixture.module.bind_fadeout(2, fadeValue, {.id = 10});
+        CHECK(fixture.module.pending_for(1) == handleValue);
+        fixture.module.bind_fadeout(1, fadeValue, {.id = 10});
+        CHECK(fixture.module.active(handleValue));
         CHECK(fixture.module.suppresses(10));
         fixture.module.destroyed(1);
         fixture.frame(1);
-        CHECK(fixture.module.active(HANDLE));
-        CHECK(fixture.state(HANDLE) == state);
+        CHECK(fixture.module.active(handleValue));
+        CHECK(fixture.state(handleValue) == state);
         fixture.log().running = false;
         fixture.frame(1);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         CHECK(fixture.module.suppresses(10));
         fixture.module.native_finished(10);
         CHECK(!fixture.module.suppresses(10));
@@ -1926,24 +1926,24 @@ namespace {
         fixture.window(1, 1, false);
         fixture.frame(1);
         fixture.module.close(1, fixture.port.now);
-        const auto PENDING = fixture.module.pending_for(1);
-        CHECK(PENDING.has_value());
-        if (!PENDING) {
+        const auto pending = fixture.module.pending_for(1);
+        CHECK(pending.has_value());
+        if (!pending) {
             return;
         }
-        const auto HANDLE = *PENDING;
+        const auto handleValue = *pending;
         CHECK(fixture.log().close_seed == 0);
         fixture.frame(1, 1.1);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         CHECK(fixture.log().last_end == End::Interrupted);
         fixture.window(2);
         fixture.frame(1);
-        const auto HANDLE_TWO = fixture.handle(2);
+        const auto handleTwo = fixture.handle(2);
         fixture.module.close(2, fixture.port.now);
         auto fade = fixture.fade(11);
         fade.blurred = true;
         fixture.module.bind_fadeout(2, fade, {.id = 11});
-        CHECK(!fixture.module.active(HANDLE_TWO));
+        CHECK(!fixture.module.active(handleTwo));
         CHECK(!fixture.module.suppresses(11));
     }
     void invalidation_and_restore() {
@@ -1951,7 +1951,7 @@ namespace {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            const auto HANDLE = fixture.handle();
+            const auto handleValue = fixture.handle();
             fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
             fixture.frame(1);
             fixture.port.windows.at(1).goal_body = {.x = 200, .y = 100, .w = 100, .h = 80};
@@ -1966,7 +1966,7 @@ namespace {
             if (mode == 2) {
                 fixture.module.destroyed(1);
             }
-            CHECK(!fixture.module.active(HANDLE));
+            CHECK(!fixture.module.active(handleValue));
             CHECK(fixture.log().ends == 1);
             CHECK(fixture.log().last_end == End::Interrupted);
             CHECK(fixture.port.windows.at(1).body.x == 200);
@@ -1977,12 +1977,12 @@ namespace {
         Fixture mapped;
         mapped.window(1);
         mapped.frame(1);
-        const auto HANDLE = mapped.handle();
+        const auto handleValue = mapped.handle();
         mapped.log().drive = Box{.x = 120, .y = 100, .w = 90, .h = 70};
         mapped.frame(1);
         mapped.port.windows.erase(1);
         mapped.frame(2);
-        CHECK(!mapped.module.active(HANDLE));
+        CHECK(!mapped.module.active(handleValue));
         CHECK(mapped.log().last_end == End::Interrupted);
         CHECK(mapped.port.visuals.empty());
         CHECK(std::ranges::find(mapped.port.forgotten, 1) != mapped.port.forgotten.end());
@@ -1990,26 +1990,26 @@ namespace {
         Fixture pending;
         pending.window(1);
         pending.frame(1);
-        const auto PENDING_HANDLE = pending.handle();
+        const auto pendingHandle = pending.handle();
         pending.module.close(1, pending.port.now);
         pending.port.windows.erase(1);
         pending.frame(1);
-        CHECK(pending.module.active(PENDING_HANDLE));
-        CHECK(pending.module.pending_for(1) == PENDING_HANDLE);
+        CHECK(pending.module.active(pendingHandle));
+        CHECK(pending.module.pending_for(1) == pendingHandle);
         CHECK(pending.port.forgotten.empty());
         pending.frame(1, 1.1);
-        CHECK(!pending.module.active(PENDING_HANDLE));
+        CHECK(!pending.module.active(pendingHandle));
         CHECK(std::ranges::find(pending.port.forgotten, 1) != pending.port.forgotten.end());
 
         Fixture dying;
         dying.window(1);
         dying.frame(1);
-        const auto DYING_HANDLE = dying.handle();
+        const auto dyingHandle = dying.handle();
         dying.module.close(1, dying.port.now);
         dying.module.bind_fadeout(1, dying.fade(88), {.id = 88});
         dying.port.windows.erase(1);
         dying.frame(1);
-        CHECK(dying.module.active(DYING_HANDLE));
+        CHECK(dying.module.active(dyingHandle));
         CHECK(dying.module.suppresses(88));
     }
 
@@ -2017,15 +2017,15 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         fixture.port.unobservable.insert(1);
         fixture.frame(1, 3.0);
-        CHECK(fixture.module.active(HANDLE));
+        CHECK(fixture.module.active(handleValue));
         CHECK(fixture.port.forgotten.empty());
         fixture.port.unobservable.erase(1);
         fixture.frame(1);
-        CHECK(fixture.module.active(HANDLE));
-        CHECK(fixture.handle() == HANDLE);
+        CHECK(fixture.module.active(handleValue));
+        CHECK(fixture.handle() == handleValue);
         CHECK(fixture.log().steps.back().elapsed == 0);
         CHECK(!fixture.log().steps.back().motion.has_value());
 
@@ -2051,24 +2051,24 @@ namespace {
         Fixture ordinary;
         ordinary.window(1);
         ordinary.frame(1);
-        const auto HANDLE = ordinary.handle();
+        const auto handleValue = ordinary.handle();
         ordinary.port.windows.at(1).hidden = true;
         ordinary.frame(1);
-        CHECK(!ordinary.module.active(HANDLE));
+        CHECK(!ordinary.module.active(handleValue));
         CHECK(ordinary.log().last_end == End::Interrupted);
 
         Fixture tail;
         tail.log().tail = true;
         tail.window(1);
         tail.frame(1);
-        const auto TAIL_HANDLE = tail.handle();
+        const auto tailHandle = tail.handle();
         tail.port.windows.at(1).hidden = true;
         tail.port.windows.at(1).workspace_visible = false;
         tail.frame(1);
-        CHECK(tail.module.active(TAIL_HANDLE));
+        CHECK(tail.module.active(tailHandle));
         tail.port.windows.at(1).pinned = true;
         tail.frame(1);
-        CHECK(!tail.module.active(TAIL_HANDLE));
+        CHECK(!tail.module.active(tailHandle));
     }
 
     void runtime_seed_is_injected_without_changing_fresh_close_seed() {
@@ -2084,32 +2084,32 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
-        auto const *state = fixture.state(HANDLE);
+        const auto handleValue = fixture.handle();
+        auto const *state = fixture.state(handleValue);
         fixture.module.update_settings<Style>({3});
         fixture.frame(1, 0.1);
-        CHECK(fixture.handle() == HANDLE);
-        CHECK(fixture.state(HANDLE) == state);
+        CHECK(fixture.handle() == handleValue);
+        CHECK(fixture.state(handleValue) == state);
         CHECK(std::abs(state->progress - 0.3) < 1e-8);
         fixture.module.close(1, fixture.port.now);
-        auto const FADE = fixture.fade(20);
-        fixture.module.bind_fadeout(1, FADE, {.id = 20});
+        auto const fadeValue = fixture.fade(20);
+        fixture.module.bind_fadeout(1, fadeValue, {.id = 20});
         fixture.window(2);
         fixture.frame(1);
-        auto const MAPPED = fixture.handle(2);
+        auto const mapped = fixture.handle(2);
         fixture.policy.style = Other::KIND;
         fixture.module.configure(fixture.policy);
-        CHECK(fixture.module.active(HANDLE));
-        CHECK(!fixture.module.active(MAPPED));
+        CHECK(fixture.module.active(handleValue));
+        CHECK(!fixture.module.active(mapped));
         fixture.module.monitor_changed(2);
-        CHECK(fixture.module.active(HANDLE));
+        CHECK(fixture.module.active(handleValue));
         fixture.module.monitor_changed(1);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         fixture.window(3);
         fixture.frame(1);
-        auto const NEWER = fixture.handle(3);
+        auto const newer = fixture.handle(3);
         fixture.module.reload();
-        CHECK(!fixture.module.active(NEWER));
+        CHECK(!fixture.module.active(newer));
     }
     void stall_bounds() {
         {
@@ -2162,7 +2162,7 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        auto const OLD = fixture.handle();
+        auto const old = fixture.handle();
         fixture.log().drive = Box{.x = 140, .y = 100, .w = 90, .h = 70};
         fixture.log().alpha = true;
         fixture.frame(1);
@@ -2172,40 +2172,40 @@ namespace {
         fixture.log().release = true;
         fixture.frame(1);
         CHECK(fixture.port.windows.at(1).body.x == 100);
-        CHECK(fixture.module.active(OLD));
+        CHECK(fixture.module.active(old));
         fixture.log().release = false;
         fixture.log().snap = true;
         fixture.frame(1);
-        CHECK(fixture.module.active(OLD));
+        CHECK(fixture.module.active(old));
         fixture.module.unmap(1);
         FakeCanvas canvas;
-        FakeCanvas::Image const IMAGE{.id = 17};
-        Draw<FakeCanvas> const DRAW{.canvas = &canvas,
-            .image = &IMAGE,
+        FakeCanvas::Image const imageValue{.id = 17};
+        Draw<FakeCanvas> const drawValue{.canvas = &canvas,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
             .image_origin = {},
             .image_size = {}};
-        CHECK(!fixture.module.draw(OLD, DRAW));
+        CHECK(!fixture.module.draw(old, drawValue));
         CHECK(canvas.draws.empty());
         fixture.window(2);
         fixture.frame(1);
-        auto const REPLACEMENT = fixture.handle(2);
-        CHECK(REPLACEMENT != OLD);
-        CHECK(!fixture.module.draw(OLD, DRAW));
-        CHECK(fixture.module.draw(REPLACEMENT, DRAW));
+        auto const replacement = fixture.handle(2);
+        CHECK(replacement != old);
+        CHECK(!fixture.module.draw(old, drawValue));
+        CHECK(fixture.module.draw(replacement, drawValue));
         CHECK(canvas.draws.size() == 1);
     }
     void close_modes_and_disable() {
-        for (auto const MODE : {CloseStart::Native, CloseStart::Declined}) {
+        for (auto const mode : {CloseStart::Native, CloseStart::Declined}) {
             Fixture fixture;
-            fixture.log().close_result = MODE;
+            fixture.log().close_result = mode;
             fixture.window(1);
             fixture.frame(1);
             auto const HANDLE = fixture.handle();
             fixture.module.close(1, fixture.port.now);
-            if (MODE == CloseStart::Declined) {
+            if (mode == CloseStart::Declined) {
                 CHECK(!fixture.module.active(HANDLE));
                 CHECK(!fixture.module.pending_for(1));
             } else {
@@ -2227,12 +2227,12 @@ namespace {
         fixture.module.bind_fadeout(1, FADE, {.id = 41});
         fixture.window(2);
         fixture.frame(1);
-        auto const MAPPED = fixture.handle(2);
+        auto const mapped = fixture.handle(2);
         fixture.module.close(2, fixture.port.now);
         fixture.policy.closing = false;
         fixture.module.configure(fixture.policy);
         CHECK(!fixture.module.active(HANDLE));
-        CHECK(!fixture.module.active(MAPPED));
+        CHECK(!fixture.module.active(mapped));
         CHECK(!fixture.module.suppresses(41));
     }
     void close_mid_movement() {
@@ -2244,14 +2244,14 @@ namespace {
         fixture.port.windows.at(1).body.x += 15;
         fixture.port.windows.at(1).capture.x += 15;
         fixture.frame(1);
-        auto const HANDLE = fixture.handle();
-        auto const *state = fixture.state(HANDLE);
+        auto const handleValue = fixture.handle();
+        auto const *state = fixture.state(handleValue);
         fixture.frame(1, 0.1);
-        auto const PROGRESS = state->progress;
+        auto const progressValue = state->progress;
         fixture.module.close(1, fixture.port.now);
-        CHECK(fixture.module.pending_for(1) == HANDLE);
+        CHECK(fixture.module.pending_for(1) == handleValue);
         CHECK(fixture.log().closed_state == state);
-        CHECK(fixture.log().close_progress == PROGRESS);
+        CHECK(fixture.log().close_progress == progressValue);
         CHECK(fixture.log().closes == 1);
     }
     void tail_and_backdrop() {
@@ -2260,14 +2260,14 @@ namespace {
         fixture.log().backdrop = true;
         fixture.window(1);
         fixture.frame(1);
-        auto const HANDLE = fixture.handle();
+        auto const handleValue = fixture.handle();
         FakeCanvas canvas;
-        FakeCanvas::Image const FIRST{.id = 1, .size = {.x = 220, .y = 180}};
-        FakeCanvas::Image const MATTE{.id = 2};
+        FakeCanvas::Image const first{.id = 1, .size = {.x = 220, .y = 180}};
+        FakeCanvas::Image const matte{.id = 2};
         fixture.module.before_window(1, canvas);
         CHECK(fixture.port.backdrop_captures.size() == 1);
-        Draw<FakeCanvas> const DRAW{.canvas = &canvas,
-            .image = &FIRST,
+        Draw<FakeCanvas> const drawValue{.canvas = &canvas,
+            .image = &first,
             .source = {},
             .output = {},
             .canvas_box = {},
@@ -2275,9 +2275,9 @@ namespace {
             .image_size = {},
             .real_pass = true,
             .frame = 1};
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        Draw<FakeCanvas> const SECOND{.canvas = &canvas,
-            .image = &MATTE,
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        Draw<FakeCanvas> const second{.canvas = &canvas,
+            .image = &matte,
             .source = {},
             .output = {},
             .canvas_box = {},
@@ -2285,8 +2285,8 @@ namespace {
             .image_size = {},
             .real_pass = true,
             .frame = 2};
-        CHECK(fixture.module.draw(HANDLE, SECOND));
-        auto retained = fixture.port.retained_mapped_image(HANDLE);
+        CHECK(fixture.module.draw(handleValue, second));
+        auto retained = fixture.port.retained_mapped_image(handleValue);
         CHECK(retained.has_value());
         if (retained) {
             CHECK(retained->image->id == 1);
@@ -2294,45 +2294,45 @@ namespace {
         }
         fixture.port.windows.at(1).workspace_visible = false;
         fixture.frame(1);
-        auto const COUNT = canvas.draws.size();
+        auto const count = canvas.draws.size();
         fixture.module.after_windows(1, canvas);
-        CHECK(canvas.draws.size() == COUNT);
+        CHECK(canvas.draws.size() == count);
         CHECK(fixture.port.queued_tails.size() == 1);
         if (fixture.port.queued_tails.empty()) {
             return;
         }
-        const auto QUEUED = fixture.port.queued_tails.back();
-        CHECK(QUEUED.image.id == 1);
-        CHECK(QUEUED.draw.image_size.x == 220);
-        CHECK(QUEUED.draw.output.x == 95 && QUEUED.draw.output.w == 100);
-        Draw<FakeCanvas> const DEFERRED{.canvas = &canvas,
-            .image = &QUEUED.image,
+        const auto queued = fixture.port.queued_tails.back();
+        CHECK(queued.image.id == 1);
+        CHECK(queued.draw.image_size.x == 220);
+        CHECK(queued.draw.output.x == 95 && queued.draw.output.w == 100);
+        Draw<FakeCanvas> const deferred{.canvas = &canvas,
+            .image = &queued.image,
             .backdrop = nullptr,
-            .source = QUEUED.draw.source,
-            .output = QUEUED.draw.output,
-            .canvas_box = QUEUED.draw.canvas_box,
-            .image_origin = QUEUED.draw.image_origin,
-            .image_size = QUEUED.draw.image_size,
-            .scale = QUEUED.draw.scale,
-            .alpha = QUEUED.draw.alpha,
+            .source = queued.draw.source,
+            .output = queued.draw.output,
+            .canvas_box = queued.draw.canvas_box,
+            .image_origin = queued.draw.image_origin,
+            .image_size = queued.draw.image_size,
+            .scale = queued.draw.scale,
+            .alpha = queued.draw.alpha,
             .real_pass = true,
-            .monitor = QUEUED.draw.monitor,
+            .monitor = queued.draw.monitor,
             .window = 0,
-            .frame = QUEUED.draw.frame};
-        CHECK(fixture.module.draw_tail(QUEUED.handle, DEFERRED, QUEUED.draw.no_screen_share));
+            .frame = queued.draw.frame};
+        CHECK(fixture.module.draw_tail(queued.handle, deferred, queued.draw.no_screen_share));
         CHECK(canvas.draws.back() == 1);
         fixture.port.windows.at(1).workspace_visible = true;
         fixture.log().tail = false;
         fixture.frame(1);
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
         fixture.log().tail = true;
         fixture.frame(1);
-        CHECK(fixture.module.draw(HANDLE, SECOND));
-        retained = fixture.port.retained_mapped_image(HANDLE);
+        CHECK(fixture.module.draw(handleValue, second));
+        retained = fixture.port.retained_mapped_image(handleValue);
         CHECK(retained && retained->image->id == 2);
         fixture.module.end_all();
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
-        CHECK(!fixture.module.draw_tail(QUEUED.handle, DEFERRED, QUEUED.draw.no_screen_share));
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
+        CHECK(!fixture.module.draw_tail(queued.handle, deferred, queued.draw.no_screen_share));
     }
     void retained_tail_final_draw_privacy() {
         // All images are deterministic synthetic IDs. Queue locally, then change policy
@@ -2345,18 +2345,18 @@ namespace {
                 fixture.log().tail = true;
                 fixture.window(1);
                 fixture.frame(1);
-                const auto HANDLE = fixture.handle();
+                const auto handleValue = fixture.handle();
                 FakeCanvas canvas;
-                const FakeCanvas::Image IMAGE{.id = 73};
-                const Draw<FakeCanvas> INITIAL{.canvas = &canvas,
-                    .image = &IMAGE,
+                const FakeCanvas::Image imageValue{.id = 73};
+                const Draw<FakeCanvas> initial{.canvas = &canvas,
+                    .image = &imageValue,
                     .source = {},
                     .output = {},
                     .canvas_box = {},
                     .image_origin = {},
                     .image_size = {},
                     .real_pass = true};
-                CHECK(fixture.module.draw(HANDLE, INITIAL));
+                CHECK(fixture.module.draw(handleValue, initial));
                 fixture.port.windows.at(1).workspace_visible = false;
                 fixture.frame(1);
                 fixture.module.after_windows(1, canvas);
@@ -2364,7 +2364,7 @@ namespace {
                 if (fixture.port.queued_tails.empty()) {
                     continue;
                 }
-                const auto QUEUED = fixture.port.queued_tails.back();
+                const auto queued = fixture.port.queued_tails.back();
                 if (pass == 1) {
                     canvas.pass_kind = PassKind::WorkspaceSource;
                 }
@@ -2409,30 +2409,31 @@ namespace {
                     fixture.policy.inert = true;
                     fixture.module.configure(fixture.policy);
                 }
-                const Draw<FakeCanvas> DEFERRED{.canvas = &canvas,
-                    .image = &QUEUED.image,
-                    .source = QUEUED.draw.source,
-                    .output = QUEUED.draw.output,
-                    .canvas_box = QUEUED.draw.canvas_box,
-                    .image_origin = QUEUED.draw.image_origin,
-                    .image_size = QUEUED.draw.image_size,
+                const Draw<FakeCanvas> deferred{.canvas = &canvas,
+                    .image = &queued.image,
+                    .source = queued.draw.source,
+                    .output = queued.draw.output,
+                    .canvas_box = queued.draw.canvas_box,
+                    .image_origin = queued.draw.image_origin,
+                    .image_size = queued.draw.image_size,
                     .real_pass = true};
-                const auto COUNT = canvas.draws.size();
-                const bool ALLOWED = change == 0 || (change == 1 && pass == 0);
-                CHECK(fixture.module.draw_tail(HANDLE, DEFERRED, QUEUED.draw.no_screen_share) ==
-                      ALLOWED);
-                CHECK(canvas.draws.size() == COUNT + (ALLOWED ? 1U : 0U));
+                const auto count = canvas.draws.size();
+                const bool allowed = change == 0 || (change == 1 && pass == 0);
+                CHECK(fixture.module.draw_tail(
+                          handleValue, deferred, queued.draw.no_screen_share) == allowed);
+                CHECK(canvas.draws.size() == count + (allowed ? 1U : 0U));
                 // Queue-time denial is independent of final-pass denial, including local
                 // source disappearance. A denied capture never destroys the local tail.
                 fixture.port.queued_tails.clear();
                 fixture.module.after_windows(1, canvas);
-                CHECK(fixture.port.queued_tails.size() == (ALLOWED ? 1U : 0U));
+                CHECK(fixture.port.queued_tails.size() == (allowed ? 1U : 0U));
                 if (change == 1 && pass != 0) {
                     canvas.pass_kind = PassKind::Live;
                     canvas.rendering_capture = false;
                     canvas.rendering_snapshot = false;
                     canvas.destination_live = false;
-                    CHECK(fixture.module.draw_tail(HANDLE, DEFERRED, QUEUED.draw.no_screen_share));
+                    CHECK(fixture.module.draw_tail(
+                        handleValue, deferred, queued.draw.no_screen_share));
                 }
             }
         }
@@ -2442,11 +2443,11 @@ namespace {
         fixture.log().tail = true;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         fixture.port.windows.at(1).no_screen_share = true;
         FakeCanvas canvas;
         const FakeCanvas::Image PRIVATE{.id = 81}, PUBLIC{.id = 82};
-        const Draw<FakeCanvas> INITIAL{.canvas = &canvas,
+        const Draw<FakeCanvas> initial{.canvas = &canvas,
             .image = &PRIVATE,
             .source = {},
             .output = {},
@@ -2454,7 +2455,7 @@ namespace {
             .image_origin = {},
             .image_size = {},
             .real_pass = true};
-        CHECK(fixture.module.draw(HANDLE, INITIAL));
+        CHECK(fixture.module.draw(handleValue, initial));
         fixture.port.windows.at(1).workspace_visible = false;
         fixture.frame(1);
         fixture.module.after_windows(1, canvas);
@@ -2462,20 +2463,20 @@ namespace {
         if (fixture.port.queued_tails.empty()) {
             return;
         }
-        const auto QUEUED = fixture.port.queued_tails.back();
-        CHECK(QUEUED.draw.no_screen_share);
+        const auto queued = fixture.port.queued_tails.back();
+        CHECK(queued.draw.no_screen_share);
         fixture.port.windows.at(1).no_screen_share = false;
-        const Draw<FakeCanvas> DEFERRED{.canvas = &canvas,
-            .image = &QUEUED.image,
+        const Draw<FakeCanvas> deferred{.canvas = &canvas,
+            .image = &queued.image,
             .source = {},
             .output = {},
             .canvas_box = {},
             .image_origin = {},
             .image_size = {},
             .real_pass = true};
-        CHECK(fixture.module.draw_tail(HANDLE, DEFERRED, QUEUED.draw.no_screen_share));
+        CHECK(fixture.module.draw_tail(handleValue, deferred, queued.draw.no_screen_share));
         canvas.pass_kind = PassKind::WorkspaceSource;
-        CHECK(!fixture.module.draw_tail(HANDLE, DEFERRED, QUEUED.draw.no_screen_share));
+        CHECK(!fixture.module.draw_tail(handleValue, deferred, queued.draw.no_screen_share));
         fixture.port.queued_tails.clear();
         fixture.module.after_windows(1, canvas);
         CHECK(fixture.port.queued_tails.empty());
@@ -2487,12 +2488,12 @@ namespace {
         fixture.frame(1);
         fixture.log().tail = true;
         fixture.frame(1);
-        auto fresh = INITIAL;
+        auto fresh = initial;
         fresh.image = &PUBLIC;
-        CHECK(fixture.module.draw(HANDLE, fresh));
+        CHECK(fixture.module.draw(handleValue, fresh));
         canvas.pass_kind = PassKind::WorkspaceSource;
-        CHECK(!fixture.module.draw_tail(HANDLE, DEFERRED, QUEUED.draw.no_screen_share));
-        CHECK(fixture.module.draw_tail(HANDLE, fresh, false));
+        CHECK(!fixture.module.draw_tail(handleValue, deferred, queued.draw.no_screen_share));
+        CHECK(fixture.module.draw_tail(handleValue, fresh, false));
         fixture.port.windows.at(1).workspace_visible = false;
         fixture.frame(1);
         fixture.module.after_windows(1, canvas);
@@ -2505,11 +2506,11 @@ namespace {
         fixture.log().tail = true;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         FakeCanvas canvas;
-        const FakeCanvas::Image IMAGE{.id = 83};
-        const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-            .image = &IMAGE,
+        const FakeCanvas::Image imageValue{.id = 83};
+        const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
@@ -2517,43 +2518,43 @@ namespace {
             .image_size = {},
             .real_pass = true};
         fixture.port.unlocked = false;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
         fixture.port.unlocked = true;
         fixture.port.session_available = false;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
         fixture.port.session_available = true;
         canvas.rendering_capture = true;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
         canvas.rendering_capture = false;
         canvas.rendering_snapshot = true;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
         canvas.rendering_snapshot = false;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        CHECK(fixture.port.retained_mapped_image(HANDLE).has_value());
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        CHECK(fixture.port.retained_mapped_image(handleValue).has_value());
         // The same framebuffer can be rendered again while private, then become
         // shareable. Its retained pixels stay private until the tail cache is released.
         fixture.port.windows.at(1).no_screen_share = true;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
+        CHECK(fixture.module.draw(handleValue, drawValue));
         fixture.port.windows.at(1).no_screen_share = false;
         canvas.pass_kind = PassKind::WorkspaceSource;
-        CHECK(!fixture.module.draw_tail(HANDLE, DRAW, false));
+        CHECK(!fixture.module.draw_tail(handleValue, drawValue, false));
         canvas.pass_kind = PassKind::Live;
-        CHECK(fixture.module.draw_tail(HANDLE, DRAW, false));
+        CHECK(fixture.module.draw_tail(handleValue, drawValue, false));
     }
     void retained_tail_desktop_pixels_are_not_replayed() {
         Fixture fixture;
         fixture.log().tail = true;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         FakeCanvas canvas;
-        const FakeCanvas::Image IMAGE{.id = 84};
-        const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-            .image = &IMAGE,
+        const FakeCanvas::Image imageValue{.id = 84};
+        const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
@@ -2562,23 +2563,23 @@ namespace {
             .real_pass = true,
             .includes_desktop_pixels = true};
         CHECK(!fixture.port.windows.at(1).no_screen_share);
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        CHECK(fixture.port.retained_mapped_image(HANDLE).has_value());
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        CHECK(fixture.port.retained_mapped_image(handleValue).has_value());
         fixture.port.windows.at(1).workspace_visible = false;
         fixture.frame(1);
         fixture.module.after_windows(1, canvas);
         CHECK(fixture.port.queued_tails.size() == 1);
 
         canvas.pass_kind = PassKind::Live;
-        CHECK(fixture.module.draw_tail(HANDLE, DRAW, false));
+        CHECK(fixture.module.draw_tail(handleValue, drawValue, false));
         canvas.pass_kind = PassKind::WorkspaceSource;
-        CHECK(!fixture.module.draw_tail(HANDLE, DRAW, false));
+        CHECK(!fixture.module.draw_tail(handleValue, drawValue, false));
         canvas.pass_kind = PassKind::Live;
         canvas.rendering_capture = true;
-        CHECK(!fixture.module.draw_tail(HANDLE, DRAW, false));
+        CHECK(!fixture.module.draw_tail(handleValue, drawValue, false));
         canvas.rendering_capture = false;
         canvas.rendering_snapshot = true;
-        CHECK(!fixture.module.draw_tail(HANDLE, DRAW, false));
+        CHECK(!fixture.module.draw_tail(handleValue, drawValue, false));
     }
     void retained_tail_rechecks_final_submission() {
         for (int change = 0; change < 9; ++change) {
@@ -2588,18 +2589,18 @@ namespace {
             fixture.log().tail = true;
             fixture.window(1);
             fixture.frame(1);
-            const auto HANDLE = fixture.handle();
+            const auto handleValue = fixture.handle();
             FakeCanvas canvas;
-            const FakeCanvas::Image IMAGE{.id = 90};
-            const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-                .image = &IMAGE,
+            const FakeCanvas::Image imageValue{.id = 90};
+            const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+                .image = &imageValue,
                 .source = {},
                 .output = {},
                 .canvas_box = {},
                 .image_origin = {},
                 .image_size = {},
                 .real_pass = true};
-            CHECK(fixture.module.draw(HANDLE, DRAW));
+            CHECK(fixture.module.draw(handleValue, drawValue));
             fixture.port.windows.at(1).workspace_visible = false;
             fixture.frame(1);
             // DestinationLive remains Live for state advancement, but its target
@@ -2610,7 +2611,7 @@ namespace {
             if (fixture.port.queued_tails.empty()) {
                 continue;
             }
-            const auto QUEUED = fixture.port.queued_tails.back();
+            const auto queued = fixture.port.queued_tails.back();
             fixture.log().during_draw = [&] {
                 if (change == 1) {
                     fixture.port.windows.at(1).no_screen_share = true;
@@ -2632,19 +2633,20 @@ namespace {
                     fixture.module.configure(fixture.policy);
                 }
                 if (change == 7) {
-                    fixture.port.visual_cache(HANDLE).image = FakeCanvas::Image{.id = 91};
+                    fixture.port.visual_cache(handleValue).image = FakeCanvas::Image{.id = 91};
                 }
                 if (change == 8) {
                     fixture.port.windows.at(1).mapped = false;
                 }
             };
-            const auto REAL_DRAWS = fixture.log().real_draws;
+            const auto realDraws = fixture.log().real_draws;
             int submissions = 0;
-            CHECK(fixture.module.display_tail(HANDLE, DRAW, QUEUED.draw.no_screen_share, [&] {
-                ++submissions;
-            }) == (change == 0));
+            CHECK(fixture.module.display_tail(
+                      handleValue, drawValue, queued.draw.no_screen_share, [&] {
+                          ++submissions;
+                      }) == (change == 0));
             CHECK(submissions == (change == 0 ? 1 : 0));
-            CHECK(fixture.log().real_draws == REAL_DRAWS + 1);
+            CHECK(fixture.log().real_draws == realDraws + 1);
         }
     }
     void capacity_and_fadeout_validation() {
@@ -2653,23 +2655,23 @@ namespace {
             fixture.window(window);
         }
         fixture.frame(1);
-        auto const FIRST = fixture.handle(1);
-        auto const *first_state = fixture.state(FIRST);
+        auto const first = fixture.handle(1);
+        auto const *first_state = fixture.state(first);
         CHECK(fixture.resources.get<Style>().animations.size() == 65);
-        CHECK(fixture.state(FIRST) == first_state);
+        CHECK(fixture.state(first) == first_state);
         for (WindowId window = 1; window <= 16; ++window) {
             fixture.module.close(window, fixture.port.now);
-            auto const FADEOUT = fixture.fade(100 + window);
-            fixture.module.bind_fadeout(window, FADEOUT, {.id = static_cast<int>(window)});
+            auto const fadeout = fixture.fade(100 + window);
+            fixture.module.bind_fadeout(window, fadeout, {.id = static_cast<int>(window)});
             CHECK(fixture.module.suppresses(100 + window));
         }
-        auto const OVERFLOW = fixture.handle(17);
+        auto const overflow = fixture.handle(17);
         fixture.module.close(17, fixture.port.now);
         fixture.module.bind_fadeout(17, fixture.fade(117), {.id = 17});
-        CHECK(!fixture.module.active(OVERFLOW));
+        CHECK(!fixture.module.active(overflow));
         CHECK(!fixture.module.suppresses(117));
-        auto const ORPHAN = fixture.fade(300);
-        fixture.module.bind_fadeout(999, ORPHAN, {.id = 1});
+        auto const orphan = fixture.fade(300);
+        fixture.module.bind_fadeout(999, orphan, {.id = 1});
         CHECK(!fixture.module.suppresses(300));
     }
     void pending_invalidation() {
@@ -2677,7 +2679,7 @@ namespace {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            auto const HANDLE = fixture.handle();
+            auto const handleValue = fixture.handle();
             fixture.module.close(1, fixture.port.now);
             auto fadeout = fixture.fade(200);
             if (mode == 0) {
@@ -2701,7 +2703,7 @@ namespace {
                 fadeout.now = fixture.port.advance(1.1);
             }
             fixture.module.bind_fadeout(1, fadeout, {.id = 1});
-            CHECK(!fixture.module.active(HANDLE));
+            CHECK(!fixture.module.active(handleValue));
             CHECK(!fixture.module.suppresses(200));
             CHECK(fixture.port.visuals.empty());
         }
@@ -2720,30 +2722,30 @@ namespace {
         fixture.module.after_windows(1, canvas);
         CHECK(fixture.log().events[2] == 3);
         CHECK(fixture.log().events[3] == 4);
-        auto const MAPPED = fixture.handle();
+        auto const mapped = fixture.handle();
         fixture.window(2);
         fixture.frame(1);
-        auto const DYING = fixture.handle(2);
+        auto const dying = fixture.handle(2);
         fixture.module.close(2, fixture.port.now);
         fixture.module.bind_fadeout(2, fixture.fade(400), {.id = 2});
         fixture.log().events.clear();
         fixture.port.lifecycle_events = &fixture.log().events;
         fixture.module.detach_transformers();
         CHECK(fixture.port.transformers.empty());
-        CHECK(fixture.module.active(MAPPED));
-        CHECK(fixture.module.active(DYING));
+        CHECK(fixture.module.active(mapped));
+        CHECK(fixture.module.active(dying));
         fixture.module.end_all();
-        CHECK(!fixture.module.active(MAPPED));
-        CHECK(!fixture.module.active(DYING));
-        const auto FIRST_END =
+        CHECK(!fixture.module.active(mapped));
+        CHECK(!fixture.module.active(dying));
+        const auto firstEnd =
             std::find(fixture.log().events.begin(), fixture.log().events.end(), 7);
-        const auto FIRST_RELEASE =
+        const auto firstRelease =
             std::find(fixture.log().events.begin(), fixture.log().events.end(), 8);
         CHECK(!fixture.log().events.empty());
         CHECK(fixture.log().events.front() == 6);
-        CHECK(FIRST_END != fixture.log().events.end());
-        CHECK(FIRST_RELEASE != fixture.log().events.end());
-        CHECK(FIRST_END < FIRST_RELEASE);
+        CHECK(firstEnd != fixture.log().events.end());
+        CHECK(firstRelease != fixture.log().events.end());
+        CHECK(firstEnd < firstRelease);
         CHECK(fixture.port.visuals.empty());
         CHECK(fixture.port.suppressed.empty());
         CHECK(!fixture.module.needs_frame(1));
@@ -2759,12 +2761,12 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto FIRST = fixture.handle(1);
+        const auto first = fixture.handle(1);
         fixture.window(2);
         fixture.frame(1);
-        const auto SECOND = fixture.handle(2);
-        CHECK(fixture.module.active(FIRST));
-        CHECK(fixture.module.active(SECOND));
+        const auto second = fixture.handle(2);
+        CHECK(fixture.module.active(first));
+        CHECK(fixture.module.active(second));
         bool thrown = false;
         fixture.port.during_detach = [&](auto) {
             if (!thrown) {
@@ -2780,8 +2782,8 @@ namespace {
         }
         CHECK(reported);
         CHECK(fixture.log().ends == 2);
-        CHECK(!fixture.module.active(FIRST));
-        CHECK(!fixture.module.active(SECOND));
+        CHECK(!fixture.module.active(first));
+        CHECK(!fixture.module.active(second));
         CHECK(fixture.port.visuals.empty());
         CHECK(fixture.port.suppressed.empty());
         CHECK(!fixture.module.needs_frame(1));
@@ -2798,8 +2800,8 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle(1);
-        CHECK(fixture.module.active(HANDLE));
+        const auto handleValue = fixture.handle(1);
+        CHECK(fixture.module.active(handleValue));
         bool thrown = false;
         fixture.port.during_interrupt_continuation = [&](auto) {
             if (!thrown) {
@@ -2815,7 +2817,7 @@ namespace {
         }
         CHECK(reported);
         CHECK(fixture.log().ends == 1);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         CHECK(fixture.port.visuals.empty());
         CHECK(fixture.port.suppressed.empty());
         CHECK(!fixture.module.needs_frame(1));
@@ -2845,12 +2847,12 @@ namespace {
         Fixture retained;
         retained.window(1);
         retained.frame(1);
-        const auto HANDLE = retained.handle();
+        const auto handleValue = retained.handle();
         retained.module.close(1, retained.port.now);
         retained.module.bind_fadeout(1, retained.fade(99), {.id = 99});
         retained.policy.style = Other::KIND;
         retained.module.configure(retained.policy);
-        CHECK(retained.module.active(HANDLE));
+        CHECK(retained.module.active(handleValue));
         CHECK(retained.log().screen_enabled);
         retained.frame(1);
         CHECK(retained.log().screen_enabled);
@@ -2879,11 +2881,9 @@ namespace {
     void bubble_disable_repaints_each_active_output_before_global_clear() {
         BubbleScreenFixture f;
         CHECK(f.module.needs_frame(1) && f.module.needs_frame(2));
-        const auto before_clear = [&] {
-            CHECK(f.module.needs_frame(1) && f.module.needs_frame(2));
-        };
-        f.port.on_damage = before_clear;
-        f.port.on_schedule = before_clear;
+        const auto beforeClear = [&] { CHECK(f.module.needs_frame(1) && f.module.needs_frame(2)); };
+        f.port.on_damage = beforeClear;
+        f.port.on_schedule = beforeClear;
         f.port.on_scanout = [&] { CHECK(!f.module.needs_frame(1) && !f.module.needs_frame(2)); };
 
         f.policy.enabled = false;
@@ -3014,7 +3014,7 @@ namespace {
         f.policy.closing = true;
         f.policy.close_available = true;
         f.module.configure(f.policy);
-        const auto add_window = [&](WindowId id) {
+        const auto addWindow = [&](WindowId id) {
             Observation observation{.window = id,
                 .monitor = 1,
                 .workspace = 1,
@@ -3028,13 +3028,13 @@ namespace {
             f.port.windows.emplace(id, observation);
             f.module.track(id);
         };
-        add_window(1);
+        addWindow(1);
         f.module.frame({.monitor = 1, .frame = 2, .now = f.port.advance(.016)});
         const auto dying = f.port.transformers.at(1);
         f.module.close(1, f.port.now);
         CHECK(f.module.pending_for(1).has_value());
-        add_window(2);
-        add_window(3);
+        addWindow(2);
+        addWindow(3);
         f.module.frame({.monitor = 1, .frame = 3, .now = f.port.advance(.016)});
         const auto first = f.port.transformers.at(2);
         const auto second = f.port.transformers.at(3);
@@ -3130,11 +3130,11 @@ namespace {
         fixture.log().backdrop = true;
         fixture.window(1);
         fixture.frame(1);
-        auto const HANDLE = fixture.handle();
+        auto const handleValue = fixture.handle();
         FakeCanvas canvas;
-        FakeCanvas::Image const IMAGE{.id = 8};
-        Draw<FakeCanvas> const DRAW{.canvas = &canvas,
-            .image = &IMAGE,
+        FakeCanvas::Image const imageValue{.id = 8};
+        Draw<FakeCanvas> const drawValue{.canvas = &canvas,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
@@ -3144,8 +3144,8 @@ namespace {
         canvas.pass_kind = PassKind::Inert;
         fixture.module.before_window(1, canvas);
         CHECK(fixture.port.backdrop_captures.empty());
-        fixture.module.draw(HANDLE, DRAW);
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
+        fixture.module.draw(handleValue, drawValue);
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
         CHECK(fixture.log().draw_backdrop == 0);
         CHECK(fixture.log().draw_monitor == 1 && fixture.log().draw_window == 1);
         CHECK(fixture.log().draw_frame == fixture.frame_a);
@@ -3155,45 +3155,45 @@ namespace {
         canvas.pass_kind = PassKind::WorkspaceSource;
         fixture.module.before_window(1, canvas);
         CHECK(fixture.port.backdrop_captures.size() == 1);
-        fixture.module.draw(HANDLE, DRAW);
-        CHECK(!fixture.port.retained_mapped_image(HANDLE));
+        fixture.module.draw(handleValue, drawValue);
+        CHECK(!fixture.port.retained_mapped_image(handleValue));
         CHECK(fixture.log().draw_backdrop == 2);
         fixture.module.after_windows(1, canvas);
         CHECK(fixture.log().real_draws == 0);
         CHECK(fixture.log().real_screen_draws == 0);
-        CHECK(fixture.port.visual_cache(HANDLE).live_backdrops == 0);
-        CHECK(fixture.port.visual_cache(HANDLE).scratch_backdrops == 1);
+        CHECK(fixture.port.visual_cache(handleValue).live_backdrops == 0);
+        CHECK(fixture.port.visual_cache(handleValue).scratch_backdrops == 1);
         canvas.pass_kind = PassKind::Live;
-        fixture.module.draw(HANDLE, DRAW);
-        CHECK(fixture.port.retained_mapped_image(HANDLE).has_value());
+        fixture.module.draw(handleValue, drawValue);
+        CHECK(fixture.port.retained_mapped_image(handleValue).has_value());
         fixture.module.before_window(1, canvas);
         fixture.module.after_windows(1, canvas);
-        fixture.module.draw(HANDLE, DRAW);
+        fixture.module.draw(handleValue, drawValue);
         CHECK(fixture.log().draw_backdrop == 1);
         CHECK(fixture.log().real_draws == 2);
         CHECK(fixture.log().real_screen_draws == 2);
-        CHECK(fixture.port.visual_cache(HANDLE).live_backdrops == 1);
+        CHECK(fixture.port.visual_cache(handleValue).live_backdrops == 1);
     }
     void out_of_order_and_duplicate_fadeouts() {
         Fixture fixture;
         fixture.window(1);
         fixture.window(2);
         fixture.frame(1);
-        auto const FIRST = fixture.handle(1);
-        auto const SECOND = fixture.handle(2);
+        auto const first = fixture.handle(1);
+        auto const second = fixture.handle(2);
         fixture.module.close(1, fixture.port.now);
         fixture.module.close(2, fixture.port.now);
-        auto const FADEOUT = fixture.fade(500);
-        fixture.module.bind_fadeout(2, FADEOUT, {.id = 2});
-        CHECK(fixture.module.active(SECOND));
-        CHECK(fixture.module.pending_for(1) == FIRST);
-        fixture.module.bind_fadeout(1, FADEOUT, {.id = 1});
-        CHECK(!fixture.module.active(FIRST));
-        CHECK(fixture.module.active(SECOND));
+        auto const fadeout = fixture.fade(500);
+        fixture.module.bind_fadeout(2, fadeout, {.id = 2});
+        CHECK(fixture.module.active(second));
+        CHECK(fixture.module.pending_for(1) == first);
+        fixture.module.bind_fadeout(1, fadeout, {.id = 1});
+        CHECK(!fixture.module.active(first));
+        CHECK(fixture.module.active(second));
         std::vector<Handle> dying;
         fixture.module.for_each_dying_view(
             [&](const DyingView &view) { dying.push_back(view.handle); });
-        CHECK(dying == std::vector<Handle>{SECOND});
+        CHECK(dying == std::vector<Handle>{second});
         CHECK(fixture.module.suppresses(500));
     }
     void close_placement_and_invalid_fadeouts() {
@@ -3201,7 +3201,7 @@ namespace {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            auto const HANDLE = fixture.handle();
+            auto const handleValue = fixture.handle();
             fixture.module.close(1, fixture.port.now);
             auto fadeout = fixture.fade(600);
             if (mode == 0) {
@@ -3217,7 +3217,7 @@ namespace {
                 fadeout.native_box.w = 0;
             }
             fixture.module.bind_fadeout(1, fadeout, {.id = 1});
-            CHECK(!fixture.module.active(HANDLE));
+            CHECK(!fixture.module.active(handleValue));
             CHECK(!fixture.module.suppresses(600));
         }
         Fixture fixture;
@@ -3263,20 +3263,20 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         fixture.module.close(1, fixture.port.now);
         fixture.port.refuse_retention = true;
-        const auto FADE = fixture.fade(810);
-        fixture.module.bind_fadeout(1, FADE, {.id = 81});
+        const auto fadeValue = fixture.fade(810);
+        fixture.module.bind_fadeout(1, fadeValue, {.id = 81});
         CHECK(fixture.log().last_end == End::Interrupted);
         CHECK(!fixture.module.pending_for(1));
-        CHECK(!fixture.module.active(HANDLE));
-        CHECK(fixture.port.find_visuals(HANDLE) == nullptr);
+        CHECK(!fixture.module.active(handleValue));
+        CHECK(fixture.port.find_visuals(handleValue) == nullptr);
         CHECK(!fixture.port.suppressed.contains(810));
         CHECK(fixture.port.suppress_requests == 0);
         CHECK(!fixture.module.suppresses(810));  // No owned entry or completion tombstone.
         fixture.port.refuse_retention = false;
-        fixture.module.bind_fadeout(1, FADE, {.id = 81});
+        fixture.module.bind_fadeout(1, fadeValue, {.id = 81});
         CHECK(!fixture.module.dying_view_for(810));  // A late handoff cannot revive it.
         CHECK(!fixture.module.suppresses(810));
     }
@@ -3326,12 +3326,12 @@ namespace {
     }
 
     void public_close_publishes_first_frame_at_bind() {
-        for (const bool mapped_effect : {false, true}) {
+        for (const bool mappedEffect : {false, true}) {
             Fixture f;
             f.policy.style = Other::KIND;
             f.module.configure(f.policy);
             auto &log = f.resources.get<Other>().log;
-            f.window(1, 1, mapped_effect);
+            f.window(1, 1, mappedEffect);
             auto &window = f.port.windows.at(1);
             window.screen = {45, 34, 800, 600};
             window.workspace_offset = {10, 20};
@@ -3339,15 +3339,15 @@ namespace {
             window.scale = 1.25;
             f.frame(1);
             f.module.close(1, f.port.now);
-            const auto HANDLE = f.module.pending_for(1);
-            CHECK(HANDLE);
-            if (!HANDLE) {
+            const auto handle = f.module.pending_for(1);
+            CHECK(handle);
+            if (!handle) {
                 continue;
             }
-            const auto PENDING = f.module.pending_public_close(*HANDLE);
-            CHECK(PENDING && PENDING->place.capture.x == 95 && PENDING->place.screen.x == 45 &&
-                  PENDING->source_device.x == 71.25 && PENDING->source_device.y == 106.25 &&
-                  PENDING->scale == 1.25);
+            const auto pending = f.module.pending_public_close(*handle);
+            CHECK(pending && pending->place.capture.x == 95 && pending->place.screen.x == 45 &&
+                  pending->source_device.x == 71.25 && pending->source_device.y == 106.25 &&
+                  pending->scale == 1.25);
             CHECK(log.close_initializations == 0);
             f.frame(
                 1, 0.32);  // A pending snapshot can take longer than the style's stall threshold.
@@ -3356,7 +3356,7 @@ namespace {
             f.port.fadeouts[815] = fade;
             f.module.bind_fadeout(1, fade, {.id = 15});
             CHECK(f.module.suppresses(815));
-            CHECK(!f.module.pending_public_close(*HANDLE));
+            CHECK(!f.module.pending_public_close(*handle));
             CHECK(log.close_initializations == 1);
             CHECK(
                 log.initial_close_step && log.initial_close_step->dying &&
@@ -3366,37 +3366,37 @@ namespace {
                 log.initial_close_step->screen.w == 800 &&
                 log.initial_close_step->presentation_offset.x == 7 &&
                 log.initial_close_step->presentation_offset.y == 24);
-            const auto FIRST = f.module.dying_view_for(815);
-            CHECK(FIRST && FIRST->public_close_only && FIRST->bounds_device.x == 73.75 &&
-                  FIRST->bounds_device.y == 110 && FIRST->bounds_device.w == 25 &&
-                  FIRST->bounds_device.h == 22.5);
+            const auto first = f.module.dying_view_for(815);
+            CHECK(first && first->public_close_only && first->bounds_device.x == 73.75 &&
+                  first->bounds_device.y == 110 && first->bounds_device.w == 25 &&
+                  first->bounds_device.h == 22.5);
             FakeCanvas canvas;
-            const FakeCanvas::Image IMAGE{.id = 15};
-            const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-                .image = &IMAGE,
+            const FakeCanvas::Image imageValue{.id = 15};
+            const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+                .image = &imageValue,
                 .source = {},
                 .output = {},
                 .canvas_box = {},
                 .image_origin = {},
-                .image_size = IMAGE.size,
+                .image_size = imageValue.size,
                 .real_pass = true};
-            const auto STEP_COUNT = log.steps.size();
+            const auto stepCount = log.steps.size();
             f.frame(1, 0.09);  // Stock render.pre runs before the first physical composite.
-            CHECK(log.steps.size() == STEP_COUNT);
+            CHECK(log.steps.size() == stepCount);
             canvas.rendering_capture = true;
-            CHECK(f.module.draw(*HANDLE, DRAW));
+            CHECK(f.module.draw(*handle, drawValue));
             canvas.rendering_capture = false;
-            auto stale = *HANDLE;
+            auto stale = *handle;
             ++stale.generation;
             f.module.confirm_public_close_presented(stale, f.port.now, true);
             f.frame(2, 0.09);
             f.frame(1, 0.09);
-            CHECK(log.steps.size() == STEP_COUNT);
-            const auto STILL_FIRST = f.module.dying_view_for(815);
-            CHECK(STILL_FIRST && STILL_FIRST->bounds_device.w == 25);
+            CHECK(log.steps.size() == stepCount);
+            const auto stillFirst = f.module.dying_view_for(815);
+            CHECK(stillFirst && stillFirst->bounds_device.w == 25);
             canvas.draws.clear();
-            CHECK(f.module.draw(*HANDLE, DRAW) && canvas.draws == std::vector<int>{15});
-            f.module.confirm_public_close_presented(*HANDLE, f.port.now, true);
+            CHECK(f.module.draw(*handle, drawValue) && canvas.draws == std::vector<int>{15});
+            f.module.confirm_public_close_presented(*handle, f.port.now, true);
             CHECK(!f.port.damage_log.empty());
             if (!f.port.damage_log.empty()) {
                 const auto &damage = f.port.damage_log.back();
@@ -3424,18 +3424,18 @@ namespace {
             log.initial_close = {.interrupted = interrupted};
             f.window(1);
             f.frame(1);
-            const auto HANDLE = f.handle();
+            const auto handleValue = f.handle();
             f.module.close(1, f.port.now);
-            const auto FADE = f.fade(816);
-            f.module.bind_fadeout(1, FADE, {.id = 16});
+            const auto fadeValue = f.fade(816);
+            f.module.bind_fadeout(1, fadeValue, {.id = 16});
             CHECK(log.close_initializations == 1);
             CHECK(log.last_end == (interrupted ? End::Interrupted : End::Completed));
-            CHECK(!f.module.active(HANDLE) && !f.module.dying_view_for(816));
-            CHECK(f.port.find_visuals(HANDLE) == nullptr);
+            CHECK(!f.module.active(handleValue) && !f.module.dying_view_for(816));
+            CHECK(f.port.find_visuals(handleValue) == nullptr);
             CHECK(f.port.suppress_requests == (interrupted ? 0 : 1));
             f.module.interrupt_public_close(
-                HANDLE);  // A stale pass must not clear a valid tombstone.
-            f.module.bind_fadeout(1, FADE, {.id = 16});
+                handleValue);  // A stale pass must not clear a valid tombstone.
+            f.module.bind_fadeout(1, fadeValue, {.id = 16});
             f.frame(1);
             CHECK(log.close_initializations == 1 && log.ends == 1);
             CHECK(f.module.suppresses(816) == !interrupted);
@@ -3521,25 +3521,25 @@ namespace {
             auto &log = f.resources.get<Other>().log;
             f.window(1);
             f.frame(1);
-            const auto HANDLE = f.handle();
+            const auto handleValue = f.handle();
             f.module.close(1, f.port.now);
             f.module.bind_fadeout(1, f.fade(818), {.id = 18});
             CHECK(f.module.suppresses(818));
             FakeCanvas canvas;
-            const FakeCanvas::Image IMAGE{.id = 18};
-            const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-                .image = &IMAGE,
+            const FakeCanvas::Image imageValue{.id = 18};
+            const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+                .image = &imageValue,
                 .source = {},
                 .output = {},
                 .canvas_box = {},
                 .image_origin = {},
-                .image_size = IMAGE.size,
+                .image_size = imageValue.size,
                 .real_pass = true};
             if (failure == Failure::Draw) {
                 log.draw_succeeds = false;
                 canvas.rendering_capture = true;
                 CHECK(!f.module.draw(
-                    HANDLE, DRAW));  // Capture can use PassKind::Live, but cannot cancel.
+                    handleValue, drawValue));  // Capture can use PassKind::Live, but cannot cancel.
                 CHECK(f.module.suppresses(818));
                 canvas.rendering_capture = false;
             } else {
@@ -3555,54 +3555,54 @@ namespace {
             f.port.scheduled.clear();
             f.port.damage_log.clear();
             if (failure == Failure::MissingOwner) {
-                f.module.interrupt_public_close(HANDLE);
+                f.module.interrupt_public_close(handleValue);
             } else {
-                CHECK(!f.module.draw(HANDLE, DRAW));
+                CHECK(!f.module.draw(handleValue, drawValue));
             }
             CHECK(log.last_end == End::Interrupted && log.ends == 1);
-            CHECK(!f.module.active(HANDLE) && !f.module.dying_view_for(818));
+            CHECK(!f.module.active(handleValue) && !f.module.dying_view_for(818));
             CHECK(!f.module.suppresses(818) && !f.port.suppressed.contains(818));
-            CHECK(f.port.find_visuals(HANDLE) == nullptr && !f.port.damage_log.empty());
+            CHECK(f.port.find_visuals(handleValue) == nullptr && !f.port.damage_log.empty());
             CHECK(f.port.scheduled == std::vector<MonitorId>{1});
             f.port.unlocked = true;
             f.port.fadeouts.at(818).no_screen_share = false;
             f.module.bind_fadeout(1, f.fade(818), {.id = 18});
-            CHECK(!f.module.draw(HANDLE, DRAW) && !f.module.suppresses(818));
+            CHECK(!f.module.draw(handleValue, drawValue) && !f.module.suppresses(818));
         }
     }
 
     void public_close_hold_releases_without_a_physical_composite() {
-        for (const bool no_layer : {false, true}) {
+        for (const bool noLayer : {false, true}) {
             Fixture f;
             f.policy.style = Other::KIND;
             f.module.configure(f.policy);
             auto &log = f.resources.get<Other>().log;
             f.window(1);
             f.frame(1);
-            const auto HANDLE = f.handle();
+            const auto handleValue = f.handle();
             f.module.close(1, f.port.now);
             f.module.bind_fadeout(1, f.fade(821), {.id = 21});
             CHECK(f.module.suppresses(821));
-            if (no_layer) {
-                f.module.confirm_public_close_presented(HANDLE, f.port.now, false);
+            if (noLayer) {
+                f.module.confirm_public_close_presented(handleValue, f.port.now, false);
             } else {
                 f.frame(1, STALL_WINDOW_SECONDS + 0.01);
             }
-            CHECK(log.last_end == End::Interrupted && !f.module.active(HANDLE) &&
+            CHECK(log.last_end == End::Interrupted && !f.module.active(handleValue) &&
                   !f.module.suppresses(821));
-            f.module.confirm_public_close_presented(HANDLE, f.port.now, true);
-            CHECK(!f.module.active(HANDLE) && !f.module.suppresses(821));
+            f.module.confirm_public_close_presented(handleValue, f.port.now, true);
+            CHECK(!f.module.active(handleValue) && !f.module.suppresses(821));
         }
     }
 
     void retained_close_privacy_is_monotonic() {
         enum class PrivateSource { BindObservation, Fadeout, LaterRefresh };
-        for (const auto MODE : {CloseStart::Owned, CloseStart::Native}) {
+        for (const auto mode : {CloseStart::Owned, CloseStart::Native}) {
             for (const auto source : {PrivateSource::BindObservation,
                      PrivateSource::Fadeout,
                      PrivateSource::LaterRefresh}) {
                 Fixture fixture;
-                fixture.log().close_result = MODE;
+                fixture.log().close_result = mode;
                 fixture.window(1);  // Public at the close event.
                 fixture.frame(1);
                 fixture.module.close(1, fixture.port.now);
@@ -3612,25 +3612,25 @@ namespace {
                 auto &facts = fixture.port.fadeouts.at(811);
                 facts.no_screen_share = source == PrivateSource::Fadeout;
                 fixture.module.bind_fadeout(1, facts, {.id = 81});
-                const auto BOUND = fixture.module.dying_view_for(811);
-                CHECK(BOUND && BOUND->no_screen_share == (source != PrivateSource::LaterRefresh));
+                const auto bound = fixture.module.dying_view_for(811);
+                CHECK(bound && bound->no_screen_share == (source != PrivateSource::LaterRefresh));
                 fixture.port.windows.at(1).no_screen_share = false;
                 facts.no_screen_share = source == PrivateSource::LaterRefresh;
                 fixture.frame(1);
-                const auto STRICT = fixture.module.dying_view_for(811);
-                CHECK(STRICT && STRICT->no_screen_share);
+                const auto strict = fixture.module.dying_view_for(811);
+                CHECK(strict && strict->no_screen_share);
                 facts.no_screen_share = false;
                 fixture.frame(1);
-                const auto REFRESHED = fixture.module.dying_view_for(811);
-                CHECK(REFRESHED && REFRESHED->no_screen_share);
+                const auto refreshed = fixture.module.dying_view_for(811);
+                CHECK(refreshed && refreshed->no_screen_share);
                 fixture.port.fadeouts.erase(811);
                 fixture.module.native_finished(811);
                 fixture.frame(1);
-                const auto EXPIRED = fixture.module.dying_view_for(811);
-                if (MODE == CloseStart::Owned) {
-                    CHECK(EXPIRED && EXPIRED->no_screen_share);
+                const auto expired = fixture.module.dying_view_for(811);
+                if (mode == CloseStart::Owned) {
+                    CHECK(expired && expired->no_screen_share);
                 } else {
-                    CHECK(!EXPIRED);
+                    CHECK(!expired);
                 }
             }
         }
@@ -3640,7 +3640,7 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         fixture.module.close(1, fixture.port.now);
         fixture.module.bind_fadeout(1, fixture.fade(812), {.id = 81});
         fixture.frame(1);
@@ -3660,11 +3660,11 @@ namespace {
                 fixture.port.fadeouts.contains(current_id),
                 [](const DyingView &view) { return !view.no_screen_share; });
         };
-        auto stale = HANDLE;
+        auto stale = handleValue;
         ++stale.generation;
-        CHECK(!valid({812, HANDLE}, 813));
+        CHECK(!valid({812, handleValue}, 813));
         CHECK(!valid({812, stale}, 812));
-        for (const Item &item : {Item{812, HANDLE}, Item{813, std::nullopt}}) {
+        for (const Item &item : {Item{812, handleValue}, Item{813, std::nullopt}}) {
             CHECK(submit_close([&] { return valid(item, item.id); },
                 [&] { return &item; },
                 [] {},
@@ -3674,21 +3674,21 @@ namespace {
         if (queue.size() != 2) {
             return;
         }
-        const auto retained_valid = [&] { return valid(queue.front(), 812); };
+        const auto retainedValid = [&] { return valid(queue.front(), 812); };
         FakeCanvas canvas;
-        const FakeCanvas::Image IMAGE{.id = 81};
-        const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-            .image = &IMAGE,
+        const FakeCanvas::Image imageValue{.id = 81};
+        const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
             .image_origin = {},
-            .image_size = IMAGE.size,
+            .image_size = imageValue.size,
             .real_pass = true};
         const auto replay = [&] {
-            with_guarded_display(retained_valid, [&](const auto &guard_display) {
-                if (fixture.module.draw(HANDLE, DRAW)) {
-                    guard_display([&] { canvas.composite(DRAW.output, DRAW.alpha); });
+            with_guarded_display(retainedValid, [&](const auto &guard_display) {
+                if (fixture.module.draw(handleValue, drawValue)) {
+                    guard_display([&] { canvas.composite(drawValue.output, drawValue.alpha); });
                 }
             });
         };
@@ -3708,40 +3708,40 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         fixture.module.close(1, fixture.port.now);
         fixture.module.bind_fadeout(1, fixture.fade(800), {.id = 80});
         fixture.frame(1);
         CHECK(fixture.module.suppresses(800));
         FakeCanvas canvas;
-        const FakeCanvas::Image IMAGE{.id = 80};
+        const FakeCanvas::Image imageValue{.id = 80};
         const Draw<FakeCanvas> draw{.canvas = &canvas,
-            .image = &IMAGE,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
             .image_origin = {},
-            .image_size = IMAGE.size,
+            .image_size = imageValue.size,
             .real_pass = true};
         fixture.log().draw_succeeds = false;
         canvas.pass_kind = PassKind::WorkspaceSource;
-        CHECK(!fixture.module.draw(HANDLE, draw));
+        CHECK(!fixture.module.draw(handleValue, draw));
         CHECK(fixture.module.suppresses(800));
         canvas.pass_kind = PassKind::Live;
-        CHECK(!fixture.module.draw(HANDLE, draw));
+        CHECK(!fixture.module.draw(handleValue, draw));
         CHECK(!fixture.module.suppresses(800));
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         CHECK(fixture.log().last_end == End::Interrupted);
     }
 
     void dying_draw_adapter_lifecycle() {
-        for (const auto MODE : {CloseStart::Owned, CloseStart::Native}) {
+        for (const auto mode : {CloseStart::Owned, CloseStart::Native}) {
             Fixture fixture;
-            fixture.log().close_result = MODE;
+            fixture.log().close_result = mode;
             fixture.window(1);
             fixture.port.windows.at(1).no_screen_share = true;
             fixture.frame(1);
-            const auto HANDLE = fixture.handle();
+            const auto handleValue = fixture.handle();
             fixture.module.close(1, fixture.port.now);
             fixture.module.bind_fadeout(1, fixture.fade(800), {.id = 80});
             fixture.frame(1);
@@ -3750,12 +3750,12 @@ namespace {
             if (!view) continue;
             const auto &VIEW = *view;
             CHECK(VIEW.no_screen_share);
-            CHECK(VIEW.ownership == MODE);
-            CHECK(fixture.module.suppresses(800) == (MODE == CloseStart::Owned));
+            CHECK(VIEW.ownership == mode);
+            CHECK(fixture.module.suppresses(800) == (mode == CloseStart::Owned));
             FakeCanvas canvas;
-            const FakeCanvas::Image IMAGE{.id = 80};
-            const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-                .image = &IMAGE,
+            const FakeCanvas::Image imageValue{.id = 80};
+            const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+                .image = &imageValue,
                 .source = VIEW.render_box,
                 .output = VIEW.bounds_device,
                 .canvas_box = VIEW.bounds_device,
@@ -3764,23 +3764,23 @@ namespace {
                 .scale = VIEW.scale,
                 .alpha = VIEW.alpha,
                 .real_pass = true};
-            CHECK(fixture.module.draw(HANDLE, DRAW));
+            CHECK(fixture.module.draw(handleValue, drawValue));
             CHECK(canvas.draws.size() == 1);
             fixture.module.native_finished(800);
-            if (MODE == CloseStart::Owned) {
-                CHECK(fixture.module.active(HANDLE));
-                CHECK(fixture.module.draw(HANDLE, DRAW));
+            if (mode == CloseStart::Owned) {
+                CHECK(fixture.module.active(handleValue));
+                CHECK(fixture.module.draw(handleValue, drawValue));
                 fixture.log().running = false;
                 fixture.frame(1);
             }
-            CHECK(!fixture.module.active(HANDLE));
+            CHECK(!fixture.module.active(handleValue));
             fixture.log().running = true;
             fixture.window(2);
             fixture.frame(1);
-            CHECK(fixture.handle(2) != HANDLE);
-            const auto COUNT = canvas.draws.size();
-            CHECK(!fixture.module.draw(HANDLE, DRAW));
-            CHECK(canvas.draws.size() == COUNT);
+            CHECK(fixture.handle(2) != handleValue);
+            const auto count = canvas.draws.size();
+            CHECK(!fixture.module.draw(handleValue, drawValue));
+            CHECK(canvas.draws.size() == count);
         }
     }
 
@@ -3809,64 +3809,64 @@ namespace {
         fixture.window(1);
         MeshModule::Resources resources;
         MeshModule module{fixture.port, resources};
-        Policy const POLICY{.style = MeshStyle::KIND, .enabled = true, .opening = true};
-        module.configure(POLICY);
+        Policy const policy{.style = MeshStyle::KIND, .enabled = true, .opening = true};
+        module.configure(policy);
         module.update_settings<MeshStyle>({1});
         module.track(1);
         module.frame({.monitor = 1, .frame = 1, .now = fixture.port.now});
-        auto const HANDLE = fixture.port.transformers.at(1);
+        auto const handle = fixture.port.transformers.at(1);
         FakeCanvas canvas;
-        FakeCanvas::Image const IMAGE{.id = 1};
-        Draw<FakeCanvas> const DRAW{.canvas = &canvas,
-            .image = &IMAGE,
+        FakeCanvas::Image const imageValue{.id = 1};
+        Draw<FakeCanvas> const drawValue{.canvas = &canvas,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
             .image_origin = {},
             .image_size = {},
             .real_pass = true};
-        CHECK(module.draw(HANDLE, DRAW));
-        auto const &cache = fixture.port.visual_cache(HANDLE);
+        CHECK(module.draw(handle, drawValue));
+        auto const &cache = fixture.port.visual_cache(handle);
         CHECK(cache.buffers.window.size() == 1);
         CHECK(cache.scratch_buffers.window.empty());
         canvas.pass_kind = PassKind::WorkspaceSource;
-        CHECK(module.draw(HANDLE, DRAW));
+        CHECK(module.draw(handle, drawValue));
         CHECK(cache.buffers.window.size() == 1);
         CHECK(cache.scratch_buffers.window.size() == 1);
         canvas.pass_kind = PassKind::Inert;
-        CHECK(module.draw(HANDLE, DRAW));
+        CHECK(module.draw(handle, drawValue));
         CHECK(cache.buffers.window.size() == 1);
         CHECK(cache.scratch_buffers.window.size() == 2);
         int submissions = 0;
         canvas.during_mesh_submit = [&](const Mesh<FakeCanvas::Vertex> &mesh) {
             if (++submissions != 1) return;
             CHECK(mesh.window && mesh.window->size() == 3);
-            CHECK(!module.draw(HANDLE, DRAW));
+            CHECK(!module.draw(handle, drawValue));
             CHECK(mesh.window && mesh.window->size() == 3);
             module.end_all();
-            CHECK(!module.active(HANDLE));
-            CHECK(fixture.port.find_visuals(HANDLE) != nullptr);
+            CHECK(!module.active(handle));
+            CHECK(fixture.port.find_visuals(handle) != nullptr);
             CHECK(mesh.window && mesh.window->size() == 3);
         };
-        CHECK(!module.draw(HANDLE, DRAW));
+        CHECK(!module.draw(handle, drawValue));
         CHECK(submissions == 1);
-        CHECK(fixture.port.find_visuals(HANDLE) == nullptr);
+        CHECK(fixture.port.find_visuals(handle) == nullptr);
     }
     void independent_fadeouts_reversed() {
         Fixture fixture;
         fixture.window(1);
         fixture.window(2);
         fixture.frame(1);
-        auto const FIRST = fixture.handle(1);
-        auto const SECOND = fixture.handle(2);
+        auto const first = fixture.handle(1);
+        auto const second = fixture.handle(2);
         fixture.module.close(1, fixture.port.now);
         fixture.module.close(2, fixture.port.now);
-        auto const SECOND_FADE = fixture.fade(701);
-        fixture.module.bind_fadeout(2, SECOND_FADE, {.id = 2});
-        auto const FIRST_FADE = fixture.fade(700);
-        fixture.module.bind_fadeout(1, FIRST_FADE, {.id = 1});
-        CHECK(fixture.module.active(FIRST));
-        CHECK(fixture.module.active(SECOND));
+        auto const secondFade = fixture.fade(701);
+        fixture.module.bind_fadeout(2, secondFade, {.id = 2});
+        auto const firstFade = fixture.fade(700);
+        fixture.module.bind_fadeout(1, firstFade, {.id = 1});
+        CHECK(fixture.module.active(first));
+        CHECK(fixture.module.active(second));
         CHECK(fixture.module.suppresses(700));
         CHECK(fixture.module.suppresses(701));
         std::set<std::uint64_t> dying;
@@ -3884,15 +3884,15 @@ namespace {
         window.workspace_moving = true;
         window.workspace_offset.x = 10;
         fixture.frame(1);
-        auto const HANDLE = fixture.handle();
-        const auto MOTION = fixture.log().steps.back().motion;
-        CHECK(MOTION.has_value());
-        if (MOTION) {
-            CHECK(MOTION->translated);
+        auto const handleValue = fixture.handle();
+        const auto motionValue = fixture.log().steps.back().motion;
+        CHECK(motionValue.has_value());
+        if (motionValue) {
+            CHECK(motionValue->translated);
         }
         window.workspace_offset.x = 0;
         fixture.frame(1);
-        CHECK(fixture.handle() == HANDLE);
+        CHECK(fixture.handle() == handleValue);
         CHECK(fixture.log().steps.back().motion.has_value());
         window.pinned = true;
         fixture.frame(1);
@@ -3902,25 +3902,25 @@ namespace {
         window.body.x += 1000;
         window.capture.x += 1000;
         fixture.frame(1);
-        CHECK(fixture.module.active(HANDLE));
+        CHECK(fixture.module.active(handleValue));
         CHECK(!fixture.log().steps.back().motion.has_value());
     }
     void capture_failure_releases_entry() {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        auto const HANDLE = fixture.handle();
+        auto const handleValue = fixture.handle();
         fixture.module.close(1, fixture.port.now);
-        auto const FADEOUT = fixture.fade(702);
+        auto const fadeout = fixture.fade(702);
         fixture.port.fail_bind = true;
         bool threw = false;
         try {
-            fixture.module.bind_fadeout(1, FADEOUT, {.id = 1});
+            fixture.module.bind_fadeout(1, fadeout, {.id = 1});
         } catch (const std::runtime_error &) {
             threw = true;
         }
         CHECK(threw);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         CHECK(fixture.port.visuals.empty());
         CHECK(!fixture.module.suppresses(702));
         CHECK(!fixture.module.pending_for(1));
@@ -3949,7 +3949,7 @@ namespace {
                 .image = index % 6 != 0,
                 .private_content = index % 7 == 0});
         }
-        const auto ENUMERATE = [&](auto emit) {
+        const auto enumerate = [&](auto emit) {
             for (const auto &item : source) {
                 if (!capture || !item.private_content) {
                     emit(item);
@@ -3958,7 +3958,7 @@ namespace {
         };
         std::vector<CloseBatchKey> visited, native, owned;
         bool nested = false;
-        draw_close_batch<SyntheticCloseItem, 16, Spill>(ENUMERATE, [&](const auto &item) {
+        draw_close_batch<SyntheticCloseItem, 16, Spill>(enumerate, [&](const auto &item) {
             visited.push_back(item.key);
             if (!nested) {
                 nested = true;
@@ -3968,12 +3968,12 @@ namespace {
                 source.reserve(source.capacity() + 100);
                 std::size_t inner_count = 0;
                 draw_close_batch<SyntheticCloseItem>(
-                    ENUMERATE, [&](const auto &) { ++inner_count; });
+                    enumerate, [&](const auto &) { ++inner_count; });
                 CHECK(inner_count == (capture ? count - count / 7 : count));
             }
-            const bool use_owned = item.owned && item.image;
+            const bool useOwned = item.owned && item.image;
             int preparations = 0;
-            submit_close([&] { return use_owned || !item.suppressed; },
+            submit_close([&] { return useOwned || !item.suppressed; },
                 [&] {
                     if (++preparations == 1 && item.key.identity % 4 == 1) {
                         throw std::bad_alloc{};
@@ -3985,7 +3985,7 @@ namespace {
                         throw std::bad_alloc{};
                     }
                 },
-                [&](auto content) { (use_owned ? owned : native).push_back(*content); });
+                [&](auto content) { (useOwned ? owned : native).push_back(*content); });
         });
         std::vector<CloseBatchKey> expected, expected_native, expected_owned;
         for (const auto &item : source) {
@@ -4032,18 +4032,18 @@ namespace {
         CHECK(submissions == 1);  // A partial submit never restarts collection.
     }
     void backdrop_failure_preserves_close_content() {
-        for (const bool dim_queued : {false, true}) {
+        for (const bool dimQueued : {false, true}) {
             std::vector<int> passes;
             submit_close([] { return true; },
                 [] { return 2; },
                 [&] {
-                    if (dim_queued) {
+                    if (dimQueued) {
                         passes.push_back(1);
                     }
                     throw std::bad_alloc{};  // Building the next optional backdrop pass.
                 },
                 [&](int content) { passes.push_back(content); });
-            CHECK(passes == (dim_queued ? std::vector<int>{1, 2} : std::vector<int>{2}));
+            CHECK(passes == (dimQueued ? std::vector<int>{1, 2} : std::vector<int>{2}));
         }
         int preparations = 0;
         bool allowed = true;
@@ -4062,13 +4062,13 @@ namespace {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            const auto HANDLE = fixture.handle();
+            const auto handleValue = fixture.handle();
             fixture.module.close(1, fixture.port.now);
             fixture.module.bind_fadeout(1, fixture.fade(704), {.id = 4});
             FakeCanvas canvas;
-            const FakeCanvas::Image IMAGE{.id = 4};
-            const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-                .image = &IMAGE,
+            const FakeCanvas::Image imageValue{.id = 4};
+            const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+                .image = &imageValue,
                 .source = {},
                 .output = {},
                 .canvas_box = {},
@@ -4076,37 +4076,37 @@ namespace {
                 .image_size = {},
                 .real_pass = true};
             fixture.log().draw_succeeds = succeeded;
-            const std::weak_ptr<int> STATE = fixture.state(HANDLE)->lifetime;
+            const std::weak_ptr<int> stateValue = fixture.state(handleValue)->lifetime;
             fixture.log().during_draw = [&] {
                 fixture.module.end_all();
-                CHECK(!STATE.expired());
-                CHECK(fixture.port.find_visuals(HANDLE) != nullptr);
+                CHECK(!stateValue.expired());
+                CHECK(fixture.port.find_visuals(handleValue) != nullptr);
                 // Reuse the pool and grow model storage before the outer callback returns.
                 for (WindowId id = 2; id < 40; ++id) {
                     fixture.window(id);
                 }
                 fixture.frame(1);
-                CHECK(!STATE.expired());
+                CHECK(!stateValue.expired());
             };
-            CHECK(!fixture.module.draw(HANDLE, DRAW));
-            CHECK(!fixture.module.active(HANDLE));
+            CHECK(!fixture.module.draw(handleValue, drawValue));
+            CHECK(!fixture.module.active(handleValue));
             CHECK(fixture.module.active(fixture.handle(2)));
-            CHECK(STATE.expired());
-            CHECK(fixture.port.find_visuals(HANDLE) == nullptr);
+            CHECK(stateValue.expired());
+            CHECK(fixture.port.find_visuals(handleValue) == nullptr);
         }
     }
     void nested_close_draw_keeps_outer_state_and_visuals() {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         fixture.module.close(1, fixture.port.now);
         fixture.module.bind_fadeout(1, fixture.fade(705), {.id = 5});
-        const std::weak_ptr<int> STATE = fixture.state(HANDLE)->lifetime;
+        const std::weak_ptr<int> stateValue = fixture.state(handleValue)->lifetime;
         FakeCanvas canvas;
-        const FakeCanvas::Image IMAGE{.id = 5};
-        const Draw<FakeCanvas> DRAW{.canvas = &canvas,
-            .image = &IMAGE,
+        const FakeCanvas::Image imageValue{.id = 5};
+        const Draw<FakeCanvas> drawValue{.canvas = &canvas,
+            .image = &imageValue,
             .source = {},
             .output = {},
             .canvas_box = {},
@@ -4117,41 +4117,41 @@ namespace {
         fixture.log().during_draw = [&] {
             if (!inner) {
                 inner = true;
-                CHECK(!fixture.module.draw(HANDLE, DRAW));
-                CHECK(!STATE.expired());
-                CHECK(fixture.port.find_visuals(HANDLE) != nullptr);
+                CHECK(!fixture.module.draw(handleValue, drawValue));
+                CHECK(!stateValue.expired());
+                CHECK(fixture.port.find_visuals(handleValue) != nullptr);
             } else {
                 fixture.module.end_all();
             }
         };
-        CHECK(!fixture.module.draw(HANDLE, DRAW));
-        CHECK(STATE.expired());
-        CHECK(fixture.port.find_visuals(HANDLE) == nullptr);
+        CHECK(!fixture.module.draw(handleValue, drawValue));
+        CHECK(stateValue.expired());
+        CHECK(fixture.port.find_visuals(handleValue) == nullptr);
         CHECK(fixture.log().ends == 1);
     }
     void close_submission_callback_contract() {
         CallbackLifetime owner;
-        const auto TICKET = owner.ticket();
+        const auto ticketValue = owner.ticket();
         std::vector<int> submitted;
         bool associated = true;
-        CHECK(!submit_close([&] { return TICKET.valid() && associated; },
+        CHECK(!submit_close([&] { return ticketValue.valid() && associated; },
             [] { return 1; },
             [&] { associated = false; },
             [&](int pass) { submitted.push_back(pass); }));
         // A stale association skips only that item; valid siblings still submit exactly once.
-        CHECK(submit_close([&] { return TICKET.valid(); },
+        CHECK(submit_close([&] { return ticketValue.valid(); },
             [] { return 2; },
             [] {},
             [&](int pass) { submitted.push_back(pass); }));
         CHECK(submitted == std::vector<int>{2});
         bool queued = false;
-        CHECK(submit_close([&] { return TICKET.valid(); },
+        CHECK(submit_close([&] { return ticketValue.valid(); },
             [] { return true; },
             [] {},
             [&](bool pass) { queued = pass; }));
         CHECK(queued);
         owner.invalidate();
-        CHECK(!submit_close([&] { return TICKET.valid(); },
+        CHECK(!submit_close([&] { return ticketValue.valid(); },
             [] { return 3; },
             [] {},
             [&](int pass) { submitted.push_back(pass); }));
@@ -4187,17 +4187,17 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         fixture.module.close(1, fixture.port.now);
-        const auto TICKET = fixture.module.callback_ticket();
+        const auto ticket = fixture.module.callback_ticket();
         int native = 0, owned = 0;
         // A native item can acquire an owned association while its backdrop submits.
-        CHECK(!submit_close([&] { return TICKET.valid() && !fixture.module.suppresses(706); },
+        CHECK(!submit_close([&] { return ticket.valid() && !fixture.module.suppresses(706); },
             [] { return 1; },
             [&] { fixture.module.bind_fadeout(1, fixture.fade(706), {.id = 6}); },
             [&](int) { ++native; }));
         CHECK(fixture.module.suppresses(706));
-        CHECK(submit_close([&] { return TICKET.valid() && !fixture.module.suppresses(707); },
+        CHECK(submit_close([&] { return ticket.valid() && !fixture.module.suppresses(707); },
             [] { return 1; },
             [] {},
             [&](int) { ++native; }));
@@ -4206,15 +4206,15 @@ namespace {
         CHECK(!submit_close(
             [&] {
                 const auto view = fixture.module.dying_view_for(706);
-                return TICKET.valid() && view && view->handle == HANDLE;
+                return ticket.valid() && view && view->handle == handleValue;
             },
             [] { return 1; },
             [&] { fixture.module.monitor_changed(1); },
             [&](int) { ++owned; }));
         CHECK(owned == 0);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue));
         fixture.module.end_all();
-        CHECK(!TICKET.valid());
+        CHECK(!ticket.valid());
     }
     void workspace_switch_presentation_policy() {
         Fixture fixture;
@@ -4222,82 +4222,82 @@ namespace {
         fixture.log().tail = true;
         fixture.window(1);
         fixture.frame(1);
-        const auto HANDLE = fixture.handle();
+        const auto handleValue = fixture.handle();
         FakeCanvas canvas;
         FakeCanvas::Image image{.id = 91};
-        const Draw<FakeCanvas> DRAW{.canvas = &canvas, .image = &image, .real_pass = true};
-        CHECK(fixture.module.draw(HANDLE, DRAW));
-        CHECK(fixture.port.retained_mapped_image(HANDLE));
+        const Draw<FakeCanvas> drawValue{.canvas = &canvas, .image = &image, .real_pass = true};
+        CHECK(fixture.module.draw(handleValue, drawValue));
+        CHECK(fixture.port.retained_mapped_image(handleValue));
 
         for (const bool destination : {false, true}) {
             canvas.workspace_source = !destination;
             canvas.destination_live = destination;
             canvas.pass_kind = destination ? PassKind::Live : PassKind::WorkspaceSource;
-            CHECK(!fixture.module.draw(HANDLE, DRAW));  // Default suppresses both endpoint passes.
+            CHECK(!fixture.module.draw(
+                handleValue, drawValue));  // Default suppresses both endpoint passes.
             fixture.log().events.clear();
             fixture.port.backdrop_captures.clear();
             fixture.port.queued_tails.clear();
-            const auto DRAWS = canvas.draws.size();
+            const auto drawsValue = canvas.draws.size();
             fixture.module.before_window(1, canvas, 1, 1);
             fixture.module.before_windows(1, canvas);
             fixture.module.after_windows(1, canvas);
-            CHECK(!fixture.module.draw(HANDLE, DRAW));
-            CHECK(!fixture.module.draw_tail(HANDLE, DRAW, false));
-            CHECK(canvas.draws.size() == DRAWS);
+            CHECK(!fixture.module.draw(handleValue, drawValue));
+            CHECK(!fixture.module.draw_tail(handleValue, drawValue, false));
+            CHECK(canvas.draws.size() == drawsValue);
             CHECK(fixture.port.backdrop_captures.empty());
             CHECK(fixture.port.queued_tails.empty());
             CHECK(fixture.log().events.empty());
-            CHECK(fixture.module.active(HANDLE));
+            CHECK(fixture.module.active(handleValue));
             fixture.policy.during_workspace_switch = true;
             fixture.module.configure(fixture.policy);
-            CHECK(fixture.module.draw(HANDLE, DRAW));
+            CHECK(fixture.module.draw(handleValue, drawValue));
             fixture.policy.during_workspace_switch = false;
             fixture.module.configure(fixture.policy);
         }
         canvas.destination_live = false;
         canvas.workspace_source = false;
         canvas.pass_kind = PassKind::WorkspaceSource;  // Isolated inventory preview, not a turn.
-        CHECK(fixture.module.draw(HANDLE, DRAW));
+        CHECK(fixture.module.draw(handleValue, drawValue));
         canvas.pass_kind = PassKind::Live;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
+        CHECK(fixture.module.draw(handleValue, drawValue));
         canvas.native_workspace_switch = true;
-        CHECK(!fixture.module.draw(HANDLE, DRAW));
+        CHECK(!fixture.module.draw(handleValue, drawValue));
         canvas.native_workspace_switch = false;
-        CHECK(fixture.module.draw(HANDLE, DRAW));
+        CHECK(fixture.module.draw(handleValue, drawValue));
         fixture.module.close(1, fixture.port.now);
         fixture.module.bind_fadeout(1, fixture.fade(704), {.id = 91});
-        const auto CLOSE = fixture.module.dying_view_for(704);
-        CHECK(CLOSE && fixture.module.suppresses(704));
-        if (CLOSE) {
-            const std::optional<Handle> CLOSE_HANDLE = CLOSE->handle;
+        const auto closeValue = fixture.module.dying_view_for(704);
+        CHECK(closeValue && fixture.module.suppresses(704));
+        if (closeValue) {
+            const std::optional<Handle> closeHandle = closeValue->handle;
             CHECK(workspace_native_fallback_valid(
-                fixture.module, CLOSE_HANDLE, 704, 704, true, false));
+                fixture.module, closeHandle, 704, 704, true, false));
             CHECK(!workspace_native_fallback_valid(
-                fixture.module, CLOSE_HANDLE, 704, 705, true, false));
+                fixture.module, closeHandle, 704, 705, true, false));
             CHECK(!workspace_native_fallback_valid(
-                fixture.module, CLOSE_HANDLE, 704, 704, false, false));
+                fixture.module, closeHandle, 704, 704, false, false));
             CHECK(!workspace_native_fallback_valid(
-                fixture.module, CLOSE_HANDLE, 704, 704, true, true));
-            const std::optional<Handle> NO_HANDLE;
+                fixture.module, closeHandle, 704, 704, true, true));
+            const std::optional<Handle> noHandle;
+            CHECK(workspace_native_fallback_valid(fixture.module, noHandle, 704, 704, true, false));
             CHECK(
-                workspace_native_fallback_valid(fixture.module, NO_HANDLE, 704, 704, true, false));
-            CHECK(
-                !workspace_native_fallback_valid(fixture.module, NO_HANDLE, 705, 705, true, false));
+                !workspace_native_fallback_valid(fixture.module, noHandle, 705, 705, true, false));
             canvas.workspace_source = true;
             canvas.pass_kind = PassKind::WorkspaceSource;
-            CHECK(!fixture.module.draw(CLOSE->handle, DRAW));
+            CHECK(!fixture.module.draw(closeValue->handle, drawValue));
             canvas.workspace_source = false;
             canvas.destination_live = true;
             canvas.pass_kind = PassKind::Live;
-            CHECK(!fixture.module.draw(CLOSE->handle, DRAW));
-            CHECK(fixture.module.active(CLOSE->handle) && fixture.module.suppresses(704));
+            CHECK(!fixture.module.draw(closeValue->handle, drawValue));
+            CHECK(fixture.module.active(closeValue->handle) && fixture.module.suppresses(704));
             canvas.native_workspace_switch = true;
             canvas.destination_live = false;
-            CHECK(!fixture.module.draw(CLOSE->handle, DRAW));
-            CHECK(fixture.module.active(CLOSE->handle) && fixture.module.suppresses(704));
+            CHECK(!fixture.module.draw(closeValue->handle, drawValue));
+            CHECK(fixture.module.active(closeValue->handle) && fixture.module.suppresses(704));
             canvas.native_workspace_switch = false;
             canvas.destination_live = false;
-            CHECK(fixture.module.draw(CLOSE->handle, DRAW));
+            CHECK(fixture.module.draw(closeValue->handle, drawValue));
         }
     }
     void workspace_switch_preserves_public_close_receipt() {
@@ -4403,10 +4403,10 @@ namespace {
         retargeted.window(1);
         retargeted.log().drive = driven;
         retargeted.frame(1);
-        const Box new_goal{.x = 220, .y = 110, .w = 140, .h = 100};
-        retargeted.port.windows.at(1).goal_body = new_goal;
+        const Box newGoal{.x = 220, .y = 110, .w = 140, .h = 100};
+        retargeted.port.windows.at(1).goal_body = newGoal;
         retargeted.module.prepare_workspace_capture(1);
-        CHECK(detail::same_box(retargeted.port.windows.at(1).body, new_goal));
+        CHECK(detail::same_box(retargeted.port.windows.at(1).body, newGoal));
     }
     void nested_dying_lookup_hides_ending_close() {
         Fixture fixture;
@@ -4637,27 +4637,27 @@ namespace {
         CHECK(detail::same_box(fixture.port.windows.at(1).body, driven));
 
         auto &window = fixture.port.windows.at(1);
-        const auto raw_from = window.body;
+        const auto rawFrom = window.body;
         window.held = true;
         window.body.x += 8;
         window.capture.x += 8;
-        const auto raw_to = window.body;
+        const auto rawTo = window.body;
         fixture.probe().drive_body.reset();
         fixture.probe().release_body = true;
         fixture.frame();
         CHECK(fixture.module.active(handle));
         const auto &raw = fixture.probe().observed.back().motion;
-        CHECK(raw && raw->translated && detail::same_box(raw->from_body, raw_from) &&
-              detail::same_box(raw->body, raw_to));
+        CHECK(raw && raw->translated && detail::same_box(raw->from_body, rawFrom) &&
+              detail::same_box(raw->body, rawTo));
         CHECK(detail::same_box(window.body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
 
         fixture.probe().release_body = false;
-        const auto observations_before_handoff = fixture.probe().observed.size();
+        const auto observationsBeforeHandoff = fixture.probe().observed.size();
         fixture.frame();
         CHECK(fixture.module.active(handle));
         CHECK(fixture.handle() == handle);
         CHECK(fixture.probe().motions_started == std::vector<MotionKind>{MotionKind::Move});
-        CHECK(fixture.probe().observed.size() == observations_before_handoff + 1);
+        CHECK(fixture.probe().observed.size() == observationsBeforeHandoff + 1);
         CHECK(!fixture.probe().observed.back().motion);
     }
 
@@ -4673,8 +4673,8 @@ namespace {
         };
         fixture.frame();
         const auto handle = fixture.handle();
-        const auto observed_before = fixture.probe().observed.size();
-        const auto projected_before = fixture.probe().projected.size();
+        const auto observedBefore = fixture.probe().observed.size();
+        const auto projectedBefore = fixture.probe().projected.size();
         const Box driven{.x = 120, .y = 110, .w = 120, .h = 90};
         fixture.probe().drive_body = driven;
         fixture.frame();
@@ -4685,9 +4685,9 @@ namespace {
         CHECK(detail::same_box(fixture.port.warped_bodies.back(), driven));
         CHECK(detail::same_box(actual.body, driven));
         CHECK(detail::same_box(actual.capture, Box{.x = 114, .y = 103, .w = 134, .h = 106}));
-        CHECK(fixture.probe().observed.size() == observed_before + 1);
-        CHECK(fixture.probe().projected.size() == projected_before + 1);
-        if (fixture.probe().projected.size() == projected_before + 1) {
+        CHECK(fixture.probe().observed.size() == observedBefore + 1);
+        CHECK(fixture.probe().projected.size() == projectedBefore + 1);
+        if (fixture.probe().projected.size() == projectedBefore + 1) {
             CHECK(fixture.probe().projected.back().elapsed == 0);
             CHECK(detail::same_box(fixture.probe().projected.back().body, actual.body));
             CHECK(detail::same_box(fixture.probe().projected.back().capture, actual.capture));
@@ -4701,7 +4701,7 @@ namespace {
         window.workspace_offset = {2, 3};
         window.floating_offset = {4, -1};
         fixture.frame();
-        const auto projected_before = fixture.probe().projected.size();
+        const auto projectedBefore = fixture.probe().projected.size();
         fixture.port.after_warp = [&fixture](WindowId id) {
             auto &actual = fixture.port.windows.at(id);
             actual.workspace_offset = {12, -8};
@@ -4710,8 +4710,8 @@ namespace {
         fixture.probe().drive_body = Box{120, 110, 120, 90};
         fixture.frame();
 
-        CHECK(fixture.probe().projected.size() == projected_before + 1);
-        if (fixture.probe().projected.size() == projected_before + 1) {
+        CHECK(fixture.probe().projected.size() == projectedBefore + 1);
+        if (fixture.probe().projected.size() == projectedBefore + 1) {
             const auto &projected = fixture.probe().projected.back();
             CHECK(projected.presentation_offset.x == 7 && projected.presentation_offset.y == 3);
             CHECK(detail::same_box(projected.capture, window.capture));
@@ -4739,7 +4739,7 @@ namespace {
         LifecycleFixture fixture;
         fixture.window();
         fixture.frame();
-        const auto projected_before = fixture.probe().projected.size();
+        const auto projectedBefore = fixture.probe().projected.size();
         fixture.port.ordered_events.clear();
         fixture.probe().events = &fixture.port.ordered_events;
         fixture.probe().publish_projected_work = true;
@@ -4748,7 +4748,7 @@ namespace {
         fixture.frame();
 
         CHECK(fixture.probe().authorizations == 1);
-        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(fixture.probe().projected.size() == projectedBefore + 1);
         CHECK(fixture.module.active(fixture.handle()));
         CHECK(fixture.port.transformers.contains(1));
         CHECK((fixture.port.ordered_events == std::vector<int>{1, 2, 3, 6, 5}));
@@ -4766,7 +4766,7 @@ namespace {
                 .window = 1}));
         CHECK(fixture.probe().draws.size() == 1);
         CHECK(fixture.probe().authorizations == 1);
-        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(fixture.probe().projected.size() == projectedBefore + 1);
     }
 
     // A bare (state, resources) authorization hook is ineligible on both
@@ -4952,8 +4952,8 @@ namespace {
         const auto victim = fixture.handle(9);
         const auto seed = fixture.state(original)->seed;
         const std::weak_ptr<int> lifetime = fixture.state(original)->lifetime;
-        const Box projected_bounds{11, 13, 51, 31};
-        fixture.probe().project_bounds = projected_bounds;
+        const Box projectedBounds{11, 13, 51, 31};
+        fixture.probe().project_bounds = projectedBounds;
         fixture.probe().publish_projected_work = true;
         bool changed = false;
         fixture.probe().during_authorize = [&] {
@@ -4988,7 +4988,7 @@ namespace {
         CHECK(!fixture.port.transformers.contains(9));
         CHECK(fixture.module.active(fixture.handle(18)));
         const auto view = fixture.module.mapped_view(original);
-        CHECK(view && detail::same_box(view->bounds, projected_bounds));
+        CHECK(view && detail::same_box(view->bounds, projectedBounds));
         CHECK(fixture.probe().authorizations == 1);
         CHECK(fixture.log().ends == 1 && fixture.log().last_end == End::Interrupted);
         CHECK(!lifetime.expired());
@@ -5087,7 +5087,7 @@ namespace {
         fixture.window();
         fixture.frame();
         const auto handle = fixture.handle();
-        const auto projected_before = fixture.probe().projected.size();
+        const auto projectedBefore = fixture.probe().projected.size();
         fixture.probe().publish_projected_work = true;
         fixture.probe().authorize = false;
         fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
@@ -5099,7 +5099,7 @@ namespace {
         CHECK(!fixture.port.transformers.contains(1));
         fixture.frame();
         CHECK(fixture.probe().authorizations == 1);
-        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(fixture.probe().projected.size() == projectedBefore + 1);
     }
 
     void mapped_lifecycle_completion_clears_the_animation() {
@@ -5217,23 +5217,23 @@ namespace {
         CHECK(fixture.module.active(handle));
 
         const auto &before = fixture.port.windows.at(1);
-        const Box prior_effect{
+        const Box priorEffect{
             .x = before.capture.x + 10, .y = before.capture.y + 12, .w = 40, .h = 30};
-        const Box attempted_drive{.x = 190, .y = 150, .w = 130, .h = 100};
-        const auto attempted = predicted_capture(before, attempted_drive);
-        const auto warps_before = fixture.port.warped_bodies.size();
-        const auto projected_before = fixture.probe().projected.size();
-        fixture.probe().drive_body = attempted_drive;
+        const Box attemptedDrive{.x = 190, .y = 150, .w = 130, .h = 100};
+        const auto attempted = predicted_capture(before, attemptedDrive);
+        const auto warpsBefore = fixture.port.warped_bodies.size();
+        const auto projectedBefore = fixture.probe().projected.size();
+        fixture.probe().drive_body = attemptedDrive;
         fixture.probe().fail_observe = true;
         fixture.frame();
 
         CHECK(!fixture.module.active(handle));
         CHECK(!fixture.port.transformers.contains(1));
         CHECK(detail::same_box(fixture.port.windows.at(1).body, goal));
-        CHECK(fixture.port.warped_bodies.size() == warps_before + 1);
+        CHECK(fixture.port.warped_bodies.size() == warpsBefore + 1);
         CHECK(detail::same_box(fixture.port.warped_bodies.back(), goal));
-        CHECK(fixture.probe().projected.size() == projected_before);
-        CHECK(damaged(fixture, prior_effect));
+        CHECK(fixture.probe().projected.size() == projectedBefore);
+        CHECK(damaged(fixture, priorEffect));
         CHECK(!damaged(fixture, attempted));
         CHECK(damaged(fixture, fixture.port.windows.at(1).capture));
 
@@ -5242,9 +5242,9 @@ namespace {
         CHECK(
             !fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
-        const auto observations_after_failure = fixture.probe().observed.size();
+        const auto observationsAfterFailure = fixture.probe().observed.size();
         fixture.frame();
-        CHECK(fixture.probe().observed.size() == observations_after_failure);
+        CHECK(fixture.probe().observed.size() == observationsAfterFailure);
     }
 
     void mapped_lifecycle_bad_project_restores_and_damages_all_footprints() {
@@ -5258,27 +5258,27 @@ namespace {
         CHECK(fixture.module.active(handle));
 
         const auto &before = fixture.port.windows.at(1);
-        const Box prior_effect{
+        const Box priorEffect{
             .x = before.capture.x + 10, .y = before.capture.y + 12, .w = 40, .h = 30};
-        const Box attempted_drive{.x = 190, .y = 150, .w = 130, .h = 100};
-        const auto attempted = predicted_capture(before, attempted_drive);
-        const auto warps_before = fixture.port.warped_bodies.size();
-        const auto observations_before = fixture.probe().observed.size();
-        const auto projected_before = fixture.probe().projected.size();
-        fixture.probe().drive_body = attempted_drive;
+        const Box attemptedDrive{.x = 190, .y = 150, .w = 130, .h = 100};
+        const auto attempted = predicted_capture(before, attemptedDrive);
+        const auto warpsBefore = fixture.port.warped_bodies.size();
+        const auto observationsBefore = fixture.probe().observed.size();
+        const auto projectedBefore = fixture.probe().projected.size();
+        fixture.probe().drive_body = attemptedDrive;
         fixture.probe().fail_project = true;
         fixture.frame();
 
         CHECK(!fixture.module.active(handle));
         CHECK(!fixture.port.transformers.contains(1));
         CHECK(detail::same_box(fixture.port.windows.at(1).body, goal));
-        CHECK(fixture.port.warped_bodies.size() == warps_before + 2);
-        CHECK(detail::same_box(fixture.port.warped_bodies[warps_before], attempted_drive));
+        CHECK(fixture.port.warped_bodies.size() == warpsBefore + 2);
+        CHECK(detail::same_box(fixture.port.warped_bodies[warpsBefore], attemptedDrive));
         CHECK(detail::same_box(fixture.port.warped_bodies.back(), goal));
-        CHECK(fixture.probe().observed.size() == observations_before + 1);
-        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(fixture.probe().observed.size() == observationsBefore + 1);
+        CHECK(fixture.probe().projected.size() == projectedBefore + 1);
         CHECK(detail::same_box(fixture.probe().projected.back().capture, attempted));
-        CHECK(damaged(fixture, prior_effect));
+        CHECK(damaged(fixture, priorEffect));
         CHECK(damaged(fixture, attempted));
         CHECK(damaged(fixture, fixture.port.windows.at(1).capture));
 
@@ -5287,9 +5287,9 @@ namespace {
         CHECK(
             !fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
-        const auto observations_after_failure = fixture.probe().observed.size();
+        const auto observationsAfterFailure = fixture.probe().observed.size();
         fixture.frame();
-        CHECK(fixture.probe().observed.size() == observations_after_failure);
+        CHECK(fixture.probe().observed.size() == observationsAfterFailure);
     }
 
     void mapped_lifecycle_workspace_bypass_releases_without_projecting() {
@@ -5301,18 +5301,18 @@ namespace {
         fixture.probe().drive_body = driven;
         fixture.frame();
         CHECK(detail::same_box(fixture.port.windows.at(1).body, driven));
-        const auto projects_before = fixture.probe().projected.size();
-        const auto warps_before = fixture.port.warped_bodies.size();
+        const auto projectsBefore = fixture.probe().projected.size();
+        const auto warpsBefore = fixture.port.warped_bodies.size();
 
         fixture.port.workspace_switches.insert(1);
-        const Box bypass_drive{.x = 150, .y = 130, .w = 125, .h = 95};
-        fixture.probe().drive_body = bypass_drive;
+        const Box bypassDrive{.x = 150, .y = 130, .w = 125, .h = 95};
+        fixture.probe().drive_body = bypassDrive;
         fixture.frame(1, 0.05);
         CHECK(fixture.module.active(handle));
         CHECK(fixture.probe().observed.back().workspace_bypass);
         CHECK(fixture.probe().observed.back().elapsed > 0.04);
-        CHECK(fixture.probe().projected.size() == projects_before);
-        CHECK(fixture.port.warped_bodies.size() == warps_before + 1);
+        CHECK(fixture.probe().projected.size() == projectsBefore);
+        CHECK(fixture.port.warped_bodies.size() == warpsBefore + 1);
         CHECK(detail::same_box(
             fixture.port.warped_bodies.back(), Box{.x = 100, .y = 100, .w = 100, .h = 80}));
         CHECK(detail::same_box(
@@ -5321,8 +5321,8 @@ namespace {
         fixture.port.workspace_switches.erase(1);
         fixture.frame(1, 0.05);
         CHECK(fixture.module.active(handle));
-        CHECK(fixture.probe().projected.size() == projects_before + 1);
-        CHECK(detail::same_box(fixture.port.windows.at(1).body, bypass_drive));
+        CHECK(fixture.probe().projected.size() == projectsBefore + 1);
+        CHECK(detail::same_box(fixture.port.windows.at(1).body, bypassDrive));
     }
 
     void mapped_lifecycle_rehome_and_physical_failure_are_owner_scoped() {
@@ -5333,7 +5333,7 @@ namespace {
             const auto handle = fixture.handle();
             fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
             fixture.frame();
-            const auto observations_before_rehome = fixture.probe().observed.size();
+            const auto observationsBeforeRehome = fixture.probe().observed.size();
             auto &window = fixture.port.windows.at(1);
             window.monitor = 2;
             window.screen = fixture.port.monitors.at(2).screen;
@@ -5341,7 +5341,7 @@ namespace {
             fixture.frame(2);
             CHECK(!fixture.module.active(handle));
             CHECK(detail::same_box(window.body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
-            CHECK(fixture.probe().observed.size() == observations_before_rehome);
+            CHECK(fixture.probe().observed.size() == observationsBeforeRehome);
         }
         {
             LifecycleFixture fixture;
@@ -5350,14 +5350,14 @@ namespace {
             const auto handle = fixture.handle();
             fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
             fixture.frame();
-            const auto observations_before_scale_change = fixture.probe().observed.size();
+            const auto observationsBeforeScaleChange = fixture.probe().observed.size();
             fixture.port.monitors.at(1).scale = 1.5;
             fixture.port.windows.at(1).scale = 1.5;
             fixture.frame();
             CHECK(!fixture.module.active(handle));
             CHECK(detail::same_box(
                 fixture.port.windows.at(1).body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
-            CHECK(fixture.probe().observed.size() == observations_before_scale_change);
+            CHECK(fixture.probe().observed.size() == observationsBeforeScaleChange);
         }
         {
             LifecycleFixture fixture;
@@ -5380,25 +5380,25 @@ namespace {
                 handle, {.canvas = &canvas, .image = &image, .real_pass = true, .monitor = 2}));
             CHECK(fixture.module.active(handle));
 
-            const auto observations_before_owner_tick = fixture.probe().observed.size();
+            const auto observationsBeforeOwnerTick = fixture.probe().observed.size();
             fixture.frame();
             CHECK(fixture.module.active(handle));
-            CHECK(fixture.probe().observed.size() == observations_before_owner_tick + 1);
+            CHECK(fixture.probe().observed.size() == observationsBeforeOwnerTick + 1);
 
             fixture.port.scheduled.clear();
             fixture.module.fail_mapped_lifecycle(handle, 1);
             CHECK(fixture.module.active(handle));
             CHECK(std::ranges::find(fixture.port.scheduled, 1) != fixture.port.scheduled.end());
-            const auto draws_before_failed_owner = canvas.draws.size();
+            const auto drawsBeforeFailedOwner = canvas.draws.size();
             CHECK(!fixture.module.draw(
                 handle, {.canvas = &canvas, .image = &image, .real_pass = true, .monitor = 1}));
-            CHECK(canvas.draws.size() == draws_before_failed_owner);
+            CHECK(canvas.draws.size() == drawsBeforeFailedOwner);
 
-            const auto observations_before_retire = fixture.probe().observed.size();
+            const auto observationsBeforeRetire = fixture.probe().observed.size();
             fixture.frame();
             CHECK(!fixture.module.active(handle));
             CHECK(detail::same_box(fixture.port.windows.at(1).body, goal));
-            CHECK(fixture.probe().observed.size() == observations_before_retire);
+            CHECK(fixture.probe().observed.size() == observationsBeforeRetire);
         }
     }
 
@@ -5636,7 +5636,7 @@ namespace {
     }
 
     void mapped_retirement_reacquires_after_observe_reentry() {
-        for (const bool project_failure : {false, true}) {
+        for (const bool projectFailure : {false, true}) {
             for (const bool replace : {false, true}) {
                 LifecycleFixture fixture;
                 fixture.window();
@@ -5644,7 +5644,7 @@ namespace {
                 const auto original = fixture.handle();
                 fixture.probe().drive_body = Box{.x = 120, .y = 100, .w = 100, .h = 80};
                 fixture.frame();
-                if (project_failure)
+                if (projectFailure)
                     fixture.probe().fail_project = true;
                 else
                     fixture.port.windows.at(1).no_screen_share = true;
@@ -5865,7 +5865,7 @@ namespace {
             const Box centered{431.25, 318.75, 137.5, 112.5};
             CHECK(detail::same_box(fixture.state(*handle)->retained_source, source));
             CHECK(detail::same_box(view->render_box, centered));
-            const auto native_allowed = [&] {
+            const auto nativeAllowed = [&] {
                 return close_association_valid(fixture.module,
                     fixture.port,
                     std::optional<Handle>{},
@@ -5874,11 +5874,11 @@ namespace {
                     true,
                     [](const auto &) { return false; });
             };
-            CHECK(!view->committed && native_allowed());
+            CHECK(!view->committed && nativeAllowed());
 
             if (route == Route::FirstFrameFault) {
                 fixture.module.confirm_public_close_presented(*handle, fixture.port.now, false);
-                CHECK(!fixture.module.dying_view_for(fade.fadeout) && native_allowed());
+                CHECK(!fixture.module.dying_view_for(fade.fadeout) && nativeAllowed());
                 continue;
             }
             if (lifecycle) {
@@ -5891,7 +5891,7 @@ namespace {
             } else {
                 fixture.module.confirm_public_close_presented(*handle, fixture.port.now, true);
             }
-            CHECK(!native_allowed());
+            CHECK(!nativeAllowed());
             fixture.port.fadeouts.at(fade.fadeout).alive = false;
             fixture.frame();
             const auto retained = fixture.module.dying_view_for(fade.fadeout);
@@ -6053,16 +6053,16 @@ namespace {
     }
 
     void lifecycle_native_close_blur_damages_old_new_and_terminal_boxes() {
-        for (const bool native_blur : {false, true}) {
+        for (const bool nativeBlur : {false, true}) {
             LifecycleFixture fixture;
             fixture.policy.closing = true;
             fixture.policy.close_available = true;
             fixture.module.configure(fixture.policy);
             fixture.log().blur_safe = true;
-            fixture.probe().native_close_blur = native_blur;
+            fixture.probe().native_close_blur = nativeBlur;
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
-            const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
+            const ClosePreBlur initialPreBlur{.box = {500, 400, 40, 30},
                 .round = {8, 3, 6, 1},
                 .rounding_power = 2.25F,
                 .xray = false,
@@ -6080,92 +6080,92 @@ namespace {
                 .alive = true,
                 .image_available = true,
                 .pre_blur = true,
-                .pre_blur_info = initial_pre_blur};
+                .pre_blur_info = initialPreBlur};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 86});
             CHECK(fixture.module.suppresses(fade.fadeout));
             auto view = fixture.module.dying_view_for(fade.fadeout);
-            CHECK(view && view->native_close_blur == native_blur);
+            CHECK(view && view->native_close_blur == nativeBlur);
             CHECK(view && view->window_rounding == fade.window_rounding);
-            CHECK(damaged(fixture, initial_pre_blur.box) == native_blur);
+            CHECK(damaged(fixture, initialPreBlur.box) == nativeBlur);
             if (!view || !view->staged) continue;
             const auto handle = view->handle;
             const Box source_device = view->source_device;
-            const auto first_pose = *view->staged;
-            CHECK(first_pose.pre_blur == std::optional{initial_pre_blur});
-            CHECK(detail::same_box(first_pose.presentation, source_device));
+            const auto firstPose = *view->staged;
+            CHECK(firstPose.pre_blur == std::optional{initialPreBlur});
+            CHECK(detail::same_box(firstPose.presentation, source_device));
             CHECK(fixture.module.lifecycle_close_receipt_valid(
-                handle, fade.fadeout, first_pose, true));
+                handle, fade.fadeout, firstPose, true));
             CHECK(fixture.module.confirm_lifecycle_close_presented(
-                handle, fade.fadeout, first_pose.revision, fixture.port.now));
+                handle, fade.fadeout, firstPose.revision, fixture.port.now));
 
             fixture.frame();
             view = fixture.module.dying_view_for(fade.fadeout);
             CHECK(view && view->staged && view->committed);
             if (!view || !view->staged || !view->committed) continue;
-            const auto staged_before_change = *view->staged;
-            const auto committed_before_change = *view->committed;
-            CHECK(staged_before_change.pre_blur == std::optional{initial_pre_blur});
-            CHECK(committed_before_change.pre_blur == std::optional{initial_pre_blur});
+            const auto stagedBeforeChange = *view->staged;
+            const auto committedBeforeChange = *view->committed;
+            CHECK(stagedBeforeChange.pre_blur == std::optional{initialPreBlur});
+            CHECK(committedBeforeChange.pre_blur == std::optional{initialPreBlur});
             CHECK(detail::same_box(view->source_device, source_device));
-            CHECK(detail::same_box(staged_before_change.presentation, source_device));
+            CHECK(detail::same_box(stagedBeforeChange.presentation, source_device));
             CHECK(fixture.module.lifecycle_close_receipt_valid(
-                handle, fade.fadeout, staged_before_change, true));
+                handle, fade.fadeout, stagedBeforeChange, true));
             CHECK(fixture.module.lifecycle_close_receipt_valid(
-                handle, fade.fadeout, committed_before_change, false));
+                handle, fade.fadeout, committedBeforeChange, false));
 
             fixture.port.damage_log.clear();
-            const Box old_box = initial_pre_blur.box;
-            const Box moved_box{550, 420, 30, 20};
-            const ClosePreBlur moved_pre_blur{.box = moved_box,
+            const Box oldBox = initialPreBlur.box;
+            const Box movedBox{550, 420, 30, 20};
+            const ClosePreBlur movedPreBlur{.box = movedBox,
                 .round = {3, 7, 1, 4},
                 .rounding_power = 1.5F,
                 .xray = true,
                 .alpha = .35F};
-            const ClosePreBlur reenabled_pre_blur{.box = {580, 440, 24, 18},
+            const ClosePreBlur reenabledPreBlur{.box = {580, 440, 24, 18},
                 .round = {2, 0, 5, 1},
                 .rounding_power = 3.0F,
                 .xray = false,
                 .alpha = .25F};
             auto &live_fadeout = fixture.port.fadeouts.at(fade.fadeout);
             live_fadeout.native_box = {.x = 105, .y = 105, .w = 70, .h = 60};
-            live_fadeout.pre_blur_info = moved_pre_blur;
+            live_fadeout.pre_blur_info = movedPreBlur;
             CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                handle, fade.fadeout, staged_before_change, true));
+                handle, fade.fadeout, stagedBeforeChange, true));
             CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                handle, fade.fadeout, committed_before_change, false));
-            const auto ticks_before_change = fixture.probe().observed.size();
+                handle, fade.fadeout, committedBeforeChange, false));
+            const auto ticksBeforeChange = fixture.probe().observed.size();
             fixture.frame();
-            CHECK(fixture.probe().observed.size() == ticks_before_change + 1);
-            CHECK(damaged(fixture, old_box) == native_blur);
-            CHECK(damaged(fixture, moved_box) == native_blur);
+            CHECK(fixture.probe().observed.size() == ticksBeforeChange + 1);
+            CHECK(damaged(fixture, oldBox) == nativeBlur);
+            CHECK(damaged(fixture, movedBox) == nativeBlur);
 
             view = fixture.module.dying_view_for(fade.fadeout);
             CHECK(view && view->staged && view->committed);
             if (view && view->staged && view->committed) {
-                const ClosePreBlur posed_pre_blur{.box = initial_pre_blur.box,
-                    .round = initial_pre_blur.round,
-                    .rounding_power = initial_pre_blur.rounding_power,
-                    .xray = moved_pre_blur.xray,
-                    .alpha = initial_pre_blur.alpha};
-                CHECK(view->staged->pre_blur == (native_blur ? std::optional{moved_pre_blur}
-                                                             : std::optional{posed_pre_blur}));
-                CHECK(view->committed->pre_blur == std::optional{initial_pre_blur});
+                const ClosePreBlur posedPreBlur{.box = initialPreBlur.box,
+                    .round = initialPreBlur.round,
+                    .rounding_power = initialPreBlur.rounding_power,
+                    .xray = movedPreBlur.xray,
+                    .alpha = initialPreBlur.alpha};
+                CHECK(view->staged->pre_blur ==
+                      (nativeBlur ? std::optional{movedPreBlur} : std::optional{posedPreBlur}));
+                CHECK(view->committed->pre_blur == std::optional{initialPreBlur});
                 CHECK(detail::same_box(view->source_device, source_device));
                 CHECK(detail::same_box(view->staged->presentation, source_device));
                 CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                    handle, fade.fadeout, staged_before_change, true));
+                    handle, fade.fadeout, stagedBeforeChange, true));
                 CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                    handle, fade.fadeout, committed_before_change, false));
+                    handle, fade.fadeout, committedBeforeChange, false));
                 CHECK(fixture.module.lifecycle_close_receipt_valid(
                     handle, fade.fadeout, *view->staged, true));
 
-                const auto enabled_pose = *view->staged;
+                const auto enabledPose = *view->staged;
                 live_fadeout.pre_blur = false;
                 CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                    handle, fade.fadeout, enabled_pose, true));
+                    handle, fade.fadeout, enabledPose, true));
                 CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                    handle, fade.fadeout, committed_before_change, false));
+                    handle, fade.fadeout, committedBeforeChange, false));
                 fixture.frame();
                 view = fixture.module.dying_view_for(fade.fadeout);
                 CHECK(view && view->staged && view->committed);
@@ -6174,36 +6174,36 @@ namespace {
                     CHECK(fixture.module.suppresses(fade.fadeout));
                     CHECK(fixture.module.lifecycle_close_receipt_valid(
                         handle, fade.fadeout, *view->staged, true));
-                    const auto disabled_pose = *view->staged;
+                    const auto disabledPose = *view->staged;
                     CHECK(!fixture.module.lifecycle_close_receipt_valid(
                         handle, fade.fadeout, *view->committed, false));
 
                     live_fadeout.pre_blur = true;
-                    live_fadeout.pre_blur_info = reenabled_pre_blur;
+                    live_fadeout.pre_blur_info = reenabledPreBlur;
                     CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                        handle, fade.fadeout, disabled_pose, true));
-                    const auto ticks_before_reenable = fixture.probe().observed.size();
+                        handle, fade.fadeout, disabledPose, true));
+                    const auto ticksBeforeReenable = fixture.probe().observed.size();
                     fixture.frame();
-                    CHECK(fixture.probe().observed.size() == ticks_before_reenable + 1);
+                    CHECK(fixture.probe().observed.size() == ticksBeforeReenable + 1);
                     view = fixture.module.dying_view_for(fade.fadeout);
                     CHECK(view && view->staged && view->committed);
                     if (view && view->staged && view->committed) {
-                        const ClosePreBlur posed_reenabled{.box = initial_pre_blur.box,
-                            .round = initial_pre_blur.round,
-                            .rounding_power = initial_pre_blur.rounding_power,
-                            .xray = reenabled_pre_blur.xray,
-                            .alpha = initial_pre_blur.alpha};
-                        CHECK(view->staged->pre_blur == (native_blur
-                                                                ? std::optional{reenabled_pre_blur}
-                                                                : std::optional{posed_reenabled}));
+                        const ClosePreBlur posedReenabled{.box = initialPreBlur.box,
+                            .round = initialPreBlur.round,
+                            .rounding_power = initialPreBlur.rounding_power,
+                            .xray = reenabledPreBlur.xray,
+                            .alpha = initialPreBlur.alpha};
+                        CHECK(
+                            view->staged->pre_blur == (nativeBlur ? std::optional{reenabledPreBlur}
+                                                                  : std::optional{posedReenabled}));
                         CHECK(fixture.module.lifecycle_close_receipt_valid(
                             handle, fade.fadeout, *view->staged, true));
                         CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                            handle, fade.fadeout, disabled_pose, true));
+                            handle, fade.fadeout, disabledPose, true));
                         // Restoring the identical posed policy permits the old safe pose;
                         // the native-unwarped rectangle still differs from its receipt.
                         CHECK(fixture.module.lifecycle_close_receipt_valid(
-                                  handle, fade.fadeout, *view->committed, false) == !native_blur);
+                                  handle, fade.fadeout, *view->committed, false) == !nativeBlur);
                     }
                 }
             }
@@ -6212,7 +6212,7 @@ namespace {
             fixture.port.fadeouts.at(fade.fadeout).no_screen_share = true;
             fixture.frame();
             CHECK(!fixture.module.suppresses(fade.fadeout));
-            CHECK(damaged(fixture, reenabled_pre_blur.box) == native_blur);
+            CHECK(damaged(fixture, reenabledPreBlur.box) == nativeBlur);
         }
 
         LifecycleFixture denied;
@@ -6282,12 +6282,12 @@ namespace {
             // prepared receipt is stale, but a freshly prepared staged pose must
             // track it (native rectangle/alpha) or keep the pinned posed shape
             // with only xray current, and must still confirm.
-            const ClosePreBlur moved_pre_blur{.box = {550, 420, 30, 20},
+            const ClosePreBlur movedPreBlur{.box = {550, 420, 30, 20},
                 .round = 3,
                 .rounding_power = 1.5F,
                 .xray = true,
                 .alpha = .35F};
-            fixture.port.fadeouts.at(fade.fadeout).pre_blur_info = moved_pre_blur;
+            fixture.port.fadeouts.at(fade.fadeout).pre_blur_info = movedPreBlur;
             CHECK(!fixture.module.lifecycle_close_receipt_valid(
                 handle, fade.fadeout, prepared, true));
 
@@ -6295,14 +6295,14 @@ namespace {
             view = fixture.module.dying_view_for(fade.fadeout);
             CHECK(view && view->staged);
             if (!view || !view->staged) continue;
-            const ClosePreBlur expected_pre_blur =
-                native_blur ? moved_pre_blur
+            const ClosePreBlur expectedPreBlur =
+                native_blur ? movedPreBlur
                             : ClosePreBlur{.box = initial_pre_blur.box,
                                   .round = initial_pre_blur.round,
                                   .rounding_power = initial_pre_blur.rounding_power,
-                                  .xray = moved_pre_blur.xray,
+                                  .xray = movedPreBlur.xray,
                                   .alpha = initial_pre_blur.alpha};
-            CHECK(view->staged->pre_blur == std::optional{expected_pre_blur});
+            CHECK(view->staged->pre_blur == std::optional{expectedPreBlur});
             CHECK(fixture.module.lifecycle_close_receipt_valid(
                 handle, fade.fadeout, *view->staged, true));
             CHECK(fixture.module.confirm_lifecycle_close_presented(
@@ -6373,12 +6373,12 @@ namespace {
 
     void lifecycle_close_blur_obeys_declared_capability() {
         for (const bool native_blur : {false, true}) {
-            for (const bool supports_blur : {false, true}) {
+            for (const bool supportsBlur : {false, true}) {
                 LifecycleFixture fixture;
                 fixture.policy.closing = true;
                 fixture.policy.close_available = true;
                 fixture.module.configure(fixture.policy);
-                fixture.log().blur_safe = supports_blur;
+                fixture.log().blur_safe = supportsBlur;
                 fixture.probe().native_close_blur = native_blur;
                 fixture.window(1, 1, false);
                 fixture.module.close(1, fixture.port.now);
@@ -6401,8 +6401,8 @@ namespace {
                     .pre_blur_info = info};
                 fixture.port.fadeouts.emplace(fade.fadeout, fade);
                 fixture.module.bind_fadeout(1, fade, {.id = 87});
-                CHECK(fixture.module.suppresses(fade.fadeout) == supports_blur);
-                if (supports_blur) {
+                CHECK(fixture.module.suppresses(fade.fadeout) == supportsBlur);
+                if (supportsBlur) {
                     fixture.frame();
                     const auto view = fixture.module.dying_view_for(fade.fadeout);
                     CHECK(view && view->staged);
@@ -6569,29 +6569,29 @@ namespace {
             CHECK(view && view->staged && !view->staged->pre_blur);
             if (!view || !view->staged) continue;
             const auto handle = view->handle;
-            const auto unblurred_pose = *view->staged;
+            const auto unblurredPose = *view->staged;
             CHECK(fixture.module.lifecycle_close_receipt_valid(
-                handle, unblurred.fadeout, unblurred_pose, true));
+                handle, unblurred.fadeout, unblurredPose, true));
             CHECK(fixture.module.confirm_lifecycle_close_presented(
-                handle, unblurred.fadeout, unblurred_pose.revision, fixture.port.now));
+                handle, unblurred.fadeout, unblurredPose.revision, fixture.port.now));
 
-            const ClosePreBlur current_info{.box = {540, 410, 35, 24},
+            const ClosePreBlur currentInfo{.box = {540, 410, 35, 24},
                 .round = 5,
                 .rounding_power = 2.5F,
                 .xray = true,
                 .alpha = .7F};
             auto &live_fadeout = fixture.port.fadeouts.at(unblurred.fadeout);
             live_fadeout.pre_blur = true;
-            live_fadeout.pre_blur_info = current_info;
+            live_fadeout.pre_blur_info = currentInfo;
             CHECK(!fixture.module.lifecycle_close_receipt_valid(
-                handle, unblurred.fadeout, unblurred_pose, true));
+                handle, unblurred.fadeout, unblurredPose, true));
             fixture.frame();
             if (native_blur) {
                 CHECK(fixture.module.suppresses(unblurred.fadeout));
                 view = fixture.module.dying_view_for(unblurred.fadeout);
                 CHECK(view && view->staged);
                 if (view && view->staged) {
-                    CHECK(view->staged->pre_blur == std::optional{current_info});
+                    CHECK(view->staged->pre_blur == std::optional{currentInfo});
                     CHECK(fixture.module.lifecycle_close_receipt_valid(
                         handle, unblurred.fadeout, *view->staged, true));
                 }
@@ -6944,7 +6944,7 @@ namespace {
     }
 
     void mapped_worker_source_denial_revokes_without_destroying_the_draw() {
-        for (const bool WORKSPACE_CHANGED : {false, true}) {
+        for (const bool workspaceChanged : {false, true}) {
             LifecycleFixture fixture;
             fixture.window();
             fixture.probe().worker_enabled = true;
@@ -6959,7 +6959,7 @@ namespace {
             FakeCanvas::Image image{.id = 84};
             fixture.log().during_draw = [&] {
                 auto &window = fixture.port.windows.at(1);
-                if (WORKSPACE_CHANGED)
+                if (workspaceChanged)
                     window.workspace += 1;
                 else
                     window.no_screen_share = true;
@@ -6994,7 +6994,7 @@ namespace {
     }
 
     void mapped_worker_workspace_handoff_revokes_without_reauthorization() {
-        for (const bool HELD : {false, true}) {
+        for (const bool heldValue : {false, true}) {
             LifecycleFixture fixture;
             fixture.window();
             fixture.probe().worker_enabled = true;
@@ -7006,7 +7006,7 @@ namespace {
 
             auto &window = fixture.port.windows.at(1);
             window.workspace = 2;
-            window.held = HELD;
+            window.held = heldValue;
             fixture.frame();
 
             CHECK(!fixture.module.active(handle));
@@ -7015,13 +7015,13 @@ namespace {
             CHECK(!fixture.probe().observed.empty());
             if (!fixture.probe().observed.empty()) {
                 CHECK(fixture.probe().observed.back().workspace == 2);
-                CHECK(fixture.probe().observed.back().held == HELD);
+                CHECK(fixture.probe().observed.back().held == heldValue);
                 CHECK(!fixture.probe().observed.back().motion);
             }
         }
     }
     void mapped_worker_readonly_replay_rejects_changed_owner_without_revoking() {
-        for (const bool CHANGE_WORKSPACE : {false, true}) {
+        for (const bool changeWorkspace : {false, true}) {
             LifecycleFixture fixture;
             fixture.window();
             fixture.probe().worker_enabled = true;
@@ -7029,7 +7029,7 @@ namespace {
             fixture.frame();
             const auto handle = fixture.handle();
             auto &window = fixture.port.windows.at(1);
-            if (CHANGE_WORKSPACE) {
+            if (changeWorkspace) {
                 window.workspace = 2;
             } else {
                 window.monitor = 2;
@@ -7043,7 +7043,7 @@ namespace {
                     .image = &image,
                     .source = detail::source_device(window),
                     .real_pass = false,
-                    .monitor = CHANGE_WORKSPACE ? MonitorId{1} : MonitorId{2}}));
+                    .monitor = changeWorkspace ? MonitorId{1} : MonitorId{2}}));
             CHECK(fixture.probe().draws.empty());
             CHECK(fixture.probe().worker_revocations == 0);
             CHECK(fixture.state(handle)->worker_lease);
@@ -7077,7 +7077,7 @@ namespace {
             fixture.probe().publish_projected_work = true;
             fixture.frame(1);
             const auto handle = fixture.handle();
-            const auto observed_before = fixture.probe().observed.size();
+            const auto observedBefore = fixture.probe().observed.size();
             fixture.port.windows.at(1).monitor = 2;
 
             fixture.frame(1);
@@ -7087,7 +7087,7 @@ namespace {
             CHECK(fixture.probe().worker_revocations == 1);
             CHECK(!fixture.state(handle)->worker_lease);
             CHECK(fixture.probe().authorizations == 1);
-            CHECK(fixture.probe().observed.size() == observed_before);
+            CHECK(fixture.probe().observed.size() == observedBefore);
 
             fixture.frame(2);
             CHECK(!fixture.module.active(handle));
@@ -7126,39 +7126,39 @@ namespace {
         window.body.x += 5;
         window.capture.x += 5;
         fixture.frame();
-        const auto rejected_handle = fixture.handle();
-        const auto starts_before_rejection = fixture.probe().starts;
-        const auto body_before_rejection = window.body;
-        CHECK(fixture.module.active(rejected_handle));
+        const auto rejectedHandle = fixture.handle();
+        const auto startsBeforeRejection = fixture.probe().starts;
+        const auto bodyBeforeRejection = window.body;
+        CHECK(fixture.module.active(rejectedHandle));
 
         fixture.probe().drive_body = Box{.x = 1e20, .y = 1e20, .w = 1e20, .h = 1e20};
         fixture.frame();
-        CHECK(!fixture.module.active(rejected_handle));
+        CHECK(!fixture.module.active(rejectedHandle));
         CHECK(!fixture.port.transformers.contains(1));
         CHECK(fixture.port.warped_bodies.empty());
-        CHECK(detail::same_box(window.body, body_before_rejection));
-        CHECK(fixture.probe().starts == starts_before_rejection);
+        CHECK(detail::same_box(window.body, bodyBeforeRejection));
+        CHECK(fixture.probe().starts == startsBeforeRejection);
         CHECK(std::ranges::none_of(fixture.port.damage_log, [](const Box &box) {
             return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 || std::abs(box.w) > 1e6 ||
                    std::abs(box.h) > 1e6;
         }));
 
-        const auto observations_after_rejection = fixture.probe().observed.size();
+        const auto observationsAfterRejection = fixture.probe().observed.size();
         fixture.frame();
         CHECK(!fixture.port.transformers.contains(1));
-        CHECK(fixture.probe().starts == starts_before_rejection);
-        CHECK(fixture.probe().observed.size() == observations_after_rejection);
+        CHECK(fixture.probe().starts == startsBeforeRejection);
+        CHECK(fixture.probe().observed.size() == observationsAfterRejection);
 
         window.held = false;
         fixture.frame();
-        CHECK(fixture.probe().starts == starts_before_rejection);
+        CHECK(fixture.probe().starts == startsBeforeRejection);
         fixture.probe().drive_body.reset();
         window.held = true;
         fixture.frame();
         CHECK(fixture.port.transformers.contains(1));
-        CHECK(fixture.probe().starts == starts_before_rejection + 1);
+        CHECK(fixture.probe().starts == startsBeforeRejection + 1);
         CHECK(fixture.module.active(fixture.handle()));
-        CHECK(fixture.handle() != rejected_handle);
+        CHECK(fixture.handle() != rejectedHandle);
     }
 
     void mapped_lifecycle_rejects_giant_project_bounds_without_damage() {
@@ -7166,14 +7166,14 @@ namespace {
         fixture.window();
         fixture.frame();
         const auto handle = fixture.handle();
-        const auto projected_before = fixture.probe().projected.size();
+        const auto projectedBefore = fixture.probe().projected.size();
         fixture.probe().project_bounds = {.x = 1e20, .y = 1e20, .w = 1e20, .h = 1e20};
         fixture.frame();
 
         CHECK(!fixture.module.active(handle));
         CHECK(!fixture.port.transformers.contains(1));
         CHECK(fixture.port.warped_bodies.empty());
-        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(fixture.probe().projected.size() == projectedBefore + 1);
         CHECK(std::ranges::none_of(fixture.port.damage_log, [](const Box &box) {
             return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 || std::abs(box.w) > 1e6 ||
                    std::abs(box.h) > 1e6;
@@ -7421,16 +7421,16 @@ namespace {
         // fail-closed cancellation untouched.
         const auto exact = f.submission(2, 1);
         CHECK(f.broker.acquire_submission(exact, f.PAINT));
-        const ProducerKey exact_producer{2, 10, 1, 1};
+        const ProducerKey exactProducer{2, 10, 1, 1};
         ScopedContinuation exact_aggregate{{10, 0, {2, 1}}, f.scope};
         CHECK(f.broker.reserve_producer(
-            exact_producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            exactProducer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         CHECK(f.broker.reserve_scope(exact_aggregate, f.limits));
-        const auto exact_staged = f.stage(exact_producer, exact);
-        CHECK(exact_staged);
-        if (!exact_staged) return;
-        CHECK(f.broker.accept_owner(
-            {*exact_staged, exact, f.scope, OwnerDrawProof::FinalMappedBody}));
+        const auto exactStaged = f.stage(exactProducer, exact);
+        CHECK(exactStaged);
+        if (!exactStaged) return;
+        CHECK(
+            f.broker.accept_owner({*exactStaged, exact, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(f.broker.seal_collection(exact));
 
         // Delayed A success, delayed A failure and zero-ID presents arrive
@@ -7534,16 +7534,16 @@ namespace {
     // mixed real-clock reading, and shutdown() must refuse late mutations.
     // Every time below is constructed explicitly; nothing sleeps.
     void continuation_injected_clock_exact_deadline_and_post_shutdown_refusal() {
-        const auto staged_at = Clock::now() + std::chrono::hours(24 * 365);
-        const auto deadline = staged_at + std::chrono::seconds(2);
-        const auto just_past = std::chrono::milliseconds(1);
+        const auto stagedAt = Clock::now() + std::chrono::hours(24 * 365);
+        const auto deadline = stagedAt + std::chrono::seconds(2);
+        const auto justPast = std::chrono::milliseconds(1);
         {
-            auto injected_now = staged_at;
+            auto injected_now = stagedAt;
             ContinuationFixture f{[&] { return injected_now; }};
             CHECK(f.broker.reserve_producer(
                 f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             auto w = f.submission(1, 1);
-            w.time = staged_at;
+            w.time = stagedAt;
             auto receipt = std::make_shared<PublicationReceipt>();
             CHECK(receipt->begin(1));
             const auto staged = f.stage(f.producer, w);
@@ -7559,32 +7559,32 @@ namespace {
             f.broker.expire(deadline);
             CHECK(receipt->snapshot().id == 0 &&
                   receipt->snapshot().result == PublicationResult::Pending);
-            f.broker.expire(deadline + just_past);
+            f.broker.expire(deadline + justPast);
             CHECK(receipt->snapshot().id == 1 &&
                   receipt->snapshot().result == PublicationResult::Expired);
             CHECK(!f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody}));
 
             // Restaging reads the injected clock again: the new lifetime
             // ends 2s after the advanced reading, not at the first deadline.
-            injected_now = staged_at + std::chrono::seconds(10);
-            const auto restaged_deadline = injected_now + std::chrono::seconds(2);
+            injected_now = stagedAt + std::chrono::seconds(10);
+            const auto restagedDeadline = injected_now + std::chrono::seconds(2);
             auto second_receipt = std::make_shared<PublicationReceipt>();
             CHECK(second_receipt->begin(1));
             const auto restaged = f.stage(f.producer, w, 2);
             CHECK(restaged);
             if (!restaged) return;
             CHECK(f.broker.bind_publication_receipt(*restaged, second_receipt, 1));
-            f.broker.expire(deadline + just_past);
+            f.broker.expire(deadline + justPast);
             CHECK(second_receipt->snapshot().id == 0);
-            f.broker.expire(restaged_deadline);
+            f.broker.expire(restagedDeadline);
             CHECK(second_receipt->snapshot().id == 0);
-            f.broker.expire(restaged_deadline + just_past);
+            f.broker.expire(restagedDeadline + justPast);
             CHECK(second_receipt->snapshot().id == 1 &&
                   second_receipt->snapshot().result == PublicationResult::Expired);
         }
         {
             // A witnessed time at exactly the deadline still accepts.
-            auto injected_now = staged_at;
+            auto injected_now = stagedAt;
             ContinuationFixture f{[&] { return injected_now; }};
             CHECK(f.broker.reserve_producer(
                 f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
@@ -7600,12 +7600,12 @@ namespace {
         {
             // A witnessed time just past the deadline refuses acceptance
             // without expiring the staged packet; expiry then settles it.
-            auto injected_now = staged_at;
+            auto injected_now = stagedAt;
             ContinuationFixture f{[&] { return injected_now; }};
             CHECK(f.broker.reserve_producer(
                 f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             auto w = f.submission(1, 1);
-            w.time = deadline + just_past;
+            w.time = deadline + justPast;
             auto receipt = std::make_shared<PublicationReceipt>();
             CHECK(receipt->begin(1));
             const auto staged = f.stage(f.producer, w);
@@ -7625,13 +7625,13 @@ namespace {
             // witnessed accept time, not from the stage deadline: witnessed
             // at staged_at + 1s, it outlives the stage deadline and expires
             // exactly 2s after the witnessed time.
-            auto injected_now = staged_at;
+            auto injected_now = stagedAt;
             ContinuationFixture f{[&] { return injected_now; }};
             CHECK(f.broker.reserve_producer(
                 f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             auto w = f.submission(1, 1);
-            const auto witnessed_at = staged_at + std::chrono::seconds(1);
-            w.time = witnessed_at;
+            const auto witnessedAt = stagedAt + std::chrono::seconds(1);
+            w.time = witnessedAt;
             const auto staged = f.stage(f.producer, w);
             CHECK(staged);
             if (!staged) return;
@@ -7640,23 +7640,23 @@ namespace {
             CHECK(f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody}));
             CHECK(f.broker.seal_collection(w));
             CHECK(f.broker.retained_work(f.aggregate));
-            const auto queued_deadline = witnessed_at + std::chrono::seconds(2);
-            f.broker.expire(deadline + just_past);
+            const auto queuedDeadline = witnessedAt + std::chrono::seconds(2);
+            f.broker.expire(deadline + justPast);
             CHECK(f.broker.retained_work(f.aggregate));
-            f.broker.expire(queued_deadline);
+            f.broker.expire(queuedDeadline);
             CHECK(f.broker.retained_work(f.aggregate));
-            f.broker.expire(queued_deadline + just_past);
+            f.broker.expire(queuedDeadline + justPast);
             CHECK(!f.broker.retained_work(f.aggregate));
         }
         {
             // After shutdown(), a late queued commit and its result are
             // refused on both outputs (both succeeded before shutdown()).
-            auto injected_now = staged_at;
+            auto injected_now = stagedAt;
             ContinuationFixture f{[&] { return injected_now; }};
             auto queued = f.submission(1, 1);
-            queued.time = staged_at;
+            queued.time = stagedAt;
             auto late = f.submission(2, 1);
-            late.time = staged_at;
+            late.time = stagedAt;
             CHECK(f.broker.acquire_submission(queued, f.PAINT));
             CHECK(f.broker.acquire_submission(late, f.PAINT));
             CHECK(f.broker.composed({queued, std::nullopt, {}}));
@@ -7669,11 +7669,11 @@ namespace {
         }
         // Both twins reach the exact state where begin_owner_detach succeeds;
         // only the shut-down twin must refuse the late call.
-        const auto prepare_detach = [&](ContinuationFixture &f, SubmissionWitness &detached) {
+        const auto prepareDetach = [&](ContinuationFixture &f, SubmissionWitness &detached) {
             CHECK(f.broker.reserve_producer(
                 f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             auto w1 = f.submission(1, 1);
-            w1.time = staged_at;
+            w1.time = stagedAt;
             const auto staged = f.stage(f.producer, w1);
             CHECK(staged);
             if (!staged) return false;
@@ -7684,7 +7684,7 @@ namespace {
             CHECK(f.broker.seal_collection(w1));
             CHECK(f.complete(w1));
             detached = f.submission(1, 2);
-            detached.time = staged_at;
+            detached.time = stagedAt;
             CHECK(f.broker.acquire_submission(detached, f.PAINT));
             const auto tick = f.broker.begin_output_tick(f.aggregate, detached, f.port.now, true);
             CHECK(tick);
@@ -7700,17 +7700,17 @@ namespace {
             return true;
         };
         {
-            auto injected_now = staged_at;
+            auto injected_now = stagedAt;
             ContinuationFixture control{[&] { return injected_now; }};
             SubmissionWitness detached{};
-            CHECK(prepare_detach(control, detached));
+            CHECK(prepareDetach(control, detached));
             CHECK(control.broker.begin_owner_detach(detached, 91));
         }
         {
-            auto injected_now = staged_at;
+            auto injected_now = stagedAt;
             ContinuationFixture late{[&] { return injected_now; }};
             SubmissionWitness detached{};
-            CHECK(prepare_detach(late, detached));
+            CHECK(prepareDetach(late, detached));
             late.broker.shutdown();
             CHECK(!late.broker.begin_owner_detach(detached, 91));
         }
@@ -7837,13 +7837,13 @@ namespace {
         CHECK(replay1 && replay2 && replay1->revision == tick->revision &&
               replay2->revision == replay1->revision);
         CHECK(!f.stage(f.producer, w3, 1));
-        const auto after_replay =
+        const auto afterReplay =
             f.broker.begin_output_tick(f.aggregate, w3, f.port.advance(0.1), true);
-        CHECK(after_replay && after_replay->packets == 0 &&
-              std::abs(after_replay->elapsed - 0.1) < 1e-6 &&
-              after_replay->revision.value == tick->revision.value + 1);
-        if (!after_replay) return;
-        CHECK(f.paint(*after_replay, w3));
+        CHECK(afterReplay && afterReplay->packets == 0 &&
+              std::abs(afterReplay->elapsed - 0.1) < 1e-6 &&
+              afterReplay->revision.value == tick->revision.value + 1);
+        if (!afterReplay) return;
+        CHECK(f.paint(*afterReplay, w3));
         CHECK(f.complete(w3));
     }
 
@@ -8041,10 +8041,10 @@ namespace {
         const auto allowed = f.stage(other, w);
         CHECK(sealed && allowed);
         if (!sealed || !allowed) return;
-        const ObservationRoute next_route{
+        const ObservationRoute nextRoute{
             w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
-        CHECK(!f.broker.accept_observation({*sealed, w, f.scope, {&next_route, 1}, .5F, 17, true}));
-        CHECK(f.broker.accept_observation({*allowed, w, f.scope, {&next_route, 1}, .5F, 18, true}));
+        CHECK(!f.broker.accept_observation({*sealed, w, f.scope, {&nextRoute, 1}, .5F, 17, true}));
+        CHECK(f.broker.accept_observation({*allowed, w, f.scope, {&nextRoute, 1}, .5F, 18, true}));
         CHECK(f.broker.seal_collection(w));
         CHECK(f.complete(w));
         CHECK(f.broker.needs_frame(w.output));
@@ -8107,10 +8107,10 @@ namespace {
                 const auto fresh = f.stage(replacement, w);
                 CHECK(fresh);
                 if (!fresh) continue;
-                const ObservationRoute fresh_route{
+                const ObservationRoute freshRoute{
                     w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
                 CHECK(f.broker.accept_observation(
-                    {*fresh, w, f.scope, {&fresh_route, 1}, .5F, 18, true}));
+                    {*fresh, w, f.scope, {&freshRoute, 1}, .5F, 18, true}));
             }
         }
     }
@@ -8209,15 +8209,14 @@ namespace {
             w2.special_workspace = 2;
             CHECK(f.broker.acquire_submission(w1, f.PAINT));
             CHECK(f.broker.acquire_submission(w2, f.PAINT));
-            const auto first_tick = f.broker.begin_output_tick(f.aggregate, w1, f.port.now, true);
-            const auto second_tick = f.broker.begin_output_tick(second, w2, f.port.now, true);
-            CHECK(
-                first_tick && second_tick && first_tick->packets == 1 && second_tick->packets == 1);
-            if (!first_tick || !second_tick) continue;
-            CHECK(f.broker.stage_screen(*first_tick, {0, {}, false}));
-            CHECK(f.broker.stage_screen(*second_tick, {0, {}, false}));
-            CHECK(f.broker.accept_screen_draw(*first_tick, w1));
-            CHECK(f.broker.accept_screen_draw(*second_tick, w2));
+            const auto firstTick = f.broker.begin_output_tick(f.aggregate, w1, f.port.now, true);
+            const auto secondTick = f.broker.begin_output_tick(second, w2, f.port.now, true);
+            CHECK(firstTick && secondTick && firstTick->packets == 1 && secondTick->packets == 1);
+            if (!firstTick || !secondTick) continue;
+            CHECK(f.broker.stage_screen(*firstTick, {0, {}, false}));
+            CHECK(f.broker.stage_screen(*secondTick, {0, {}, false}));
+            CHECK(f.broker.accept_screen_draw(*firstTick, w1));
+            CHECK(f.broker.accept_screen_draw(*secondTick, w2));
             CHECK(f.complete(w1));
             CHECK(f.complete(w2));
         }
@@ -8354,17 +8353,16 @@ namespace {
         CHECK(f.complete(source));
         CHECK(f.complete(other));
         const auto next = f.submission(1, 2);
-        const auto other_next = f.submission(2, 2);
+        const auto otherNext = f.submission(2, 2);
         CHECK(f.broker.acquire_submission(next, f.PAINT));
-        CHECK(f.broker.acquire_submission(other_next, f.PAINT));
+        CHECK(f.broker.acquire_submission(otherNext, f.PAINT));
         auto other_scope = f.aggregate;
-        other_scope.key.output = other_next.output;
+        other_scope.key.output = otherNext.output;
         CHECK(f.broker.reserve_scope(other_scope, f.limits));
         const auto tick = f.broker.begin_output_tick(f.aggregate, next, f.port.now, true);
-        const auto other_tick =
-            f.broker.begin_output_tick(other_scope, other_next, f.port.now, true);
+        const auto otherTick = f.broker.begin_output_tick(other_scope, otherNext, f.port.now, true);
         CHECK(tick && tick->packets == 1);
-        CHECK(other_tick && other_tick->packets == 0);
+        CHECK(otherTick && otherTick->packets == 0);
     }
 
     void continuation_stock_observation_rejects_cross_output_routes() {
@@ -8582,15 +8580,14 @@ namespace {
         const auto staged = f.stage(f.producer, current);
         CHECK(staged);
         if (!staged) return;
-        const ObservationRoute old_route{
-            old.output, 0, f.scope, old.time + std::chrono::seconds(1)};
-        const ObservationRoute current_route{
+        const ObservationRoute oldRoute{old.output, 0, f.scope, old.time + std::chrono::seconds(1)};
+        const ObservationRoute currentRoute{
             current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
-        CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&old_route, 1}}));
-        CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&current_route, 1}}));
-        CHECK(!f.broker.accept_observation({*staged, current, f.scope, {&old_route, 1}}));
+        CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&oldRoute, 1}}));
+        CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&currentRoute, 1}}));
+        CHECK(!f.broker.accept_observation({*staged, current, f.scope, {&oldRoute, 1}}));
         CHECK(!f.broker.retained_work(scope));
-        CHECK(f.broker.accept_observation({*staged, current, f.scope, {&current_route, 1}}));
+        CHECK(f.broker.accept_observation({*staged, current, f.scope, {&currentRoute, 1}}));
         CHECK(f.broker.retained_work(scope));
     }
 
@@ -8608,9 +8605,9 @@ namespace {
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(f.broker.reserve_producer(
             f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
-        const auto old_stage = f.stage(f.producer, old);
-        CHECK(old_stage);
-        if (!old_stage) return;
+        const auto oldStage = f.stage(f.producer, old);
+        CHECK(oldStage);
+        if (!oldStage) return;
         CHECK(f.broker.composed({old, 1, {}, ContinuationEvidence::Stock}));
         CHECK(f.broker.commit_result({old, 1, true, ContinuationEvidence::Stock}));
         f.broker.revoke_producer(f.producer);
@@ -8629,7 +8626,7 @@ namespace {
         if (!staged) return;
         const ObservationRoute route{
             current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
-        CHECK(!f.broker.accept_observation({*old_stage, current, f.scope, {&route, 1}}));
+        CHECK(!f.broker.accept_observation({*oldStage, current, f.scope, {&route, 1}}));
         CHECK(!f.broker.retained_work(f.aggregate));
         CHECK(f.broker.accept_observation({*staged, current, f.scope, {&route, 1}}));
         CHECK(f.broker.seal_collection(current));
@@ -8962,9 +8959,9 @@ namespace {
         CHECK(f.broker.reserve_producer(
             later, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const auto original = f.stage(f.producer, source);
-        const auto later_staged = f.stage(later, source);
-        CHECK(original && later_staged);
-        if (!original || !later_staged) return;
+        const auto laterStaged = f.stage(later, source);
+        CHECK(original && laterStaged);
+        if (!original || !laterStaged) return;
         const auto deadline = source.time + std::chrono::seconds(1);
         const std::array<ObservationRoute, 2> routes{
             {{source.output, source.exclusion_epoch, f.scope, deadline},
@@ -8992,7 +8989,7 @@ namespace {
         CHECK(f.broker.publish_notice(notice));
         CHECK(!f.broker.publish_notice(notice));
         CHECK(!f.broker.accept_owner(
-            {*later_staged, source, f.scope, OwnerDrawProof::FinalMappedBody}));
+            {*laterStaged, source, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(f.broker.seal_collection(source));
         CHECK(f.broker.seal_collection(target));
         CHECK(f.complete(source));
@@ -9011,15 +9008,15 @@ namespace {
         CHECK(first->notices == 3 && second->notices == 3 && hidden->notices == 0);
         const auto progress = f.broker.notice(*first, 0);
         const auto interrupted = f.broker.notice(*first, 1);
-        const auto target_interrupted = f.broker.notice(*second, 1);
+        const auto targetInterrupted = f.broker.notice(*second, 1);
         const auto detached = f.broker.notice(*first, 2);
         CHECK(progress && progress->kind == ProducerNoticeKind::Progress &&
               progress->scope == f.scope);
         CHECK(interrupted && interrupted->kind == ProducerNoticeKind::Interrupted &&
               interrupted->revision.value == 1 && interrupted->event_seed == 77 &&
               interrupted->scope == f.scope);
-        CHECK(target_interrupted && target_interrupted->scope == target_scope.scope &&
-              target_interrupted->event_seed == 77);
+        CHECK(targetInterrupted && targetInterrupted->scope == target_scope.scope &&
+              targetInterrupted->event_seed == 77);
         CHECK(detached && detached->kind == ProducerNoticeKind::OwnerDetached &&
               detached->revision.value == 1 && detached->event_seed == 77 &&
               detached->scope == f.scope);
@@ -9029,7 +9026,7 @@ namespace {
         CHECK(f.broker.accept_screen_draw(*hidden, source));
         CHECK(f.complete(source));
         CHECK(f.complete(target));
-        CHECK(f.broker.discard_staged(*later_staged));
+        CHECK(f.broker.discard_staged(*laterStaged));
         source = f.submission(1, 3);
         CHECK(f.broker.acquire_submission(source, f.PAINT));
         const auto resumed = f.stage(later, source, 2);
@@ -9178,10 +9175,10 @@ namespace {
         const auto sealed = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
         CHECK(sealed && sealed->packets == 2 && sealed->notices == 1);
         if (!sealed) return;
-        const auto still_sealed = f.broker.notice(*sealed, 0);
-        CHECK(still_sealed && still_sealed->producer == second &&
-              still_sealed->kind == ProducerNoticeKind::OwnerDetached &&
-              still_sealed->event_seed == 51);
+        const auto stillSealed = f.broker.notice(*sealed, 0);
+        CHECK(stillSealed && stillSealed->producer == second &&
+              stillSealed->kind == ProducerNoticeKind::OwnerDetached &&
+              stillSealed->event_seed == 51);
         CHECK(f.paint(*sealed, w));
         CHECK(f.broker.seal_collection(w));
         CHECK(f.complete(w));
@@ -9264,23 +9261,23 @@ namespace {
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(f.broker.reserve_scope(hidden, f.limits));
         CHECK(!f.broker.begin_output_tick(hidden, w, f.port.now, true));
-        const auto regular_tick = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
-        const auto hidden_tick = f.broker.begin_output_tick(hidden, w, f.port.now, false);
-        CHECK(regular_tick && hidden_tick);
-        if (!regular_tick || !hidden_tick) return;
-        CHECK(f.paint(*regular_tick, w));
-        CHECK(!f.broker.stage_screen(*hidden_tick, {1, {10, 20, 30, 40}, true}));
-        CHECK(f.broker.stage_screen(*hidden_tick, {0, {}, true}));
-        CHECK(f.broker.accept_screen_draw(*hidden_tick, w));
+        const auto regularTick = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
+        const auto hiddenTick = f.broker.begin_output_tick(hidden, w, f.port.now, false);
+        CHECK(regularTick && hiddenTick);
+        if (!regularTick || !hiddenTick) return;
+        CHECK(f.paint(*regularTick, w));
+        CHECK(!f.broker.stage_screen(*hiddenTick, {1, {10, 20, 30, 40}, true}));
+        CHECK(f.broker.stage_screen(*hiddenTick, {0, {}, true}));
+        CHECK(f.broker.accept_screen_draw(*hiddenTick, w));
         CHECK(f.complete(w));
         w = f.submission(1, 2);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         CHECK(!f.broker.replay(hidden, w));
-        const auto next_hidden = f.broker.begin_output_tick(hidden, w, f.port.advance(0.05), false);
-        CHECK(next_hidden && next_hidden->elapsed > 0);
-        if (!next_hidden) return;
-        CHECK(f.broker.stage_screen(*next_hidden, {0, {}, false}));
-        CHECK(f.broker.accept_screen_draw(*next_hidden, w));
+        const auto nextHidden = f.broker.begin_output_tick(hidden, w, f.port.advance(0.05), false);
+        CHECK(nextHidden && nextHidden->elapsed > 0);
+        if (!nextHidden) return;
+        CHECK(f.broker.stage_screen(*nextHidden, {0, {}, false}));
+        CHECK(f.broker.accept_screen_draw(*nextHidden, w));
         CHECK(f.complete(w));
     }
 
@@ -9579,31 +9576,31 @@ namespace {
             ReservedBlock input{std::move(bytes), sizeof(value)}, recycled;
             return f.broker.adopt_reserved(producer, 0, 41, 1, std::move(input), recycled);
         };
-        const auto old_stage = adopt(old);
-        const auto new_stage = adopt(replacement);
-        CHECK(old_stage && new_stage && *old_stage != *new_stage);
-        if (!old_stage || !new_stage) return;
+        const auto oldStage = adopt(old);
+        const auto newStage = adopt(replacement);
+        CHECK(oldStage && newStage && *oldStage != *newStage);
+        if (!oldStage || !newStage) return;
         auto old_receipt = std::make_shared<PublicationReceipt>();
         auto new_receipt = std::make_shared<PublicationReceipt>();
         CHECK(old_receipt->begin(1));
         CHECK(new_receipt->begin(1));
-        CHECK(f.broker.bind_publication_receipt(*old_stage, old_receipt, 1));
-        CHECK(f.broker.bind_publication_receipt(*new_stage, new_receipt, 1));
+        CHECK(f.broker.bind_publication_receipt(*oldStage, old_receipt, 1));
+        CHECK(f.broker.bind_publication_receipt(*newStage, new_receipt, 1));
         CHECK(f.complete(source));
         const auto current = f.submission(1, 2);
         CHECK(f.broker.acquire_submission(current, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(!f.broker.accept_owner(
-            {*new_stage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(
+            !f.broker.accept_owner({*newStage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(new_receipt->snapshot().id == 0);
         CHECK(
-            f.broker.accept_owner({*old_stage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
+            f.broker.accept_owner({*oldStage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(old_receipt->snapshot().result == PublicationResult::Accepted);
         f.broker.revoke_producer(old);
         CHECK(!f.broker.producer_ready(old, 0).has_value());
         CHECK(f.broker.producer_ready(replacement, 0) == false);
         CHECK(new_receipt->snapshot().id == 0);
-        CHECK(f.broker.discard_staged(*new_stage));
+        CHECK(f.broker.discard_staged(*newStage));
         CHECK(new_receipt->snapshot().result == PublicationResult::Rejected);
         CHECK(f.broker.producer_ready(replacement, 0) == true);
     }
@@ -9615,18 +9612,17 @@ namespace {
             f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         std::array<float, 1> guest{0.5F};
         std::vector<std::byte> storage(f.limits.packet_bytes);
-        const auto guest_bytes = std::as_bytes(std::span{guest});
-        std::copy(
-            guest_bytes.begin(), guest_bytes.end(), storage.begin());  // Guest -> worker, once.
-        const auto *const transferred_address = storage.data();
-        ReservedBlock input{std::move(storage), guest_bytes.size()};
+        const auto guestBytes = std::as_bytes(std::span{guest});
+        std::copy(guestBytes.begin(), guestBytes.end(), storage.begin());  // Guest -> worker, once.
+        const auto *const transferredAddress = storage.data();
+        ReservedBlock input{std::move(storage), guestBytes.size()};
         ReservedBlock recycled;
         const auto staged = f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(input), recycled);
         CHECK(staged && !input && recycled && recycled.storage_size() == f.limits.packet_bytes);
         if (!staged) return;
         auto reusable = std::move(recycled).release();
-        CHECK(reusable.size() == f.limits.packet_bytes && reusable.data() != transferred_address);
+        CHECK(reusable.size() == f.limits.packet_bytes && reusable.data() != transferredAddress);
         CHECK(!recycled && std::move(recycled).release().empty());
         guest[0] = 9.0F;  // No guest or worker-slot span is retained.
         CHECK(f.broker.acquire_submission(witness, f.PAINT));
@@ -9642,7 +9638,7 @@ namespace {
         if (!tick) return;
         const auto packet = f.broker.packet_bytes(*tick, 0);
         const std::array<float, 1> expected{0.5F};
-        CHECK(packet.data() == transferred_address);
+        CHECK(packet.data() == transferredAddress);
         CHECK(std::ranges::equal(packet, std::as_bytes(std::span{expected})));
         CHECK(f.paint(*tick, witness));
         CHECK(f.complete(witness));
@@ -9722,10 +9718,10 @@ namespace {
         std::vector<std::byte> oversized(f.limits.packet_bytes);
         oversized.reserve(f.limits.packet_bytes * 2);
         const std::array<float, 1> one{0.5F};
-        const auto one_bytes = std::as_bytes(std::span{one});
-        std::copy(one_bytes.begin(), one_bytes.end(), oversized.begin());
+        const auto oneBytes = std::as_bytes(std::span{one});
+        std::copy(oneBytes.begin(), oneBytes.end(), oversized.begin());
         const auto *oversized_address = oversized.data();
-        ReservedBlock wrong_capacity{std::move(oversized), one_bytes.size()};
+        ReservedBlock wrong_capacity{std::move(oversized), oneBytes.size()};
         CHECK(!f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(wrong_capacity), recycled));
         CHECK(!wrong_capacity && recycled && recycled.bytes().data() == oversized_address);
@@ -9742,9 +9738,9 @@ namespace {
         CHECK(!f.broker.discard_staged(*staged));
         auto spare = std::move(recycled).release();
         const std::array<float, 1> valid{0.75F};
-        const auto valid_bytes = std::as_bytes(std::span{valid});
-        std::copy(valid_bytes.begin(), valid_bytes.end(), spare.begin());
-        ReservedBlock second{std::move(spare), valid_bytes.size()};
+        const auto validBytes = std::as_bytes(std::span{valid});
+        std::copy(validBytes.begin(), validBytes.end(), spare.begin());
+        ReservedBlock second{std::move(spare), validBytes.size()};
         const auto *second_address = second.bytes().data();
         const auto expiring = f.broker.adopt_staged(
             f.producer, 0, {2}, {witness.model_frame}, 1, std::move(second), recycled);
@@ -9761,11 +9757,11 @@ namespace {
             {2},
             {witness.model_frame},
             1,
-            ReservedBlock{std::move(first_returned), valid_bytes.size()},
+            ReservedBlock{std::move(first_returned), validBytes.size()},
             recycled));
         CHECK(recycled && recycled.storage_size() == f.limits.packet_bytes);
         auto reusable_after_expiry = std::move(recycled).release();
-        ReservedBlock third{std::move(reusable_after_expiry), valid_bytes.size()};
+        ReservedBlock third{std::move(reusable_after_expiry), validBytes.size()};
         const auto next = f.broker.adopt_staged(
             f.producer, 0, {3}, {witness.model_frame}, 1, std::move(third), recycled);
         CHECK(next && !third && recycled);
@@ -9823,8 +9819,8 @@ namespace {
         const auto later = f.submission(1, 3);
         CHECK(f.broker.acquire_submission(later, f.PAINT));
         CHECK(f.broker.replay(f.aggregate, later));
-        const auto replay_tick = f.broker.begin_output_tick(f.aggregate, later, f.port.now, true);
-        CHECK(replay_tick && replay_tick->packets == 0);
+        const auto replayTick = f.broker.begin_output_tick(f.aggregate, later, f.port.now, true);
+        CHECK(replayTick && replayTick->packets == 0);
     }
 
     void continuation_stale_first_close_releases_producer_without_publication() {
@@ -9926,9 +9922,9 @@ namespace {
         fixture.window(1);
         fixture.window(2);
         fixture.frame(1);
-        const auto FIRST = fixture.handle(1);
-        const auto SECOND = fixture.handle(2);
-        const auto STEPS = fixture.log().steps.size();
+        const auto first = fixture.handle(1);
+        const auto second = fixture.handle(2);
+        const auto stepsValue = fixture.log().steps.size();
         bool called = false;
         fixture.log().during_advance = [&](WindowId id) {
             if (id == 1 && !called) {
@@ -9938,10 +9934,10 @@ namespace {
         };
         fixture.frame(1);
         CHECK(called);
-        CHECK(!fixture.module.active(FIRST));
-        CHECK(fixture.module.active(SECOND));
+        CHECK(!fixture.module.active(first));
+        CHECK(fixture.module.active(second));
         CHECK(fixture.log().ends == 1);
-        CHECK(fixture.log().steps.size() == STEPS + 2);
+        CHECK(fixture.log().steps.size() == stepsValue + 2);
         fixture.log().during_advance = {};
     }
 
@@ -9984,7 +9980,7 @@ namespace {
     }
 
     void reentrant_close_advance_retires_exact_handle() {
-        for (const bool retire_self : {false, true}) {
+        for (const bool retireSelf : {false, true}) {
             Fixture f;
             f.policy.close_style = Effect::KIND;
             f.module.configure(f.policy);
@@ -10004,17 +10000,17 @@ namespace {
             log.during_advance = [&](WindowId id) {
                 if (id != 2 || called) return;
                 called = true;
-                f.module.interrupt_public_close(handles[retire_self ? 1 : 0]);
-                CHECK(log.ends == (retire_self ? 0 : 1));
+                f.module.interrupt_public_close(handles[retireSelf ? 1 : 0]);
+                CHECK(log.ends == (retireSelf ? 0 : 1));
             };
             f.frame(1);
             log.during_advance = {};
             CHECK(called && log.ends == 1 && log.last_end == End::Interrupted);
-            CHECK(!f.module.active(handles[retire_self ? 1 : 0]));
-            CHECK(f.module.active(handles[retire_self ? 0 : 1]));
-            CHECK(!f.module.suppresses(retire_self ? 2 : 1));
-            CHECK(f.module.suppresses(retire_self ? 1 : 2));
-            CHECK(log.steps.size() == (retire_self ? 2 : 1));
+            CHECK(!f.module.active(handles[retireSelf ? 1 : 0]));
+            CHECK(f.module.active(handles[retireSelf ? 0 : 1]));
+            CHECK(!f.module.suppresses(retireSelf ? 2 : 1));
+            CHECK(f.module.suppresses(retireSelf ? 1 : 2));
+            CHECK(log.steps.size() == (retireSelf ? 2 : 1));
         }
     }
 
@@ -10023,8 +10019,8 @@ namespace {
         fixture.window(1);
         fixture.window(2);
         fixture.frame(1);
-        const auto FIRST = fixture.handle(1);
-        const auto SECOND = fixture.handle(2);
+        const auto first = fixture.handle(1);
+        const auto second = fixture.handle(2);
         fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
         fixture.log().events.clear();
         fixture.port.lifecycle_events = &fixture.log().events;
@@ -10034,7 +10030,7 @@ namespace {
             if (id == 1 && ++warps == 1) {
                 fixture.window(3);
                 fixture.module.unmap(1);
-                CHECK(!fixture.module.active(FIRST));
+                CHECK(!fixture.module.active(first));
                 CHECK(fixture.log().ends == 0);
                 CHECK(detaches == 0);
                 CHECK(fixture.port.windows.at(1).body.x == 120);
@@ -10050,29 +10046,30 @@ namespace {
         CHECK(warps == 2);
         CHECK(fixture.port.maximum_warp_depth == 1);
         CHECK(detaches == 1);
-        CHECK(!fixture.module.active(FIRST));
-        CHECK(fixture.module.active(SECOND));
+        CHECK(!fixture.module.active(first));
+        CHECK(fixture.module.active(second));
         CHECK(fixture.log().ends == 1);
         CHECK(fixture.port.windows.at(1).body.x == 100);
-        const auto FIRST_WARP =
+        const auto firstWarp =
             std::find(fixture.log().events.begin(), fixture.log().events.end(), 9);
-        const auto RESTORE = FIRST_WARP == fixture.log().events.end()
-                                 ? FIRST_WARP
-                                 : std::find(FIRST_WARP + 1, fixture.log().events.end(), 9);
-        const auto DETACH = std::find(fixture.log().events.begin(), fixture.log().events.end(), 6);
-        const auto END = std::find(fixture.log().events.begin(), fixture.log().events.end(), 7);
-        const auto RELEASE = std::find(fixture.log().events.begin(), fixture.log().events.end(), 8);
-        CHECK(FIRST_WARP != fixture.log().events.end());
-        CHECK(RESTORE != fixture.log().events.end());
-        CHECK(DETACH != fixture.log().events.end());
-        CHECK(END != fixture.log().events.end());
-        CHECK(RELEASE != fixture.log().events.end());
-        CHECK(FIRST_WARP < RESTORE && RESTORE < DETACH && DETACH < END && END < RELEASE);
+        const auto restore = firstWarp == fixture.log().events.end()
+                                 ? firstWarp
+                                 : std::find(firstWarp + 1, fixture.log().events.end(), 9);
+        const auto detach = std::find(fixture.log().events.begin(), fixture.log().events.end(), 6);
+        const auto endValue =
+            std::find(fixture.log().events.begin(), fixture.log().events.end(), 7);
+        const auto release = std::find(fixture.log().events.begin(), fixture.log().events.end(), 8);
+        CHECK(firstWarp != fixture.log().events.end());
+        CHECK(restore != fixture.log().events.end());
+        CHECK(detach != fixture.log().events.end());
+        CHECK(endValue != fixture.log().events.end());
+        CHECK(release != fixture.log().events.end());
+        CHECK(firstWarp < restore && restore < detach && detach < endValue && endValue < release);
         fixture.port.lifecycle_events = nullptr;
         fixture.port.during_warp = {};
         fixture.port.during_detach = {};
         fixture.frame(1);
-        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.module.active(second));
         CHECK(fixture.module.active(fixture.handle(3)));
     }
 
@@ -10081,17 +10078,17 @@ namespace {
         fixture.window(1);
         fixture.window(2);
         fixture.frame(1);
-        const auto FIRST = fixture.handle(1);
-        const auto SECOND = fixture.handle(2);
-        CHECK(fixture.module.mapped_view(FIRST).has_value());
+        const auto first = fixture.handle(1);
+        const auto second = fixture.handle(2);
+        CHECK(fixture.module.mapped_view(first).has_value());
         fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
         bool called = false;
         fixture.port.during_warp = [&](WindowId id) {
             if (id != 1 || called) return;
             called = true;
             fixture.module.close(1, fixture.port.now);
-            CHECK(fixture.module.pending_for(1) == FIRST);
-            CHECK(!fixture.module.mapped_view(FIRST));
+            CHECK(fixture.module.pending_for(1) == first);
+            CHECK(!fixture.module.mapped_view(first));
             CHECK(!fixture.module.prepare_workspace_capture(1));
             fixture.module.bind_fadeout(1, fixture.fade(912), {.id = 1});
             CHECK(fixture.module.suppresses(912));
@@ -10099,8 +10096,8 @@ namespace {
         };
         fixture.frame(1);
         CHECK(called);
-        CHECK(fixture.module.active(FIRST));
-        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.module.active(first));
+        CHECK(fixture.module.active(second));
         CHECK(fixture.module.suppresses(912));
         CHECK(fixture.log().ends == 0);
         CHECK(fixture.port.maximum_warp_depth == 1);
@@ -10112,23 +10109,23 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto FIRST = fixture.handle();
+        const auto first = fixture.handle();
         fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
         bool called = false;
         fixture.port.during_warp = [&](WindowId id) {
             if (id != 1 || called) return;
             called = true;
             fixture.module.unmap(1);
-            CHECK(!fixture.module.active(FIRST));
+            CHECK(!fixture.module.active(first));
             fixture.module.close(1, fixture.port.now);
             const auto pending = fixture.module.pending_for(1);
-            CHECK(pending && *pending != FIRST);
+            CHECK(pending && *pending != first);
             fixture.module.bind_fadeout(1, fixture.fade(913), {.id = 1});
             CHECK(fixture.module.suppresses(913));
         };
         fixture.frame(1);
         CHECK(called);
-        CHECK(!fixture.module.active(FIRST));
+        CHECK(!fixture.module.active(first));
         CHECK(fixture.module.suppresses(913));
         CHECK(fixture.log().ends == 1);
         CHECK(fixture.port.maximum_warp_depth == 1);
@@ -10141,20 +10138,20 @@ namespace {
         fixture.window(1);
         fixture.window(2);
         fixture.frame(1);
-        const auto FIRST = fixture.handle(1);
-        const auto SECOND = fixture.handle(2);
+        const auto first = fixture.handle(1);
+        const auto second = fixture.handle(2);
         fixture.log().native_presentation = true;
         bool called = false;
         fixture.port.during_detach = [&](WindowId id) {
             if (id != 1 || called) return;
             called = true;
             fixture.module.close(1, fixture.port.now);
-            CHECK(fixture.module.pending_for(1) == FIRST);
+            CHECK(fixture.module.pending_for(1) == first);
         };
         fixture.frame(1);
         CHECK(called);
-        CHECK(fixture.module.pending_for(1) == FIRST);
-        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.module.pending_for(1) == first);
+        CHECK(fixture.module.active(second));
         CHECK(fixture.log().ends == 0);
         fixture.port.during_detach = {};
     }
@@ -10163,7 +10160,7 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto FIRST = fixture.handle();
+        const auto first = fixture.handle();
         fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
         fixture.frame(1);
         bool called = false;
@@ -10174,11 +10171,11 @@ namespace {
             }
         };
         fixture.module.unmap(1);
-        const auto PENDING = fixture.module.pending_for(1);
+        const auto pending = fixture.module.pending_for(1);
         CHECK(called);
-        CHECK(!fixture.module.active(FIRST));
-        CHECK(PENDING && *PENDING != FIRST);
-        CHECK(PENDING && fixture.module.active(*PENDING));
+        CHECK(!fixture.module.active(first));
+        CHECK(pending && *pending != first);
+        CHECK(pending && fixture.module.active(*pending));
         CHECK(fixture.log().ends == 1);
         fixture.port.during_warp = {};
     }
@@ -10186,7 +10183,7 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto FIRST = fixture.handle();
+        const auto first = fixture.handle();
         fixture.policy.close_style = Other::KIND;
         fixture.module.configure(fixture.policy);
         fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
@@ -10196,14 +10193,14 @@ namespace {
             closed = true;
             fixture.module.close(1, fixture.port.now);
             const auto pending = fixture.module.pending_for(1);
-            CHECK(pending && *pending != FIRST && pending->style == Other::KIND);
-            CHECK(!fixture.module.active(FIRST));
+            CHECK(pending && *pending != first && pending->style == Other::KIND);
+            CHECK(!fixture.module.active(first));
             fixture.module.bind_fadeout(1, fixture.fade(916), {.id = 1});
             CHECK(fixture.module.suppresses(916));
         };
         fixture.frame(1);
         CHECK(closed);
-        CHECK(!fixture.module.active(FIRST));
+        CHECK(!fixture.module.active(first));
         CHECK(fixture.module.suppresses(916));
         CHECK(fixture.log().ends == 1);
         CHECK(fixture.port.maximum_warp_depth == 1);
@@ -10214,7 +10211,7 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto FIRST = fixture.handle();
+        const auto first = fixture.handle();
         fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
         fixture.log().alpha = true;
         bool unmapped = false;
@@ -10226,7 +10223,7 @@ namespace {
             } else if (!unmapped) {
                 unmapped = true;
                 fixture.module.unmap(1);
-                CHECK(!fixture.module.active(FIRST));
+                CHECK(!fixture.module.active(first));
             }
         };
         fixture.frame(1);
@@ -10244,8 +10241,8 @@ namespace {
         fixture.window(1);
         fixture.window(2);
         fixture.frame(1);
-        const auto FIRST = fixture.handle(1);
-        const auto SECOND = fixture.handle(2);
+        const auto first = fixture.handle(1);
+        const auto second = fixture.handle(2);
         fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
         fixture.frame(1);
         fixture.port.detached.clear();
@@ -10254,15 +10251,15 @@ namespace {
             if (id != 1 || part != FakeWindowPort::WarpPart::Position || called) return;
             called = true;
             fixture.module.unmap(2);
-            CHECK(!fixture.module.active(SECOND));
+            CHECK(!fixture.module.active(second));
             CHECK(fixture.port.maximum_warp_depth == 1);
             CHECK(fixture.port.detached.empty());
         };
         fixture.frame(1);
         CHECK(called);
         CHECK(fixture.port.maximum_warp_depth == 1);
-        CHECK(fixture.module.active(FIRST));
-        CHECK(!fixture.module.active(SECOND));
+        CHECK(fixture.module.active(first));
+        CHECK(!fixture.module.active(second));
         CHECK(fixture.port.windows.at(2).body.x == 100);
         fixture.port.during_warp_part = {};
     }
@@ -10271,7 +10268,7 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto FIRST = fixture.handle();
+        const auto first = fixture.handle();
         fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
         fixture.log().alpha = true;
         bool closed = false;
@@ -10280,7 +10277,7 @@ namespace {
             closed = true;
             CHECK(fixture.port.windows.at(1).body.w == 60);
             fixture.module.close(1, fixture.port.now);
-            CHECK(fixture.module.pending_for(1) == FIRST);
+            CHECK(fixture.module.pending_for(1) == first);
             fixture.module.bind_fadeout(1, fixture.fade(915), {.id = 1});
             CHECK(fixture.module.suppresses(915));
         };
@@ -10296,7 +10293,7 @@ namespace {
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        const auto FIRST = fixture.handle();
+        const auto first = fixture.handle();
         fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
         fixture.log().alpha = true;
         fixture.port.detached.clear();
@@ -10313,7 +10310,7 @@ namespace {
             CHECK(fixture.port.windows.at(1).body.x == 120);
             CHECK(fixture.port.windows.at(1).body.w == 100);
             fixture.module.close(1, fixture.port.now);
-            CHECK(fixture.module.pending_for(1) == FIRST);
+            CHECK(fixture.module.pending_for(1) == first);
             CHECK(fixture.port.detached.empty());
             fixture.module.bind_fadeout(1, fixture.fade(914), {.id = 1});
             CHECK(fixture.module.suppresses(914));
@@ -10339,9 +10336,9 @@ namespace {
         fixture.port.during_warp = [&](WindowId id) {
             if (id != 1 || called) return;
             called = true;
-            const auto STEPS = fixture.log().steps.size();
+            const auto stepsValue = fixture.log().steps.size();
             fixture.frame(1);
-            CHECK(fixture.log().steps.size() == STEPS);
+            CHECK(fixture.log().steps.size() == stepsValue);
             CHECK(fixture.port.maximum_warp_depth == 1);
         };
         fixture.frame(1);
@@ -10352,13 +10349,13 @@ namespace {
 
     void stale_transformer_detach_preserves_replacement() {
         FakeWindowPort port;
-        const Handle OLD{config::Style::Paper, 3, 1};
-        const Handle REPLACEMENT{config::Style::Paper, 3, 2};
-        port.ensure_transformer(1, REPLACEMENT);
-        port.detach_transformer(1, OLD);
-        CHECK(port.transformers.at(1) == REPLACEMENT);
+        const Handle old{config::Style::Paper, 3, 1};
+        const Handle replacement{config::Style::Paper, 3, 2};
+        port.ensure_transformer(1, replacement);
+        port.detach_transformer(1, old);
+        CHECK(port.transformers.at(1) == replacement);
         CHECK(port.detached.empty());
-        port.detach_transformer(1, REPLACEMENT);
+        port.detach_transformer(1, replacement);
         CHECK(!port.transformers.contains(1));
         CHECK(port.detached.size() == 1);
     }

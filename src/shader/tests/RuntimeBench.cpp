@@ -34,7 +34,7 @@ namespace {
         std::string_view workload = "window",
         unsigned active_count = 0,
         bool wasm_profile = false) {
-        const auto parse_start = Clock::now();
+        const auto parseStart = Clock::now();
         auto loaded = hyprimate::shader::load_package(path.string());
         if (!loaded) {
             std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().c_str());
@@ -43,14 +43,14 @@ namespace {
         auto package = std::move(*loaded);
         auto values = hyprimate::shader::parameter_values(package);
         if (!values) return false;
-        const auto compile_start = Clock::now();
+        const auto compileStart = Clock::now();
         EGLContext context = eglGetCurrentContext();
         hyprimate::shader::Program program;
         hyprimate::shader::Instance instance;
         std::string error;
-        const bool has_wasm =
+        const bool hasWasm =
             std::ranges::any_of(package.passes, [](const auto &pass) { return !pass.cpu.empty(); });
-        if (wasm_profile && !has_wasm) {
+        if (wasm_profile && !hasWasm) {
             std::fprintf(stderr,
                 "%s: --wasm-profile requires a package with a WASM CPU stage\n",
                 path.c_str());
@@ -60,7 +60,7 @@ namespace {
             resolve_compute, compute_context_current, &context};
         const bool prepared =
             program.initialize(std::move(package), *values, error, eglGetProcAddress, compute);
-        const auto allocation_start = Clock::now();
+        const auto allocationStart = Clock::now();
         if (!prepared || !instance.initialize(program, width, height, error)) {
             std::fprintf(stderr, "%s: %s\n", path.c_str(), error.c_str());
             instance.release();
@@ -106,7 +106,7 @@ namespace {
         const bool wallpaper = program.package().environment.original;
         const bool settled = workload == "settled";
         const bool tail = workload == "tail";
-        const auto set_batch = [&](unsigned count, unsigned step) {
+        const auto setBatch = [&](unsigned count, unsigned step) {
             for (unsigned i = 0; i < count; ++i) {
                 const auto x = float((step + i * 11) % 70) * .01F;
                 const auto y = float(i % 3) * .16F + .27F;
@@ -136,14 +136,14 @@ namespace {
             frame.tick = i + 1;
             frame.elapsed += frame.delta;
             frame.progress = settled ? 1.F : frame.elapsed / frame.duration;
-            set_batch(tail ? 3 : active_count, i);
+            setBatch(tail ? 3 : active_count, i);
             instance.advance(frame);
-            const auto submit_start = Clock::now();
+            const auto submitStart = Clock::now();
             if (!instance.render(source, target, true, error)) {
                 success = false;
                 break;
             }
-            if (i == 0) first_submit = Clock::now() - submit_start;
+            if (i == 0) first_submit = Clock::now() - submitStart;
         }
         // Only measurement boundaries synchronize; production execution must not.
         glFinish();
@@ -161,19 +161,19 @@ namespace {
             glGenQueries(1, &query);
             begin(TIME_ELAPSED, query);
         }
-        constexpr unsigned FRAMES = 120;
+        constexpr unsigned frames = 120;
         const bool custom = workload == "custom";
-        std::array<Clock::duration, FRAMES> submit_samples;
+        std::array<Clock::duration, frames> submit_samples;
         const auto start = Clock::now();
-        for (unsigned i = 0; success && i < FRAMES; ++i) {
+        for (unsigned i = 0; success && i < frames; ++i) {
             ++frame.tick;
             frame.elapsed += frame.delta;
             frame.progress = settled ? 1.F : std::min(frame.elapsed / frame.duration, 0.95F);
-            set_batch(active_count, i + 8);
+            setBatch(active_count, i + 8);
             if (!settled) instance.advance(frame);
-            const auto frame_start = custom ? Clock::now() : Clock::time_point{};
+            const auto frameStart = custom ? Clock::now() : Clock::time_point{};
             success = instance.render(source, target, !settled, error);
-            if (custom) submit_samples[i] = Clock::now() - frame_start;
+            if (custom) submit_samples[i] = Clock::now() - frameStart;
         }
         const auto submitted = Clock::now();
         if (timer) end(TIME_ELAPSED);
@@ -187,22 +187,22 @@ namespace {
             glDeleteQueries(1, &query);
         }
         const auto after = instance.statistics();
-        const double submit_us =
-            std::chrono::duration<double, std::micro>(submitted - start).count() / FRAMES;
-        const double completed_us =
-            std::chrono::duration<double, std::micro>(complete - start).count() / FRAMES;
+        const double submitUs =
+            std::chrono::duration<double, std::micro>(submitted - start).count() / frames;
+        const double completedUs =
+            std::chrono::duration<double, std::micro>(complete - start).count() / frames;
         std::printf(
             "{\"effect\":\"%s\",\"width\":%u,\"height\":%u,\"frames\":%u,"
             "\"submit_us_per_frame\":%.3f,\"completed_us_per_frame\":%.3f,",
             custom ? "custom" : path.parent_path().filename().c_str(),
             width,
             height,
-            FRAMES,
-            submit_us,
-            completed_us);
+            frames,
+            submitUs,
+            completedUs);
         if (timer && !disjoint)
             std::printf(
-                "\"gpu_us_per_frame\":%.3f,", static_cast<double>(gpu_ns) / (1000 * FRAMES));
+                "\"gpu_us_per_frame\":%.3f,", static_cast<double>(gpu_ns) / (1000 * frames));
         else
             std::printf("\"gpu_us_per_frame\":null,");
         std::printf("\"workload\":\"%.*s\",\"interactions\":%u,",
@@ -215,7 +215,7 @@ namespace {
         if (custom && success) {
             std::ranges::sort(submit_samples);
             const auto percentile = [&](unsigned p) {
-                return us(submit_samples[(FRAMES * p + 99) / 100 - 1]);
+                return us(submit_samples[(frames * p + 99) / 100 - 1]);
             };
             std::printf("\"submit_p50_us\":%.3f,\"submit_p95_us\":%.3f,\"submit_p99_us\":%.3f,",
                 percentile(50),
@@ -233,7 +233,7 @@ namespace {
             const auto worker_fuel = stats.worker_fuel;
             // Residual includes engine-boundary/runtime overhead and instrumentation;
             // it is not pure guest execution time.
-            const auto guest_bridge_ns = inclusive_ns >= host_ns ? inclusive_ns - host_ns : 0;
+            const auto guestBridgeNs = inclusive_ns >= host_ns ? inclusive_ns - host_ns : 0;
             const double divisor = static_cast<double>(entries);
             std::printf(
                 "\"wasm_profile\":true,\"wasm_entry_calls\":%llu,"
@@ -247,13 +247,13 @@ namespace {
                 static_cast<unsigned long long>(worker_fuel),
                 entries ? inclusive_ns / divisor / 1000.0 : 0.0,
                 entries ? host_ns / divisor / 1000.0 : 0.0,
-                entries ? guest_bridge_ns / divisor / 1000.0 : 0.0);
+                entries ? guestBridgeNs / divisor / 1000.0 : 0.0);
         }
         std::printf(
             "\"parse_us\":%.3f,\"prepare_us\":%.3f,\"allocate_us\":%.3f,\"first_submit_us\":%.3f,",
-            us(compile_start - parse_start),
-            us(allocation_start - compile_start),
-            us(allocated - allocation_start),
+            us(compileStart - parseStart),
+            us(allocationStart - compileStart),
+            us(allocated - allocationStart),
             us(first_submit));
         std::printf(
             "\"allocation_calls_during_frames\":%llu,\"upload_bytes_during_frames\":%llu,"
@@ -279,8 +279,8 @@ int main(int argc, char **argv) {
     const auto option = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
     const bool environment = argc == 2 && option == "--environment";
     const bool custom = argc == 3 && option == "--package";
-    const bool wasm_profile = argc == 3 && option == "--wasm-profile";
-    if (argc > 1 && !environment && !custom && !wasm_profile) {
+    const bool wasmProfile = argc == 3 && option == "--wasm-profile";
+    if (argc > 1 && !environment && !custom && !wasmProfile) {
         std::fprintf(stderr,
             "usage: %s [--environment | --package effect.json | --wasm-profile effect.json]\n",
             argv[0]);
@@ -293,8 +293,8 @@ int main(int argc, char **argv) {
         glGetString(GL_VENDOR),
         glGetString(GL_RENDERER),
         glGetString(GL_VERSION));
-    if (custom || wasm_profile)
-        return run(argv[2], 1920, 1080, "custom", 0, wasm_profile) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (custom || wasmProfile)
+        return run(argv[2], 1920, 1080, "custom", 0, wasmProfile) ? EXIT_SUCCESS : EXIT_FAILURE;
     bool success = true;
     for (const auto &[width, height] : {std::pair{1280U, 720U},
              std::pair{1920U, 1080U},

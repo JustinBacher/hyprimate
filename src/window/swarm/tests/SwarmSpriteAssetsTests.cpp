@@ -180,12 +180,12 @@ namespace {
             std::error_code error;
             fs::remove_all(directory, error);
         }};
-        const auto bird_path = fs::path(SWARM_TEST_SPRITE_DIR) / "bird.png";
+        const auto birdPath = fs::path(SWARM_TEST_SPRITE_DIR) / "bird.png";
         const auto cat = hyprimate::load_swarm_sprite_png("cat", SWARM_TEST_SPRITE_DIR, false);
         const auto bird = hyprimate::load_swarm_sprite_png("bird", SWARM_TEST_SPRITE_DIR, false);
-        const auto directory_name = directory.string();
+        const auto directoryName = directory.string();
         const auto load = [&](std::string_view sprite, bool allow_embedded) {
-            return hyprimate::load_swarm_sprite_png(sprite, directory_name, allow_embedded);
+            return hyprimate::load_swarm_sprite_png(sprite, directoryName, allow_embedded);
         };
 
         CHECK(same_image(load("cat", true), cat));
@@ -194,8 +194,8 @@ namespace {
         CHECK(!load("custom", true));
         CHECK(!load((directory / "cat.png").string(), true));
 
-        fs::copy_file(bird_path, directory / "cat.png");
-        fs::copy_file(bird_path, directory / "custom.png");
+        fs::copy_file(birdPath, directory / "cat.png");
+        fs::copy_file(birdPath, directory / "custom.png");
         CHECK(same_image(load("cat", true), bird));
         CHECK(same_image(load("cat", false), bird));
         CHECK(same_image(load("custom", false), bird));
@@ -208,9 +208,9 @@ namespace {
         hyprimate::SwarmSpriteSheet selected_sheet, bird_sheet;
         std::vector<std::uint8_t> selected_atlas, bird_atlas;
         CHECK(hyprimate::bake_swarm_atlas(
-            "cat", directory_name, true, selected_sheet, selected_atlas));
+            "cat", directoryName, true, selected_sheet, selected_atlas));
         CHECK(hyprimate::bake_swarm_atlas(
-            bird_path.string(), directory_name, false, bird_sheet, bird_atlas));
+            birdPath.string(), directoryName, false, bird_sheet, bird_atlas));
         CHECK(selected_atlas == bird_atlas);
         CHECK(selected_sheet.frames.size() == 8 && bird_sheet.frames.size() == 8);
         CHECK(selected_sheet.core_share == bird_sheet.core_share);
@@ -226,7 +226,7 @@ namespace {
         std::ofstream{directory / "cat.png", std::ios::binary | std::ios::trunc} << "not a PNG";
         CHECK(!load("cat", true));
         CHECK(!hyprimate::bake_swarm_atlas(
-            "cat", directory_name, true, selected_sheet, selected_atlas));
+            "cat", directoryName, true, selected_sheet, selected_atlas));
         test_atlas_alpha_and_clipping(directory);
     }
 }  // namespace
@@ -234,20 +234,20 @@ namespace {
 int main() {
     for (const std::string_view name : {"bird", "cat", "spider"}) {
         const auto bytes = hyprimate::embedded_swarm_sprite(name, true);
-        const auto with_extension =
+        const auto withExtension =
             hyprimate::embedded_swarm_sprite(std::string(name) + ".png", true);
         CHECK(!bytes.empty());
-        CHECK(bytes.data() == with_extension.data());
-        CHECK(bytes.size() == with_extension.size());
+        CHECK(bytes.data() == withExtension.data());
+        CHECK(bytes.size() == withExtension.size());
         CHECK(hyprimate::embedded_swarm_sprite(name, false).empty());
 
         const auto path = hyprimate::sprite_path(
             hyprimate::SpriteName{name}, hyprimate::SpriteDirectory{SWARM_TEST_SPRITE_DIR});
         std::ifstream input(path, std::ios::binary);
         CHECK(input.is_open());
-        const std::vector<unsigned char> file_bytes{
+        const std::vector<unsigned char> fileBytes{
             std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
-        CHECK(std::ranges::equal(bytes, file_bytes));
+        CHECK(std::ranges::equal(bytes, fileBytes));
     }
     CHECK(hyprimate::embedded_swarm_sprite("custom", true).empty());
     CHECK(hyprimate::embedded_swarm_sprite("./cat.png", true).empty());

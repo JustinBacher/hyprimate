@@ -7,7 +7,7 @@ namespace hyprimate::gl {
     namespace {
         [[nodiscard]] SP<Render::IFramebuffer> allocate_work_buffer(
             Render::CRenderContext &context, const Vector2D &size) {
-            const FramebufferAllocationState ALLOCATION;
+            const FramebufferAllocationState allocation;
             return g_pHyprRenderer->getWorkBuffer(context, size);
         }
     }  // namespace
@@ -37,7 +37,7 @@ namespace hyprimate::gl {
         if (!current.ensure_current()) {
             return false;
         }
-        const FramebufferAllocationState ALLOCATION;
+        const FramebufferAllocationState allocation;
         return framebuffer.alloc(width, height, format);
     }
 }  // namespace hyprimate::gl

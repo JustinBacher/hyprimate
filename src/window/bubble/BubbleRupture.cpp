@@ -19,8 +19,8 @@ namespace hyprimate {
         double factor = 1;
         const auto *amplitude = hole.amplitude.data();
         const auto *phase = hole.phase.data();
-        for (const auto MODE : K_BUBBLE_RIM_MODES) {
-            factor += *amplitude++ * std::cos((MODE * phi) + *phase++);
+        for (const auto mode : K_BUBBLE_RIM_MODES) {
+            factor += *amplitude++ * std::cos((mode * phi) + *phase++);
         }
         return hole.radius * factor;
     }

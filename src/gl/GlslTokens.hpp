@@ -112,7 +112,7 @@ namespace hyprimate::gl {
                 }
                 if (source_.starts_with("/*")) {
                     const unsigned start_line = line_;
-                    const unsigned splice_before = comment_splice_line_;
+                    const unsigned spliceBefore = comment_splice_line_;
                     source_.remove_prefix(2);
                     bool closed = false;
                     while (!source_.empty()) {
@@ -128,7 +128,7 @@ namespace hyprimate::gl {
                             source_.remove_prefix(1);
                     }
                     if (!closed) {
-                        comment_splice_line_ = splice_before;
+                        comment_splice_line_ = spliceBefore;
                         error_ = Error::UnterminatedComment;
                         error_line_ = start_line;
                         source_ = {};
@@ -139,8 +139,8 @@ namespace hyprimate::gl {
                 break;
             }
             if (source_.empty()) return {};
-            const unsigned token_line = line_;
-            const bool token_line_start = line_start_;
+            const unsigned tokenLine = line_;
+            const bool tokenLineStart = line_start_;
             std::size_t length = 1;
             unsigned extra_lines = 0;
             if (is_word_char(source_.front())) {
@@ -161,7 +161,7 @@ namespace hyprimate::gl {
             source_.remove_prefix(length);
             line_ += extra_lines;
             line_start_ = false;
-            return Token{text, token_line, token_line_start};
+            return Token{text, tokenLine, tokenLineStart};
         }
 
         // Returns the rest of the current line and advances past its newline.

@@ -45,9 +45,9 @@ namespace hyprimate::compute::fixture {
                 std::fprintf(stderr, "EGL device enumeration failed\n");
                 return;
             }
-            constexpr EGLint RENDER_NODE = 0x3377;
+            constexpr EGLint renderNode = 0x3377;
             for (int i = 0; i < count; ++i) {
-                const char *node = query_string(devices[static_cast<std::size_t>(i)], RENDER_NODE);
+                const char *node = query_string(devices[static_cast<std::size_t>(i)], renderNode);
                 if (node && requested == node) {
                     display_ = get_platform(0x313F, devices[static_cast<std::size_t>(i)], nullptr);
                     break;

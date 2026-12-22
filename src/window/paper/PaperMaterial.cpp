@@ -125,17 +125,17 @@ void CPaperMaterial::release() {
 bool CPaperMaterial::upload(std::span<const SPaperVertex> vertices) {
     glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_buffer);
-    const auto BYTES = vertices.size() * sizeof(SPaperVertex);
-    if (BYTES > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max())) return false;
-    if (BYTES > m_capacity) {
-        const auto LIMIT = static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
-        const auto CAPACITY = BYTES + std::min(BYTES / 2, LIMIT - BYTES);
+    const auto bytes = vertices.size() * sizeof(SPaperVertex);
+    if (bytes > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max())) return false;
+    if (bytes > m_capacity) {
+        const auto limit = static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
+        const auto capacity = bytes + std::min(bytes / 2, limit - bytes);
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         if (buffer == 0) return false;
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
         if (!hyprimate::gl::allocate_buffer(
-                GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(CAPACITY), nullptr, GL_STREAM_DRAW)) {
+                GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity), nullptr, GL_STREAM_DRAW)) {
             glDeleteBuffers(1, &buffer);
             return false;
         }
@@ -154,9 +154,9 @@ bool CPaperMaterial::upload(std::span<const SPaperVertex> vertices) {
             reinterpret_cast<const void *>(offsetof(SPaperVertex, nx)));
         glDeleteBuffers(1, &m_buffer);
         m_buffer = buffer;
-        m_capacity = CAPACITY;
+        m_capacity = capacity;
     }
-    glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(BYTES), vertices.data());
+    glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), vertices.data());
     return true;
 }
 
@@ -170,10 +170,10 @@ bool CPaperMaterial::resize(GLsizei width, GLsizei height, bool shaded) {
     width = rounded(width);
     height = rounded(height);
     if (width == 0 || height == 0) return false;
-    const auto SHADOW_WIDTH = shaded ? std::min(1024, width) : 0;
-    const auto SHADOW_HEIGHT = shaded ? std::min(1024, height) : 0;
-    if (width <= m_width && height <= m_height && SHADOW_WIDTH <= m_shadow_width &&
-        SHADOW_HEIGHT <= m_shadow_height)
+    const auto shadowWidth = shaded ? std::min(1024, width) : 0;
+    const auto shadowHeight = shaded ? std::min(1024, height) : 0;
+    if (width <= m_width && height <= m_height && shadowWidth <= m_shadow_width &&
+        shadowHeight <= m_shadow_height)
         return true;
     width = std::max(m_width, width);
     height = std::max(m_height, height);
@@ -193,26 +193,26 @@ bool CPaperMaterial::resize(GLsizei width, GLsizei height, bool shaded) {
             glDeleteRenderbuffers(1, &depth_buffer);
         }
     } pending;
-    const bool SHADOW = SHADOW_WIDTH > m_shadow_width || SHADOW_HEIGHT > m_shadow_height;
-    const bool COLOR = width > m_width || height > m_height;
-    const auto BACKING_WIDTH = std::max(m_shadow_width, SHADOW_WIDTH);
-    const auto BACKING_HEIGHT = std::max(m_shadow_height, SHADOW_HEIGHT);
+    const bool shadow = shadowWidth > m_shadow_width || shadowHeight > m_shadow_height;
+    const bool colorValue = width > m_width || height > m_height;
+    const auto backingWidth = std::max(m_shadow_width, shadowWidth);
+    const auto backingHeight = std::max(m_shadow_height, shadowHeight);
     glActiveTexture(GL_TEXTURE1);
-    if (SHADOW) {
+    if (shadow) {
         glGenTextures(1, &pending.depth);
         glGenFramebuffers(1, &pending.shadow_framebuffer);
         if (pending.depth == 0 || pending.shadow_framebuffer == 0 ||
-            !texture_storage(pending.depth, GL_DEPTH_COMPONENT24, BACKING_WIDTH, BACKING_HEIGHT))
+            !texture_storage(pending.depth, GL_DEPTH_COMPONENT24, backingWidth, backingHeight))
             return false;
         glBindFramebuffer(GL_FRAMEBUFFER, pending.shadow_framebuffer);
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, pending.depth, 0);
-        constexpr GLenum NONE = GL_NONE;
-        glDrawBuffers(1, &NONE);
+        constexpr GLenum none = GL_NONE;
+        glDrawBuffers(1, &none);
         glReadBuffer(GL_NONE);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
     }
-    if (COLOR) {
+    if (colorValue) {
         glGenTextures(1, &pending.color);
         glGenRenderbuffers(1, &pending.depth_buffer);
         glGenFramebuffers(1, &pending.framebuffer);
@@ -235,13 +235,13 @@ bool CPaperMaterial::resize(GLsizei width, GLsizei height, bool shaded) {
             return false;
     }
     // Publish both targets together; pending then destroys only the replaced objects.
-    if (SHADOW) {
+    if (shadow) {
         std::swap(m_depth, pending.depth);
         std::swap(m_shadow_framebuffer, pending.shadow_framebuffer);
-        m_shadow_width = BACKING_WIDTH;
-        m_shadow_height = BACKING_HEIGHT;
+        m_shadow_width = backingWidth;
+        m_shadow_height = backingHeight;
     }
-    if (COLOR) {
+    if (colorValue) {
         std::swap(m_color, pending.color);
         std::swap(m_depth_buffer, pending.depth_buffer);
         std::swap(m_framebuffer, pending.framebuffer);
@@ -270,17 +270,17 @@ bool CPaperMaterial::draw(const hyprimate::PaperSurface &surface,
             });
         }))
         return false;
-    const bool CASTS_SHADOW =
+    const bool castsShadow =
         surface.shadow_strength > 0 && std::any_of(surface.points.begin(),
                                            surface.points.end(),
                                            [](const auto &point) { return point.position.z > 0; });
-    const LocalState STATE(CASTS_SHADOW);
-    const auto WIDTH = static_cast<GLsizei>(std::ceil(target.canvas.x));
-    const auto HEIGHT = static_cast<GLsizei>(std::ceil(target.canvas.y));
-    if (!resize(WIDTH, HEIGHT, surface.shading > 0) || !m_mesh.build(surface) ||
+    const LocalState state(castsShadow);
+    const auto width = static_cast<GLsizei>(std::ceil(target.canvas.x));
+    const auto height = static_cast<GLsizei>(std::ceil(target.canvas.y));
+    if (!resize(width, height, surface.shading > 0) || !m_mesh.build(surface) ||
         !upload(m_mesh.vertices()))
         return false;
-    glViewport(0, 0, WIDTH, HEIGHT);
+    glViewport(0, 0, width, height);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
@@ -290,49 +290,50 @@ bool CPaperMaterial::draw(const hyprimate::PaperSurface &surface,
     glDepthMask(GL_TRUE);
     glClearDepthf(1);
     glUseProgram(m_program);
-    glUniform2f(m_canvas, static_cast<float>(WIDTH), static_cast<float>(HEIGHT));
-    const double SHAPE =
+    glUniform2f(m_canvas, static_cast<float>(width), static_cast<float>(height));
+    const double shape =
         std::sqrt(target.source.w / target.source.h) / std::sqrt(surface.size.x / surface.size.y);
-    glUniform2f(m_aspect, static_cast<float>(SHAPE), static_cast<float>(1 / SHAPE));
-    const bool SHADED = surface.shading > 0;
-    const auto SHADOW_WIDTH = std::min(WIDTH, 1024), SHADOW_HEIGHT = std::min(HEIGHT, 1024);
-    if (SHADED) {
-        const auto LIGHT = normalized(Vec3{-.32, -.42, 1});
-        const auto RIGHT = normalized(Vec3{LIGHT.z, 0, -LIGHT.x});
-        const auto UP = cross(LIGHT, RIGHT);
-        const std::array<GLfloat, 9> BASIS{static_cast<float>(RIGHT.x),
-            static_cast<float>(RIGHT.y),
-            static_cast<float>(RIGHT.z),
-            static_cast<float>(UP.x),
-            static_cast<float>(UP.y),
-            static_cast<float>(UP.z),
-            static_cast<float>(LIGHT.x),
-            static_cast<float>(LIGHT.y),
-            static_cast<float>(LIGHT.z)};
-        const double INF = std::numeric_limits<double>::infinity();
-        Vec3 low{INF, INF, INF}, high{-INF, -INF, -INF};
+    glUniform2f(m_aspect, static_cast<float>(shape), static_cast<float>(1 / shape));
+    const bool shaded = surface.shading > 0;
+    const auto shadowWidth = std::min(width, 1024), shadowHeight = std::min(height, 1024);
+    if (shaded) {
+        const auto light = normalized(Vec3{-.32, -.42, 1});
+        const auto right = normalized(Vec3{light.z, 0, -light.x});
+        const auto up = cross(light, right);
+        const std::array<GLfloat, 9> basis{static_cast<float>(right.x),
+            static_cast<float>(right.y),
+            static_cast<float>(right.z),
+            static_cast<float>(up.x),
+            static_cast<float>(up.y),
+            static_cast<float>(up.z),
+            static_cast<float>(light.x),
+            static_cast<float>(light.y),
+            static_cast<float>(light.z)};
+        const double inf = std::numeric_limits<double>::infinity();
+        Vec3 low{inf, inf, inf}, high{-inf, -inf, -inf};
         for (const auto &vertex : m_mesh.vertices()) {
-            const Vec3 POINT{vertex.x * SHAPE, vertex.y / SHAPE, vertex.z};
-            const Vec3 PROJECTED{dot(RIGHT, POINT), dot(UP, POINT), dot(LIGHT, POINT)};
-            low.x = std::min(low.x, PROJECTED.x);
-            low.y = std::min(low.y, PROJECTED.y);
-            low.z = std::min(low.z, PROJECTED.z);
-            high.x = std::max(high.x, PROJECTED.x);
-            high.y = std::max(high.y, PROJECTED.y);
-            high.z = std::max(high.z, PROJECTED.z);
+            const Vec3 pointValue{vertex.x * shape, vertex.y / shape, vertex.z};
+            const Vec3 projected{
+                dot(right, pointValue), dot(up, pointValue), dot(light, pointValue)};
+            low.x = std::min(low.x, projected.x);
+            low.y = std::min(low.y, projected.y);
+            low.z = std::min(low.z, projected.z);
+            high.x = std::max(high.x, projected.x);
+            high.y = std::max(high.y, projected.y);
+            high.z = std::max(high.z, projected.z);
         }
         // Fit every physical patch, not the camera crop: hidden/offscreen folds cast.
-        const double PAD = std::max(.01, static_cast<double>(surface.thickness) * 4);
-        glUniformMatrix3fv(m_light_basis, 1, GL_FALSE, BASIS.data());
+        const double pad = std::max(.01, static_cast<double>(surface.thickness) * 4);
+        glUniformMatrix3fv(m_light_basis, 1, GL_FALSE, basis.data());
         glUniform4f(m_light_bounds,
             static_cast<float>((low.x + high.x) * .5),
             static_cast<float>((low.y + high.y) * .5),
-            static_cast<float>((high.x - low.x) * .5 + PAD),
-            static_cast<float>((high.y - low.y) * .5 + PAD));
+            static_cast<float>((high.x - low.x) * .5 + pad),
+            static_cast<float>((high.y - low.y) * .5 + pad));
         glUniform2f(
-            m_light_range, static_cast<float>(low.z - PAD), static_cast<float>(high.z + PAD));
+            m_light_range, static_cast<float>(low.z - pad), static_cast<float>(high.z + pad));
         glUniform2f(
-            m_shadow_size, static_cast<float>(SHADOW_WIDTH), static_cast<float>(SHADOW_HEIGHT));
+            m_shadow_size, static_cast<float>(shadowWidth), static_cast<float>(shadowHeight));
         glUniform1f(m_thickness, std::max(.0001F, surface.thickness));
     }
     glUniform2f(m_center,
@@ -366,23 +367,23 @@ bool CPaperMaterial::draw(const hyprimate::PaperSurface &surface,
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindSampler(1, 0);
     glEnable(GL_SCISSOR_TEST);
-    if (SHADED) {
-        glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
-        glScissor(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
+    if (shaded) {
+        glViewport(0, 0, shadowWidth, shadowHeight);
+        glScissor(0, 0, shadowWidth, shadowHeight);
         glBindFramebuffer(GL_FRAMEBUFFER, m_shadow_framebuffer);
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glClear(GL_DEPTH_BUFFER_BIT);
         glUniform1i(m_depth_pass, 1);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_mesh.vertices().size()));
     }
-    glViewport(0, 0, WIDTH, HEIGHT);
-    glScissor(0, 0, WIDTH, HEIGHT);
+    glViewport(0, 0, width, height);
+    glScissor(0, 0, width, height);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glBindTexture(GL_TEXTURE_2D, m_depth);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (CASTS_SHADOW) {
+    if (castsShadow) {
         glEnable(GL_BLEND);
         // Max coverage is order-independent across overlapping folds and shared patches.
         glBlendEquation(GL_MAX);
@@ -402,12 +403,12 @@ bool CPaperMaterial::draw(const hyprimate::PaperSurface &surface,
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, output_framebuffer);
     glBlitFramebuffer(0,
         0,
-        WIDTH,
-        HEIGHT,
+        width,
+        height,
         0,
-        target.output_top_first ? HEIGHT : 0,
-        WIDTH,
-        target.output_top_first ? 0 : HEIGHT,
+        target.output_top_first ? height : 0,
+        width,
+        target.output_top_first ? 0 : height,
         GL_COLOR_BUFFER_BIT,
         GL_NEAREST);
     return true;

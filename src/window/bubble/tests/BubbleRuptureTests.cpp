@@ -20,9 +20,9 @@ namespace {
 
     void advance_for(Bubble &bubble, double seconds, double step = 0.01) {
         while (seconds > 1e-12) {
-            const double DELTA_TIME = std::min(seconds, step);
-            bubble.advance(DELTA_TIME);
-            seconds -= DELTA_TIME;
+            const double deltaTime = std::min(seconds, step);
+            bubble.advance(deltaTime);
+            seconds -= deltaTime;
         }
     }
     void rupture_covers_corners() {
@@ -36,15 +36,15 @@ namespace {
             advance_for(bubble, 0.9);
             film = bubble.frame(SIZE).window;
             const auto &hole = std::get<0>(film.holes);
-            const double FARTHEST = std::hypot(
+            const double farthest = std::hypot(
                 (SIZE.x / 2) + std::abs(hole.centre.x), (SIZE.y / 2) + std::abs(hole.centre.y));
-            CHECK(hole.radius * .95 >= FARTHEST);
+            CHECK(hole.radius * .95 >= farthest);
             advance_for(bubble, 0.2);
             CHECK(bubble.closed() && !bubble.active());
             CHECK(bubble.frame(SIZE).window.visibility == 0 &&
                   bubble.frame(SIZE).shell.visibility == 0);
-            const Box BOUNDS = bubble.bounds(SIZE);
-            CHECK(BOUNDS.w == 0 && BOUNDS.h == 0);
+            const Box boundsValue = bubble.bounds(SIZE);
+            CHECK(boundsValue.w == 0 && boundsValue.h == 0);
         }
     }
 
@@ -62,33 +62,34 @@ namespace {
                 Bubble probe;
                 probe.begin(Transition::Close, BubbleDuration{.42}, 19, SIZE);
                 advance_for(probe, .42 * hole->start);
-                const auto AT_BIRTH = probe.frame(SIZE).window;
-                CHECK(AT_BIRTH.holes[i].start > std::get<0>(AT_BIRTH.holes).start);
-                const auto PRIOR_HOLES = std::span(AT_BIRTH.holes).first(i);
-                const auto CENTRE = AT_BIRTH.holes[i].centre;
-                for (const auto &prior_hole : PRIOR_HOLES) {
-                    CHECK(
-                        std::hypot(CENTRE.x - prior_hole.centre.x, CENTRE.y - prior_hole.centre.y) >
-                        bubble_hole_boundary(
-                            prior_hole, bubble_hole_azimuth(prior_hole, CENTRE, false)));
+                const auto atBirth = probe.frame(SIZE).window;
+                CHECK(atBirth.holes[i].start > std::get<0>(atBirth.holes).start);
+                const auto priorHoles = std::span(atBirth.holes).first(i);
+                const auto centreValue = atBirth.holes[i].centre;
+                for (const auto &prior_hole : priorHoles) {
+                    CHECK(std::hypot(centreValue.x - prior_hole.centre.x,
+                              centreValue.y - prior_hole.centre.y) >
+                          bubble_hole_boundary(
+                              prior_hole, bubble_hole_azimuth(prior_hole, centreValue, false)));
                 }
             }
             advance_for(bubble, .42 * .21);
-            const auto FIRST = bubble.frame(SIZE).window;
+            const auto firstValue = bubble.frame(SIZE).window;
             advance_for(bubble, .42 * .10);
-            const auto SECOND = bubble.frame(SIZE).window;
-            CHECK(std::abs((std::get<0>(SECOND.holes).radius - std::get<0>(FIRST.holes).radius) -
-                           (SECOND.speed * .1)) < SECOND.speed * .006);
+            const auto second = bubble.frame(SIZE).window;
+            CHECK(
+                std::abs((std::get<0>(second.holes).radius - std::get<0>(firstValue.holes).radius) -
+                         (second.speed * .1)) < second.speed * .006);
             advance_for(bubble, .42 * .151);
             surface = bubble.frame(SIZE).window;
             for (int row = -5; row <= 5; ++row) {
                 for (int col = -5; col <= 5; ++col) {
-                    const Vec3 POINT{.x = SIZE.x * .1 * col, .y = SIZE.y * .1 * row, .z = 0};
+                    const Vec3 point{.x = SIZE.x * .1 * col, .y = SIZE.y * .1 * row, .z = 0};
                     bool covered = false;
                     for (const auto &hole : std::span(surface.holes).first(surface.hole_count)) {
                         covered |=
-                            std::hypot(POINT.x - hole.centre.x, POINT.y - hole.centre.y) <=
-                            bubble_hole_boundary(hole, bubble_hole_azimuth(hole, POINT, false));
+                            std::hypot(point.x - hole.centre.x, point.y - hole.centre.y) <=
+                            bubble_hole_boundary(hole, bubble_hole_azimuth(hole, point, false));
                     }
                     CHECK(covered);
                 }
@@ -133,16 +134,16 @@ namespace {
                 Bubble bubble;
                 bubble.begin(Transition::Close, BubbleDuration{.42}, seed, SIZE);
                 advance_for(bubble, .42 * .62);
-                const auto SURFACE = bubble.frame(SIZE).window;
+                const auto surface = bubble.frame(SIZE).window;
                 for (int row = -3; row <= 3; ++row) {
                     for (int col = -3; col <= 3; ++col) {
-                        const Vec3 POINT{.x = col * SIZE.x / 6, .y = row * SIZE.y / 6, .z = 0};
+                        const Vec3 point{.x = col * SIZE.x / 6, .y = row * SIZE.y / 6, .z = 0};
                         bool covered = false;
                         for (const auto &hole :
-                            std::span(SURFACE.holes).first(SURFACE.hole_count)) {
+                            std::span(surface.holes).first(surface.hole_count)) {
                             covered |=
-                                std::hypot(POINT.x - hole.centre.x, POINT.y - hole.centre.y) <=
-                                bubble_hole_boundary(hole, bubble_hole_azimuth(hole, POINT, false));
+                                std::hypot(point.x - hole.centre.x, point.y - hole.centre.y) <=
+                                bubble_hole_boundary(hole, bubble_hole_azimuth(hole, point, false));
                         }
                         CHECK(covered);
                     }
@@ -168,16 +169,16 @@ namespace {
     void impacts_use_animation_time() {
         Bubble bubble;
         bubble.begin(Transition::Close, BubbleDuration{.42}, 19, SIZE);
-        const auto FIRST = bubble.frame(SIZE).window;
+        const auto firstValue = bubble.frame(SIZE).window;
         std::array<BubbleImpact, K_BUBBLE_MAX_IMPACTS> first_impacts{};
         std::array<BubbleImpact, K_BUBBLE_MAX_IMPACTS> later_impacts{};
-        const auto FIRST_COUNT = bubble_impacts(FIRST, first_impacts);
-        CHECK(FIRST_COUNT <= K_BUBBLE_MAX_IMPACTS);
+        const auto firstCount = bubble_impacts(firstValue, first_impacts);
+        CHECK(firstCount <= K_BUBBLE_MAX_IMPACTS);
         advance_for(bubble, .01);
-        const auto LATER_COUNT = bubble_impacts(bubble.frame(SIZE).window, later_impacts);
-        CHECK(FIRST_COUNT == LATER_COUNT);
+        const auto laterCount = bubble_impacts(bubble.frame(SIZE).window, later_impacts);
+        CHECK(firstCount == laterCount);
         auto later = std::span(later_impacts).begin();
-        for (const auto &first : std::span(first_impacts).first(FIRST_COUNT)) {
+        for (const auto &first : std::span(first_impacts).first(firstCount)) {
             CHECK(std::abs((first.delay - later->delay) - .01) < 1e-10);
             CHECK(first.position.x == later->position.x && first.position.y == later->position.y);
             ++later;
@@ -185,27 +186,27 @@ namespace {
     }
 
     void impacts_follow_droplets() {
-        for (const auto SEED : {42ULL, 7ULL, 99ULL, 1234ULL}) {
-            for (const auto DIRECTION : {Transition::Open, Transition::Close}) {
-                const bool OPENING = DIRECTION == Transition::Open;
+        for (const auto seed : {42ULL, 7ULL, 99ULL, 1234ULL}) {
+            for (const auto direction : {Transition::Open, Transition::Close}) {
+                const bool opening = direction == Transition::Open;
                 Bubble bubble;
                 bubble.begin(
-                    DIRECTION, BubbleDuration{OPENING ? .62 : .42}, SEED, {.x = 900, .y = 560});
-                if (OPENING) {
+                    direction, BubbleDuration{opening ? .62 : .42}, seed, {.x = 900, .y = 560});
+                if (opening) {
                     advance_for(bubble, .62 * .31);
                 }
                 auto frame = bubble.frame({.x = 900, .y = 560});
                 auto surface = frame.window;
                 std::array<BubbleImpact, K_BUBBLE_MAX_IMPACTS> impacts{};
-                const auto COUNT = bubble_impacts(surface, impacts);
-                CHECK(COUNT <= 2U);
-                if (OPENING) {
-                    CHECK(COUNT == 0);
+                const auto count = bubble_impacts(surface, impacts);
+                CHECK(count <= 2U);
+                if (opening) {
+                    CHECK(count == 0);
                 }
-                for (const auto &impact : std::span(impacts).first(COUNT)) {
+                for (const auto &impact : std::span(impacts).first(count)) {
                     CHECK(impact.radius >= 1.5 && impact.radius <= 3.5);
                 }
-                if (COUNT == 0U) {
+                if (count == 0U) {
                     continue;
                 }
                 CHECK(std::get<0>(impacts).delay > .00002);
@@ -213,10 +214,10 @@ namespace {
                 frame = bubble.frame({.x = 900, .y = 560});
                 surface = frame.window;
                 std::array<detail::IdentifiedParticle, K_BUBBLE_MAX_PARTICLES> particles{};
-                const auto BEFORE = detail::bubble_particles_with_ids(surface, particles);
+                const auto before = detail::bubble_particles_with_ids(surface, particles);
                 std::uint32_t source = 0;
                 bool found = false;
-                for (const auto &drop : std::span(particles).first(BEFORE)) {
+                for (const auto &drop : std::span(particles).first(before)) {
                     if (drop.particle.blur > .95 &&
                         std::hypot(drop.particle.centre.x - std::get<0>(impacts).position.x,
                             drop.particle.centre.y - std::get<0>(impacts).position.y) < 1) {
@@ -229,9 +230,9 @@ namespace {
                 advance_for(bubble, .00002);
                 frame = bubble.frame({.x = 900, .y = 560});
                 surface = frame.window;
-                const auto AFTER = detail::bubble_particles_with_ids(surface, particles);
+                const auto after = detail::bubble_particles_with_ids(surface, particles);
                 const auto *particle = particles.begin();
-                for (std::size_t i = 0; found && i < AFTER; ++i, ++particle) {
+                for (std::size_t i = 0; found && i < after; ++i, ++particle) {
                     CHECK(particle->id != source);
                 }
             }
@@ -247,23 +248,23 @@ namespace {
         std::size_t peak = 0;
         bool burst = false;
         for (int frame = 0; frame < 101; ++frame) {
-            const auto SURFACE = bubble.frame(SIZE).window;
-            const auto COUNT = detail::bubble_particles_with_ids(SURFACE, current);
-            peak = std::max(peak, COUNT);
-            for (const auto &current_particle : std::span(current).first(COUNT)) {
+            const auto surface = bubble.frame(SIZE).window;
+            const auto count = detail::bubble_particles_with_ids(surface, current);
+            peak = std::max(peak, count);
+            for (const auto &current_particle : std::span(current).first(count)) {
                 burst |= current_particle.id >= 1000 && current_particle.id < 2000;
                 for (const auto &previous_particle : std::span(previous).first(old_count)) {
                     if (previous_particle.id != current_particle.id) {
                         continue;
                     }
                     const auto &prior_particle = previous_particle.particle;
-                    const bool ATTACHED = current_particle.id >= 2000 && current_particle.id < 3000;
+                    const bool attached = current_particle.id >= 2000 && current_particle.id < 3000;
                     // Attached ligaments follow the rolling film, not just the puncture front.
-                    const double SPEED_LIMIT = SURFACE.speed * (ATTACHED ? 2 : 1);
+                    const double speedLimit = surface.speed * (attached ? 2 : 1);
                     CHECK(std::hypot(current_particle.particle.centre.x - prior_particle.centre.x,
                               current_particle.particle.centre.y - prior_particle.centre.y) <=
-                          (SPEED_LIMIT * .01) + 2);
-                    if (ATTACHED) {
+                          (speedLimit * .01) + 2);
+                    if (attached) {
                         CHECK(current_particle.particle.radius + 1e-9 >= prior_particle.radius);
                     } else if (current_particle.particle.blur == 0 && prior_particle.blur == 0) {
                         CHECK(current_particle.particle.radius <= prior_particle.radius + 1e-9);
@@ -271,7 +272,7 @@ namespace {
                 }
             }
             previous = current;
-            old_count = COUNT;
+            old_count = count;
             bubble.advance(.0042);
         }
         CHECK(peak > 0 && peak <= K_BUBBLE_MAX_PARTICLES);
@@ -289,26 +290,26 @@ namespace {
         Bubble shell;
         shell.begin(Transition::Open, BubbleDuration{.62}, 42, SIZE);
         advance_for(shell, .62 * .32);
-        const auto EARLY_SHELL = shell.frame(SIZE).shell;
-        CHECK(std::get<0>(EARLY_SHELL.holes).radius * EARLY_SHELL.half_size.x <
-              std::max(24.0, .08 * EARLY_SHELL.half_size.x));
-        CHECK(detail::bubble_particles_with_ids(EARLY_SHELL, particles) == 0);
+        const auto earlyShell = shell.frame(SIZE).shell;
+        CHECK(std::get<0>(earlyShell.holes).radius * earlyShell.half_size.x <
+              std::max(24.0, .08 * earlyShell.half_size.x));
+        CHECK(detail::bubble_particles_with_ids(earlyShell, particles) == 0);
         bool varied = false;
         bool satellite = false;
         for (int frame = 0; frame < 20; ++frame) {
             bubble.advance(.005);
             surface = bubble.frame(SIZE).window;
-            const auto COUNT = detail::bubble_particles_with_ids(surface, particles);
+            const auto count = detail::bubble_particles_with_ids(surface, particles);
             double shortest = 1e9;
             double longest = 0;
             std::size_t forming = 0;
             const auto *particle = particles.begin();
-            for (std::size_t i = 0; i < COUNT; ++i, ++particle) {
+            for (std::size_t i = 0; i < count; ++i, ++particle) {
                 if (particle->id >= 10000) {
-                    const auto SOURCE = (particle->id - 10000) / 2;
+                    const auto source = (particle->id - 10000) / 2;
                     const auto *candidate = particles.begin();
-                    for (std::size_t j = 0; j < COUNT; ++j, ++candidate) {
-                        if (candidate->id != SOURCE) {
+                    for (std::size_t j = 0; j < count; ++j, ++candidate) {
+                        if (candidate->id != source) {
                             continue;
                         }
                         satellite = true;
@@ -321,10 +322,10 @@ namespace {
                 }
                 ++forming;
                 CHECK(drop.particle.radius > drop.particle.tail_radius);
-                const double LENGTH = std::hypot(drop.particle.centre.x - drop.particle.tail.x,
+                const double length = std::hypot(drop.particle.centre.x - drop.particle.tail.x,
                     drop.particle.centre.y - drop.particle.tail.y);
-                shortest = std::min(shortest, LENGTH);
-                longest = std::max(longest, LENGTH);
+                shortest = std::min(shortest, length);
+                longest = std::max(longest, length);
             }
             varied |= forming >= 3 && longest - shortest > 3;
         }
@@ -337,37 +338,37 @@ namespace {
         surface.aureole = 1;
         BubbleHole hole;
         hole.phase = {.2, -.4, 0, 0};
-        const auto SECTION = bubble_curl_section(surface, hole, 100, .7);
-        const Vec3 BASE{.x = 100, .y = 20, .z = 0};
-        const Vec3 OUTWARD{.x = 1, .y = 0, .z = 0};
-        const Vec3 NORMAL{.x = 0, .y = 0, .z = 1};
-        const auto ROOT = bubble_curl_sample(BASE, OUTWARD, NORMAL, SECTION, 0);
-        CHECK(ROOT.position.x == BASE.x && ROOT.position.y == BASE.y && ROOT.position.z == BASE.z);
-        CHECK(ROOT.normal.x == 0 && ROOT.normal.y == 0 && ROOT.normal.z == 1);
+        const auto section = bubble_curl_section(surface, hole, 100, .7);
+        const Vec3 base{.x = 100, .y = 20, .z = 0};
+        const Vec3 outward{.x = 1, .y = 0, .z = 0};
+        const Vec3 normalValue{.x = 0, .y = 0, .z = 1};
+        const auto root = bubble_curl_sample(base, outward, normalValue, section, 0);
+        CHECK(root.position.x == base.x && root.position.y == base.y && root.position.z == base.z);
+        CHECK(root.normal.x == 0 && root.normal.y == 0 && root.normal.z == 1);
         for (int i = 0; i <= 20; ++i) {
-            const auto SAMPLE = bubble_curl_sample(BASE, OUTWARD, NORMAL, SECTION, i / 20.0);
-            CHECK(std::abs(std::hypot(SAMPLE.normal.x, SAMPLE.normal.z) - 1) < 1e-12);
-            CHECK(std::hypot(SAMPLE.position.x - BASE.x, SAMPLE.position.z - BASE.z) <=
-                  SECTION.width + 1e-9);
+            const auto sample = bubble_curl_sample(base, outward, normalValue, section, i / 20.0);
+            CHECK(std::abs(std::hypot(sample.normal.x, sample.normal.z) - 1) < 1e-12);
+            CHECK(std::hypot(sample.position.x - base.x, sample.position.z - base.z) <=
+                  section.width + 1e-9);
         }
         Bubble bubble;
         bubble.begin(Transition::Close, BubbleDuration{.42}, 42, SIZE);
         std::array<detail::IdentifiedParticle, K_BUBBLE_MAX_PARTICLES> particles{};
         bool attached = false;
         for (int frame = 0; frame < 90; ++frame) {
-            const auto SURFACE = bubble.frame(SIZE).window;
-            const auto COUNT = detail::bubble_particles_with_ids(SURFACE, particles);
-            for (const auto &drop : std::span(particles).first(COUNT)) {
+            const auto surfaceValue = bubble.frame(SIZE).window;
+            const auto count = detail::bubble_particles_with_ids(surfaceValue, particles);
+            for (const auto &drop : std::span(particles).first(count)) {
                 if (drop.id < 2000 || drop.id >= 3000) {
                     continue;
                 }
-                const std::size_t HOLE_INDEX = (drop.id - 2000) / 104;
-                const auto &source_hole = SURFACE.holes[HOLE_INDEX];
-                const double PHI = std::atan2(drop.particle.tail.y - source_hole.centre.y,
+                const std::size_t holeIndex = (drop.id - 2000) / 104;
+                const auto &source_hole = surfaceValue.holes[holeIndex];
+                const double phi = std::atan2(drop.particle.tail.y - source_hole.centre.y,
                     drop.particle.tail.x - source_hole.centre.x);
-                const auto EXPECTED = bubble_peel_sample(SURFACE, source_hole, PHI, 1);
-                CHECK(std::hypot(EXPECTED.position.x - drop.particle.tail.x,
-                          EXPECTED.position.y - drop.particle.tail.y) < 1e-6);
+                const auto expected = bubble_peel_sample(surfaceValue, source_hole, phi, 1);
+                CHECK(std::hypot(expected.position.x - drop.particle.tail.x,
+                          expected.position.y - drop.particle.tail.y) < 1e-6);
                 attached = true;
             }
             bubble.advance(.0042);
@@ -384,8 +385,8 @@ namespace {
         const std::array<double, 4> heights{.2, -.899, .9, -.96};
         for (std::size_t i = 0; i < surface.hole_count; ++i) {
             auto &hole = surface.holes[i];
-            const double Z = heights[i];
-            hole.centre = {.x = std::sqrt(1 - (Z * Z)), .y = 0, .z = Z};
+            const double zValue = heights[i];
+            hole.centre = {.x = std::sqrt(1 - (zValue * zValue)), .y = 0, .z = zValue};
             hole.radius = .45 + (.03 * static_cast<double>(i));
             hole.amplitude = {.03, -.02, .01, .005};
             hole.phase = {.2, -.4, .7, -1.1};
@@ -394,41 +395,41 @@ namespace {
         const std::array<double, 4> tangent_y{1, 1, -1, 1};
         for (std::size_t i = 0; i < surface.hole_count; ++i) {
             const auto &hole = surface.holes[i];
-            for (const double PHI : std::array{-3.0, -1.2, 0.0, .7, 2.8}) {
-                const auto SAMPLE = bubble_peel_sample(surface, hole, PHI, 0);
-                const double ACTUAL = bubble_hole_azimuth(hole, SAMPLE.position, true);
-                CHECK(std::abs(std::remainder(ACTUAL - PHI, 2 * std::numbers::pi)) < 1e-12);
-                const double BOUNDARY = bubble_hole_boundary(hole, PHI);
-                const auto SECTION = bubble_curl_section(surface, hole, BOUNDARY * 200, PHI);
-                const double ROOT = BOUNDARY + (SECTION.width / 200);
+            for (const double phi : std::array{-3.0, -1.2, 0.0, .7, 2.8}) {
+                const auto sample = bubble_peel_sample(surface, hole, phi, 0);
+                const double actual = bubble_hole_azimuth(hole, sample.position, true);
+                CHECK(std::abs(std::remainder(actual - phi, 2 * std::numbers::pi)) < 1e-12);
+                const double boundary = bubble_hole_boundary(hole, phi);
+                const auto section = bubble_curl_section(surface, hole, boundary * 200, phi);
+                const double root = boundary + (section.width / 200);
                 // These centres lie in the x-z plane. Independently, z-axis cross centre
                 // points along +y; x-axis cross centre points along -sign(z) y.
                 const double TANGENT_Y = tangent_y[i];
-                const double RADIAL = 200 * std::sin(ROOT);
-                const double AXIAL_DISTANCE = 200 * std::cos(ROOT);
-                const Vec3 EXPECTED{
-                    .x = (hole.centre.x * AXIAL_DISTANCE) -
-                         (hole.centre.z * TANGENT_Y * std::sin(PHI) * RADIAL),
-                    .y = TANGENT_Y * std::cos(PHI) * RADIAL,
-                    .z = (hole.centre.z * AXIAL_DISTANCE) +
-                         (hole.centre.x * TANGENT_Y * std::sin(PHI) * RADIAL),
+                const double radial = 200 * std::sin(root);
+                const double axialDistance = 200 * std::cos(root);
+                const Vec3 expected{
+                    .x = (hole.centre.x * axialDistance) -
+                         (hole.centre.z * TANGENT_Y * std::sin(phi) * radial),
+                    .y = TANGENT_Y * std::cos(phi) * radial,
+                    .z = (hole.centre.z * axialDistance) +
+                         (hole.centre.x * TANGENT_Y * std::sin(phi) * radial),
                 };
-                CHECK(std::abs(SAMPLE.position.x - EXPECTED.x) < 1e-10);
-                CHECK(std::abs(SAMPLE.position.y - EXPECTED.y) < 1e-10);
-                CHECK(std::abs(SAMPLE.position.z - EXPECTED.z) < 1e-10);
-                const double EXPECTED_AZIMUTH = bubble_hole_azimuth(hole, EXPECTED, true);
+                CHECK(std::abs(sample.position.x - expected.x) < 1e-10);
+                CHECK(std::abs(sample.position.y - expected.y) < 1e-10);
+                CHECK(std::abs(sample.position.z - expected.z) < 1e-10);
+                const double expectedAzimuth = bubble_hole_azimuth(hole, expected, true);
                 CHECK(
-                    std::abs(std::remainder(EXPECTED_AZIMUTH - PHI, 2 * std::numbers::pi)) < 1e-12);
-                const double AXIAL =
-                    ((hole.centre.x * SAMPLE.position.x) + (hole.centre.y * SAMPLE.position.y) +
-                        (hole.centre.z * SAMPLE.position.z)) /
+                    std::abs(std::remainder(expectedAzimuth - phi, 2 * std::numbers::pi)) < 1e-12);
+                const double axial =
+                    ((hole.centre.x * sample.position.x) + (hole.centre.y * sample.position.y) +
+                        (hole.centre.z * sample.position.z)) /
                     200;
-                CHECK(std::abs(AXIAL - std::cos(ROOT)) < 1e-12);
-                CHECK(std::abs(std::hypot(SAMPLE.position.x, SAMPLE.position.y, SAMPLE.position.z) -
+                CHECK(std::abs(axial - std::cos(root)) < 1e-12);
+                CHECK(std::abs(std::hypot(sample.position.x, sample.position.y, sample.position.z) -
                                200) < 1e-10);
-                CHECK(std::abs(SAMPLE.normal.x - (SAMPLE.position.x / 200)) < 1e-12);
-                CHECK(std::abs(SAMPLE.normal.y - (SAMPLE.position.y / 200)) < 1e-12);
-                CHECK(std::abs(SAMPLE.normal.z - (SAMPLE.position.z / 200)) < 1e-12);
+                CHECK(std::abs(sample.normal.x - (sample.position.x / 200)) < 1e-12);
+                CHECK(std::abs(sample.normal.y - (sample.position.y / 200)) < 1e-12);
+                CHECK(std::abs(sample.normal.z - (sample.position.z / 200)) < 1e-12);
             }
         }
     }
@@ -440,32 +441,32 @@ namespace {
         surface.half_size = {.x = 200, .y = 200};
         surface.speed = 300;
         surface.hole_count = K_BUBBLE_HOLES;
-        const double OFFSET = std::sqrt(5000.0);
-        surface.holes[0].centre = {0, -OFFSET, 0};
-        surface.holes[1].centre = {OFFSET, 0, 0};
-        surface.holes[2].centre = {0, OFFSET, 0};
-        surface.holes[3].centre = {-OFFSET, 0, 0};
+        const double offset = std::sqrt(5000.0);
+        surface.holes[0].centre = {0, -offset, 0};
+        surface.holes[1].centre = {offset, 0, 0};
+        surface.holes[2].centre = {0, offset, 0};
+        surface.holes[3].centre = {-offset, 0, 0};
         // The four fronts nearly meet at the centre. Recede there so both diagonal
         // merges survive. The first farthest corner belongs to holes 0 and 3; recede
         // there as well, leaving visible material inside the rectangular boundary.
         for (std::size_t i = 0; i < surface.holes.size(); ++i) {
             auto &hole = surface.holes[i];
-            const double PHI = std::atan2(-hole.centre.y, -hole.centre.x);
-            const double CORNER_PHI = std::atan2(-200 - hole.centre.y, -200 - hole.centre.x);
-            const double DELTA =
-                (i == 0 || i == 3) ? std::remainder(CORNER_PHI - PHI, 2 * std::numbers::pi) : 0;
+            const double phi = std::atan2(-hole.centre.y, -hole.centre.x);
+            const double cornerPhi = std::atan2(-200 - hole.centre.y, -200 - hole.centre.x);
+            const double delta =
+                (i == 0 || i == 3) ? std::remainder(cornerPhi - phi, 2 * std::numbers::pi) : 0;
             for (std::size_t mode = 0; mode < K_BUBBLE_RIM_MODES.size(); ++mode) {
-                const double HALF = K_BUBBLE_RIM_MODES[mode] * DELTA * .5;
-                hole.phase[mode] = std::numbers::pi - (K_BUBBLE_RIM_MODES[mode] * PHI) - HALF +
-                                   (std::cos(HALF) < 0 ? std::numbers::pi : 0);
+                const double half = K_BUBBLE_RIM_MODES[mode] * delta * .5;
+                hole.phase[mode] = std::numbers::pi - (K_BUBBLE_RIM_MODES[mode] * phi) - half +
+                                   (std::cos(half) < 0 ? std::numbers::pi : 0);
             }
         }
         const auto &EVENTS = detail::collapse(surface);
         CHECK(EVENTS.merge_count == K_BUBBLE_MAX_MERGES);
-        const std::array<std::uint32_t, K_BUBBLE_MAX_MERGES> EXPECTED{
+        const std::array<std::uint32_t, K_BUBBLE_MAX_MERGES> expected{
             1005, 1010, 1015, 1030, 1035, 1055};
-        for (std::size_t i = 0; i < EXPECTED.size(); ++i) {
-            CHECK(EVENTS.merges[i].id == EXPECTED[i]);
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            CHECK(EVENTS.merges[i].id == expected[i]);
             CHECK(EVENTS.merges[i].time > 0 && EVENTS.merges[i].time < 1);
             CHECK(std::isfinite(EVENTS.merges[i].position.x));
             CHECK(std::isfinite(EVENTS.merges[i].position.y));
@@ -474,15 +475,15 @@ namespace {
         surface.aureole = 1;
         surface.clock = 1;
         std::array<BubbleSheet, K_BUBBLE_MAX_SHEETS> sheets{};
-        const auto COUNT = bubble_sheets(surface, sheets);
-        CHECK(COUNT == K_BUBBLE_MAX_SHEETS);
-        const auto ACTUAL = std::span(sheets).first(COUNT);
-        for (const auto ID : EXPECTED) {
+        const auto count = bubble_sheets(surface, sheets);
+        CHECK(count == K_BUBBLE_MAX_SHEETS);
+        const auto actual = std::span(sheets).first(count);
+        for (const auto idValue : expected) {
             CHECK(std::ranges::any_of(
-                ACTUAL, [ID](const BubbleSheet &sheet) { return sheet.id == ID; }));
+                actual, [idValue](const BubbleSheet &sheet) { return sheet.id == idValue; }));
         }
         CHECK(
-            std::ranges::any_of(ACTUAL, [](const BubbleSheet &sheet) { return sheet.id == 1200; }));
+            std::ranges::any_of(actual, [](const BubbleSheet &sheet) { return sheet.id == 1200; }));
     }
 
     void collapse_cache_retains_alternating_surfaces() {
@@ -500,21 +501,21 @@ namespace {
         flat.holes[3].centre = {.x = -70, .y = 0, .z = 0};
 
         const auto &first_flat = detail::collapse(flat);
-        const auto flat_snapshot = first_flat;
+        const auto flatSnapshot = first_flat;
         BubbleSurface other = flat;
         other.speed = 150;
         const auto &first_other = detail::collapse(other);
-        const auto other_snapshot = first_other;
+        const auto otherSnapshot = first_other;
         CHECK(&first_other != &first_flat);
-        CHECK(other_snapshot.time != flat_snapshot.time);
+        CHECK(otherSnapshot.time != flatSnapshot.time);
 
         const auto &again_flat = detail::collapse(flat);
         CHECK(&again_flat == &first_flat);
-        CHECK(again_flat.time == flat_snapshot.time &&
-              again_flat.position == flat_snapshot.position &&
-              again_flat.merge_count == flat_snapshot.merge_count);
-        CHECK(first_other.time == other_snapshot.time &&
-              first_other.position == other_snapshot.position);
+        CHECK(again_flat.time == flatSnapshot.time &&
+              again_flat.position == flatSnapshot.position &&
+              again_flat.merge_count == flatSnapshot.merge_count);
+        CHECK(first_other.time == otherSnapshot.time &&
+              first_other.position == otherSnapshot.position);
 
         // `spherical` is part of the key: a twin differing only there neither false-hits
         // the flat entry nor evicts it.
@@ -522,9 +523,9 @@ namespace {
         spherical_twin.spherical = true;
         const auto &spherical = detail::collapse(spherical_twin);
         CHECK(&spherical != &first_flat);
-        CHECK(spherical.time != flat_snapshot.time ||
-              spherical.position.x != flat_snapshot.position.x ||
-              spherical.position.y != flat_snapshot.position.y);
+        CHECK(spherical.time != flatSnapshot.time ||
+              spherical.position.x != flatSnapshot.position.x ||
+              spherical.position.y != flatSnapshot.position.y);
         CHECK(&detail::collapse(flat) == &first_flat);
 
         // Frame-advancing fields collapse never reads must not defeat reuse.
@@ -553,32 +554,32 @@ namespace {
         std::array<std::uint32_t, K_BUBBLE_MAX_SHEETS> retired{};
         std::size_t retired_count = 0;
         for (int frame = 0; frame < 999; ++frame) {
-            const auto SURFACE = bubble.frame(SIZE).window;
-            const auto COUNT = bubble_sheets(SURFACE, sheets);
-            CHECK(COUNT <= K_BUBBLE_MAX_SHEETS);
-            CHECK(bubble_sheets(SURFACE, again) == COUNT);
+            const auto surface = bubble.frame(SIZE).window;
+            const auto count = bubble_sheets(surface, sheets);
+            CHECK(count <= K_BUBBLE_MAX_SHEETS);
+            CHECK(bubble_sheets(surface, again) == count);
             const auto *sheet_it = sheets.begin();
             auto again_it = std::span(again).begin();
-            for (std::size_t i = 0; i < COUNT; ++i, ++sheet_it, ++again_it) {
+            for (std::size_t i = 0; i < count; ++i, ++sheet_it, ++again_it) {
                 const auto &sheet = *sheet_it;
                 CHECK(sheet.id == again_it->id && sheet.birth == again_it->birth);
-                for (const auto RETIRED_ID : std::span(retired).first(retired_count)) {
-                    if (RETIRED_ID == sheet.id) {
+                for (const auto retiredId : std::span(retired).first(retired_count)) {
+                    if (retiredId == sheet.id) {
                         CHECK(sheet.scale == 0);
                     }
                 }
-                const auto RETIRED_IDS = std::span(retired).first(retired_count);
+                const auto retiredIds = std::span(retired).first(retired_count);
                 if (sheet.scale == 0 &&
-                    std::ranges::find(RETIRED_IDS, sheet.id) == RETIRED_IDS.end()) {
+                    std::ranges::find(retiredIds, sheet.id) == retiredIds.end()) {
                     retired[retired_count++] = sheet.id;
                 }
                 CHECK(sheet.half_angle > 0 && sheet.half_angle <= .35);
                 CHECK(sheet.scale >= 0 && sheet.scale <= 1);
-                auto birth = SURFACE;
+                auto birth = surface;
                 birth.clock = sheet.birth;
                 std::array<BubbleSheet, K_BUBBLE_MAX_SHEETS> at_birth{};
-                const auto BIRTH_COUNT = bubble_sheets(birth, at_birth);
-                for (const auto &birth_sheet : std::span(at_birth).first(BIRTH_COUNT)) {
+                const auto birthCount = bubble_sheets(birth, at_birth);
+                for (const auto &birth_sheet : std::span(at_birth).first(birthCount)) {
                     if (birth_sheet.id != sheet.id) {
                         continue;
                     }
@@ -590,40 +591,40 @@ namespace {
                             sheet.onsets[sheet.hole] * (.014 - (.002 * static_cast<double>(mode)));
                         ++mode;
                     }
-                    const auto SOURCE = bubble_peel_sample(birth, birth_hole, sheet.phi, .5);
-                    const auto DETACHED = bubble_sheet_sample(birth, birth_sheet, sheet.phi, .5);
-                    CHECK(std::hypot(SOURCE.position.x - DETACHED.position.x,
-                              SOURCE.position.y - DETACHED.position.y) < 1e-8);
-                    CHECK(std::abs(SOURCE.position.z - DETACHED.position.z) < 1e-8);
-                    CHECK(std::abs(SOURCE.normal.x - DETACHED.normal.x) < 1e-8);
-                    CHECK(std::abs(SOURCE.normal.y - DETACHED.normal.y) < 1e-8);
-                    CHECK(std::abs(SOURCE.normal.z - DETACHED.normal.z) < 1e-8);
-                    const double BOUNDARY = bubble_hole_boundary(birth_hole, sheet.phi);
-                    const double WIDTH =
-                        bubble_curl_section(birth, birth_hole, BOUNDARY, sheet.phi).width;
-                    const Vec3 MATERIAL{
-                        .x =
-                            birth_hole.centre.x + ((BOUNDARY + (WIDTH * .5)) * std::cos(sheet.phi)),
-                        .y =
-                            birth_hole.centre.y + ((BOUNDARY + (WIDTH * .5)) * std::sin(sheet.phi)),
+                    const auto source = bubble_peel_sample(birth, birth_hole, sheet.phi, .5);
+                    const auto detached = bubble_sheet_sample(birth, birth_sheet, sheet.phi, .5);
+                    CHECK(std::hypot(source.position.x - detached.position.x,
+                              source.position.y - detached.position.y) < 1e-8);
+                    CHECK(std::abs(source.position.z - detached.position.z) < 1e-8);
+                    CHECK(std::abs(source.normal.x - detached.normal.x) < 1e-8);
+                    CHECK(std::abs(source.normal.y - detached.normal.y) < 1e-8);
+                    CHECK(std::abs(source.normal.z - detached.normal.z) < 1e-8);
+                    const double boundary = bubble_hole_boundary(birth_hole, sheet.phi);
+                    const double widthValue =
+                        bubble_curl_section(birth, birth_hole, boundary, sheet.phi).width;
+                    const Vec3 material{
+                        .x = birth_hole.centre.x +
+                             ((boundary + (widthValue * .5)) * std::cos(sheet.phi)),
+                        .y = birth_hole.centre.y +
+                             ((boundary + (widthValue * .5)) * std::sin(sheet.phi)),
                         .z = 0,
                     };
-                    CHECK(bubble_sheet_contains(birth, sheet, MATERIAL));
+                    CHECK(bubble_sheet_contains(birth, sheet, material));
                     born = true;
                 }
                 moved |= sheet.age > 0 && sheet.scale < 1 && sheet.scale > 0 &&
                          std::hypot(sheet.translation.x, sheet.translation.y) > 0;
                 expired |= sheet.scale == 0;
-                const auto BOX = bubble.bounds(SIZE);
-                for (const double OFFSET : {-1.0, 0.0, 1.0}) {
-                    for (const double FRACTION : {0.0, .5, 1.0}) {
-                        const auto POINT = bubble_sheet_sample(
-                            SURFACE, sheet, sheet.phi + (OFFSET * sheet.half_angle), FRACTION)
+                const auto box = bubble.bounds(SIZE);
+                for (const double offset : {-1.0, 0.0, 1.0}) {
+                    for (const double fraction : {0.0, .5, 1.0}) {
+                        const auto point = bubble_sheet_sample(
+                            surface, sheet, sheet.phi + (offset * sheet.half_angle), fraction)
                                                .position;
-                        CHECK(POINT.x + (SIZE.x * .5) >= BOX.x &&
-                              POINT.x + (SIZE.x * .5) <= BOX.x + BOX.w);
-                        CHECK(POINT.y + (SIZE.y * .5) >= BOX.y &&
-                              POINT.y + (SIZE.y * .5) <= BOX.y + BOX.h);
+                        CHECK(point.x + (SIZE.x * .5) >= box.x &&
+                              point.x + (SIZE.x * .5) <= box.x + box.w);
+                        CHECK(point.y + (SIZE.y * .5) >= box.y &&
+                              point.y + (SIZE.y * .5) <= box.y + box.h);
                     }
                 }
             }
@@ -640,9 +641,9 @@ namespace {
         std::size_t old_count = 0;
         bool observed = false;
         for (int frame = 0; frame < 2000; ++frame) {
-            const auto SURFACE = bubble.frame(SIZE).window;
-            const auto COUNT = detail::bubble_particles_with_ids(SURFACE, current);
-            for (const auto &current_entry : std::span(current).first(COUNT)) {
+            const auto surface = bubble.frame(SIZE).window;
+            const auto count = detail::bubble_particles_with_ids(surface, current);
+            for (const auto &current_entry : std::span(current).first(count)) {
                 if (current_entry.id >= 2000) {
                     continue;
                 }
@@ -654,15 +655,15 @@ namespace {
                     const auto &current_particle = current_entry.particle;
                     CHECK(std::hypot(prior_particle.centre.x - current_particle.centre.x,
                               prior_particle.centre.y - current_particle.centre.y) <
-                          (SURFACE.speed * SURFACE.rate * .00021) + 1);
+                          (surface.speed * surface.rate * .00021) + 1);
                     CHECK(std::hypot(prior_particle.tail.x - current_particle.tail.x,
                               prior_particle.tail.y - current_particle.tail.y) <
-                          (SURFACE.speed * SURFACE.rate * .00021) + 1);
+                          (surface.speed * surface.rate * .00021) + 1);
                     observed = true;
                 }
             }
             previous = current;
-            old_count = COUNT;
+            old_count = count;
             bubble.advance(.00021);
         }
         CHECK(observed);

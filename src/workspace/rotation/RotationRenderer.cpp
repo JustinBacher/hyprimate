@@ -7,7 +7,7 @@
 
 namespace hyprimate::workspace {
     bool rotation_uniforms(GLuint program, RotationUniforms &uniforms) {
-        const std::array<const char *, 13> NAMES{"sourceImage",
+        const std::array<const char *, 13> names{"sourceImage",
             "destinationImage",
             "sourceWall",
             "destinationWall",
@@ -20,8 +20,8 @@ namespace hyprimate::workspace {
             "style",
             "matching",
             "gapColor"};
-        for (std::size_t i = 0; i < NAMES.size(); ++i) {
-            uniforms[i] = glGetUniformLocation(program, NAMES[i]);
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            uniforms[i] = glGetUniformLocation(program, names[i]);
             if (uniforms[i] < 0) {
                 return false;
             }
@@ -55,21 +55,21 @@ namespace hyprimate::workspace {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        const std::array<GLuint, 4> INPUTS{src, dst, source_wallpaper, destination_wallpaper};
-        for (std::size_t i = 0; i < INPUTS.size(); ++i) {
+        const std::array<GLuint, 4> inputs{src, dst, source_wallpaper, destination_wallpaper};
+        for (std::size_t i = 0; i < inputs.size(); ++i) {
             glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
             glBindSampler(static_cast<GLuint>(i), 0);
-            glBindTexture(GL_TEXTURE_2D, INPUTS[i]);
+            glBindTexture(GL_TEXTURE_2D, inputs[i]);
         }
         glActiveTexture(GL_TEXTURE0);
-        const auto FRAME =
+        const auto frame =
             rotation::make_frame({.width = width, .height = height}, position, direction);
         glUseProgram(program);
-        for (std::size_t i = 0; i < INPUTS.size(); ++i) {
+        for (std::size_t i = 0; i < inputs.size(); ++i) {
             glUniform1i(uniforms[i], static_cast<GLint>(i));
         }
-        glUniformMatrix3fv(uniforms[4], 1, GL_FALSE, FRAME.source.data());
-        glUniformMatrix3fv(uniforms[5], 1, GL_FALSE, FRAME.destination.data());
+        glUniformMatrix3fv(uniforms[4], 1, GL_FALSE, frame.source.data());
+        glUniformMatrix3fv(uniforms[5], 1, GL_FALSE, frame.destination.data());
         glUniform2f(uniforms[6], static_cast<float>(width), static_cast<float>(height));
         glUniform1f(uniforms[7], static_cast<float>(position));
         glUniform1f(uniforms[8], direction == Direction::Forward ? 1.0F : -1.0F);

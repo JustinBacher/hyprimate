@@ -84,17 +84,17 @@ namespace {
 
     void filmed_corner_actions(double hz) {
         EdgeStretch stretch(1307);
-        const auto SE = edges(Edge::Right, Edge::Bottom), NW = edges(Edge::Left, Edge::Top);
+        const auto se = edges(Edge::Right, Edge::Bottom), nw = edges(Edge::Left, Edge::Top);
         struct Move {
             double start, stop;
             Box from, to;
         };
-        constexpr Box BIG{280, 225, 844, 488}, SMALL{280, 225, 658, 371}, WEST{135, 145, 803, 451},
-            FINAL{200, 184, 738, 412};
-        constexpr std::array moves{Move{.50, 1.98, HOME, BIG},
-            Move{2.40, 3.65, BIG, SMALL},
-            Move{4.72, 5.84, SMALL, WEST},
-            Move{5.84, 6.53, WEST, FINAL}};
+        constexpr Box big{280, 225, 844, 488}, small{280, 225, 658, 371}, west{135, 145, 803, 451},
+            final{200, 184, 738, 412};
+        constexpr std::array moves{Move{.50, 1.98, HOME, big},
+            Move{2.40, 3.65, big, small},
+            Move{4.72, 5.84, small, west},
+            Move{5.84, 6.53, west, final}};
         unsigned pulls = 0, pushes = 0, holds = 0, paired_grips = 0;
         std::array<bool, 4> contact_on_edge{};
         bool walked = false, leaned_back = false, leaned_in = false, work_on_plant = false;
@@ -114,7 +114,7 @@ namespace {
                     std::lerp(move.from.w, move.to.w, k),
                     std::lerp(move.from.h, move.to.h, k)};
             }
-            const auto grab = t >= .17 && t < 3.77 ? SE : t >= 4.38 && t < 6.66 ? NW : EdgeSet{};
+            const auto grab = t >= .17 && t < 3.77 ? se : t >= 4.38 && t < 6.66 ? nw : EdgeSet{};
             tick(stretch, body, 1 / hz, grab);
             geometry(stretch);
             std::array<std::array<Feet, 2>, 4> current{};
@@ -149,20 +149,20 @@ namespace {
         CHECK(std::all_of(
             contact_on_edge.begin(), contact_on_edge.end(), [](bool engaged) { return engaged; }));
         CHECK(walked && leaned_back && leaned_in && work_on_plant);
-        CHECK(!stretch.active() && stretch.workers().empty() && same(stretch.body(), FINAL));
+        CHECK(!stretch.active() && stretch.workers().empty() && same(stretch.body(), final));
     }
 
     void pause_translate_and_regrab() {
-        constexpr double DT = 1. / 120;
-        constexpr auto GRAB = only(Edge::Right);
+        constexpr double dt = 1. / 120;
+        constexpr auto grab = only(Edge::Right);
         EdgeStretch stretch(42);
-        for (int i = 0; i < 100; ++i) tick(stretch, HOME, DT, GRAB);
+        for (int i = 0; i < 100; ++i) tick(stretch, HOME, dt, grab);
         const auto *pose = worker(stretch, Edge::Right);
         CHECK(pose && pose->arms[0].gripping && pose->legs[0].planted && pose->legs[1].planted);
         if (!pose) return;
         const auto before = *pose;
         const Box translated{HOME.x + 1, HOME.y - 1, HOME.w, HOME.h};
-        tick(stretch, translated, DT, GRAB);
+        tick(stretch, translated, dt, grab);
         pose = worker(stretch, Edge::Right);
         CHECK(pose && pose->action == EdgeStretchAction::Hold && pose->arms[0].gripping);
         if (!pose) return;
@@ -178,7 +178,7 @@ namespace {
         for (int i = 0; i < 2; ++i) {
             for (int n = 0; n < 10; ++n) {
                 body.w += i == 0 ? .12 : -.12;
-                tick(stretch, body, DT, GRAB);
+                tick(stretch, body, dt, grab);
                 pose = worker(stretch, Edge::Right);
                 CHECK(pose && pose->arms[0].gripping);
                 if (!pose) return;
@@ -187,21 +187,21 @@ namespace {
             }
         }
         CHECK(pushed && pulled);
-        for (int i = 0; i < 75; ++i) tick(stretch, body, DT, GRAB);
+        for (int i = 0; i < 75; ++i) tick(stretch, body, dt, grab);
         pose = worker(stretch, Edge::Right);
         CHECK(pose && pose->action == EdgeStretchAction::Hold && pose->arms[0].gripping);
-        for (int i = 0; i < 11; ++i) tick(stretch, body, DT, {});
+        for (int i = 0; i < 11; ++i) tick(stretch, body, dt, {});
         pose = worker(stretch, Edge::Right);
         CHECK(pose && pose->stage == EdgeWorkerStage::Release && !pose->arms[0].gripping);
         if (!pose) return;
         const auto releasing = *pose;
-        tick(stretch, body, 0, GRAB);
+        tick(stretch, body, 0, grab);
         pose = worker(stretch, Edge::Right);
         CHECK(pose && pose->stage != EdgeWorkerStage::Release);
         if (!pose) return;
         CHECK(releasing.opacity == pose->opacity && distance(releasing.hip, pose->hip) < EPS);
         CHECK(distance(releasing.arms[0].glove, pose->arms[0].glove) < EPS);
-        for (int i = 0; i < 70; ++i) tick(stretch, body, DT, GRAB);
+        for (int i = 0; i < 70; ++i) tick(stretch, body, dt, grab);
         pose = worker(stretch, Edge::Right);
         CHECK(pose && pose->arms[0].gripping);
     }
@@ -323,23 +323,23 @@ namespace {
     void compact_inferred_edge_switch() {
         EdgeStretch stretch(72);
         Box body{400, 300, 14, 14};
-        const auto held_tick = [&] {
+        const auto heldTick = [&] {
             stretch.step({.body = body, .work_area = AREA, .elapsed = .01, .held = true});
             CHECK(same(stretch.body(), body));
             geometry(stretch);
         };
-        held_tick();
+        heldTick();
         body.x -= 2;
         body.w += 2;  // Only the left edge moves.
-        held_tick();
-        for (int i = 0; i < 45; ++i) held_tick();
+        heldTick();
+        for (int i = 0; i < 45; ++i) heldTick();
         const auto *left = worker(stretch, Edge::Left);
         CHECK(left && left->stage == EdgeWorkerStage::Support &&
               left->action == EdgeStretchAction::Hold);
         CHECK(!worker(stretch, Edge::Right));
 
         body.w += 3;  // The left edge is still; the right now does the work.
-        held_tick();
+        heldTick();
         left = worker(stretch, Edge::Left);
         const auto *right = worker(stretch, Edge::Right);
         CHECK(left && left->stage == EdgeWorkerStage::Release && !left->arms[0].gripping &&
@@ -347,7 +347,7 @@ namespace {
         CHECK(right && right->stage == EdgeWorkerStage::Approach &&
               right->action == EdgeStretchAction::Pull);
 
-        for (int i = 0; i < 45; ++i) held_tick();
+        for (int i = 0; i < 45; ++i) heldTick();
         right = worker(stretch, Edge::Right);
         CHECK(!worker(stretch, Edge::Left));
         CHECK(right && right->stage == EdgeWorkerStage::Support &&

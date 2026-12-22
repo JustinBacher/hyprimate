@@ -15,65 +15,68 @@ namespace {
             (matrix[1] * pos_x) + (matrix[4] * pos_y) + matrix[7]};
     }
     void run() {
-        constexpr int WIDTH = 800;
-        constexpr int HEIGHT = 600;
-        const double STEP = 2 * std::atan(0.25);
+        constexpr int widthValue = 800;
+        constexpr int heightValue = 600;
+        const double step = 2 * std::atan(0.25);
         for (int i = 0; i <= 100; ++i) {
-            const double PROGRESS = i / 100.0;
-            const auto FORWARD =
-                make_frame({.width = WIDTH, .height = HEIGHT}, PROGRESS, Direction::Forward);
-            const auto BACKWARD =
-                make_frame({.width = WIDTH, .height = HEIGHT}, PROGRESS, Direction::Backward);
-            CHECK(near(FORWARD.source_angle, -BACKWARD.source_angle));
-            CHECK(near(FORWARD.destination_angle, -BACKWARD.destination_angle));
-            CHECK(near(FORWARD.source_angle, -STEP * PROGRESS));
-            CHECK(near(FORWARD.destination_angle, STEP * (1 - PROGRESS)));
+            const double progress = i / 100.0;
+            const auto forward = make_frame(
+                {.width = widthValue, .height = heightValue}, progress, Direction::Forward);
+            const auto backward = make_frame(
+                {.width = widthValue, .height = heightValue}, progress, Direction::Backward);
+            CHECK(near(forward.source_angle, -backward.source_angle));
+            CHECK(near(forward.destination_angle, -backward.destination_angle));
+            CHECK(near(forward.source_angle, -step * progress));
+            CHECK(near(forward.destination_angle, step * (1 - progress)));
             for (const auto &matrix :
-                {FORWARD.source, FORWARD.destination, BACKWARD.source, BACKWARD.destination}) {
+                {forward.source, forward.destination, backward.source, backward.destination}) {
                 const auto FIRST = apply(matrix, 100, 100);
-                const auto SECOND = apply(matrix, 400, 500);
-                CHECK(near(std::hypot(FIRST[0] - SECOND[0], FIRST[1] - SECOND[1]), 500, 0.001));
-                const auto CENTER = apply(matrix, WIDTH / 2.0, HEIGHT + (2.0 * WIDTH));
-                CHECK(near(CENTER[0], WIDTH / 2.0, 0.001));
-                CHECK(near(CENTER[1], HEIGHT + (2.0 * WIDTH), 0.001));
+                const auto secondValue = apply(matrix, 400, 500);
+                CHECK(near(
+                    std::hypot(FIRST[0] - secondValue[0], FIRST[1] - secondValue[1]), 500, 0.001));
+                const auto center =
+                    apply(matrix, widthValue / 2.0, heightValue + (2.0 * widthValue));
+                CHECK(near(center[0], widthValue / 2.0, 0.001));
+                CHECK(near(center[1], heightValue + (2.0 * widthValue), 0.001));
             }
         }
-        for (const auto EXTENT :
+        for (const auto extent :
             {std::array{1920, 1080}, std::array{1080, 1920}, std::array{3440, 1440}}) {
-            const double RADIUS = 2.0 * EXTENT[0];
-            const double CENTER_X = EXTENT[0] / 2.0;
-            const double CENTER_Y = EXTENT[1] + RADIUS;
+            const double radius = 2.0 * extent[0];
+            const double centerX = extent[0] / 2.0;
+            const double centerY = extent[1] + radius;
             for (int i = 0; i <= 20; ++i) {
-                const auto FRAME = make_frame(
-                    {.width = EXTENT[0], .height = EXTENT[1]}, i / 20.0, Direction::Forward);
-                for (const auto &pair : {std::pair{FRAME.source, FRAME.source_angle},
-                         std::pair{FRAME.destination, FRAME.destination_angle}}) {
+                const auto frame = make_frame(
+                    {.width = extent[0], .height = extent[1]}, i / 20.0, Direction::Forward);
+                for (const auto &pair : {std::pair{frame.source, frame.source_angle},
+                         std::pair{frame.destination, frame.destination_angle}}) {
                     const auto &matrix = pair.first;
-                    const double ANGLE = pair.second;
-                    const double POS_X = CENTER_X + (RADIUS * std::sin(ANGLE));
-                    const double POS_Y = CENTER_Y - (RADIUS * std::cos(ANGLE));
-                    const auto MIDPOINT = apply(matrix, POS_X, POS_Y);
-                    CHECK(near(MIDPOINT[0], CENTER_X, 0.002));
-                    CHECK(near(MIDPOINT[1], EXTENT[1], 0.002));
+                    const double angle = pair.second;
+                    const double posX = centerX + (radius * std::sin(angle));
+                    const double posY = centerY - (radius * std::cos(angle));
+                    const auto midpoint = apply(matrix, posX, posY);
+                    CHECK(near(midpoint[0], centerX, 0.002));
+                    CHECK(near(midpoint[1], extent[1], 0.002));
                     // The tangent maps to the canonical horizontal bottom edge, with unit scale.
-                    const auto TANGENT =
-                        apply(matrix, POS_X + std::cos(ANGLE), POS_Y + std::sin(ANGLE));
-                    CHECK(near(TANGENT[0] - MIDPOINT[0], 1.0));
-                    CHECK(near(TANGENT[1] - MIDPOINT[1], 0.0));
-                    CHECK(near(std::hypot(POS_X - CENTER_X, POS_Y - CENTER_Y), RADIUS));
+                    const auto tangent =
+                        apply(matrix, posX + std::cos(angle), posY + std::sin(angle));
+                    CHECK(near(tangent[0] - midpoint[0], 1.0));
+                    CHECK(near(tangent[1] - midpoint[1], 0.0));
+                    CHECK(near(std::hypot(posX - centerX, posY - centerY), radius));
                 }
             }
         }
-        const auto FIRST = make_frame({.width = WIDTH, .height = HEIGHT}, 0, Direction::Forward);
-        const auto LAST = make_frame({.width = WIDTH, .height = HEIGHT}, 1, Direction::Forward);
-        const auto START = apply(FIRST.source, 123, 456);
-        const auto END = apply(LAST.destination, 123, 456);
-        CHECK(near(START[0], 123) && near(START[1], 456));
-        CHECK(near(END[0], 123) && near(END[1], 456));
-        CHECK(
-            (make_frame({.width = WIDTH, .height = HEIGHT}, -1, Direction::Forward).source_angle ==
-                0));
-        CHECK((make_frame({.width = WIDTH, .height = HEIGHT},
+        const auto FIRST =
+            make_frame({.width = widthValue, .height = heightValue}, 0, Direction::Forward);
+        const auto last =
+            make_frame({.width = widthValue, .height = heightValue}, 1, Direction::Forward);
+        const auto start = apply(FIRST.source, 123, 456);
+        const auto end = apply(last.destination, 123, 456);
+        CHECK(near(start[0], 123) && near(start[1], 456));
+        CHECK(near(end[0], 123) && near(end[1], 456));
+        CHECK((make_frame({.width = widthValue, .height = heightValue}, -1, Direction::Forward)
+                   .source_angle == 0));
+        CHECK((make_frame({.width = widthValue, .height = heightValue},
                    std::numeric_limits<double>::quiet_NaN(),
                    Direction::Forward)
                    .source_angle == 0));

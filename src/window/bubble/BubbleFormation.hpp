@@ -11,7 +11,7 @@ namespace hyprimate {
     struct BubbleFrame;
     // Drawn companions: every foam slot, plus the film the window bubble grew from while its
     // membrane takes over.
-    inline constexpr std::size_t kBubbleFormationCapacity = BUBBLE_FOAM_CAPACITY + 1;
+    inline constexpr std::size_t BUBBLE_FORMATION_CAPACITY = BUBBLE_FOAM_CAPACITY + 1;
     inline constexpr int BUBBLE_FORMATION_STEPS = 360;
 
     struct BubbleFormationSample {

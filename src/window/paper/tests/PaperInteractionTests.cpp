@@ -258,7 +258,7 @@ namespace {
         desk_tr.params.move = {.weight = 0.45, .friction = 0.55};
         high_tr.params.move = {.weight = 0.45, .friction = 1.0};
         desk_bl.params.move = {.weight = 0.45, .friction = 0.55};
-        const auto run_grab = [](Harness &h, Vec2 uv) {
+        const auto runGrab = [](Harness &h, Vec2 uv) {
             h.step.held = true;
             h.step.pointer =
                 Vec2{h.step.body.x + uv.x * h.step.body.w, h.step.body.y + uv.y * h.step.body.h};
@@ -269,14 +269,14 @@ namespace {
                 valid(h.surface);
             }
         };
-        run_grab(slick, {0.86, 0.14});
-        run_grab(desk_tr, {0.86, 0.14});
-        run_grab(high_tr, {0.86, 0.14});
-        run_grab(desk_bl, {0.14, 0.86});
+        runGrab(slick, {0.86, 0.14});
+        runGrab(desk_tr, {0.86, 0.14});
+        runGrab(high_tr, {0.86, 0.14});
+        runGrab(desk_bl, {0.14, 0.86});
 
-        const auto slick_tl = PaperInteraction::sample(slick.surface, {0.0, 0.0});
-        const auto slick_bl = PaperInteraction::sample(slick.surface, {0.0, 1.0});
-        CHECK(std::abs(slick_tl.x - slick_bl.x) < 1e-6);
+        const auto slickTl = PaperInteraction::sample(slick.surface, {0.0, 0.0});
+        const auto slickBl = PaperInteraction::sample(slick.surface, {0.0, 1.0});
+        CHECK(std::abs(slickTl.x - slickBl.x) < 1e-6);
 
         CHECK(desk_tr.interaction.snapshot().theta > 0.03);
         CHECK(high_tr.interaction.snapshot().theta > desk_tr.interaction.snapshot().theta);
@@ -503,9 +503,9 @@ namespace {
                 original_step.body = original_step.capture = body;
                 original_step.motion = motion;
                 original_step.elapsed = 1.0 / 60;
-                const auto resumed_step = original_step;
+                const auto resumedStep = original_step;
                 source.interaction.advance(original_surface, source.params, original_step);
-                resumed.advance(restored_surface, source.params, resumed_step);
+                resumed.advance(restored_surface, source.params, resumedStep);
                 CHECK(same_bits(original_surface, restored_surface));
             }
         }
@@ -536,15 +536,15 @@ namespace {
         CHECK(!decode(malformed, 74, decoded, absent));
         malformed[4] = std::byte{3};
         CHECK(!decode(std::span(malformed).first(malformed.size() - 1), 74, decoded, absent));
-        const double not_finite = std::numeric_limits<double>::infinity();
-        std::memcpy(malformed.data() + Bytes + 4, &not_finite, sizeof not_finite);
+        const double notFinite = std::numeric_limits<double>::infinity();
+        std::memcpy(malformed.data() + Bytes + 4, &notFinite, sizeof notFinite);
         const auto hash = detail::checksum(std::span(malformed).first(V3Bytes - 8));
         std::memcpy(malformed.data() + V3Bytes - 8, &hash, sizeof hash);
         CHECK(!decode(malformed, 74, decoded, absent));
         std::uint32_t wrong_state_version = 2;
         std::memcpy(malformed.data() + Bytes - 8, &wrong_state_version, sizeof wrong_state_version);
-        const auto wrong_version_hash = detail::checksum(std::span(malformed).first(V3Bytes - 8));
-        std::memcpy(malformed.data() + V3Bytes - 8, &wrong_version_hash, sizeof wrong_version_hash);
+        const auto wrongVersionHash = detail::checksum(std::span(malformed).first(V3Bytes - 8));
+        std::memcpy(malformed.data() + V3Bytes - 8, &wrongVersionHash, sizeof wrongVersionHash);
         CHECK(!decode(malformed, 74, decoded, absent));
     }
     void presentation_checkpoint_retention() {
@@ -559,7 +559,7 @@ namespace {
             CHECK(encode(source.surface, serial, source.interaction.snapshot(), wire));
             history.record(serial, retain_from, source.interaction, wire);
         };
-        const auto can_rollback = [&](std::uint64_t serial) {
+        const auto canRollback = [&](std::uint64_t serial) {
             const auto *checkpoint = history.find(serial);
             PaperSurface surface;
             std::optional<PaperInteraction::Snapshot> snapshot;
@@ -569,18 +569,18 @@ namespace {
         for (std::uint64_t serial = 2; serial <= 20; serial += 2) publish(serial, 0);
         CHECK(!history.find(2));
         CHECK(!history.find(4));
-        for (std::uint64_t serial = 6; serial <= 20; serial += 2) CHECK(can_rollback(serial));
+        for (std::uint64_t serial = 6; serial <= 20; serial += 2) CHECK(canRollback(serial));
         CHECK(!history.find(19));
 
         // A full history must not evict a serial at or above the host fence.
         publish(22, 6);
-        CHECK(can_rollback(6));
+        CHECK(canRollback(6));
         CHECK(!history.find(22));
         history.discard_before(8);
         publish(24, 8);
         CHECK(!history.find(6));
-        CHECK(can_rollback(8));
-        CHECK(can_rollback(24));
+        CHECK(canRollback(8));
+        CHECK(canRollback(24));
     }
     void parameter_boundaries() {
         for (const double value : {0.0, 1.0}) {

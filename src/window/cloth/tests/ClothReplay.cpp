@@ -98,30 +98,30 @@ namespace {
             if (i > 0 && i < GRID && position.x < positions[i - 1].x - 1e-6) {
                 ++crossings;
             }
-            const double world_x = box.x + (box.w / 2) + (position.x * box.w);
-            const double world_y = box.y - position.y * box.h;
-            if (obstacle && world_x >= obstacle->x && world_x <= obstacle->x + obstacle->w &&
-                world_y >= obstacle->y && world_y <= obstacle->y + obstacle->h) {
+            const double worldX = box.x + (box.w / 2) + (position.x * box.w);
+            const double worldY = box.y - position.y * box.h;
+            if (obstacle && worldX >= obstacle->x && worldX <= obstacle->x + obstacle->w &&
+                worldY >= obstacle->y && worldY <= obstacle->y + obstacle->h) {
                 ++obstacle_vertices;
                 max_obstacle_penetration = std::max(max_obstacle_penetration,
-                    std::min({world_x - obstacle->x,
-                        obstacle->x + obstacle->w - world_x,
-                        world_y - obstacle->y,
-                        obstacle->y + obstacle->h - world_y}));
+                    std::min({worldX - obstacle->x,
+                        obstacle->x + obstacle->w - worldX,
+                        worldY - obstacle->y,
+                        obstacle->y + obstacle->h - worldY}));
             }
             if (edge) {
                 switch (*edge) {
                     case Edge::Left:
-                        fully_outside |= world_x >= SCREEN.x;
+                        fully_outside |= worldX >= SCREEN.x;
                         break;
                     case Edge::Right:
-                        fully_outside |= world_x <= SCREEN.x + SCREEN.w;
+                        fully_outside |= worldX <= SCREEN.x + SCREEN.w;
                         break;
                     case Edge::Top:
-                        fully_outside |= world_y >= SCREEN.y;
+                        fully_outside |= worldY >= SCREEN.y;
                         break;
                     case Edge::Bottom:
-                        fully_outside |= world_y <= SCREEN.y + SCREEN.h;
+                        fully_outside |= worldY <= SCREEN.y + SCREEN.h;
                         break;
                 }
             }
@@ -129,7 +129,7 @@ namespace {
         if (edge) {
             fully_outside = !fully_outside;
         }
-        const double vertex_count = static_cast<double>(positions.size());
+        const double vertexCount = static_cast<double>(positions.size());
         double paired_pose_delta = 0;
         if (clear_positions) {
             for (std::size_t i = 0; i < positions.size(); ++i) {
@@ -147,8 +147,8 @@ namespace {
                   << ',' << xmax << ',' << ymin << ',' << ymax << ',' << zmax - zmin << ','
                   << (hemx - rodx) / GRID << ',' << (hemy - rody) / GRID << ','
                   << (hemz - rodz) / GRID << ',' << positions[GRID - 1].x - positions[0].x << ','
-                  << velocity_x / vertex_count << ',' << velocity_y / vertex_count << ','
-                  << velocity_z / vertex_count << ',' << std::sqrt(speed_squared / vertex_count)
+                  << velocity_x / vertexCount << ',' << velocity_y / vertexCount << ','
+                  << velocity_z / vertexCount << ',' << std::sqrt(speed_squared / vertexCount)
                   << ',' << center.x << ',' << center.y << ',' << center.z << ','
                   << center_velocity.x << ',' << center_velocity.y << ',' << center_velocity.z
                   << ',' << positions[0].x << ',' << positions[GRID - 1].x << ',' << crossings
@@ -204,7 +204,7 @@ namespace {
                 {},
                 ClothCloseGeometry{edges[edge], SCREEN});
             require(clear.wait_for_recording(), "clear close recording timeout");
-            const std::string clear_name = "close" + std::to_string(edge) + "u";
+            const std::string clearName = "close" + std::to_string(edge) + "u";
             for (int frame = 0; frame <= 120; ++frame) {
                 if (frame != 0) {
                     clear.advance(1. / 120);
@@ -213,7 +213,7 @@ namespace {
                 SheetGrid velocities{};
                 clear.sample_vertices(positions, velocities);
                 clear_poses.push_back(positions);
-                sample(clear_name.c_str(), frame, frame / 120., WINDOW, clear, edges[edge]);
+                sample(clearName.c_str(), frame, frame / 120., WINDOW, clear, edges[edge]);
             }
 
             ClothFlutter blocked;
@@ -225,12 +225,12 @@ namespace {
                 std::span<const Box>(&obstacle, 1),
                 ClothCloseGeometry{edges[edge], SCREEN});
             require(blocked.wait_for_recording(), "obstructed close recording timeout");
-            const std::string blocked_name = "close" + std::to_string(edge) + "b";
+            const std::string blockedName = "close" + std::to_string(edge) + "b";
             for (int frame = 0; frame <= 120; ++frame) {
                 if (frame != 0) {
                     blocked.advance(1. / 120);
                 }
-                sample(blocked_name.c_str(),
+                sample(blockedName.c_str(),
                     frame,
                     frame / 120.,
                     WINDOW,
