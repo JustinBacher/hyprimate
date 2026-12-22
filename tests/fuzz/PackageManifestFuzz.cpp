@@ -27,18 +27,18 @@ namespace {
     // Mirror the production bound in read_manifest()/parse() so an oversized
     // input is refused before it touches disk. Inputs at the bound still go
     // through the real parser, which applies the same limit.
-    constexpr std::size_t kMaxManifestBytes = 65536;
-    constexpr std::string_view kFragmentBody =
+    constexpr std::size_t K_MAX_MANIFEST_BYTES = 65536;
+    constexpr std::string_view K_FRAGMENT_BODY =
         "layout(location=0) out vec4 color; void main() { "
         "color=hypr_sample_source(hypr_uv); }\n";
-    constexpr std::string_view kVertexBody =
+    constexpr std::string_view K_VERTEX_BODY =
         "out vec2 hypr_uv; out vec4 nextPosition; void main() { hypr_uv=vec2(0.0); "
         "nextPosition=vec4(0.0); gl_Position=vec4(0.0); }\n";
-    constexpr std::string_view kHelperBody = "float fuzz_helper(float x) { return x * x; }\n";
+    constexpr std::string_view K_HELPER_BODY = "float fuzz_helper(float x) { return x * x; }\n";
     // A valid empty WASM module: magic + version, no sections.
-    constexpr char kEmptyModule[] = {'\0', 'a', 's', 'm', '\x01', '\0', '\0', '\0'};
+    constexpr char K_EMPTY_MODULE[] = {'\0', 'a', 's', 'm', '\x01', '\0', '\0', '\0'};
     // Known-good 1x1 RGBA PNG (8-bit, single red pixel row).
-    constexpr unsigned char kTinyPng[] = {0x89,
+    constexpr unsigned char K_TINY_PNG[] = {0x89,
         0x50,
         0x4E,
         0x47,
@@ -128,15 +128,15 @@ namespace {
         std::error_code error;
         if (!std::filesystem::create_directory(directory / "assets", error) || error)
             fail_infrastructure("create assets directory");
-        const std::string_view png(reinterpret_cast<const char *>(kTinyPng), sizeof(kTinyPng));
-        const std::string_view module(kEmptyModule, sizeof(kEmptyModule));
-        write_file_or_fail(directory / "simple.frag", kFragmentBody, "write simple.frag");
-        write_file_or_fail(directory / "custom.vert", kVertexBody, "write custom.vert");
-        write_file_or_fail(directory / "helpers.glsl", kHelperBody, "write helpers.glsl");
+        const std::string_view png(reinterpret_cast<const char *>(K_TINY_PNG), sizeof(K_TINY_PNG));
+        const std::string_view module(K_EMPTY_MODULE, sizeof(K_EMPTY_MODULE));
+        write_file_or_fail(directory / "simple.frag", K_FRAGMENT_BODY, "write simple.frag");
+        write_file_or_fail(directory / "custom.vert", K_VERTEX_BODY, "write custom.vert");
+        write_file_or_fail(directory / "helpers.glsl", K_HELPER_BODY, "write helpers.glsl");
         write_file_or_fail(directory / "guest.wasm", module, "write guest.wasm");
         write_file_or_fail(directory / "art.png", png, "write art.png");
         write_file_or_fail(
-            directory / "assets" / "nested.frag", kFragmentBody, "write assets/nested.frag");
+            directory / "assets" / "nested.frag", K_FRAGMENT_BODY, "write assets/nested.frag");
         write_file_or_fail(directory / "assets" / "art.png", png, "write assets/art.png");
     }
 
@@ -172,7 +172,7 @@ namespace {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
     // Bound first: oversized inputs never reach the filesystem. Empty inputs
     // still go through the real loader.
-    if (size > kMaxManifestBytes || (!data && size != 0)) return 0;
+    if (size > K_MAX_MANIFEST_BYTES || (!data && size != 0)) return 0;
     // One process-private scratch package per fuzz process (libFuzzer is
     // serial per process): assets are created once, effect.json is the only
     // file rewritten per iteration.
