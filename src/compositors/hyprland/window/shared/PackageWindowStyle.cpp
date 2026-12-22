@@ -37,6 +37,10 @@ namespace {
         return std::round(value * STEPS_PER_PIXEL) / STEPS_PER_PIXEL;
     }
 
+    bool same_wire_extent(const double (&wire)[4], const Box &box) noexcept {
+        return wire[2] == wire_extent(box.w) && wire[3] == wire_extent(box.h);
+    }
+
     bool same_wire_box(const double (&wire)[4], const Box &box) noexcept {
         return wire[0] == box.x && wire[1] == box.y && wire[2] == wire_extent(box.w) &&
                wire[3] == wire_extent(box.h);
@@ -1266,6 +1270,38 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(
             step.workspace != state.route.workspace) {
             state.renderer->revoke_window_worker();
             return {.interrupted = true};
+        }
+        // A worker Move is leased at one window size. Dragging a tiled window
+        // out of its layout resizes it: show it natively while the size is
+        // changing, then restart the Move at the settled size.
+        if (state.event == shader::Event::Move && state.renderer->uses_window_worker()) {
+            if (step.motion && step.motion->resized)
+                return {.running = true,
+                    .bounds = {0, 0, step.capture.w, step.capture.h},
+                    .native_presentation = true};
+            const auto &leased = state.source.observation;
+            if (leased.tick && (!same_wire_extent(leased.capture, step.capture) ||
+                                   !same_wire_extent(leased.body, step.body) ||
+                                   !same_wire_extent(leased.rest_capture, step.rest_capture) ||
+                                   !same_wire_extent(leased.goal_body, step.goal_body))) {
+                const Place place{.body = step.body,
+                    .capture = step.capture,
+                    .goal_body = step.goal_body,
+                    .rest_capture = step.rest_capture,
+                    .screen = step.screen,
+                    .work_area = step.work_area,
+                    .seed = state.plain_timing.seed,
+                    .opening_edge = state.route.opening_edge,
+                    .monitor = step.monitor,
+                    .workspace = step.workspace,
+                    .pinned = step.pinned,
+                    .scale = step.scale,
+                    .fullscreen = step.fullscreen};
+                const auto *configured =
+                    state.using_configured_move ? &resources.configured_move : nullptr;
+                if (!begin(state, place, state.banks, shader::Event::Move, {}, configured))
+                    return {.interrupted = true};
+            }
         }
         // A worker Open is leased at its first geometry. When a tiling layout
         // resizes the window before the Open finishes, restart it at the new
