@@ -8,15 +8,15 @@
 // these imports must not be repurposed.
 
 enum HyprimateMathOperationV1 {
-    HYPRIMATE_MATH_SIN = 1,
-    HYPRIMATE_MATH_COS = 2,
-    HYPRIMATE_MATH_EXP = 3,
-    HYPRIMATE_MATH_EXPM1 = 4,
-    HYPRIMATE_MATH_ATAN2 = 5,
-    HYPRIMATE_MATH_HYPOT = 6,
-    HYPRIMATE_MATH_HYPOT3 = 7,
-    HYPRIMATE_MATH_POW = 8,
-    HYPRIMATE_MATH_BATCH_MAX = 512
+    HyprimateMathSin = 1,
+    HyprimateMathCos = 2,
+    HyprimateMathExp = 3,
+    HyprimateMathExpm1 = 4,
+    HyprimateMathAtan2 = 5,
+    HyprimateMathHypot = 6,
+    HyprimateMathHypot3 = 7,
+    HyprimateMathPow = 8,
+    HyprimateMathBatchMax = 512
 };
 
 #ifdef __cplusplus

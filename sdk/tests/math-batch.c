@@ -42,14 +42,14 @@ static double do_pow(double x, double y, double c) { (void)c; return hyprimate_m
 EXPORT("begin") int32_t begin(void) { return 0; }
 EXPORT("observe") int32_t observe(void) {
     int mismatch = 0;
-    mismatch |= compare(HYPRIMATE_MATH_SIN, unary_inputs, 1, do_sin);
-    mismatch |= compare(HYPRIMATE_MATH_COS, unary_inputs, 1, do_cos);
-    mismatch |= compare(HYPRIMATE_MATH_EXP, unary_inputs, 1, do_exp);
-    mismatch |= compare(HYPRIMATE_MATH_EXPM1, unary_inputs, 1, do_expm1);
-    mismatch |= compare(HYPRIMATE_MATH_ATAN2, pair_inputs, 2, do_atan2);
-    mismatch |= compare(HYPRIMATE_MATH_HYPOT, pair_inputs, 2, do_hypot);
-    mismatch |= compare(HYPRIMATE_MATH_HYPOT3, triple_inputs, 3, do_hypot3);
-    mismatch |= compare(HYPRIMATE_MATH_POW, pow_inputs, 2, do_pow);
+    mismatch |= compare(HyprimateMathSin, unary_inputs, 1, do_sin);
+    mismatch |= compare(HyprimateMathCos, unary_inputs, 1, do_cos);
+    mismatch |= compare(HyprimateMathExp, unary_inputs, 1, do_exp);
+    mismatch |= compare(HyprimateMathExpm1, unary_inputs, 1, do_expm1);
+    mismatch |= compare(HyprimateMathAtan2, pair_inputs, 2, do_atan2);
+    mismatch |= compare(HyprimateMathHypot, pair_inputs, 2, do_hypot);
+    mismatch |= compare(HyprimateMathHypot3, triple_inputs, 3, do_hypot3);
+    mismatch |= compare(HyprimateMathPow, pow_inputs, 2, do_pow);
     return mismatch;
 }
 EXPORT("project") int32_t project(void) { return 0; }
