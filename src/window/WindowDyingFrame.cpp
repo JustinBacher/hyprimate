@@ -341,7 +341,7 @@ namespace hyprimate::animation {
         const auto expectedFadeout = entry->fadeout();
         const auto expectedFrame = entry->last_frame;
         const auto expectedRevision = entry->dying().close_revision;
-        auto same_publication = [&]() -> WindowAnimationCore::Record * {
+        const auto samePublication = [&]() -> WindowAnimationCore::Record * {
             auto *fresh = stillCurrent();
             return fresh && fresh->fadeout() == expectedFadeout &&
                            fresh->last_frame == expectedFrame &&
@@ -350,10 +350,9 @@ namespace hyprimate::animation {
                        : nullptr;
         };
         if (!hooks.session_unlocked())
-            return stillCurrent() && !same_publication()
-                       ? DyingTerminalApprovalResult{}
-                       : fail(DyingTerminalApprovalReason::Locked);
-        entry = same_publication();
+            return stillCurrent() && !samePublication() ? DyingTerminalApprovalResult{}
+                                                        : fail(DyingTerminalApprovalReason::Locked);
+        entry = samePublication();
         if (!entry) return {};
         if (closeFacts->monitor != entry->monitor)
             return fail(DyingTerminalApprovalReason::Monitor);
@@ -369,12 +368,12 @@ namespace hyprimate::animation {
             return fail(DyingTerminalApprovalReason::Blur);
         const bool switched =
             !facts.during_workspace_switch && hooks.workspace_switch(facts.stamp.monitor);
-        entry = same_publication();
+        entry = samePublication();
         if (!entry) return {};
         if (switched) return fail(DyingTerminalApprovalReason::WorkspaceSwitch);
         const auto view = WindowAnimationCore::dying_view(*entry);
         const bool geometry = hooks.geometry_allowed(*entry, view);
-        entry = same_publication();
+        entry = samePublication();
         if (!entry) return {};
         if (!geometry && !(facts.terminal_observation && entry->dying().committed_close))
             return fail(DyingTerminalApprovalReason::Geometry);
@@ -388,7 +387,7 @@ namespace hyprimate::animation {
                 .event_seed = facts.event_seed,
                 .observation_requested = true,
                 .completed = facts.terminal_observation});
-        if (!same_publication()) return {};
+        if (!samePublication()) return {};
         return {DyingTerminalApprovalOutcome::Approved};
     }
 }  // namespace hyprimate::animation

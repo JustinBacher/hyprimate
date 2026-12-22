@@ -24,7 +24,7 @@ namespace {
             std::numeric_limits<double>::max(),
             -std::numeric_limits<double>::max(),
             -1.0};
-        double BurnParams::*fields[] = {&BurnParams::ember_density,
+        constexpr double BurnParams::*fields[] = {&BurnParams::ember_density,
             &BurnParams::fragment_density,
             &BurnParams::variation,
             &BurnParams::wind_direction,
@@ -32,7 +32,7 @@ namespace {
             &BurnParams::gravity_strength,
             &BurnParams::curl};
         for (const auto field : fields) {
-            for (double value : values) {
+            for (const double value : values) {
                 BurnParams params;
                 params.*field = value;
                 BurnSimulation simulation;
@@ -75,7 +75,7 @@ namespace {
             std::numeric_limits<double>::max(),
             -std::numeric_limits<double>::max(),
             -1.0};
-        for (double value : values) {
+        for (const double value : values) {
             BurnParams params;
             params.ember_density = 0;
             params.fragment_density = value;

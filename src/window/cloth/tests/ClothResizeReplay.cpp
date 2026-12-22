@@ -6,7 +6,7 @@
 
 namespace {
     void resize_replay(const char *manifest, bool es30, float shading, float shine) {
-        gl_harness::CContext context(WIDTH, HEIGHT);
+        const gl_harness::CContext context(WIDTH, HEIGHT);
         require(context.valid(), "no GLES context");
         GLint major{}, minor{};
         glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -21,8 +21,8 @@ namespace {
             if (loaded->parameters[i].name == "shading") (*defaults)[i].numbers[0] = shading;
             if (loaded->parameters[i].name == "shine") (*defaults)[i].numbers[0] = shine;
         }
-        auto value = [&](std::string_view name) {
-            auto it = std::ranges::find(loaded->parameters, name, &s::Parameter::name);
+        const auto value = [&](std::string_view name) {
+            const auto it = std::ranges::find(loaded->parameters, name, &s::Parameter::name);
             require(it != loaded->parameters.end(), "missing parameter");
             return (*defaults)[static_cast<std::size_t>(it - loaded->parameters.begin())]
                 .numbers[0];
@@ -40,10 +40,10 @@ namespace {
             "program: " + error);
         s::Instance instance;
         require(instance.initialize(program, WIDTH, HEIGHT, error), "instance: " + error);
-        Targets targets;
+        const Targets targets;
         NativeSheetRenderer native_renderer;
-        auto pool = s::make_window_worker_pool();
-        ClothPhysics physics;
+        const auto pool = s::make_window_worker_pool();
+        const ClothPhysics physics;
         ClothFlutter native;
         Box capture = REST;
         constexpr unsigned ticks = 24;
@@ -89,7 +89,7 @@ namespace {
             frame.width = static_cast<float>(capture.w);
             frame.height = static_cast<float>(capture.h);
             frame.scale = 1;
-            auto status = instance.project_worker_window(wire, frame, error);
+            const auto status = instance.project_worker_window(wire, frame, error);
             require(status != s::WindowProjectStatus::Error, "project: " + error);
             require(instance.authorize_worker_window(tick, *pool, error), "authorize: " + error);
             if (status == s::WindowProjectStatus::Staged ||
@@ -106,7 +106,7 @@ namespace {
                 last_aspect = aspect;
                 probe::uploads.clear();
                 probe::capture = true;
-                bool drawn = instance.render_window(
+                const bool drawn = instance.render_window(
                     targets.src(), targets.dst(), s::WindowDrawMode::Owner, tick, error);
                 probe::capture = false;
                 require(drawn, "draw: " + error);
@@ -134,8 +134,8 @@ namespace {
                     next_frame.tick = next.tick;
                     next_frame.width = static_cast<float>(next.capture[2]);
                     next_frame.height = static_cast<float>(next.capture[3]);
-                    auto next_status = instance.project_worker_window(next, next_frame, error);
-                    require(next_status == s::WindowProjectStatus::Committed,
+                    const auto nextStatus = instance.project_worker_window(next, next_frame, error);
+                    require(nextStatus == s::WindowProjectStatus::Committed,
                         "same serial not available at second extent");
                     require(instance.authorize_worker_window(next.tick, *pool, error),
                         "second authorization: " + error);
@@ -194,9 +194,9 @@ namespace {
                   << " max-edge=" << errors.max_edge_pixels << '\n';
     }
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     if (argc < 2 || argc > 3) return 2;
-    bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
+    const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     resize_replay(argv[1], es30, 0, 0);
     resize_replay(argv[1], es30, .7F, 0);
     resize_replay(argv[1], es30, .7F, .7F);

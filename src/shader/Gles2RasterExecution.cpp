@@ -108,7 +108,7 @@ namespace hyprimate::shader {
             GLint status = GL_FALSE;
             glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
             if (status == GL_FALSE) {
-                std::string log = info_log(shader,
+                const std::string log = info_log(shader,
                     glGetShaderiv,
                     [](GLenum object, GLsizei max, GLsizei *len, GLchar *text) {
                         glGetShaderInfoLog(object, max, len, text);
@@ -226,7 +226,7 @@ namespace hyprimate::shader {
         if (this == &other) return *this;
         if (m_program_value2 != 0) glDeleteProgram(m_program_value2);
         if (m_buffer_value2 != 0) {
-            GLuint buffer = m_buffer_value2;
+            const GLuint buffer = m_buffer_value2;
             glDeleteBuffers(1, &buffer);
         }
         gl::gles2_delete_vertex_array(m_capabilities, m_vertex_array_value2);
@@ -259,7 +259,7 @@ namespace hyprimate::shader {
     Gles2RasterPass::~Gles2RasterPass() {
         if (m_program_value2 != 0) glDeleteProgram(m_program_value2);
         if (m_buffer_value2 != 0) {
-            GLuint buffer = m_buffer_value2;
+            const GLuint buffer = m_buffer_value2;
             glDeleteBuffers(1, &buffer);
         }
         gl::gles2_delete_vertex_array(m_capabilities, m_vertex_array_value2);
@@ -348,9 +348,9 @@ namespace hyprimate::shader {
         // private depth_attachment or final-output depth; the mask follows
         // depth_attachment->write (default true) and clear follows its clear
         // flag (default: the pass color clear).
-        DepthTest depth_test = pass.depth_test;
+        const DepthTest depthTest = pass.depth_test;
         bool depth_clear = false, depth_write = true;
-        if (depth_test != DepthTest::Disabled) {
+        if (depthTest != DepthTest::Disabled) {
             depth_write = pass.depth_attachment ? pass.depth_attachment->write : true;
             depth_clear = pass.depth_attachment ? pass.depth_attachment->clear : pass.clear;
         }
@@ -488,7 +488,7 @@ namespace hyprimate::shader {
         prepared.m_blend_destination = blend->destination;
         prepared.m_primitive = primitive;
         prepared.m_vertex_count_value2 = vertex_count;
-        prepared.m_depth_test = depth_test;
+        prepared.m_depth_test = depthTest;
         prepared.m_depth_clear = depth_clear;
         prepared.m_depth_write = depth_write;
 
@@ -618,13 +618,13 @@ namespace hyprimate::shader {
                 prefix + "vertex-id attribute location exceeds GL_MAX_VERTEX_ATTRIBS");
 
         GLuint shaders[2] = {0, 0};
-        auto cleanup = [&prepared] {
+        const auto cleanup = [&prepared] {
             if (prepared.m_program_value2 != 0) {
                 glDeleteProgram(prepared.m_program_value2);
                 prepared.m_program_value2 = 0;
             }
             if (prepared.m_buffer_value2 != 0) {
-                GLuint buffer = prepared.m_buffer_value2;
+                const GLuint buffer = prepared.m_buffer_value2;
                 glDeleteBuffers(1, &buffer);
                 prepared.m_buffer_value2 = 0;
             }
@@ -675,7 +675,7 @@ namespace hyprimate::shader {
         GLint link_status = GL_FALSE;
         glGetProgramiv(prepared.m_program_value2, GL_LINK_STATUS, &link_status);
         if (link_status == GL_FALSE) {
-            std::string log = info_log(prepared.m_program_value2,
+            const std::string log = info_log(prepared.m_program_value2,
                 glGetProgramiv,
                 [](GLenum object, GLsizei max, GLsizei *len, GLchar *text) {
                     glGetProgramInfoLog(object, max, len, text);
@@ -780,7 +780,7 @@ namespace hyprimate::shader {
                 cleanup();
                 return std::unexpected(prefix + "vertex array generation failed");
             }
-            gl::Gles2VertexArrayScope scope(capabilities, prepared.m_vertex_array_value2);
+            const gl::Gles2VertexArrayScope scope(capabilities, prepared.m_vertex_array_value2);
             glEnableVertexAttribArray(prepared.vertex_id_location);
             glVertexAttribPointer(prepared.vertex_id_location, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
         }
@@ -864,7 +864,7 @@ namespace hyprimate::shader {
             glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
             glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
         }
-        GLboolean prior_depth_test = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE ? GL_TRUE : GL_FALSE;
+        const GLboolean priorDepthTest = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE ? GL_TRUE : GL_FALSE;
         GLint prior_depth_func = 0;
         GLboolean prior_depth_mask = GL_TRUE;
         GLfloat prior_depth_clear = 0;
@@ -1198,7 +1198,7 @@ namespace hyprimate::shader {
             glDepthMask(m_depth_write ? GL_TRUE : GL_FALSE);
         }
         if (m_vertex_array_path) {
-            gl::Gles2VertexArrayScope scope(m_capabilities, m_vertex_array_value2);
+            const gl::Gles2VertexArrayScope scope(m_capabilities, m_vertex_array_value2);
             glDrawArrays(m_primitive, 0, m_vertex_count_value2);
         } else {
             glBindBuffer(GL_ARRAY_BUFFER, m_buffer_value2);
@@ -1210,7 +1210,7 @@ namespace hyprimate::shader {
             glDepthFunc(static_cast<GLenum>(prior_depth_func));
             glDepthMask(prior_depth_mask);
             glClearDepthf(prior_depth_clear);
-            if (!prior_depth_test) glDisable(GL_DEPTH_TEST);
+            if (!priorDepthTest) glDisable(GL_DEPTH_TEST);
         }
 
         // Unwind in reverse in case both uniforms borrow the same texture.

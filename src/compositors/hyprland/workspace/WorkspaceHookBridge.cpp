@@ -43,7 +43,7 @@ namespace hyprimate::workspace {
         HANDLE handle, std::span<const InstallSpec> specs, void *owner, std::string &error) {
         activate(owner);
         for (const auto &spec : specs) {
-            void *const address = resolve_exact(handle, spec.name, spec.signature);
+            const void *const address = resolve_exact(handle, spec.name, spec.signature);
             if (address != nullptr) {
                 slot(spec.hook) =
                     HyprlandAPI::createFunctionHook(handle, address, spec.replacement);

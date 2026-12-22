@@ -354,7 +354,7 @@ namespace {
     bool fiber_guards(const Module &module) {
         // An output staged before a yield is private. Exhaustion and cancellation
         // both revoke it and permanently retire the affected Store.
-        for (bool cancel : {false, true}) {
+        for (const bool cancel : {false, true}) {
             Host h;
             Instance instance;
             if (!instance.initialize(module) ||
@@ -415,7 +415,7 @@ namespace {
             }
         }
         // A denied stage and an import-budget trap must not expose any output.
-        for (bool deny : {true, false}) {
+        for (const bool deny : {true, false}) {
             Host h;
             Instance instance;
             h.deny_stage = deny;
@@ -509,7 +509,7 @@ namespace {
         return true;
     }
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) {
         std::cerr << "usage: paper-crumple-wasi-replay model.wasm\n";
         return 2;

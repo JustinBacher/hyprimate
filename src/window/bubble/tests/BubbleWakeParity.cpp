@@ -479,7 +479,7 @@ namespace {
         std::vector<unsigned char> *heat) {
         Stats st;
         std::vector<unsigned> histogram(256, 0);
-        std::size_t n = native.size() / 4;
+        const std::size_t n = native.size() / 4;
         if (heat) heat->assign(n * 3, 0);
         double sum = 0;
         std::size_t o2 = 0, o8 = 0;
@@ -565,7 +565,7 @@ namespace {
         }
         ~Native() {
             material.release();
-            for (auto p : {programs.membrane,
+            for (const auto p : {programs.membrane,
                      programs.curl,
                      programs.particles,
                      programs.film,
@@ -610,7 +610,7 @@ namespace {
         Host host(decl, sc.width, sc.height, sc.scale);
         s::ContinuationConsumer consumer(host, host.scope);
         Image footprint;  // native pooled layer, reallocated when its size changes
-        Image native_output(host.output.width, host.output.height);
+        const Image nativeOutput(host.output.width, host.output.height);
         // Scoped scratch reused every frame; draw_wake reads only the counted entries
         // view() rewrites each frame, so no per-frame BubbleWakeView is constructed.
         BubbleWakeView wake_view{};
@@ -659,7 +659,7 @@ namespace {
                     draw_time = ms(Clock::now() - d0);
                 }
             }
-            std::vector<a::StagedContinuation> staged;
+            const std::vector<a::StagedContinuation> staged;
             const unsigned idx = n - 1;
             if (idx < sc.frames.size() && !sc.frames[idx].records.empty()) {
                 const auto &records = sc.frames[idx].records;
@@ -732,7 +732,7 @@ namespace {
             }
 
             // ---- native frame, mirrored on the same one-frame-latency timeline ----
-            native_output.clear();
+            nativeOutput.clear();
             glFinish();
             const auto n0 = Clock::now();
             if (tick) {
@@ -797,7 +797,7 @@ namespace {
                     native.material.draw_wake(wake_view, target);
                     glDisable(GL_BLEND);
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, footprint.framebuffer);
-                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, native_output.framebuffer);
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, nativeOutput.framebuffer);
                     // The native shader treats layer rows as y-down source rows; the compositor
                     // flips the layer when it samples it. Blit with the same flip.
                     const int top = int(ph) - y0;
@@ -831,9 +831,9 @@ namespace {
             if (std::find(sc.compare_at.begin(), sc.compare_at.end(), afterLast) !=
                     sc.compare_at.end() &&
                 tick) {
-                const auto a1 = native_output.pixels(), b1 = host.output.pixels();
+                const auto a1 = nativeOutput.pixels(), b1 = host.output.pixels();
                 std::vector<unsigned char> heat;
-                auto st = compare(a1, b1, &heat);
+                const auto st = compare(a1, b1, &heat);
                 result.stats.push_back(st);
                 if (!capture.empty()) {
                     const auto stem = sc.name + "_f" + std::to_string(afterLast);
@@ -863,7 +863,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     std::string package_path, capture_dir;
     bool report_only = false, es30 = false, nvidia = false, skip_timing = false;
     for (int i = 1; i < argc; ++i) {
@@ -888,7 +888,7 @@ int main(int argc, char **argv) try {
             return 2;
     }
     if (package_path.empty()) return 2;
-    gl_harness::CContext context(1920, 1080);
+    const gl_harness::CContext context(1920, 1080);
     require(context.valid(), "EGL unavailable");
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);

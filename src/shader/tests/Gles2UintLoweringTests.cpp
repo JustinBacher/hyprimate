@@ -460,7 +460,7 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
     [[nodiscard]] int reference_process() {
         Pixels pixels{};
         std::uint8_t status = 1;
-        EglContext context{3};
+        const EglContext context{3};
         if (!context.valid) {
             status = 77;
         } else {
@@ -522,7 +522,7 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
 
         // The test process runs under MESA_GLES_VERSION_OVERRIDE=2.0: the
         // translated ESSL 1.00 program renders in a real GLES 2.0 context.
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) return 77;
 
         std::cerr << "GL_VERSION: " << reinterpret_cast<const char *>(glGetString(GL_VERSION))
@@ -637,7 +637,7 @@ void main() { color = vec4(float(floatBitsToUint(gl_FragCoord.x) & 255u)); }
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
     if (!glslang::InitializeProcess()) {
         std::cerr << "glslang process initialization failed\n";

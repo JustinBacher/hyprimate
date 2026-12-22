@@ -61,6 +61,7 @@ namespace {
     struct Owner {
         EGLContext context = EGL_NO_CONTEXT;
     };
+    // NOLINTNEXTLINE(misc-const-correctness): fixed callback signature
     bool current(void *p) noexcept {
         const auto *owner = static_cast<const Owner *>(p);
         return owner && eglGetCurrentContext() == owner->context;
@@ -564,11 +565,11 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
         if (!program.initialize(
                 inline_package(type), {}, error, eglGetProcAddress, resolver, preference, owner))
             return fail("prepare inline shader::Program", error);
-        Images images;
-        Images resized_images(24, 16);
-        REQUIRE(images.valid && resized_images.valid, "create package targets");
-        MsaaTarget msaa;
-        StateFixture state(caps.major, caps.minor);
+        const Images images;
+        const Images resizedImages(24, 16);
+        REQUIRE(images.valid && resizedImages.valid, "create package targets");
+        const MsaaTarget msaa;
+        const StateFixture state(caps.major, caps.minor);
         if (!instance.initialize(program, W, H, error))
             return fail("initialize shader::Instance", error);
         REQUIRE(state.unchanged("Instance::initialize field allocation"),
@@ -656,9 +657,9 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
         frame.width = 24;
         frame.height = 16;
         instance.advance(frame);
-        if (!instance.render(resized_images.source, resized_images.target, true, error))
+        if (!instance.render(resizedImages.source, resizedImages.target, true, error))
             return fail("render resized compute field", error);
-        REQUIRE(near(resized_images.pixel(OX + 12, OY + 8), Pixel{64, 96, 64, 255}),
+        REQUIRE(near(resizedImages.pixel(OX + 12, OY + 8), Pixel{64, 96, 64, 255}),
             "successful resize exposes the new field domain and computed data");
         REQUIRE(state.unchanged("resized capture-relative field render"),
             "resized field render preserves host GLES state");
@@ -725,7 +726,7 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
             rejected =
                 !denied && denied.error().find("active EXT_window_rectangles") != std::string::npos;
             if (denied) {
-                auto unexpected_batch = std::move(*denied);
+                const auto unexpectedBatch = std::move(*denied);
             }
         }
         CHECK(rejected);
@@ -751,7 +752,8 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
         if (!reused) return fail("reuse field after declined batch", reused.error());
         CHECK(device.statistics().pool_hits == pooled.pool_hits + 1);
         CHECK(device.statistics().live_bytes == before.live_bytes);
-        std::vector<std::byte> zeros(layout.logical_bytes), cleared(layout.logical_bytes);
+        const std::vector<std::byte> zeros(layout.logical_bytes);
+        std::vector<std::byte> cleared(layout.logical_bytes);
         if (auto read = device.readback(*reused, cleared); !read)
             return fail("read zeroed reused field", read.error());
         REQUIRE(cleared == zeros, "pool reuse scrubs the declined field payload");
@@ -764,7 +766,7 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
         bool all = true;
         compute::Backend backend = compute::Backend::Auto;
     };
-    bool parse_options(int argc, char **argv, Options &options) {
+    bool parse_options(int argc, char *const *argv, Options &options) {
         for (int i = 1; i < argc; ++i) {
             std::string_view value(argv[i]);
             if (value == "--backend" && i + 1 < argc)
@@ -791,10 +793,10 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     Options options;
     if (!parse_options(argc, argv, options)) return 2;
-    gl_harness::CContext context;
+    const gl_harness::CContext context;
     if (!context.valid()) {
         std::fprintf(stderr, "SKIP: EGL GLES context unavailable; use EGL_PLATFORM=surfaceless\n");
         return 77;
@@ -805,7 +807,7 @@ int main(int argc, char **argv) {
     const auto *version = glGetString(GL_VERSION);
     std::printf("extended-state GL_VERSION=%s\n",
         version ? reinterpret_cast<const char *>(version) : "unknown");
-    auto owner = std::make_shared<Owner>(Owner{eglGetCurrentContext()});
+    const auto owner = std::make_shared<Owner>(Owner{eglGetCurrentContext()});
     const compute::GlResolver resolver{resolve_compute, current, owner.get()};
     compute::Capabilities caps;
     {

@@ -74,7 +74,7 @@ namespace hyprimate {
         }
         void add(const std::vector<std::uint32_t> &v) {
             add(static_cast<std::uint64_t>(v.size()));
-            for (auto x : v) add(static_cast<std::uint64_t>(x));
+            for (const auto x : v) add(static_cast<std::uint64_t>(x));
         }
         static void crowded_edge_case(Swarm &swarm) {
             if (swarm.m_agents.size() < 2) return;

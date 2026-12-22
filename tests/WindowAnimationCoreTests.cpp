@@ -122,7 +122,7 @@ int main() {
             const auto readFadeout = [&](std::uint64_t) {
                 return std::optional<FadeoutFacts>{frozen};
             };
-            WindowAnimationCore::RetainedCloseReceiptHooks hooks{
+            const WindowAnimationCore::RetainedCloseReceiptHooks hooks{
                 .revoked = +[](WindowAnimationCore::Record &) { return false; },
                 .allowed_workspace = +[](MonitorId) { return true; },
                 .geometry_supported = geometrySupported,

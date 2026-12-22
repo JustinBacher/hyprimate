@@ -588,7 +588,7 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
         if (event.stage == RENDER_BEGIN) {
             bool normal = false;
             if (event.monitor && event.context) {
-                auto &ctx = event.context->get();
+                const auto &ctx = event.context->get();
                 normal = ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
                          !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
                          !ctx.readOnlyEffects() && ctx.m_data.pMonitor.lock() == event.monitor;

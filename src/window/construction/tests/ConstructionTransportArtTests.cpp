@@ -87,8 +87,8 @@ namespace {
         CHECK(bounds.x + bounds.w >= capture.w + 2 && bounds.y + bounds.h >= capture.h + 2);
         const Vec3 center = local(Vec3{body.x + body.w * .5, body.y + body.h * .5, 0}, capture);
         for (const auto &q : quads(batch)) {
-            for (double u : {0., 1.}) {
-                for (double v : {0., 1.}) {
+            for (const double u : {0., 1.}) {
+                for (const double v : {0., 1.}) {
                     const Vec3 xy =
                         project(point(q, u, v), center, 4 * std::max({body.w, body.h, 64.}));
                     CHECK(xy.x >= bounds.x + 2 - EPS && xy.x <= bounds.x + bounds.w - 2 + EPS);

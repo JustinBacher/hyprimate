@@ -244,7 +244,7 @@ namespace hyprimate::animation {
         return {*this, handle, std::move(ticket), cleanup, use};
     }
     bool WindowAnimationCore::mesh_busy(Handle handle) const {
-        for (auto *lease = m_draws; lease; lease = lease->M_PREVIOUS) {
+        for (const auto *lease = m_draws; lease; lease = lease->M_PREVIOUS) {
             if (lease->M_USE == DrawUse::Mesh && lease->M_HANDLE == handle) return true;
         }
         return false;

@@ -264,13 +264,13 @@ static void fill_asymmetric_source(std::array<unsigned char, 96 * 64 * 4> &image
     }
 }
 
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool requireEs30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if ((argc != 2 && !requireEs30) || (argc == 3 && !requireEs30)) {
         std::fprintf(stderr, "usage: %s <staged-effect.json> [--require-es30]\n", argv[0]);
         return 2;
     }
-    gl_harness::CContext ctx(96, 64);
+    const gl_harness::CContext ctx(96, 64);
     if (!ctx.valid()) {
         std::fprintf(stderr, "SKIP: no GLES context\n");
         return 77;
@@ -303,7 +303,7 @@ int main(int argc, char **argv) try {
     NativeLiquidRaster native_raster;
     GLuint textures[5]{}, fbo = 0, native_fbo = 0;
     glGenTextures(5, textures);
-    for (auto texture : textures) {
+    for (const auto texture : textures) {
         glBindTexture(GL_TEXTURE_2D, texture);
         const bool backing = texture == textures[3];
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, backing ? 192 : 96, backing ? 128 : 64);

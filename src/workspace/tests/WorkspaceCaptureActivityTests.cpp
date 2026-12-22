@@ -53,7 +53,7 @@ namespace {
         CHECK(inner_entry.wallpaper_captured);
         CHECK(!inner_entry.capture_failed);
         {
-            auto preview = activity.preview_depth();
+            const auto preview = activity.preview_depth();
             CHECK(activity.busy());
             CHECK(activity.entry() == nullptr);
             CHECK(!activity.active_entry());
@@ -70,9 +70,9 @@ namespace {
         Entry entry;
         Frame frame;
         try {
-            auto lease = activity.lease();
+            const auto lease = activity.lease();
             CHECK(activity.leased());
-            auto scope = activity.enter(entry, 4, &frame);
+            const auto scope = activity.enter(entry, 4, &frame);
             CHECK(activity.fail_active());
             CHECK(activity.mark_wallpaper_captured_active());
             CHECK(activity.take_floating_slot() == 0);
@@ -92,7 +92,7 @@ namespace {
         hyprimate::workspace::CaptureActivity<Entry, int, Frame> activity;
         Entry entry;
         {
-            auto scope = activity.enter(entry, 9);
+            const auto scope = activity.enter(entry, 9);
             CHECK(activity.active_entry());
             activity.invalidate();
             CHECK(activity.busy());
@@ -115,11 +115,11 @@ namespace {
             hyprimate::workspace::CaptureActivity<Entry, int, Frame> nested_activity;
             Entry nested_entry;
             {
-                auto outer = nested_activity.enter(nested_entry, 9);
+                const auto outer = nested_activity.enter(nested_entry, 9);
                 CHECK(nested_activity.depth() == 1);
                 {
-                    auto inner = nested_activity.enter(nested_entry, 10);
-                    auto lease = nested_activity.lease();
+                    const auto inner = nested_activity.enter(nested_entry, 10);
+                    const auto lease = nested_activity.lease();
                     CHECK(nested_activity.depth() == 2);
                     CHECK(nested_activity.leased());
                     CHECK(nested_activity.entry() == &nested_entry);

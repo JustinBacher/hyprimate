@@ -116,7 +116,7 @@ namespace {
         return true;
     }
 
-    bool render(Instance &instance, Images &images, bool live, std::string &error) {
+    bool render(Instance &instance, const Images &images, bool live, std::string &error) {
         return instance.render(images.source, images.target, live, error);
     }
 
@@ -143,10 +143,10 @@ namespace {
             CHECK(false);
             return false;
         }
-        Images first_images({20, 128, 30, 255});
-        Images sibling_images({220, 64, 10, 255});
-        CHECK(first_images.valid && sibling_images.valid);
-        if (!first_images.valid || !sibling_images.valid) return false;
+        const Images firstImages({20, 128, 30, 255});
+        const Images siblingImages({220, 64, 10, 255});
+        CHECK(firstImages.valid && siblingImages.valid);
+        if (!firstImages.valid || !siblingImages.valid) return false;
         Instance first, sibling;
         CHECK(!first.initialize(program, 32, 32, error, MAX_INSTANCE_BYTES - 31 * 1024 * 1024));
         CHECK(error.find("storage budget") != std::string::npos);
@@ -154,12 +154,12 @@ namespace {
         CHECK(sibling.initialize(program, 32, 32, error));
         if (g_failures) return false;
 
-        CHECK(!render(first, first_images, false, error));
-        CHECK(render(first, first_images, true, error));
-        CHECK(pixel_is(first_images.center(), {72, 128, 8, 255}, "first initialization"));
-        CHECK(render(sibling, sibling_images, true, error));
+        CHECK(!render(first, firstImages, false, error));
+        CHECK(render(first, firstImages, true, error));
+        CHECK(pixel_is(firstImages.center(), {72, 128, 8, 255}, "first initialization"));
+        CHECK(render(sibling, siblingImages, true, error));
         CHECK(pixel_is(
-            sibling_images.center(), {72, 64, 8, 255}, "independent sibling initialization"));
+            siblingImages.center(), {72, 64, 8, 255}, "independent sibling initialization"));
 
         const auto primed = first.compute_statistics();
         const bool native = backend == hyprimate::compute::Backend::Native;
@@ -173,33 +173,33 @@ namespace {
         first.advance(tick);
         tick.delta = 0.9F;
         first.advance(tick);  // Duplicate IDs are ignored rather than consuming another update.
-        CHECK(render(first, first_images, false, error));
-        CHECK(pixel_is(first_images.center(), {72, 128, 8, 255}, "read-only capture"));
+        CHECK(render(first, firstImages, false, error));
+        CHECK(pixel_is(firstImages.center(), {72, 128, 8, 255}, "read-only capture"));
         CHECK(first.compute_statistics().native_dispatches == primed.native_dispatches);
         CHECK(first.compute_statistics().slibs_dispatches == primed.slibs_dispatches);
 
-        CHECK(render(first, first_images, true, error));
-        CHECK(pixel_is(first_images.center(), {143, 128, 88, 255}, "single committed update"));
+        CHECK(render(first, firstImages, true, error));
+        CHECK(pixel_is(firstImages.center(), {143, 128, 88, 255}, "single committed update"));
         CHECK(first.compute_statistics().native_dispatches == (native ? 2U : 0U));
         CHECK(first.compute_statistics().slibs_dispatches == (native ? 0U : 2U));
-        CHECK(render(sibling, sibling_images, false, error));
+        CHECK(render(sibling, siblingImages, false, error));
         CHECK(pixel_is(
-            sibling_images.center(), {72, 64, 8, 255}, "sibling redraw uses its own parameters"));
+            siblingImages.center(), {72, 64, 8, 255}, "sibling redraw uses its own parameters"));
 
         tick.tick = 2;
         tick.delta = 0.1F;
         first.advance(tick);
-        CHECK(render(first, first_images, false, error));
+        CHECK(render(first, firstImages, false, error));
         CHECK(pixel_is(
-            first_images.center(), {143, 128, 88, 255}, "capture leaves later update pending"));
-        CHECK(render(first, first_images, true, error));
-        CHECK(pixel_is(first_images.center(), {223, 128, 167, 255}, "post-replay advancement"));
+            firstImages.center(), {143, 128, 88, 255}, "capture leaves later update pending"));
+        CHECK(render(first, firstImages, true, error));
+        CHECK(pixel_is(firstImages.center(), {223, 128, 167, 255}, "post-replay advancement"));
 
         tick.tick = 1;
         tick.delta = 0.1F;
         sibling.advance(tick);
-        CHECK(render(sibling, sibling_images, true, error));
-        CHECK(pixel_is(sibling_images.center(),
+        CHECK(render(sibling, siblingImages, true, error));
+        CHECK(pixel_is(siblingImages.center(),
             {143, 64, 88, 255},
             "sibling owns independent WASM and GPU state"));
 
@@ -222,31 +222,30 @@ namespace {
         CHECK(survivor.initialize(fault_program, 32, 32, error));
         tick.tick = 1;
         fault.advance(tick);
-        CHECK(render(fault, first_images, true, error));
+        CHECK(render(fault, firstImages, true, error));
         tick.tick = 2;
         fault.advance(tick);
-        CHECK(!render(fault, first_images, true, error));
+        CHECK(!render(fault, firstImages, true, error));
         CHECK(error.find("invalid typed parameter") != std::string::npos);
-        CHECK(
-            pixel_is(first_images.center(), {143, 128, 88, 255}, "fault leaves target untouched"));
-        CHECK(!render(fault, first_images, false, error));
-        CHECK(render(survivor, sibling_images, true, error));
-        CHECK(pixel_is(sibling_images.center(), {72, 64, 8, 255}, "healthy sibling after fault"));
+        CHECK(pixel_is(firstImages.center(), {143, 128, 88, 255}, "fault leaves target untouched"));
+        CHECK(!render(fault, firstImages, false, error));
+        CHECK(render(survivor, siblingImages, true, error));
+        CHECK(pixel_is(siblingImages.center(), {72, 64, 8, 255}, "healthy sibling after fault"));
 
         // An error inside the portable uploader must stop the current live
         // transaction before either dispatch or final presentation.
         tick.tick = 3;
         first.advance(tick);
         fail_next_field_upload = true;
-        CHECK(!render(first, first_images, true, error));
+        CHECK(!render(first, firstImages, true, error));
         CHECK(!fail_next_field_upload);
         CHECK(error.find("uploading WASM field") != std::string::npos);
         CHECK(pixel_is(
-            first_images.center(), {143, 128, 88, 255}, "GL fault leaves target untouched"));
-        CHECK(!render(first, first_images, false, error));
-        CHECK(render(sibling, sibling_images, false, error));
+            firstImages.center(), {143, 128, 88, 255}, "GL fault leaves target untouched"));
+        CHECK(!render(first, firstImages, false, error));
+        CHECK(render(sibling, siblingImages, false, error));
         CHECK(pixel_is(
-            sibling_images.center(), {143, 64, 88, 255}, "GL fault does not corrupt sibling"));
+            siblingImages.center(), {143, 64, 88, 255}, "GL fault does not corrupt sibling"));
         CHECK(glGetError() == GL_NO_ERROR);
         return g_failures == 0;
     }
@@ -479,9 +478,10 @@ namespace {
         Program healthy_program;
         CHECK(healthy_program.initialize(
             *loaded, *values, error, eglGetProcAddress, resolver, backend));
-        Images target({20, 128, 30, 255}), peer_target({220, 64, 10, 255});
-        CHECK(target.valid && peer_target.valid);
-        if (!target.valid || !peer_target.valid) return false;
+        const Images target({20, 128, 30, 255});
+        const Images peerTarget({220, 64, 10, 255});
+        CHECK(target.valid && peerTarget.valid);
+        if (!target.valid || !peerTarget.valid) return false;
         // Each hostile export must retire only its own rendering instance and
         // leave the target and a sibling program untouched.
         for (const auto attack : {"trap",
@@ -514,8 +514,8 @@ namespace {
             bad.advance({.tick = 2, .delta = 0.01F});
             CHECK(!render(bad, target, true, error));
             CHECK(!render(bad, target, false, error));
-            CHECK(render(peer, peer_target, true, error));
-            CHECK(pixel_is(peer_target.center(), {72, 64, 8, 255}, "sibling after hostile export"));
+            CHECK(render(peer, peerTarget, true, error));
+            CHECK(pixel_is(peerTarget.center(), {72, 64, 8, 255}, "sibling after hostile export"));
             CHECK(glGetError() == GL_NO_ERROR);
         }
         return g_failures == 0;
@@ -523,7 +523,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "";
     const bool meshOnly = mode == "--mesh", indices = mode == "--index";
     const int pathIndex = meshOnly || indices ? 2 : 1;
@@ -536,7 +536,7 @@ int main(int argc, char **argv) {
     }
     const std::string packageDir = argv[pathIndex];
 
-    gl_harness::CContext context(32, 32);
+    const gl_harness::CContext context(32, 32);
     if (!context.valid()) {
         std::fprintf(stderr, "SKIP: no GLES context\n");
         return 77;

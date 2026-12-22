@@ -75,7 +75,7 @@ CHyprContinuationPresentation::CHyprContinuationPresentation(CHyprContinuationBa
 }
 
 CHyprContinuationPresentation::~CHyprContinuationPresentation() {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     m_stopping = true;
     m_output.set_callbacks(nullptr);
     m_output.shutdown();
@@ -184,7 +184,7 @@ void CHyprContinuationPresentation::drain() noexcept {
 
 void CHyprContinuationPresentation::on_acquired(
     const SubmissionWitness &w, Admission admission) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     if (m_stopping || !valid_witness(w) ||
         !(admission.fence_available || admission.stock_available) ||
         admission.collect == admission.full_repair)
@@ -212,7 +212,7 @@ void CHyprContinuationPresentation::on_acquired(
 
 void CHyprContinuationPresentation::on_plan(
     const SubmissionWitness &w, ContinuationPlanStage stage) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     auto *submission = find_submission(w);
     const bool initial = submission && submission->phase == Phase::Acquired;
     const bool secondStage = submission && submission->phase == Phase::Planned &&
@@ -257,7 +257,7 @@ void CHyprContinuationPresentation::on_plan(
         return;
     }
     for (std::size_t i = 0; i < count; ++i) {
-        auto &r = ready[i];
+        const auto &r = ready[i];
         if (!visible(r.scope, w) || !r.program || !r.program->owner) {
             retire_output(w.output);
             submission->clean = true;
@@ -279,7 +279,7 @@ void CHyprContinuationPresentation::on_plan(
     }
     for (std::size_t i = 0; i < count; ++i) {
         if (submission->phase != Phase::Planned) return;
-        auto &r = ready[i];
+        const auto &r = ready[i];
         const auto &declarations = r.program->program.package().continuations;
         if (r.scope.key.declaration >= declarations.size()) continue;
         const bool wallpaperValue =
@@ -393,7 +393,7 @@ void CHyprContinuationPresentation::on_plan(
 }
 
 void CHyprContinuationPresentation::on_body(const SubmissionWitness &w, WindowId owner) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     auto *submission = find_submission(w);
     if (!m_output.body_witness() || !submission || submission->phase != Phase::Planned) return;
     // The fence dispatches its one authorized physical BODY opportunity.
@@ -429,10 +429,10 @@ void CHyprContinuationPresentation::on_body(const SubmissionWitness &w, WindowId
 
 void CHyprContinuationPresentation::on_draw(
     const SubmissionWitness &w, std::uint64_t token, std::span<const Box>) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     auto *submission = find_submission(w);
     if (!submission || submission->phase != Phase::Planned || !token) return;
-    for (auto &item : m_scopes) {
+    for (const auto &item : m_scopes) {
         auto *s = item.get();
         if (!s || s->drop || !s->attempted || s->witness != w || s->post_token != token ||
             s->post_drawn)
@@ -482,7 +482,7 @@ void CHyprContinuationPresentation::on_draw(
 }
 
 void CHyprContinuationPresentation::on_composed(const CompositionReceipt &receipt) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     auto *submission = find_submission(receipt.witness);
     if (!submission ||
         (submission->phase != Phase::Planned && submission->phase != Phase::Acquired))
@@ -510,7 +510,7 @@ void CHyprContinuationPresentation::on_composed(const CompositionReceipt &receip
 }
 void CHyprContinuationPresentation::on_queued(
     const SubmissionWitness &w, std::uint64_t id) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     auto *submission = find_submission(w);
     if (!submission || submission->phase != Phase::Composed || submission->commit_id || !id) return;
     submission->commit_id = id;
@@ -519,7 +519,7 @@ void CHyprContinuationPresentation::on_queued(
             if (!s->consumer.commit_queued(w, id)) s->composed = false;
 }
 void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     auto *submission = find_submission(receipt.witness);
     if (!submission || submission->phase != Phase::Composed || !submission->commit_id ||
         *submission->commit_id != receipt.commit_id) {
@@ -629,7 +629,7 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
     submission->phase = Phase::Settled;
 }
 void CHyprContinuationPresentation::on_revoked(const SubmissionWitness &w) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     if (!valid_witness(w)) return;
     retire_output(w.output);
     if (auto *submission = find_output(w.output.monitor);
@@ -639,7 +639,7 @@ void CHyprContinuationPresentation::on_revoked(const SubmissionWitness &w) noexc
     }
 }
 void CHyprContinuationPresentation::on_scope_revoked(const ScopedContinuation &scope) noexcept {
-    Dispatch dispatch{*this};
+    const Dispatch dispatch{*this};
     for (auto &s : m_scopes)
         if (s && !s->drop && s->id == scope) {
             retire(*s);

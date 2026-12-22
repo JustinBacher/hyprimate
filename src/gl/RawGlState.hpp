@@ -59,7 +59,7 @@ namespace hyprimate::gl {
             return active != nullptr;
         }
         static void invalidate(GLuint framebuffer) {
-            for (auto *guard = active; guard != nullptr; guard = guard->m_previous) {
+            for (const auto *guard = active; guard != nullptr; guard = guard->m_previous) {
                 guard->m_invalidate(guard->m_owner, framebuffer);
             }
         }

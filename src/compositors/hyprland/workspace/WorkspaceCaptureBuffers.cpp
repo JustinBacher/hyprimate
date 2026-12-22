@@ -322,9 +322,9 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         // Assemble the whole bank in locals first. A refusal frees them by
         // destruction (records expire with the borrows) and leaves the old
         // slots untouched; there is no partial commit to account for.
-        auto source = allocate();
-        auto destination = allocate();
-        auto presentation = allocate();
+        const auto source = allocate();
+        const auto destination = allocate();
+        const auto presentation = allocate();
         BudgetedFramebuffer source_wallpaper;
         BudgetedFramebuffer destination_wallpaper;
         BudgetedFramebuffer opaque_backdrop;
@@ -482,18 +482,18 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
         } catch (...) {
             return false;
         }
-        auto composite_image = allocate_budgeted(entry, monitor);
-        auto wallpaper_image = allocate_budgeted(entry, monitor);
-        auto bottom_image = allocate_budgeted(entry, monitor);
-        auto windows_image = allocate_budgeted(entry, monitor);
-        if (!composite_image || !wallpaper_image || !bottom_image || !windows_image) {
+        const auto compositeImage = allocate_budgeted(entry, monitor);
+        const auto wallpaperImage = allocate_budgeted(entry, monitor);
+        const auto bottomImage = allocate_budgeted(entry, monitor);
+        const auto windowsImage = allocate_budgeted(entry, monitor);
+        if (!compositeImage || !wallpaperImage || !bottomImage || !windowsImage) {
             return false;
         }
         hyprimate::workspace::WorkspaceCapture candidate{};
-        candidate.composite = composite_image.framebuffer();
-        candidate.wallpaper = wallpaper_image.framebuffer();
-        candidate.bottom.accumulated = bottom_image.framebuffer();
-        candidate.windows.accumulated = windows_image.framebuffer();
+        candidate.composite = compositeImage.framebuffer();
+        candidate.wallpaper = wallpaperImage.framebuffer();
+        candidate.bottom.accumulated = bottomImage.framebuffer();
+        candidate.windows.accumulated = windowsImage.framebuffer();
         candidate.identity = live.identity;
         candidate.endpoint = live.endpoint;
         candidate.layered = true;

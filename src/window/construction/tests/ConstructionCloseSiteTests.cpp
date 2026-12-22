@@ -438,7 +438,7 @@ namespace {
         const auto site = std::make_unique<CloseSite>();
         const auto frame = std::make_unique<RegionalFrame>();
         ConstructionBatch effects;
-        for (double multiplier : {0., .5, 1., 2.}) {
+        for (const double multiplier : {0., .5, 1., 2.}) {
             CHECK(site->start(BODY, CAPTURE, std::nullopt, 19, DURATION, multiplier));
             bool saw_crew = false;
             for (int i = 0; i < 40; ++i) {

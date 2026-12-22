@@ -295,8 +295,13 @@ namespace {
             GLint grid_width = 0, grid_height = 0;
             bool mixed_internal_viewports = false;
         };
-        NativeRender render_native(Harness &harness, CSmokeField &field, const SmokeFrame &frame,
-            const SSmokeTarget &target, OutputTarget &output, Image &pixels, bool advance,
+        NativeRender render_native(Harness &harness,
+            CSmokeField &field,
+            const SmokeFrame &frame,
+            const SSmokeTarget &target,
+            const OutputTarget &output,
+            Image &pixels,
+            bool advance,
             CaptureTiming *timing = nullptr) {
             std::optional<CaptureClock> clock;
             if (timing) clock.emplace(true);
@@ -306,8 +311,9 @@ namespace {
             harness.canvas = {static_cast<double>(output.width), static_cast<double>(output.height)};
             NativeRender counters;
             {
-                AllocationTrace allocations(false);
-                DrawTrace draws(static_cast<GLint>(output.width), static_cast<GLint>(output.height));
+                const AllocationTrace allocations(false);
+                const DrawTrace draws(
+                    static_cast<GLint>(output.width), static_cast<GLint>(output.height));
                 if (advance && !harness.material.simulate(field, frame, target, harness.images()))
                     fail("native CSmokeMaterial rejected the eligible synthetic source");
                 glBindFramebuffer(GL_FRAMEBUFFER, output.framebuffer);
@@ -349,9 +355,14 @@ namespace {
             return target;
         }
 
-        PackageRender render_package(s::Instance &instance, const s::Source &source,
-            const s::Target &target, OutputTarget &output, Image &pixels, s::WindowDrawMode mode,
-            std::uint64_t tick, std::string &error) {
+        PackageRender render_package(s::Instance &instance,
+            const s::Source &source,
+            const s::Target &target,
+            const OutputTarget &output,
+            Image &pixels,
+            s::WindowDrawMode mode,
+            std::uint64_t tick,
+            std::string &error) {
             require(source.texture != 0 && source.width > 0 && source.height > 0 &&
                     source.uv == std::array<float, 4>{0.F, 0.F, 1.F, 1.F},
                 "input contract mismatch: package replay must sample the full synthetic source texture");
@@ -364,8 +375,9 @@ namespace {
             PackageRender counters;
             const auto before = instance.statistics();
             {
-                AllocationTrace allocations(false);
-                DrawTrace draws(static_cast<GLint>(output.width), static_cast<GLint>(output.height));
+                const AllocationTrace allocations(false);
+                const DrawTrace draws(
+                    static_cast<GLint>(output.width), static_cast<GLint>(output.height));
                 error.clear();
                 if (!instance.render_window(source, target, mode, tick, error))
                     fail("input contract mismatch at tick " + std::to_string(tick) + " (" +
@@ -464,7 +476,7 @@ namespace {
         }
         int visual_metrics_self_test() {
             const Image zero(2);
-            Image delta{{1, 2, 3, 4}, {8, 0, 0, 0}};
+            const Image delta{{1, 2, 3, 4}, {8, 0, 0, 0}};
             const auto values = frame_errors(zero, delta, 2, 0, 0, 2, 1);
             require(values.mean() == 2.25 && values.pixel_max_mean() == 6 &&
                 values.percentile(999, 1000) == 8 && values.maximum == 8 &&
@@ -831,8 +843,13 @@ namespace {
             return state;
         }
 
-        PackageRender render_owner(s::Instance &instance, const s::Source &source, OutputTarget &output,
-            const Box &box, std::uint64_t tick, Image &pixels, std::string &error) {
+        PackageRender render_owner(s::Instance &instance,
+            const s::Source &source,
+            const OutputTarget &output,
+            const Box &box,
+            std::uint64_t tick,
+            Image &pixels,
+            std::string &error) {
             return render_package(instance, source, package_target(box, output), output, pixels,
                 s::WindowDrawMode::Owner, tick, error);
         }
@@ -1110,8 +1127,7 @@ namespace {
             std::printf("Owner isolation: %u independent owners and controls passed\n", count);
         }
 
-
-        int run(int argc, char **argv, Harness &harness, const SSmokePrograms &programs) try {
+        int run(int argc, char *const *argv, Harness &harness, const SSmokePrograms &programs) try {
             std::filesystem::path package_path, capture_dir, timing_path;
             if (const char *capture = std::getenv("SMOKE_CAPTURE_DIR"); capture != nullptr)
                 capture_dir = capture;
@@ -1383,8 +1399,8 @@ namespace {
                     capture_package_output.clear();
                     PackageRender counters;
                     {
-                        AllocationTrace allocations(false);
-                        DrawTrace draws(static_cast<GLint>(capture_package_output.width),
+                        const AllocationTrace allocations(false);
+                        const DrawTrace draws(static_cast<GLint>(capture_package_output.width),
                             static_cast<GLint>(capture_package_output.height));
                         error.clear();
                         if (!instance.render_capture(sourceFor(current.source_box),
@@ -1606,8 +1622,8 @@ namespace {
                 CSmokeField open_field;
                 const hyprimate::ScopeExit releaseOpenField{
                     [&]() noexcept { open_field.release(); }};
-                OutputTarget open_native_output(canvas_width, canvas_height);
-                OutputTarget open_candidate_output(canvas_width, canvas_height);
+                const OutputTarget openNativeOutput(canvas_width, canvas_height);
+                const OutputTarget openCandidateOutput(canvas_width, canvas_height);
                 const Box openBox = source_box;
                 double native_open_origin = 0;
                 GLint open_grid_width = 0, open_grid_height = 0;
@@ -1646,10 +1662,20 @@ namespace {
 
                     const auto nativeTarget = targetFor(openBox);
                     const auto source = sourceFor(openBox);
-                    const auto nativeCounts = render_native(harness, open_field, state.native_frame,
-                        nativeTarget, open_native_output, open_native_pixels, true);
-                    const auto candidateCounts = render_owner(open_instance, source,
-                        open_candidate_output, physical_box(openBox, scale), state.tick, open_candidate_pixels, error);
+                    const auto nativeCounts = render_native(harness,
+                        open_field,
+                        state.native_frame,
+                        nativeTarget,
+                        openNativeOutput,
+                        open_native_pixels,
+                        true);
+                    const auto candidateCounts = render_owner(open_instance,
+                        source,
+                        openCandidateOutput,
+                        physical_box(openBox, scale),
+                        state.tick,
+                        open_candidate_pixels,
+                        error);
                     check_render_counts(state, nativeCounts, candidateCounts,
                         open_grid_width, open_grid_height, open_native_allocations,
                         open_candidate_allocations, open_native_draws, open_candidate_passes, pressureIterations);
@@ -1819,10 +1845,15 @@ namespace {
                 const auto otherState = observe_project(other, other_native, params, *values,
                     other_wire, other_origin, error);
                 require(!otherState.terminal, "independent Smoke owner became terminal on entry");
-                OutputTarget other_output(canvas_width, canvas_height);
+                const OutputTarget otherOutput(canvas_width, canvas_height);
                 Image other_pixels;
-                const auto otherCounts = render_owner(other, sourceFor(otherBox), other_output,
-                    physical_box(otherBox, scale), otherState.tick, other_pixels, error);
+                const auto otherCounts = render_owner(other,
+                    sourceFor(otherBox),
+                    otherOutput,
+                    physical_box(otherBox, scale),
+                    otherState.tick,
+                    other_pixels,
+                    error);
                 require(otherCounts.solver_draws == 0 && otherCounts.update_passes == 0 &&
                         otherCounts.draws == 1 && other.window_pose(s::WindowPoseSelection::Committed) &&
                         other.window_pose(s::WindowPoseSelection::Committed)->tick == otherState.tick,
@@ -2068,8 +2099,8 @@ namespace {
         }
     }  // namespace smoke_package_replay
 
-    int run_smoke_package_replay(int argc, char **argv, Harness &harness,
-        const SSmokePrograms &programs) {
+    int run_smoke_package_replay(
+        int argc, char *const *argv, Harness &harness, const SSmokePrograms &programs) {
         return smoke_package_replay::run(argc, argv, harness, programs);
     }
 }  // namespace

@@ -633,7 +633,7 @@ namespace hyprimate::shader {
         for (auto mask = changed; mask; mask &= mask - 1)
             candidate_textures[std::countr_zero(mask)] = {};
         {
-            PrepareState saved(program.color);
+            const PrepareState saved(program.color);
             const auto previousRenderbuffer = integer(GL_RENDERBUFFER_BINDING);
             const hyprimate::ScopeExit restoreRenderbuffer{
                 [&]() noexcept { glBindRenderbuffer(GL_RENDERBUFFER, previousRenderbuffer); }};

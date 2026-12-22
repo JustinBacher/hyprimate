@@ -1177,7 +1177,7 @@ namespace {
 
     void curtain_rod_close() {
         for (const Edge edge : {Edge::Top, Edge::Bottom, Edge::Left, Edge::Right}) {
-            auto cloth = close(edge);
+            const auto cloth = close(edge);
             const auto start = pose(cloth);
             int column = 0;
             for (const auto &vertex : std::span(start.p).first(GRID)) {
@@ -1596,7 +1596,7 @@ namespace {
     }
 
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc == 2 && std::string_view{argv[1]} == "--be12-close-inherited") {
         const ClothPhysics physics;
         be12_close_inherited_extreme_duration();

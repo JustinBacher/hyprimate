@@ -165,7 +165,7 @@ namespace hyprimate::gl {
         }
 #endif
 
-        bool protection(void *slot, void *&page, std::size_t &length, int &prot) noexcept {
+        bool protection(const void *slot, void *&page, std::size_t &length, int &prot) noexcept {
             const long size = sysconf(_SC_PAGESIZE);
             if (size <= 0) return false;
             const auto addr = reinterpret_cast<std::uintptr_t>(slot);
@@ -190,7 +190,7 @@ namespace hyprimate::gl {
             return found;
         }
 
-        bool pin_library(void *hook) noexcept {
+        bool pin_library(const void *hook) noexcept {
             Dl_info info{};
             return dladdr(hook, &info) && info.dli_fname &&
                    dlopen(info.dli_fname, RTLD_NOW | RTLD_NODELETE) != nullptr;
@@ -243,6 +243,7 @@ namespace hyprimate::gl {
             error = "cannot make relocation page writable";
             return false;
         }
+        // NOLINTNEXTLINE(misc-const-correctness): atomic CAS needs a void ** address
         void *previous = canonical;
         const bool patched = __atomic_compare_exchange_n(
             search.slot, &previous, hook, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -284,6 +285,7 @@ namespace hyprimate::gl {
         int prot = 0;
         bool restored = false;
         if (protection(m_slot, page, length, prot) && !mprotect(page, length, prot | PROT_WRITE)) {
+            // NOLINTNEXTLINE(misc-const-correctness): atomic CAS needs a void ** address
             void *expected = m_hook;
             restored = __atomic_compare_exchange_n(
                 m_slot, &expected, m_original, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);

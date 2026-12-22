@@ -38,7 +38,8 @@ namespace {
     }
 
     [[nodiscard]] hyprimate::shader::Package load_fade(const std::string &effects_root) {
-        const auto loaded = load_package(effects_root + "/fade/effect.json");
+        // NOLINTNEXTLINE(misc-const-correctness): moved from below
+        auto loaded = load_package(effects_root + "/fade/effect.json");
         check(static_cast<bool>(loaded), loaded ? "" : loaded.error().c_str());
         const auto validated = validate_package(*loaded);
         check(static_cast<bool>(validated), validated ? "" : validated.error().c_str());
@@ -222,7 +223,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc < 2) {
         std::cerr << "usage: gles2-source-frontend-tests <effects-root>\n";
         return EXIT_FAILURE;

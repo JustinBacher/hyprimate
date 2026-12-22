@@ -87,8 +87,8 @@ namespace {
         CHECK(bounds.x <= -2 && bounds.y <= -2);
         CHECK(bounds.x + bounds.w >= capture.w + 2 && bounds.y + bounds.h >= capture.h + 2);
         for (const auto &q : quads(batch)) {
-            for (int u : {0, 1}) {
-                for (int v : {0, 1}) {
+            for (const int u : {0, 1}) {
+                for (const int v : {0, 1}) {
                     const Vec3 p = project(point(q, u, v), local_body(body, capture));
                     CHECK(p.x >= bounds.x + 2 - EPS && p.x <= bounds.x + bounds.w - 2 + EPS);
                     CHECK(p.y >= bounds.y + 2 - EPS && p.y <= bounds.y + bounds.h - 2 + EPS);
@@ -196,7 +196,7 @@ namespace {
                 CONTACT_SHADOW.pivot,
                 local({actor.station.x, actor.station.y, -.086 * actor.height}, capture));
             CHECK(shadow && shadow < &face);
-            for (unsigned i : {0U, 1U}) {
+            for (const unsigned i : {0U, 1U}) {
                 const auto &leg = actor.legs[i];
                 const auto boot = i == 0 ? NEAR_BOOT : FAR_BOOT;
                 const auto *shoe = paint(batch, boot, boot.pivot, local(leg.ankle, capture));
@@ -248,7 +248,7 @@ namespace {
         const auto *face = only_client(batch, {0, 0, capture.w, capture.h});
         if (!face) return;
         CHECK(!is_identity(*face));
-        for (Vec2 p : std::array{Vec2{0, 0},
+        for (const Vec2 p : std::array{Vec2{0, 0},
                  Vec2{body.w, 0},
                  Vec2{0, body.h},
                  Vec2{body.w, body.h},
@@ -313,7 +313,7 @@ namespace {
         EdgeStretch stretch{42};
         EdgeSet grab;
         grab.add(Edge::Right);
-        auto step = [&](Box body, double elapsed, EdgeSet edges) {
+        const auto step = [&](Box body, double elapsed, EdgeSet edges) {
             stretch.step({.body = body, .work_area = AREA, .elapsed = elapsed, .grab = edges});
         };
         Box body = HOME;
@@ -338,7 +338,7 @@ namespace {
 
         int attached = 0, boots = 0;
         for (const auto &actor : stretch.workers()) {
-            for (unsigned i : {0U, 1U}) {
+            for (const unsigned i : {0U, 1U}) {
                 const auto &leg = actor.legs[i];
                 const auto boot = i == 0 ? NEAR_BOOT : FAR_BOOT;
                 const auto *shoe = paint(batch, boot, boot.pivot, local(leg.ankle, capture));

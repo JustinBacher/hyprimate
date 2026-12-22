@@ -25,6 +25,7 @@ namespace {
         return getpid();
     }
 
+    // NOLINTNEXTLINE(misc-const-correctness): atomic store requires a void ** address argument
     bool set_slot(void **slot, void *value) {
         const long size = sysconf(_SC_PAGESIZE);
         if (size <= 0) return false;

@@ -317,22 +317,22 @@ namespace {
                 const auto before = instance.statistics().upload_bytes;
                 const auto calls = instance.wasm_statistics().host_calls;
                 const auto updates = instance.statistics().update_passes;
-                Canvas replay_color = make_canvas(CW / 2, CH, GL_NEAREST);
-                Canvas replay_matte = make_canvas(CW / 2, CH, GL_NEAREST);
+                const Canvas replayColor = make_canvas(CW / 2, CH, GL_NEAREST);
+                const Canvas replayMatte = make_canvas(CW / 2, CH, GL_NEAREST);
                 s::Target replay_target = target;
-                replay_target.framebuffer = replay_color.fbo;
-                replay_target.texture = replay_color.tex;
+                replay_target.framebuffer = replayColor.fbo;
+                replay_target.texture = replayColor.tex;
                 replay_target.width = CW / 2;
                 replay_target.private_output = s::PrivateOutput{CW / 2, CH, CANVAS_BYTES};
                 replay_target.domain[2] = float(CW / 2) / W;
-                const s::WindowMatteTarget replayPair{replay_matte.fbo, replay_matte.tex, &shape};
+                const s::WindowMatteTarget replayPair{replayMatte.fbo, replayMatte.tex, &shape};
                 for (unsigned offset : {0U, CW / 2}) {
                     replay_target.domain[0] = float((offset - left) / W);
                     const bool replayed = instance.render_window_pair(
                         source, replay_target, s::WindowDrawMode::Replay, tick, &replayPair, error);
                     check(replayed, "replay tick " + std::to_string(tick), error);
-                    const auto replayFrame = read_canvas(replay_color.fbo, CW / 2);
-                    const auto replayMattePixels = read_canvas(replay_matte.fbo, CW / 2);
+                    const auto replayFrame = read_canvas(replayColor.fbo, CW / 2);
+                    const auto replayMattePixels = read_canvas(replayMatte.fbo, CW / 2);
                     require(opaque_pixels(replayFrame) > 0, "replay half color is empty");
                     require(matte_mass(replayMattePixels) > 0, "replay half matte is empty");
                     // Separately rasterized viewports can differ slightly near
@@ -374,10 +374,10 @@ namespace {
                             instance.wasm_statistics().host_calls == calls &&
                             instance.statistics().update_passes == updates,
                     "replay advanced the guest or uploaded state");
-                glDeleteFramebuffers(1, &replay_color.fbo);
-                glDeleteTextures(1, &replay_color.tex);
-                glDeleteFramebuffers(1, &replay_matte.fbo);
-                glDeleteTextures(1, &replay_matte.tex);
+                glDeleteFramebuffers(1, &replayColor.fbo);
+                glDeleteTextures(1, &replayColor.tex);
+                glDeleteFramebuffers(1, &replayMatte.fbo);
+                glDeleteTextures(1, &replayMatte.tex);
             }
         }
 
@@ -402,7 +402,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     if (argc < 2) {
         std::fprintf(stderr, "usage: %s <manifest> [native|slibs]\n", argv[0]);
         return 1;
@@ -419,7 +419,7 @@ int main(int argc, char **argv) try {
             return 1;
         }
     }
-    gl_harness::CContext context(CW, CH);
+    const gl_harness::CContext context(CW, CH);
     if (!context.valid()) {
         std::fprintf(stderr, "SKIP: no EGL GLES3 context\n");
         return 77;

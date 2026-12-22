@@ -413,7 +413,7 @@ namespace {
 
 int main() {
     worker_scale_tracks_current_geometry();
-    for (double hz : {60., 120., 144.}) filmed_corner_actions(hz);
+    for (const double hz : {60., 120., 144.}) filmed_corner_actions(hz);
     pause_translate_and_regrab();
     sampled_resize_not_translation();
     centered_resize_and_edge_handoff();

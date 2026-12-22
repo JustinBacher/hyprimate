@@ -2026,7 +2026,7 @@ std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationBase:
             auto ready = m->broker.producer_ready(key, declaration);
             if (!ready) {
                 if (!reserve_producer(handle, key, declaration)) return denied("reserve-producer");
-                auto binding = std::ranges::find_if(
+                const auto binding = std::ranges::find_if(
                     m->owners, [&](const auto &o) { return o.used && o.producer == key; });
                 if (binding == m->owners.end()) return denied("owner-missing");
                 binding->event_epoch = event_epoch;
@@ -2162,7 +2162,7 @@ bool CHyprContinuationBase::reserve_producer(
 #endif
         return false;
     }
-    auto owner = std::ranges::find_if(m->owners, [&](const auto &entry) {
+    const auto owner = std::ranges::find_if(m->owners, [&](const auto &entry) {
         return entry.used && entry.handle == handle && entry.producer == key;
     });
     const bool created = owner == m->owners.end();
@@ -2357,7 +2357,7 @@ bool CHyprContinuationBase::remember_staged(Handle handle,
                 break;
             }
     if (!stamp) return false;
-    auto owner = std::ranges::find_if(m->owners, [&](const auto &entry) {
+    const auto owner = std::ranges::find_if(m->owners, [&](const auto &entry) {
         return entry.used && entry.handle == handle && entry.producer == staged.producer;
     });
     if (owner == m->owners.end() || !owner->native_token) return false;

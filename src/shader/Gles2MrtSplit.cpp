@@ -554,9 +554,9 @@ namespace hyprimate::shader {
                 return std::unexpected(
                     std::string{label} + " does not write exactly one output at location 0");
 
-            std::vector<std::uint32_t> copy = words;
+            const std::vector<std::uint32_t> copy = words;
             try {
-                spirv_cross::CompilerGLSL compiler{copy};
+                const spirv_cross::CompilerGLSL compiler{copy};
                 const auto resources = compiler.get_shader_resources();
                 if (resources.stage_outputs.size() != 1)
                     return std::unexpected(std::string{label} + " does not declare one output");
@@ -596,7 +596,8 @@ namespace hyprimate::shader {
                 if (other.variable != output.variable) other_outputs.insert(other.variable);
             const std::string label = "split variant for output '" + output.name + "' (location " +
                                       std::to_string(output.location) + ")";
-            const auto words =
+            // NOLINTNEXTLINE(misc-const-correctness): moved from below
+            auto words =
                 build_variant(*module, spirv, output, other_outputs, reflection->entry_point);
             if (!words) return std::unexpected(label + ": " + words.error());
             if (const auto valid = validate_variant(*words, label); !valid)

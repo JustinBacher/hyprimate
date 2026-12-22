@@ -338,7 +338,7 @@ namespace hyprimate::animation {
                                  (!entry->window_lifecycle || draw_info.monitor != 0);
         bool capture_pending = false;
         if (entry->current.owner_pending && capture_observation) {
-            InFlightDraw capture_flight{*this, handle};
+            const InFlightDraw captureFlight{*this, handle};
             visit(handle, [&](IWindowEffectBackend &backend) {
                 capture_pending = backend.supports_mapped_capture(handle);
             });
@@ -362,7 +362,7 @@ namespace hyprimate::animation {
             return true;  // Transformer clears an independent work buffer.
         }
         // Style code and render hooks may retire the instance while still using its visuals.
-        InFlightDraw flight{*this, handle};
+        const InFlightDraw flight{*this, handle};
         const auto backdrop = entry->current.backdrop
                                   ? m_port.backdrop(handle, draw_info.canvas->pass())
                                   : WindowBackdropView{};

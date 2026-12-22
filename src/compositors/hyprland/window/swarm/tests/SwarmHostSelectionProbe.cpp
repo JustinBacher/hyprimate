@@ -130,11 +130,11 @@ namespace hyprimate::shader::test {
         const auto prepare = [&](const Package &source, const Values &bank) {
             return prepare_window_selection_from_package(Event::Open, source, bank, detail);
         };
-        auto base = prepare(package, values);
+        const auto base = prepare(package, values);
         if (!base.program) return fail(error, "Swarm preparation failed: " + detail);
-        Package identical = package;
-        auto identical_reuse = prepare(identical, values);
-        if (!identical_reuse.program || identical_reuse.program != base.program)
+        const Package identical = package;
+        const auto identicalReuse = prepare(identical, values);
+        if (!identicalReuse.program || identicalReuse.program != base.program)
             return fail(error, "identical Swarm manifest did not reuse its eligible generation");
 
         const auto count =
@@ -153,16 +153,16 @@ namespace hyprimate::shader::test {
             changed_count > std::numeric_limits<int>::max())
             return fail(error, "Swarm count range has no alternate valid selection value");
         changed_controls[countIndex].integer = static_cast<int>(changed_count);
-        auto controls_reuse = prepare(package, changed_controls);
-        if (!controls_reuse.program || controls_reuse.program != base.program ||
-            controls_reuse.values != changed_controls)
+        const auto controlsReuse = prepare(package, changed_controls);
+        if (!controlsReuse.program || controlsReuse.program != base.program ||
+            controlsReuse.values != changed_controls)
             return fail(
                 error, "Swarm generation did not reuse across independent event value banks");
 
         Package changed_mask = package;
         changed_mask.live_parameter_mask ^= std::uint64_t{1} << countIndex;
-        auto mask_generation = prepare(changed_mask, values);
-        if (!mask_generation.program || mask_generation.program == base.program)
+        const auto maskGeneration = prepare(changed_mask, values);
+        if (!maskGeneration.program || maskGeneration.program == base.program)
             return fail(error,
                 "changed declared live parameter mask reused a stale Swarm generation: " + detail);
 
@@ -170,8 +170,8 @@ namespace hyprimate::shader::test {
         changed_timing.window_timing = package.window_timing == WindowTiming::Natural
                                            ? WindowTiming::Fixed
                                            : WindowTiming::Natural;
-        auto timing_generation = prepare(changed_timing, values);
-        if (!timing_generation.program || timing_generation.program == base.program)
+        const auto timingGeneration = prepare(changed_timing, values);
+        if (!timingGeneration.program || timingGeneration.program == base.program)
             return fail(
                 error, "changed window timing identity reused a stale Swarm generation: " + detail);
 
@@ -183,8 +183,8 @@ namespace hyprimate::shader::test {
         if (image == changed_image.textures.end())
             return fail(error, "Swarm package is missing its RGBA8 atlas image");
         image->image[0] ^= 1U;
-        auto image_generation = prepare(changed_image, values);
-        if (!image_generation.program || image_generation.program == base.program)
+        const auto imageGeneration = prepare(changed_image, values);
+        if (!imageGeneration.program || imageGeneration.program == base.program)
             return fail(
                 error, "changed RGBA image bytes reused a stale Swarm generation: " + detail);
 
@@ -212,8 +212,8 @@ namespace hyprimate::shader::test {
         if (!dimensions_changed)
             return fail(
                 error, "Swarm RGBA image has no distinct valid dimensions for cache isolation");
-        auto dimension_generation = prepare(changed_dimensions, values);
-        if (!dimension_generation.program || dimension_generation.program == base.program)
+        const auto dimensionGeneration = prepare(changed_dimensions, values);
+        if (!dimensionGeneration.program || dimensionGeneration.program == base.program)
             return fail(
                 error, "changed RGBA image dimensions reused a stale Swarm generation: " + detail);
 
@@ -230,13 +230,13 @@ namespace hyprimate::shader::test {
         auto default_values = parameter_values(changed_defaults);
         if (!default_values)
             return fail(error, "changed metadata defaults are invalid: " + default_values.error());
-        auto default_generation = prepare(changed_defaults, *default_values);
-        if (!default_generation.program || default_generation.program == base.program)
+        const auto defaultGeneration = prepare(changed_defaults, *default_values);
+        if (!defaultGeneration.program || defaultGeneration.program == base.program)
             return fail(
                 error, "changed metadata defaults reused a stale Swarm generation: " + detail);
 
-        auto identical_after = prepare(identical, values);
-        if (!identical_after.program || identical_after.program != base.program)
+        const auto identicalAfter = prepare(identical, values);
+        if (!identicalAfter.program || identicalAfter.program != base.program)
             return fail(error, "interleaved changed generations changed Swarm cache identity");
 
         SPackageWindowBackend::ResourceData resources;
@@ -283,7 +283,7 @@ namespace hyprimate::shader::test {
             .request_valid = true};
         lifecycle_state.route.monitor = 1;
         lifecycle_state.route.scale = 1;
-        auto *retained_renderer = lifecycle_state.renderer.get();
+        const auto *retained_renderer = lifecycle_state.renderer.get();
         hyprimate::animation::Step step{};
         step.capture = {4, 6, 32, 32};
         step.monitor = 2;
@@ -300,8 +300,8 @@ namespace hyprimate::shader::test {
             return fail(
                 error, "Swarm monitor/scale rebind did not retain and fence its active renderer");
         SPackageWindowState generic_state;
-        generic_state.renderer = std::make_unique<WindowRenderer>(image_generation.program, 0);
-        generic_state.banks[0] = {.program = image_generation.program,
+        generic_state.renderer = std::make_unique<WindowRenderer>(imageGeneration.program, 0);
+        generic_state.banks[0] = {.program = imageGeneration.program,
             .values = values,
             .duration = 0.001F,
             .selected = true,

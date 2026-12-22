@@ -318,7 +318,7 @@ namespace {
         }
         ~Native() {
             mat.release();
-            for (auto p : {programs.membrane,
+            for (const auto p : {programs.membrane,
                      programs.curl,
                      programs.particles,
                      programs.film,
@@ -333,7 +333,7 @@ namespace {
             target.clear();
             glDisable(GL_BLEND);
             const double left = (CW - source_width) * .5, top = (CH - source_height) * .5;
-            SBubbleTarget placement{.canvas = {CW, CH},
+            const SBubbleTarget placement{.canvas = {CW, CH},
                 .origin = {0, 0},
                 .source_pos = {left, top},
                 .source_size = {double(source_width), double(source_height)}};
@@ -430,7 +430,8 @@ namespace {
         s::Instance instance;
         checked(instance.initialize(program, sourceWidth, sourceHeight, error), "instance", error);
         instance.profile_wasm(true);
-        Target actual, reference;
+        const Target actual{};
+        const Target reference;
         const s::Source source{image, sourceWidth, sourceHeight};
         s::Target target{actual.fbo, actual.tex, CW, CH};
         target.domain = {float(-left / sourceWidth),
@@ -530,7 +531,7 @@ namespace {
             o.event_elapsed_s = tick / 60.;
             o.requested_duration_s = event == HyprimateClose ? closeDuration : 1.;
             o.scale = scale;
-            Box old{x, y, W, H};
+            const Box old{x, y, W, H};
             if (event == HyprimateMove) {
                 const bool forward = scenario == 4 ? tick < move_start + 12 : tick < 13;
                 x += forward ? 4 : -3;
@@ -729,11 +730,11 @@ namespace {
         }
     }
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     const bool nvidia = argc == 3 && std::string_view(argv[2]) == "--require-nvidia";
     if (argc != 2 && !es30 && !nvidia) return 2;
-    gl_harness::CContext context(CW, CH);
+    const gl_harness::CContext context(CW, CH);
     require(context.valid(), "EGL unavailable");
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -752,7 +753,7 @@ int main(int argc, char **argv) try {
     Native native;
     malformed(*package);
     GLuint base_image = 0;
-    for (float scale : {1.F, 1.25F, .75F}) {
+    for (const float scale : {1.F, 1.25F, .75F}) {
         const unsigned width = static_cast<unsigned>(W * scale),
                        height = static_cast<unsigned>(H * scale);
         std::vector<unsigned char> data(width * height * 4);
@@ -764,11 +765,11 @@ int main(int argc, char **argv) try {
                 data[i + 2] = (x + y) % 256;
                 data[i + 3] = 255;
             }
-        GLuint image = texture(width, height, data.data());
+        const GLuint image = texture(width, height, data.data());
         if (scale == 1) {
             base_image = image;
             const GLuint shapeTexture = texture(width, height, data.data());
-            for (int count : {0, 140, 160})
+            for (const int count : {0, 140, 160})
                 for (int scenario = 0; scenario < 5; ++scenario)
                     replay(*package,
                         native,
@@ -784,7 +785,7 @@ int main(int argc, char **argv) try {
         if (scale != 1) glDeleteTextures(1, &image);
     }
     // Exercise bounded catch-up last so all independent raster cases report before a fuel trap.
-    for (int count : {0, 140, 160}) replay(*package, native, base_image, count, 5);
+    for (const int count : {0, 140, 160}) replay(*package, native, base_image, count, 5);
     glDeleteTextures(1, &base_image);
     std::puts("Bubble lifecycle native/package replay passed");
     return 0;

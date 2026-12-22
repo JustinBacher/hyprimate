@@ -143,7 +143,7 @@ namespace {
             "native/package material mismatch at tick " + std::to_string(tick));
     }
     void run_fractional_open(const char *path,
-        CConstructionMaterial &material,
+        const CConstructionMaterial &material,
         Shadow &shadow,
         double scale,
         bool body_outside = false,
@@ -241,9 +241,9 @@ namespace {
                 instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 error);
             {
-                gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                     .viewport_height = OUT_H,
-                                                     .framebuffer = images.framebuffer[0]},
+                const gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
+                                                           .viewport_height = OUT_H,
+                                                           .framebuffer = images.framebuffer[0]},
                     shadow);
                 require(material.draw(native.batch(), *view, images.texture[0], images.texture[1]),
                     "fractional native draw failed");
@@ -254,8 +254,10 @@ namespace {
         require(compared, "fractional open did not draw");
     }
 
-    void run_carry(
-        const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
+    void run_carry(const char *open_path,
+        Images &images,
+        const CConstructionMaterial &material,
+        Shadow &shadow) {
         const auto pathValue =
             std::filesystem::path(open_path).parent_path() / "effect-crew-carry.json";
         auto package = s::load_package(pathValue.string());
@@ -399,9 +401,10 @@ namespace {
                         .scale = 1});
                 require(bool(view), "carry native material view rejected");
                 {
-                    gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                         .viewport_height = OUT_H,
-                                                         .framebuffer = images.framebuffer[0]},
+                    const gl::CRawGlState<2, Shadow> guard(
+                        {.viewport_width = OUT_W,
+                            .viewport_height = OUT_H,
+                            .framebuffer = images.framebuffer[0]},
                         shadow);
                     require(material.draw(batch, *view, images.texture[0], images.texture[1]),
                         "carry native draw failed");
@@ -424,9 +427,10 @@ namespace {
                             .mask_mode = ConstructionMaskMode::Image});
                     require(bool(mask), "transport native matte view rejected");
                     {
-                        gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                             .viewport_height = OUT_H,
-                                                             .framebuffer = images.framebuffer[0]},
+                        const gl::CRawGlState<2, Shadow> guard(
+                            {.viewport_width = OUT_W,
+                                .viewport_height = OUT_H,
+                                .framebuffer = images.framebuffer[0]},
                             shadow);
                         require(material.draw(batch, *mask, images.texture[0], images.texture[1]),
                             "transport native matte draw failed");
@@ -677,7 +681,7 @@ namespace {
     }
     void run_resize(const char *open_path,
         Images &images,
-        CConstructionMaterial &material,
+        const CConstructionMaterial &material,
         Shadow &shadow,
         construction::TransportVariant variant = construction::TransportVariant::CrewCarry) {
         const auto pathValue =
@@ -713,7 +717,7 @@ namespace {
                           : tick <= 50 ? 40 - int(2 * (tick - 20))
                           : tick <= 60 ? -20 + int(2 * (tick - 50))
                                        : 0;
-            Box body{BODY.x - d, BODY.y, BODY.w + d, BODY.h + d / 2};
+            const Box body{BODY.x - d, BODY.y, BODY.w + d, BODY.h + d / 2};
             const Box captureValue = captureFor(body), oldCapture = captureFor(previous);
             const bool changedValue =
                 body.x != previous.x || body.w != previous.w || body.h != previous.h;
@@ -874,9 +878,10 @@ namespace {
                         .scale = 1});
                 require(bool(view), "resize native material view rejected");
                 {
-                    gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                         .viewport_height = OUT_H,
-                                                         .framebuffer = images.framebuffer[0]},
+                    const gl::CRawGlState<2, Shadow> guard(
+                        {.viewport_width = OUT_W,
+                            .viewport_height = OUT_H,
+                            .framebuffer = images.framebuffer[0]},
                         shadow);
                     require(material.draw(batch, *view, texture, images.texture[1]),
                         "resize native draw failed");
@@ -899,9 +904,10 @@ namespace {
                             .mask_mode = ConstructionMaskMode::Image});
                     require(bool(mask), "resize native matte view rejected");
                     {
-                        gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                             .viewport_height = OUT_H,
-                                                             .framebuffer = images.framebuffer[0]},
+                        const gl::CRawGlState<2, Shadow> guard(
+                            {.viewport_width = OUT_W,
+                                .viewport_height = OUT_H,
+                                .framebuffer = images.framebuffer[0]},
                             shadow);
                         require(material.draw(batch, *mask, texture, images.texture[1]),
                             "resize native matte draw failed");
@@ -1014,7 +1020,7 @@ namespace {
                                    : k <= 50 ? int(40 - 2 * (k - 20))
                                    : k <= 60 ? int(-20 + 2 * (k - 50))
                                              : 0;
-                Box body{BODY.x - dValue, BODY.y, BODY.w + dValue, BODY.h + dValue / 2};
+                const Box body{BODY.x - dValue, BODY.y, BODY.w + dValue, BODY.h + dValue / 2};
                 const Box captureValue2 = captureFor(body), oldCaptureValue = captureFor(previous);
                 const bool changedValue2 =
                     body.x != previous.x || body.w != previous.w || body.h != previous.h;
@@ -1342,9 +1348,9 @@ namespace {
             previous_pixels = images.read(1);
             previous_tick = tick;
             {
-                gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                     .viewport_height = OUT_H,
-                                                     .framebuffer = images.framebuffer[0]},
+                const gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
+                                                           .viewport_height = OUT_H,
+                                                           .framebuffer = images.framebuffer[0]},
                     shadow);
                 require(
                     material.draw_close(mesh, effects, *view, images.texture[0], images.texture[1]),
@@ -1356,9 +1362,10 @@ namespace {
                             shapeSource, mask_target, s::WindowDrawMode::Replay, tick, error),
                     "close matte replay: " + error);
                 {
-                    gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                         .viewport_height = OUT_H,
-                                                         .framebuffer = images.framebuffer[0]},
+                    const gl::CRawGlState<2, Shadow> guard(
+                        {.viewport_width = OUT_W,
+                            .viewport_height = OUT_H,
+                            .framebuffer = images.framebuffer[0]},
                         shadow);
                     require(material.draw_close(
                                 mesh, effects, *maskView, images.texture[0], images.texture[1]),
@@ -1368,9 +1375,10 @@ namespace {
             }
             if ((!overlapped && effects.count && !mesh.source_faces().empty()) || !visible_fold) {
                 {
-                    gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                         .viewport_height = OUT_H,
-                                                         .framebuffer = images.framebuffer[0]},
+                    const gl::CRawGlState<2, Shadow> guard(
+                        {.viewport_width = OUT_W,
+                            .viewport_height = OUT_H,
+                            .framebuffer = images.framebuffer[0]},
                         shadow);
                     require(material.draw_close(
                                 mesh, empty, *view, images.texture[0], images.texture[1]),
@@ -1390,9 +1398,10 @@ namespace {
                 }
                 if (!overlapped && effects.count && !mesh.source_faces().empty()) {
                     {
-                        gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                             .viewport_height = OUT_H,
-                                                             .framebuffer = images.framebuffer[0]},
+                        const gl::CRawGlState<2, Shadow> guard(
+                            {.viewport_width = OUT_W,
+                                .viewport_height = OUT_H,
+                                .framebuffer = images.framebuffer[0]},
                             shadow);
                         require(material.draw(effects, *view, images.texture[0], images.texture[1]),
                             "native close effects draw failed");
@@ -1516,7 +1525,7 @@ namespace {
 
     void run_alternate_move(const char *open_path,
         Images &images,
-        CConstructionMaterial &material,
+        const CConstructionMaterial &material,
         Shadow &shadow,
         construction::TransportVariant variant,
         const char *manifest) {
@@ -1645,9 +1654,9 @@ namespace {
                 .scale = 1});
             require(bool(view), "alternate Move native view rejected");
             {
-                gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                     .viewport_height = OUT_H,
-                                                     .framebuffer = images.framebuffer[0]},
+                const gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
+                                                           .viewport_height = OUT_H,
+                                                           .framebuffer = images.framebuffer[0]},
                     shadow);
                 require(material.draw(native.batch(), *view, images.texture[0], images.texture[1]),
                     "alternate Move native draw failed");
@@ -1671,9 +1680,10 @@ namespace {
                         .mask_mode = ConstructionMaskMode::Image});
                 require(bool(mask), "alternate Move native matte view rejected");
                 {
-                    gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                         .viewport_height = OUT_H,
-                                                         .framebuffer = images.framebuffer[0]},
+                    const gl::CRawGlState<2, Shadow> guard(
+                        {.viewport_width = OUT_W,
+                            .viewport_height = OUT_H,
+                            .framebuffer = images.framebuffer[0]},
                         shadow);
                     require(
                         material.draw(native.batch(), *mask, images.texture[0], images.texture[1]),
@@ -1825,8 +1835,10 @@ namespace {
         }
     }
 
-    void run_motion_handoffs(
-        const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
+    void run_motion_handoffs(const char *open_path,
+        Images &images,
+        const CConstructionMaterial &material,
+        Shadow &shadow) {
         const auto pathValue =
             std::filesystem::path(open_path).parent_path() / "effect-unified.json";
         auto package = s::load_package(pathValue.string());
@@ -1968,9 +1980,10 @@ namespace {
                             .scale = 1});
                     require(bool(view), "motion handoff native view rejected");
                     {
-                        gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                             .viewport_height = OUT_H,
-                                                             .framebuffer = images.framebuffer[0]},
+                        const gl::CRawGlState<2, Shadow> guard(
+                            {.viewport_width = OUT_W,
+                                .viewport_height = OUT_H,
+                                .framebuffer = images.framebuffer[0]},
                             shadow);
                         require(material.draw(native.batch(), *view, texture, images.texture[1]),
                             "motion handoff native draw failed");
@@ -2110,9 +2123,9 @@ namespace {
                         sourceValue, target, s::WindowDrawMode::Owner, tickValue, error),
                 "retained close render: " + error);
             {
-                gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                     .viewport_height = OUT_H,
-                                                     .framebuffer = images.framebuffer[0]},
+                const gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
+                                                           .viewport_height = OUT_H,
+                                                           .framebuffer = images.framebuffer[0]},
                     shadow);
                 require(
                     material.draw_close(mesh, effects, *view, images.texture[0], images.texture[1]),
@@ -2136,7 +2149,7 @@ namespace {
         require(instance.initialize(program, W, H, error), error);
         unsigned seated = 0;
         for (unsigned tick = 1; tick < 100; ++tick) {
-            auto o = observation(tick);
+            const auto o = observation(tick);
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "seated open: " + error);
             if (result.status == HyprimateWindowNative) {
@@ -2265,9 +2278,9 @@ namespace {
                 instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 error);
             {
-                gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                     .viewport_height = OUT_H,
-                                                     .framebuffer = images.framebuffer[0]},
+                const gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
+                                                           .viewport_height = OUT_H,
+                                                           .framebuffer = images.framebuffer[0]},
                     shadow);
                 require(material.draw_close(mesh, effects, *view, cropped, images.texture[1]),
                     "fractional close native draw");
@@ -2278,7 +2291,7 @@ namespace {
     }
 
     void run_fractional_motion(const char *path,
-        CConstructionMaterial &material,
+        const CConstructionMaterial &material,
         Shadow &shadow,
         double scale,
         construction::TransportVariant variant,
@@ -2409,9 +2422,9 @@ namespace {
                 .scale = scale});
             require(bool(view), "fractional motion view rejected");
             {
-                gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                     .viewport_height = OUT_H,
-                                                     .framebuffer = images.framebuffer[0]},
+                const gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
+                                                           .viewport_height = OUT_H,
+                                                           .framebuffer = images.framebuffer[0]},
                     shadow);
                 require(material.draw(native.batch(), *view, images.texture[0], images.texture[1]),
                     "fractional motion draw failed");
@@ -2423,7 +2436,7 @@ namespace {
     }
 
     void run(const char *path, bool require_es30) {
-        gl_harness::CContext context(OUT_W, OUT_H);
+        const gl_harness::CContext context(OUT_W, OUT_H);
         if (!context.valid()) throw std::runtime_error("SKIP: no GLES context");
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -2475,7 +2488,7 @@ namespace {
         CConstructionMaterial material;
         Shadow shadow;
         {
-            gl::CRawGlState<2, Shadow> guard({}, shadow);
+            const gl::CRawGlState<2, Shadow> guard({}, shadow);
             require(material.initialize(nativeProgram), "native material initialization failed");
         }
         const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
@@ -2568,9 +2581,10 @@ namespace {
             previous_tick = tick;
             if (tick == 16 || tick == 32 || tick == 48 || tick == 64 || tick == 80 || tick == 88) {
                 {
-                    gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                         .viewport_height = OUT_H,
-                                                         .framebuffer = images.framebuffer[0]},
+                    const gl::CRawGlState<2, Shadow> guard(
+                        {.viewport_width = OUT_W,
+                            .viewport_height = OUT_H,
+                            .framebuffer = images.framebuffer[0]},
                         shadow);
                     require(material.draw(batch, *view, images.texture[0], images.texture[1]),
                         "native draw failed");
@@ -2593,9 +2607,10 @@ namespace {
                             .mask_mode = ConstructionMaskMode::Image});
                     require(bool(mask), "open native matte view rejected");
                     {
-                        gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W,
-                                                             .viewport_height = OUT_H,
-                                                             .framebuffer = images.framebuffer[0]},
+                        const gl::CRawGlState<2, Shadow> guard(
+                            {.viewport_width = OUT_W,
+                                .viewport_height = OUT_H,
+                                .framebuffer = images.framebuffer[0]},
                             shadow);
                         require(material.draw(batch, *mask, images.texture[0], images.texture[1]),
                             "open native matte draw failed");
@@ -2835,17 +2850,18 @@ namespace {
         }
         run_seated_close(path, false);
         run_seated_close(path, true);
-        for (double scale : {1.25, 1.5})
-            for (bool clipped : {false, true})
+        for (const double scale : {1.25, 1.5})
+            for (const bool clipped : {false, true})
                 run_fractional_close_admission(path, material, shadow, scale, clipped);
-        for (double scale : {0.75, 1.25, 1.5}) run_fractional_open(path, material, shadow, scale);
+        for (const double scale : {0.75, 1.25, 1.5})
+            run_fractional_open(path, material, shadow, scale);
         run_fractional_open(path, material, shadow, 1.25, true);
         run_fractional_open(path, material, shadow, 1.5, false, true);
-        for (double scale : {1.25, 1.5})
+        for (const double scale : {1.25, 1.5})
             for (const auto variantValue : {construction::TransportVariant::CrewCarry,
                      construction::TransportVariant::Crane,
                      construction::TransportVariant::PieceByPiece})
-                for (bool resize : {false, true})
+                for (const bool resize : {false, true})
                     run_fractional_motion(path, material, shadow, scale, variantValue, resize);
         for (const auto variantValue :
             {construction::TransportVariant::CrewCarry, construction::TransportVariant::Crane})
@@ -2863,14 +2879,14 @@ namespace {
         run_native_opt_out(path);
         run_motion_handoffs(path, images, material, shadow);
         {
-            gl::CRawGlState<2, Shadow> guard({}, shadow);
+            const gl::CRawGlState<2, Shadow> guard({}, shadow);
             material.release();
         }
         glDeleteProgram(nativeProgram);
         require(glGetError() == GL_NO_ERROR, "GLES error in replay");
     }
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool eS30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc != 2 && !eS30) {
         std::fprintf(stderr, "usage: %s effect.json [--require-es30]\n", argv[0]);

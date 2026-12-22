@@ -33,7 +33,7 @@ namespace {
         }                                                                         \
     } while (false)
     void draw() {
-        hyprimate::perf::GpuScope scope(KEY);
+        const hyprimate::perf::GpuScope scope(KEY);
         glClearColor(0.1F, 0.2F, 0.3F, 1.F);
         glClear(GL_COLOR_BUFFER_BIT);
     }
@@ -114,15 +114,15 @@ int main() {
     using namespace hyprimate::perf;
     // This must not require an EGL context or change support status.
     {
-        GpuScope disabled(KEY);
+        const GpuScope disabled(KEY);
     }
     CHECK(status == GpuStatus::NoContext);
     collecting = true;
     {
-        GpuScope absent(KEY);
+        const GpuScope absent(KEY);
     }
     CHECK(status == GpuStatus::NoContext);
-    gl_harness::CContext fixture(32, 32);
+    const gl_harness::CContext fixture(32, 32);
     if (!fixture.valid()) return 1;
     draw();
     if (status == GpuStatus::Unsupported) {
@@ -169,8 +169,8 @@ int main() {
 
     const auto beforeNested = drops;
     {
-        GpuScope outer(KEY);
-        GpuScope inner(KEY);
+        const GpuScope outer(KEY);
+        const GpuScope inner(KEY);
         glClear(GL_COLOR_BUFFER_BIT);
     }
     CHECK(drops == beforeNested + 1);
@@ -188,7 +188,7 @@ int main() {
     DRAIN(beforeReset + 1);
     // Also reset while an elapsed query is still active.
     {
-        GpuScope old(KEY);
+        const GpuScope old(KEY);
         ++session;
         glClear(GL_COLOR_BUFFER_BIT);
     }
@@ -210,7 +210,7 @@ int main() {
     if (alternate != EGL_NO_CONTEXT) {
         GLuint alternate_query = 0;
         {
-            GpuScope abandoned(KEY);
+            const GpuScope abandoned(KEY);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate));
             gen(1, &alternate_query);
             begin(GL_TIME_ELAPSED_EXT, alternate_query);
@@ -222,7 +222,7 @@ int main() {
         // Establish independently owned timer resources in the alternate context.
         GLuint owned_query = 0;
         {
-            GpuScope owned(KEY);
+            const GpuScope owned(KEY);
             target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
             owned_query = static_cast<GLuint>(active);
             glClear(GL_COLOR_BUFFER_BIT);

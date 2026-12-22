@@ -579,8 +579,10 @@ namespace {
         GLint old_active_texture = 0, old_program = 0, old_vao = 0;
         GLint old_read_framebuffer = 0, old_draw_framebuffer = 0;
         GLint old_viewport[4]{}, old_texture = 0, old_sampler = 0;
-        GLboolean old_blend = glIsEnabled(GL_BLEND), old_depth = glIsEnabled(GL_DEPTH_TEST);
-        GLboolean old_scissor = glIsEnabled(GL_SCISSOR_TEST), old_color_mask[4]{};
+        const GLboolean oldBlend = glIsEnabled(GL_BLEND);
+        const GLboolean oldDepth = glIsEnabled(GL_DEPTH_TEST);
+        const GLboolean oldScissor = glIsEnabled(GL_SCISSOR_TEST);
+        GLboolean old_color_mask[4]{};
         glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
         glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
         glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
@@ -623,9 +625,9 @@ namespace {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(old_read_framebuffer));
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(old_draw_framebuffer));
         glViewport(old_viewport[0], old_viewport[1], old_viewport[2], old_viewport[3]);
-        (old_blend == GL_TRUE ? glEnable : glDisable)(GL_BLEND);
-        (old_depth == GL_TRUE ? glEnable : glDisable)(GL_DEPTH_TEST);
-        (old_scissor == GL_TRUE ? glEnable : glDisable)(GL_SCISSOR_TEST);
+        (oldBlend == GL_TRUE ? glEnable : glDisable)(GL_BLEND);
+        (oldDepth == GL_TRUE ? glEnable : glDisable)(GL_DEPTH_TEST);
+        (oldScissor == GL_TRUE ? glEnable : glDisable)(GL_SCISSOR_TEST);
         glColorMask(old_color_mask[0], old_color_mask[1], old_color_mask[2], old_color_mask[3]);
 
         glDeleteVertexArrays(1, &vao);
@@ -694,7 +696,7 @@ namespace {
             CPaperMaterial material;
             REQUIRE(material.initialize(program));
             {
-                gl_harness::FailAllocation fail(allocation, occurrence);
+                const gl_harness::FailAllocation fail(allocation, occurrence);
                 CHECK(!material.draw(surface, target, texture, output.framebuffer));
             }
             REQUIRE(material.draw(surface, target, texture, output.framebuffer));
@@ -715,7 +717,7 @@ namespace {
                 larger_mesh.faces.end(), surface.faces.begin(), surface.faces.end());
             const bool bufferValue = allocation == Allocation::Buffer;
             {
-                gl_harness::FailAllocation fail(allocation, occurrence);
+                const gl_harness::FailAllocation fail(allocation, occurrence);
                 CHECK(!material.draw(bufferValue ? larger_mesh : surface,
                     bufferValue ? target : grown,
                     texture,

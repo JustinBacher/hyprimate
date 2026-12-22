@@ -103,7 +103,7 @@ namespace {
 
         HyprimateWindowStepResultV1 step{};
         const auto open = observation(1, Event::Open);
-        for (auto invalid : {TOP, AVAILABLE | ALONE | RIGHT, AVAILABLE | (1U << 12)}) {
+        for (const auto invalid : {TOP, AVAILABLE | ALONE | RIGHT, AVAILABLE | (1U << 12)}) {
             CHECK(!instance.observe_window(open, *values, step, error, invalid));
             CHECK(error.find("edge-sides") != std::string::npos);
         }
@@ -132,7 +132,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) return 2;
     const gl_harness::CContext context(32, 32);
     if (!context.valid()) return 77;

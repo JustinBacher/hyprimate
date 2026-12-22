@@ -72,6 +72,7 @@ namespace {
         EGLContext context = EGL_NO_CONTEXT;
         bool live = true;
     };
+    // NOLINTNEXTLINE(misc-const-correctness): fixed callback signature
     bool current(void *opaque) noexcept {
         const auto *owner = static_cast<const Owner *>(opaque);
         return owner && owner->live && eglGetCurrentContext() == owner->context;
@@ -104,7 +105,7 @@ namespace {
     }
 
     void run() {
-        EglContext egl;
+        const EglContext egl;
         if (!egl.valid) throw std::runtime_error("no ES2 test context");
         const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
         if (!version || !std::string_view{version}.starts_with("OpenGL ES 2."))
@@ -130,10 +131,10 @@ namespace {
             source[i] = static_cast<std::uint32_t>(i) * 0x01020304U + 0xF1234567U;
         check(static_cast<bool>(device.upload(*input, bytes(source))), "uvec2 upload failed");
 
-        auto add = descriptor("device-add",
+        const auto add = descriptor("device-add",
             "void kernel(ivec3 id, inout uvec2 result) { result = hc_read_a(id) + hc_read_b(id); "
             "}");
-        auto twice = descriptor("device-twice",
+        const auto twice = descriptor("device-twice",
             "void kernel(ivec3 id, inout uvec2 result) { result = hc_read_a(id) ^ hc_read_b(id); "
             "}");
         // Verify Device::prepare on GLES 2.0 leaves the caller's GL_CURRENT_PROGRAM unchanged.
@@ -177,7 +178,7 @@ namespace {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
         glClearColor(0.25F, 0.5F, 0.75F, 1.0F);
-        std::array<GLint, 4> viewport{0, 0, 16, 16};
+        const std::array<GLint, 4> viewport{0, 0, 16, 16};
         glViewport(0, 0, 16, 16);
         const std::array<std::reference_wrapper<const Kernel>, 2> kernels{
             std::cref(*add_kernel), std::cref(*twice_kernel)};
@@ -213,7 +214,7 @@ namespace {
         check(actual_viewport == viewport, "public Device changed the caller viewport");
         check(glGetError() == GL_NO_ERROR, "public Device left a GL error");
 
-        auto unsupported = device.prepare({.name = "float-not-packed",
+        const auto unsupported = device.prepare({.name = "float-not-packed",
             .source = "void kernel(ivec3 id, inout float result) { result = 1.0; }",
             .inputs = {},
             .outputs = {{"result", {Element::Float, 1}}},
@@ -268,7 +269,7 @@ namespace {
                 check(probeRound[i] == probe_source[i],
                     "lane probe round-trip changed a per-lane value");
 
-            KernelDesc swap{.name = "device-lane-swap",
+            const KernelDesc swap{.name = "device-lane-swap",
                 .source =
                     "void kernel(ivec3 id, inout uvec2 result) { "
                     "result = uvec2(hc_read_a(id).y, hc_read_a(id).x); }",
@@ -297,14 +298,14 @@ namespace {
 
         // Programs may outlive Device. release() destroys GL objects while the
         // context is live; the retained kernel remains a harmless value.
-        Kernel retained = std::move(*add_kernel);
+        const Kernel retained = std::move(*add_kernel);
         check(static_cast<bool>(device.release()), "public Device release failed");
         check(retained.backend() == Backend::Slibs, "retained kernel lost its backend metadata");
         glDeleteTextures(1, &caller_texture);
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2 || !std::filesystem::is_regular_file(argv[1])) {
         std::cerr << "usage: gles2-compute-device-tests <gles2-sidecar-library>\n";
         return EXIT_FAILURE;

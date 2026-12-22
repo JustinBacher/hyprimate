@@ -588,7 +588,7 @@ namespace planet_renderer_tests {
                 textures.output = out;
                 textures.width = widthValue;
                 textures.height = heightValue;
-                auto from = JourneyEndpoint{.identity = 1,
+                const auto from = JourneyEndpoint{.identity = 1,
                     .numbered = 1,
                     .placement = 2,
                     .owner = 10,

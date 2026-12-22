@@ -217,7 +217,7 @@ namespace {
         CHECK(is_usable(wake));
         CHECK(wake.x <= 0 && wake.y <= 0 && wake.x + wake.w >= SIZE.x && wake.y + wake.h >= SIZE.y);
         CHECK(-wake.x > (wake.x + wake.w - SIZE.x) + 100);
-        for (Vec2 size : {Vec2{.x = 20, .y = 2000}, Vec2{.x = 2000, .y = 20}}) {
+        for (const Vec2 size : {Vec2{.x = 20, .y = 2000}, Vec2{.x = 2000, .y = 20}}) {
             const Box box = Smoke{}.bounds(size);
             CHECK(is_usable(box));
             CHECK(box.x < 0 && box.y < 0 && box.x + box.w > size.x && box.y + box.h > size.y);

@@ -759,7 +759,7 @@ namespace hyprimate::shader {
         std::uint32_t edge_sides) {
         if (!m_impl || !m_impl->guest.window())
             return fail(error, "no usable window lifecycle instance");
-        auto retained = m_impl;
+        const auto retained = m_impl;
         auto &window = *retained->guest.window();
         if (window.output_layout) return fail(error, "reentrant output layout observation");
         window.output_layout = &layout;

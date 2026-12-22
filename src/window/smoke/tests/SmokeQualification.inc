@@ -2,7 +2,11 @@
 
 // Opt-in same-context native material versus package qualification.
 namespace {
-    int run_smoke_qualification(int argc, char **argv, Harness &harness, double native_program_ms, double native_material_ms) try {
+    int run_smoke_qualification(int argc,
+        char *const *argv,
+        Harness &harness,
+        double native_program_ms,
+        double native_material_ms) try {
         using namespace smoke_package_replay;
         std::filesystem::path package_path, baseline_path, solver_baseline_path, capture, timing_json;
         bool report_only = false, skip_timing = false, es30 = false, nvidia = false;
@@ -676,7 +680,7 @@ namespace {
                     last_rendered_sample = sample;
                     has_rendered_frame = true;
                     if (warmSample) {
-                        bool intrusive = false;
+                        const bool intrusive = false;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
                         intrusive = diagnostic_sample || (baseline_output && comparison_frame);
 #endif

@@ -48,9 +48,9 @@ namespace planet_renderer_tests {
         const std::vector<unsigned char> &source,
         const std::vector<unsigned char> &destination);
     void check_renderer_ownership(PlanetTestRenderer &renderer,
-        hyprimate::workspace::PlanetFrameTextures &textures,
+        const hyprimate::workspace::PlanetFrameTextures &textures,
         const hyprimate::workspace::planet_hop::Journey &journey,
-        hyprimate::workspace::PlanetRenderSettings &settings,
+        const hyprimate::workspace::PlanetRenderSettings &settings,
         int width,
         int height,
         const std::vector<unsigned char> &expected,

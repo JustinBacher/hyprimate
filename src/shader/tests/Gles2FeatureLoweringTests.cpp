@@ -521,7 +521,7 @@ void main() {
     enum class RenderStatus : std::uint8_t { Success = 0, Failure = 1, NoContext = 77 };
 
     [[nodiscard]] RenderStatus render_reference(Pixels &pixels) {
-        EglContext context{3};
+        const EglContext context{3};
         if (!context.valid) return RenderStatus::NoContext;
         const GLuint program = link_gl_program(ORIGINAL_VERTEX, ORIGINAL_FRAGMENT);
         return draw_and_read(program, false, nullptr, pixels) ? RenderStatus::Success
@@ -556,7 +556,7 @@ void main() {
         const auto fragment = translate_gles2(fragmentSpirv, Gles2Stage::Fragment);
         check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
         check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) return RenderStatus::NoContext;
         const GLuint program =
             link_gl_program(vertex->source.c_str(), fragment->source.c_str(), &vertex->reflection);
@@ -697,7 +697,7 @@ void main() {
         const auto fragment =
             translate_gles2(compile_fragment(fragmentSource), Gles2Stage::Fragment);
         check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) return;
         const GLuint vertexShader = compile_gl_shader(GL_VERTEX_SHADER, vertex->source.c_str());
         const GLuint fragmentShader =
@@ -748,7 +748,7 @@ void main() { uvec2 v = texelFetch(hypr_packed, ivec2(0, 0), 0).xy; color = vec4
                       fragment->reflection.samplers.end(),
                       [](const Gles2Sampler &sampler) { return sampler.name == "hypr_packed"; }),
                 "the packed sampler is reflected");
-            EglContext context{2};
+            const EglContext context{2};
             if (context.valid) {
                 const GLuint fragmentShader =
                     compile_gl_shader(GL_FRAGMENT_SHADER, fragment->source.c_str());
@@ -917,7 +917,7 @@ void main() { color = vec4(float(hc_read_packed2(0).x), 0.0, 0.0, 1.0); }
         "no usampler2D token appears in the emitted source");
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
     if (!glslang::InitializeProcess()) {
         std::cerr << "glslang process initialization failed\n";

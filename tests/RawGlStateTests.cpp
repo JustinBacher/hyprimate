@@ -206,7 +206,9 @@ namespace {
 
     void alpha_matte_reads_current_source_and_restores_state() {
         std::array<STarget, 2> sources;
-        STarget caller_draw, caller_read, output;
+        const STarget callerDraw;
+        const STarget callerRead;
+        const STarget output;
         constexpr std::array<std::array<Pixel, 4>, 2> pixels{{
             {{{3, 17, 251, 0}, {19, 200, 32, 71}, {252, 241, 103, 128}, {42, 16, 63, 255}}},
             {{{24, 77, 196, 223}, {255, 1, 160, 159}, {12, 137, 47, 53}, {32, 255, 0, 11}}},
@@ -217,11 +219,11 @@ namespace {
             glTexSubImage2D(
                 GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
         }
-        glBindTexture(GL_TEXTURE_2D, caller_draw.texture);
+        glBindTexture(GL_TEXTURE_2D, callerDraw.texture);
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, caller_read.texture);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, caller_draw.framebuffer);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, caller_read.framebuffer);
+        glBindTexture(GL_TEXTURE_2D, callerRead.texture);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, callerDraw.framebuffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, callerRead.framebuffer);
         glViewport(2, 1, 3, 4);
         glEnable(GL_SCISSOR_TEST);
         glScissor(0, 0, 0, 0);
@@ -246,7 +248,7 @@ namespace {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, output.framebuffer);
             std::array<Pixel, 4> actual{};
             glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, caller_read.framebuffer);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, callerRead.framebuffer);
             for (std::size_t p = 0; p < actual.size(); ++p) {
                 const auto alpha = pixels[i][p][3];
                 const Pixel expected{alpha, alpha, alpha, alpha};
@@ -737,7 +739,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const gl_harness::CContext context{8, 8};
     if (!context.valid()) {
         return 77;

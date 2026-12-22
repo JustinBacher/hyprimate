@@ -95,11 +95,11 @@ int main() {
     const auto clamped = spring_curve(negative_damping, seconds);
     CHECK(clamped);
     if (clamped && undamped) {
-        for (double progress : {.25, .5, .9}) {
+        for (const double progress : {.25, .5, .9}) {
             CHECK(clamped(progress) == undamped(progress));
         }
     }
-    for (double invalid : {0.0,
+    for (const double invalid : {0.0,
              -1.0,
              std::numeric_limits<double>::infinity(),
              std::numeric_limits<double>::quiet_NaN()}) {

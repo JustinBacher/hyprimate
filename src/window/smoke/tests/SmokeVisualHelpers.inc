@@ -335,7 +335,7 @@ namespace {
         }
         int visual_metrics_self_test() {
             const Image zero(2);
-            Image delta{{1, 2, 3, 4}, {8, 0, 0, 0}};
+            const Image delta{{1, 2, 3, 4}, {8, 0, 0, 0}};
             const auto values = frame_errors(zero, delta, 2, 0, 0, 2, 1);
             require(values.mean() == 2.25 && values.pixel_max_mean() == 6 &&
                 values.percentile(999, 1000) == 8 && values.maximum == 8 &&

@@ -86,7 +86,7 @@ namespace hyprimate::workspace {
             return this->hook(hook) != nullptr;
         }
         [[nodiscard]] void *original(Hook hook) const noexcept {
-            CFunctionHook *installed_hook = this->hook(hook);
+            const CFunctionHook *installed_hook = this->hook(hook);
             return installed_hook != nullptr ? installed_hook->m_original : nullptr;
         }
         template <class Fn>

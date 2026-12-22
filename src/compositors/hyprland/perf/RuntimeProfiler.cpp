@@ -245,7 +245,7 @@ namespace hyprimate::perf {
             const auto totalWall = output_clock(CLOCK_MONOTONIC);
             const auto totalCpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
             output_interval(true);
-            gl::ScopedCompositorContext context;
+            const gl::ScopedCompositorContext context;
             gl::CompositorContextOwner owner;
             if (!context || !owner.ensure_current()) {
                 output_drop(sessionValue, OutputDrop::Context);
@@ -299,7 +299,7 @@ namespace hyprimate::perf {
             }
             std::uint64_t finish_start = 0, wall = 0, cpu = 0;
             {
-                gl::ScopedCompositorContext context{m_output_owner};
+                const gl::ScopedCompositorContext context{m_output_owner};
                 if (m_output_pair.finish(context && m_output_owner.ensure_current()) !=
                     OutputTimingPair::Result::Ready) {
                     output_drop(sessionValue, OutputDrop::Context);

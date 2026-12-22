@@ -36,7 +36,7 @@ namespace hyprimate::shader::hyprland {
         return left && right && left->value() == right->value();
     }
 
-    std::optional<Target> direct_target(Render::CRenderContext &ctx,
+    std::optional<Target> direct_target(const Render::CRenderContext &ctx,
         const Image &encoding,
         const Box &box,
         Extent size,

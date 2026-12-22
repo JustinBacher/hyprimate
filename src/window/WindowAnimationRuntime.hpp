@@ -20,7 +20,7 @@
 namespace hyprimate::animation {
     namespace detail {
         bool finite_box(const Box &box) noexcept;
-        bool current_output_matches(IWindowPort &port, const Observation &observation);
+        bool current_output_matches(const IWindowPort &port, const Observation &observation);
     }  // namespace detail
 
     // Compiled (non-template) animation orchestrator. Style behavior arrives

@@ -53,7 +53,7 @@ namespace hyprimate::shader::hyprland {
                 return 4;
         }
     }
-    [[nodiscard]] std::optional<Target> direct_target(Render::CRenderContext &ctx,
+    [[nodiscard]] std::optional<Target> direct_target(const Render::CRenderContext &ctx,
         const Image &encoding,
         const Box &box,
         Extent size,

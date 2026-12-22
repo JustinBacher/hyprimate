@@ -743,14 +743,14 @@ namespace hyprimate::workspace {
         if (found == m_turns.end()) {
             return;
         }
-        auto turn = std::move(found->second);
+        const auto turn = std::move(found->second);
         m_turns.erase(found);
         turn->cancel();
     }
 
     void WorkspaceTurns::clear() {
-        auto turns = std::exchange(m_turns, {});
-        for (auto &item : turns) {
+        const auto turns = std::exchange(m_turns, {});
+        for (const auto &item : turns) {
             item.second->cancel();
         }
     }
@@ -799,7 +799,7 @@ namespace hyprimate::workspace {
     void WorkspaceTurns::reload() {
         ++m_configuration_revision;
         m_curve_dirty = true;
-        for (auto &item : m_turns) {
+        for (const auto &item : m_turns) {
             item.second->invalidate_callbacks();
         }
     }

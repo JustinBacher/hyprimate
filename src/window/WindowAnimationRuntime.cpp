@@ -21,7 +21,7 @@ namespace hyprimate::animation {
             return is_usable(box) && std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h);
         }
 
-        bool current_output_matches(IWindowPort &port, const Observation &observation) {
+        bool current_output_matches(const IWindowPort &port, const Observation &observation) {
             const auto facts = port.monitor_facts(observation.monitor);
             return facts && facts->monitor == observation.monitor &&
                    facts->scale == observation.scale && same_box(facts->screen, observation.screen);
@@ -50,7 +50,7 @@ namespace hyprimate::animation {
 
     bool WindowAnimationRuntime::visit(
         Handle handle, std::function_ref<void(const IWindowEffectBackend &)> function) const {
-        for (auto *backend : m_backends) {
+        for (const auto *backend : m_backends) {
             if (backend->kind() != handle.style) continue;
             if (!backend->contains(handle)) return false;
             function(*backend);
@@ -242,7 +242,7 @@ namespace hyprimate::animation {
                 attempt([&] { detail::damage_box(m_port, native, item.window_lifecycle); });
             }
         }
-        if (auto *window = tracked(originValue);
+        if (const auto *window = tracked(originValue);
             window != nullptr && window->handle == handleValue) {
             const auto native = m_tracked.borrow(*window, callback_ticket());
             bool drawn_open = false;
@@ -314,7 +314,7 @@ namespace hyprimate::animation {
         Policy policy = requested;
         if (policy.movement && !policy.move_style) {
             // Selected styles may opt their default Move event into this policy.
-            for (auto *backend : m_backends) {
+            for (const auto *backend : m_backends) {
                 if (policy.style == backend->kind() && backend->traits().default_mapped_move)
                     policy.move_style = policy.style;
             }
@@ -365,7 +365,7 @@ namespace hyprimate::animation {
             Tick tick;
         };
         std::size_t screen_count = 0;
-        for (auto *backend : m_backends) {
+        for (const auto *backend : m_backends) {
             if (backend->supports_screen()) ++screen_count;
         }
         std::vector<ScreenBinding> bindings;
@@ -644,7 +644,7 @@ namespace hyprimate::animation {
     }
 
     bool WindowAnimationRuntime::screen_needs_frame(MonitorId monitor) const {
-        for (auto *backend : m_backends) {
+        for (const auto *backend : m_backends) {
             if (backend->screen_needs_frame(monitor)) return true;
         }
         return false;
@@ -765,7 +765,7 @@ namespace hyprimate::animation {
             }
         };
         std::size_t screen_count = 0;
-        for (auto *backend : m_backends) {
+        for (const auto *backend : m_backends) {
             if (backend->supports_screen_clear()) ++screen_count;
         }
         std::vector<ClearScreen> clear_ops;

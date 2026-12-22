@@ -192,7 +192,7 @@ namespace hyprimate {
                 return;
             }
             run->request_stop();
-            if (auto live = registry.lock()) {
+            if (const auto live = registry.lock()) {
                 Run *const raw = run.get();
                 run.reset();
                 raw->released.store(true, std::memory_order_release);

@@ -51,7 +51,7 @@ int main() {
     screen.screen = {0, 0, 960, 640};
     screen.workspace = 1;
     model.tick(screen);
-    auto r = motion({50, 50, 400, 300}, {150, 100, 400, 300}, 7);
+    const auto r = motion({50, 50, 400, 300}, {150, 100, 400, 300}, 7);
     check(model.apply(r, 44, 1, screen), "approved diagonal motion");
     const CBurnGround::Area *first = nullptr;
     for (const auto &area : model.ground.areas()) first = &area;
@@ -60,7 +60,7 @@ int main() {
     // event seed; release must detach every still-held flake for that owner.
     bool held = false;
     for (unsigned i = 0; i < 20 && !held; ++i) {
-        auto next = motion(
+        const auto next = motion(
             {double(100 + i * 5), 100, 400, 300}, {double(105 + i * 5), 100, 400, 300}, 100 + i);
         check(model.apply(next, 44, 1, screen), "ordered repeated motion");
         for (const auto &area : model.ground.areas())
@@ -126,7 +126,7 @@ int main() {
     invalid.flags |= HyprimateWindowStalled;
     check(!model.apply(invalid, 44, 1, screen), "stalled observation rejected");
     for (unsigned scope = 2; scope <= 9; ++scope) {
-        auto next = motion({100, 100, 400, 300}, {110, 100, 400, 300}, scope);
+        const auto next = motion({100, 100, 400, 300}, {110, 100, 400, 300}, scope);
         check(model.apply(next, 100 + scope, scope, screen), "bounded scope stamp");
     }
     check(std::ranges::distance(model.ground.areas()) == 8, "active area pool does not evict");

@@ -129,6 +129,7 @@ namespace {
         bool live = true;
     };
 
+    // NOLINTNEXTLINE(misc-const-correctness): fixed callback signature
     bool is_current(void *owner) noexcept {
         const auto *context = static_cast<const ContextOwner *>(owner);
         return context && context->live && context->context != EGL_NO_CONTEXT &&
@@ -627,7 +628,7 @@ namespace {
 
     // --ref: an ES 3.1 context runs the production compute path and writes the reference.
     int es31_reference(const std::string &path, const std::string &suite) {
-        EglContext context{3};
+        const EglContext context{3};
         if (!context.valid) {
             std::cerr << "SKIP: an EGL GLES context is unavailable; use EGL_PLATFORM=surfaceless\n";
             return 77;
@@ -644,7 +645,7 @@ namespace {
             return 77;
         }
         ContextOwner owner{eglGetCurrentContext()};
-        GlResolver resolver{resolve_proc, is_current, &owner};
+        const GlResolver resolver{resolve_proc, is_current, &owner};
         Device device;
         auto initialized = device.initialize(resolver, Backend::Auto);
         if (!initialized) {
@@ -1001,10 +1002,10 @@ namespace {
                 .width = plan_alias->passes[0].texel_width,
                 .height = plan_alias->passes[0].texel_height,
                 .domain = plan_alias->domain};
-            auto initialized = alias_executor.initialize_gpu(
+            const auto initialized = alias_executor.initialize_gpu(
                 *plan_alias, std::array<Gles2ComputeGpuBinding, 2>{repeated, repeated});
             check(initialized.has_value(), "repeated read-only GPU input names are accepted");
-            auto issued = alias_executor.run_gpu(std::span<const ParameterValue>{});
+            const auto issued = alias_executor.run_gpu(std::span<const ParameterValue>{});
             check(issued.has_value(), "the repeated-input GPU kernel issues");
             auto decoded = alias_executor.readback_output(0);
             check(decoded.has_value(), "the repeated-input GPU output reads back");
@@ -1049,7 +1050,7 @@ namespace {
             "the dispatch kernel plans or declines on the sidecar");
         if (!plan.has_value()) return;
         Gles2ComputeExecutor executor;
-        auto prepared = executor.prepare_gpu(*plan);
+        const auto prepared = executor.prepare_gpu(*plan);
         check(prepared.has_value(), "the dispatch prepare succeeds");
 
         // Byte-boundary values with +1 never wrapping: the oracle is the
@@ -1310,7 +1311,7 @@ namespace {
         declines_and_codec();
         if (suite.empty() || suite == "uint") uint_plans();
 
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) {
             std::cerr << "SKIP: a GLES 2.0 context is unavailable; use EGL_PLATFORM=surfaceless\n";
             return 77;
@@ -1373,7 +1374,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     std::string mode;
     std::string ref_path;
     std::string suite;

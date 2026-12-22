@@ -262,10 +262,10 @@ namespace {
         const auto ticket = h.callbacks.ticket();
         bool outer_caught = false;
         try {
-            WindowWarpLifetime<WindowId>::Scope outer{h.warps, 10, 1, 3, ticket};
+            const WindowWarpLifetime<WindowId>::Scope outer{h.warps, 10, 1, 3, ticket};
             h.warps.defer_detach(10, H1);
             try {
-                WindowWarpLifetime<WindowId>::Scope inner{h.warps, 20, 2, 5, ticket};
+                const WindowWarpLifetime<WindowId>::Scope inner{h.warps, 20, 2, 5, ticket};
                 throw std::runtime_error("inner");
             } catch (...) {
                 // The inner finish cannot drain while the outer flight lives.

@@ -246,7 +246,7 @@ namespace {
             types.push_back(1);
             types.push_back(0x7f);
         }
-        for (unsigned signature : {1U, 2U, 3U, 4U}) {
+        for (const unsigned signature : {1U, 2U, 3U, 4U}) {
             for (std::uint32_t arity : {1U, 2U, 3U}) {
                 types.push_back(0x60);
                 uleb(types, arity);
@@ -309,7 +309,7 @@ namespace {
     void declared_memory_maximum_metadata() {
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array<Bytes, 1> functions{Bytes{0x41, 0}};
-        Module unprepared;
+        const Module unprepared;
         expect(!unprepared.declared_max_memory_bytes(),
             "unprepared module has no declared memory maximum");
         for (const auto maximum : {std::optional<std::uint32_t>{},
@@ -339,7 +339,7 @@ namespace {
             "rejected multiple-memory module exposes no maximum");
     }
     void call(Bytes &body, std::uint32_t function, std::initializer_list<std::int32_t> arguments) {
-        for (auto value : arguments) literal(body, value);
+        for (const auto value : arguments) literal(body, value);
         body.push_back(0x10);
         uleb(body, function);
         body.push_back(0x1a);  // call, drop
@@ -700,7 +700,7 @@ namespace {
             return body;
         };
         Bytes batch;
-        for (int v : {1, 1024, 8192, 512}) literal(batch, v);
+        for (const int v : {1, 1024, 8192, 512}) literal(batch, v);
         batch.push_back(0x10);
         uleb(batch, 2);
         success(batch);
@@ -762,7 +762,7 @@ namespace {
             FixtureImport{"hyprimate_math_v1", "sin", 1, 1},
         };
         const auto empty = [](Bytes &body) {
-            for (int value : {1, 8, 8, 0}) literal(body, value);
+            for (const int value : {1, 8, 8, 0}) literal(body, value);
             body.push_back(0x10);
             uleb(body, 0);
         };
@@ -839,7 +839,7 @@ namespace {
             FixtureImport{"hyprimate_math_v1", "pow", 2, 1},
         };
         const auto batch = [](Bytes &b, int op, int input, int output, int count) {
-            for (int v : {op, input, output, count}) literal(b, v);
+            for (const int v : {op, input, output, count}) literal(b, v);
             b.push_back(0x10);
             uleb(b, 0);
         };
@@ -853,7 +853,7 @@ namespace {
         const auto largest = std::numeric_limits<double>::max();
         for (int op = 1; op <= 8; ++op) {
             const int arity = op <= 4 ? 1 : op == 7 ? 3 : 2;
-            for (double x : {0.0,
+            for (const double x : {0.0,
                      -0.0,
                      smallest,
                      -smallest,
@@ -968,12 +968,12 @@ namespace {
     void window_profile_and_leases() {
         constexpr std::array<std::string_view, 1> oneExport{"f0"};
         const std::array<Bytes, 1> noop{Bytes{0x41, 0}};
-        auto admission = [&](std::string_view module,
-                             std::string_view field,
-                             std::uint32_t arity,
-                             ImportProfile profile,
-                             bool accepted,
-                             std::string_view label) {
+        const auto admission = [&](std::string_view module,
+                                   std::string_view field,
+                                   std::uint32_t arity,
+                                   ImportProfile profile,
+                                   bool accepted,
+                                   std::string_view label) {
             const std::array imports{FixtureImport{module, field, arity}};
             const auto bytes = fixture(imports, noop);
             Module candidate;
@@ -1432,7 +1432,7 @@ namespace {
                 const std::array mathImport{
                     FixtureImport{"hyprimate_math_v1", field, arity, signature}};
                 const auto mathBytes = fixture(mathImport, noop);
-                for (auto profile : {ImportProfile::Legacy,
+                for (const auto profile : {ImportProfile::Legacy,
                          ImportProfile::WindowLifecycleV1,
                          ImportProfile::WindowLifecycleEdgeSidesV1,
                          ImportProfile::WindowLifecycleHandoffV1,
@@ -1544,7 +1544,7 @@ namespace {
                     mathCall(4, std::numeric_limits<double>::infinity(), 0, 0, false);
                 } else if (mode == 5 || mode == 6) {
                     const auto doBatch = [&](int count) {
-                        for (int v : {1, 2048, 8192, count}) literal(body, v);
+                        for (const int v : {1, 2048, 8192, count}) literal(body, v);
                         body.push_back(0x10);
                         uleb(body, 12);
                     };
@@ -1743,7 +1743,7 @@ namespace {
         runCase(0, true);
         runCase(2, true, WorkerStatus::Complete);
         runCase(11, true);
-        for (int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) runCase(mode, false);
+        for (const int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) runCase(mode, false);
         // Two profiled jobs on one instance: counters reset per invocation, so
         // the second (smaller) job adds only its own counts and never subtracts
         // the first job's totals. Serial 1 stages two 8-byte outputs, serial 2
@@ -2034,7 +2034,7 @@ namespace {
         expect(legacy_instance.initialize(legacy).has_value(),
             "legacy instance uses a released worker slot");
         Instance uninitialized;
-        Module unprepared;
+        const Module unprepared;
         expect(!uninitialized.initialize_worker(unprepared, std::move(reservations[0])) &&
                    static_cast<bool>(reservations[0]),
             "failed worker initialization preserves reservation");
@@ -2220,7 +2220,7 @@ namespace {
                 .run_worker(job, {}, {}, packet, storage, nullptr, FUEL_PER_TICK, &exchange)
                 .has_value();
         };
-        for (unsigned count : {0U, 1U, 32U}) {
+        for (const unsigned count : {0U, 1U, 32U}) {
             HyprimateWindowWorkerObstaclesV3 obstacles{};
             obstacles.count = count;
             for (unsigned i = 0; i < count; ++i) {
@@ -2229,7 +2229,7 @@ namespace {
             }
             expect(run(1024, obstacles), "declared v3 worker receives complete obstacle snapshot");
         }
-        HyprimateWindowWorkerObstaclesV3 empty{};
+        const HyprimateWindowWorkerObstaclesV3 empty{};
         expect(!run(1025, empty), "misaligned obstacle destination traps");
         expect(!run(65000, empty), "out-of-bounds obstacle destination traps");
         auto invalid = empty;
@@ -2364,7 +2364,7 @@ namespace {
             }
             WorkerPacket packet{};
             std::array<std::byte, payloadBytes + 4> storage{};
-            WorkerExchange exchange{{}, payloadBytes, 41, true, false};
+            const WorkerExchange exchange{{}, payloadBytes, 41, true, false};
             const auto result = instance.run_worker(makeJob(HyprimateMove),
                 {},
                 specs,
@@ -2455,7 +2455,7 @@ namespace {
             }
             WorkerPacket packet{};
             std::array<std::byte, payloadBytes + 4> storage{};
-            WorkerExchange exchange{handoff, handoff_bytes, producer_serial, true, false};
+            const WorkerExchange exchange{handoff, handoff_bytes, producer_serial, true, false};
             auto job = makeJob(HyprimateClose);
             job.observation.previous_event = HyprimateOpen;
             job.observation.flags |= HyprimateWindowDying;
@@ -2809,7 +2809,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) {
         std::cerr << "usage: wasm-runtime-tests guest.wasm\n";
         return 2;

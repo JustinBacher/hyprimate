@@ -192,20 +192,20 @@ namespace hyprimate::shader {
             std::size_t scan = 0;
             while ((scan = source.find("const ", scan)) != std::string::npos) {
                 const std::size_t pos = scan;
-                std::size_t type_start = skip_blank(source, pos + 6);
-                std::size_t type_end = type_start;
+                const std::size_t typeStart = skip_blank(source, pos + 6);
+                std::size_t type_end = typeStart;
                 while (
                     type_end < source.size() && source[type_end] != ' ' && source[type_end] != '\t')
                     ++type_end;
-                std::size_t name_start = skip_blank(source, type_end);
-                std::size_t name_end = name_start;
+                const std::size_t nameStart = skip_blank(source, type_end);
+                std::size_t name_end = nameStart;
                 while (name_end < source.size() && source[name_end] != '[') ++name_end;
-                std::size_t size_start = name_end + 1;
-                std::size_t size_end = size_start;
+                const std::size_t sizeStart = name_end + 1;
+                std::size_t size_end = sizeStart;
                 while (
                     size_end < source.size() && source[size_end] >= '0' && source[size_end] <= '9')
                     ++size_end;
-                if (size_end == size_start) {
+                if (size_end == sizeStart) {
                     scan = pos + 6;
                     continue;
                 }
@@ -263,17 +263,17 @@ namespace hyprimate::shader {
                 const auto elements = split_top_level_commas(
                     std::string_view{init}.substr(parenOpen + 1, paren_close - parenOpen - 1));
                 const std::uint32_t size = static_cast<std::uint32_t>(
-                    std::stoul(source.substr(size_start, sizeDigitsEnd - size_start)));
+                    std::stoul(source.substr(sizeStart, sizeDigitsEnd - sizeStart)));
                 if (elements.size() != size) {
                     scan = pos + 6;
                     continue;
                 }
                 rewrites.push_back({pos,
                     end,
-                    source.substr(type_start, type_end - type_start) + " " +
-                        source.substr(name_start, name_end - name_start) + "[" +
+                    source.substr(typeStart, type_end - typeStart) + " " +
+                        source.substr(nameStart, name_end - nameStart) + "[" +
                         std::to_string(size) + "];",
-                    source.substr(name_start, name_end - name_start),
+                    source.substr(nameStart, name_end - nameStart),
                     elements});
                 scan = end;
             }

@@ -1083,7 +1083,7 @@ namespace {
             return {.interrupted = true};
         }
         refresh_live_package_banks(state, resources);
-        auto wire = observe_wire(state, step);
+        const auto wire = observe_wire(state, step);
         const auto &profile = state.banks[static_cast<std::size_t>(state.event)]
                                   .program->program.package()
                                   .window_lifecycle;
@@ -1378,7 +1378,7 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(
 
 namespace {
     shader::Frame mapped_project_input(
-        SPackageWindowState &state, const Step &actual, HyprimateWindowObservationV1 &wire) {
+        const SPackageWindowState &state, const Step &actual, HyprimateWindowObservationV1 &wire) {
         wire.phase = HyprimateWindowProject;
         wire.delta_s = 0;
         wire.scale = actual.scale;
@@ -1551,7 +1551,7 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(
         state.source.capture_close_step->continuation = nullptr;
     }
     auto wire = state.source.observation;
-    auto frame = mapped_project_input(state, actual, wire);
+    const auto frame = mapped_project_input(state, actual, wire);
     if (state.renderer->uses_window_worker()) {
         switch (state.renderer->project_worker_window(wire, frame, error)) {
             case shader::WindowProjectStatus::Awaiting:

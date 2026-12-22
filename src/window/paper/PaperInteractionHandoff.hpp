@@ -46,7 +46,7 @@ namespace hyprimate::paper_interaction_handoff {
         }
         inline std::uint64_t checksum(std::span<const std::byte> bytes) noexcept {
             std::uint64_t value = 14695981039346656037ULL;
-            for (auto b : bytes)
+            for (const auto b : bytes)
                 value = (value ^ std::to_integer<unsigned char>(b)) * 1099511628211ULL;
             return value;
         }
@@ -117,7 +117,7 @@ namespace hyprimate::paper_interaction_handoff {
             put(out, at, static_cast<std::uint32_t>(out.size()));
             put(out, at, crease);
             put(out, at, serial);
-            for (double value : {surface.size.x,
+            for (const double value : {surface.size.x,
                      surface.size.y,
                      static_cast<double>(surface.thickness),
                      static_cast<double>(surface.opacity),
@@ -205,7 +205,7 @@ namespace hyprimate::paper_interaction_handoff {
         };
         responses(state.grow);
         responses(state.shrink);
-        for (double value : {state.velocity.x,
+        for (const double value : {state.velocity.x,
                  state.velocity.y,
                  state.acceleration.x,
                  state.acceleration.y,

@@ -444,7 +444,7 @@ namespace {
     void worker_scale_tracks_window_not_source_crop() {
         Close model;
         Close::Frame frame;
-        for (double span : {400., 800.}) {
+        for (const double span : {400., 800.}) {
             const Box body{0, 0, 2 * span, span};
             const auto face = Close::VisibleFace::flat(body);
             std::array<double, 2> heights{};

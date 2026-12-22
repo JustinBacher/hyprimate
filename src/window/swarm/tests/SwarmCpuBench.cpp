@@ -153,14 +153,14 @@ namespace {
         return true;
     }
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 5) {
         std::cerr << "usage: swarm-cpu-bench mode0.wasm mode4.wasm mode2.wasm mode5.wasm\n";
         return 2;
     }
     constexpr std::array<int, 4> modes{0, 4, 2, 5};
     for (std::size_t i = 0; i < modes.size(); ++i)
-        for (int count : {1, 17, 250, 400})
+        for (const int count : {1, 17, 250, 400})
             for (int repetition = 0; repetition < 3; ++repetition)
                 if (!run(argv[i + 1], modes[i], count, repetition)) return 1;
 }

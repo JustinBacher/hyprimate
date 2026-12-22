@@ -196,7 +196,7 @@ namespace hyprimate::wasm {
                 {
                     // Order the update against entering the wait, even when
                     // a notification arrives between the scan and the wait.
-                    std::lock_guard lock(mutex);
+                    const std::lock_guard lock(mutex);
                     generation.fetch_add(1, std::memory_order_release);
                 }
                 changed.notify_one();
@@ -577,6 +577,7 @@ namespace hyprimate::wasm {
                 output->serial = job.serial;
                 output->sequence = ++item->next_sequence;
                 output->status = *result;
+                // NOLINTNEXTLINE(misc-const-correctness): set by witness hold
                 bool publish = true;
 #ifdef HYPRIMATE_WORKER_WITNESS_HOLD
                 bool witness_held = false;

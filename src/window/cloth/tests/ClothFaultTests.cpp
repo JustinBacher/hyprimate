@@ -600,15 +600,15 @@ namespace {
     }
 
     void run_package(const char *manifest, bool resize, bool require_es30) {
-        gl_harness::CContext context(WIDTH, HEIGHT);
+        const gl_harness::CContext context(WIDTH, HEIGHT);
         require(context.valid(), "SKIP: no GLES context");
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);
         if (require_es30 && (major != 3 || minor != 0))
             throw std::runtime_error("SKIP: requires actual GLES 3.0");
-        Targets targets;
-        auto pool = s::make_window_worker_pool();
+        const Targets targets;
+        const auto pool = s::make_window_worker_pool();
         require(static_cast<bool>(pool), "cannot create the worker pool");
         healthy_control(manifest, resize, *pool, targets);
         fault_case(manifest, resize, Fault::Trap, "trap", *pool, targets);
@@ -620,7 +620,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc != 2 && !es30) {
         std::fprintf(stderr, "usage: %s <cloth-resize-dir> [--require-es30]\n", argv[0]);

@@ -184,12 +184,13 @@ void main() {
         Native &coverage_renderer) {
         const auto shapePixels = rounded_shape();
         const auto colorPixels = shape_color(shapePixels);
-        Image shape_image(W, H, shapePixels), color_image(W, H, colorPixels), matte(CW, CH);
-        const Source shapeSource{.texture = shape_image.texture, .width = W, .height = H};
+        const Image shapeImage(W, H, shapePixels);
+        const Image colorImage(W, H, colorPixels), matte(CW, CH);
+        const Source shapeSource{.texture = shapeImage.texture, .width = W, .height = H};
         const WindowMatteTarget matteTarget{
             .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shapeSource};
 
-        coverage_renderer.render(surface, color_image.texture, control);
+        coverage_renderer.render(surface, colorImage.texture, control);
         const auto expectedMatte = control.pixels();
         coverage_renderer.render(surface, window_source.texture, control);
         const auto expectedWindow = control.pixels();
@@ -406,14 +407,17 @@ void main() {
             const auto shapePixels = rounded_shape();
             const auto colorPixels = shape_color(shapePixels);
             const auto glassPixels = transparent_glass();
-            Image shape_image(W, H, shapePixels), color_image(W, H, colorPixels);
-            Image glass_image(W, H, glassPixels), matte(CW, CH), glass_output(CW, CH);
-            const Source shapeSource{.texture = shape_image.texture, .width = W, .height = H};
-            const Source colorSource{.texture = color_image.texture, .width = W, .height = H};
-            const Source glassSource{.texture = glass_image.texture, .width = W, .height = H};
+            const Image shapeImage(W, H, shapePixels);
+            const Image colorImage(W, H, colorPixels);
+            const Image glassImage(W, H, glassPixels);
+            const Image matte(CW, CH);
+            const Image glassOutput(CW, CH);
+            const Source shapeSource{.texture = shapeImage.texture, .width = W, .height = H};
+            const Source colorSource{.texture = colorImage.texture, .width = W, .height = H};
+            const Source glassSource{.texture = glassImage.texture, .width = W, .height = H};
             const WindowMatteTarget matteTarget{
                 .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shapeSource};
-            coverage_renderer.render(fold, color_image.texture, control);
+            coverage_renderer.render(fold, colorImage.texture, control);
             const auto flatCoverage = control.pixels();
 
             std::string matte_error;
@@ -430,13 +434,13 @@ void main() {
             }
 
             auto glass_target = target;
-            glass_target.framebuffer = glass_output.fbo;
-            glass_target.texture = glass_output.texture;
+            glass_target.framebuffer = glassOutput.fbo;
+            glass_target.texture = glassOutput.texture;
             matte_error.clear();
             const bool glassRendered = instance.render_window_pair(
                 glassSource, glass_target, WindowDrawMode::Replay, tick, &matteTarget, matte_error);
             require(glassRendered, "Paper transparent-glass shape matte replay: " + matte_error);
-            const auto glassColor = glass_output.pixels();
+            const auto glassColor = glassOutput.pixels();
             const auto glassMatte = matte.pixels();
             unsigned transparent_covered = 0;
             for (std::size_t pixel = 0; pixel < glassMatte.size(); ++pixel) {
@@ -472,7 +476,7 @@ void main() {
         const bool prepared =
             program.initialize_window(std::move(*package), *values, error, eglGetProcAddress);
         require(prepared, error);
-        auto pool = make_window_worker_pool();
+        const auto pool = make_window_worker_pool();
         require(bool(pool), "Paper worker pool unavailable");
         Instance instance;
         const bool allocated = instance.initialize(program, W, H, error);
@@ -701,7 +705,7 @@ void main() {
         require(compared >= 20 && complete && settled && (mode || desktop_witness) &&
                     (mode || desktop_matte_checked),
             "fixture did not observe pose, exact release, and native desktop shadow contribution");
-        for (int tick : {5, 8, 11})
+        for (const int tick : {5, 8, 11})
             require(std::filesystem::exists(out / (std::to_string(tick) + "-package.png")),
                 "fixture missed a required live pose during async handoff");
         if (mode) {
@@ -733,14 +737,14 @@ void main() {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 3 && !(argc == 4 && std::string_view(argv[3]) == "--require-es30")) {
         std::fputs(
             "usage: shader-paper-package-material-replay effect.json output [--require-es30]\n",
             stderr);
         return 2;
     }
-    gl_harness::CContext context;
+    const gl_harness::CContext context;
     if (!context.valid()) return 77;
     try {
         GLint major = 0, minor = 0;

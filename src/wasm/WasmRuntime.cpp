@@ -90,7 +90,7 @@ namespace hyprimate::wasm {
             Reservation() = default;
             explicit Reservation(bool) {
                 auto &r = reservations();
-                std::lock_guard lock(r.mutex);
+                const std::lock_guard lock(r.mutex);
                 auto &count = r.modules;
                 constexpr auto limit = MAX_MODULES;
                 if (count < limit) {
@@ -120,7 +120,7 @@ namespace hyprimate::wasm {
             void release() noexcept {
                 if (!m_held) return;
                 auto &r = reservations();
-                std::lock_guard lock(r.mutex);
+                const std::lock_guard lock(r.mutex);
                 --r.modules;
                 m_held = false;
             }
@@ -232,7 +232,7 @@ namespace hyprimate::wasm {
             }
         };
         std::string error_message(wasmtime_error_t *error) {
-            std::unique_ptr<wasmtime_error_t, WasmErrorDelete> owned(error);
+            const std::unique_ptr<wasmtime_error_t, WasmErrorDelete> owned(error);
             wasm_name_t message;
             wasm_name_new_empty(&message);
             wasmtime_error_message(error, &message);
@@ -244,7 +244,7 @@ namespace hyprimate::wasm {
         }
 
         std::string trap_message(wasm_trap_t *trap) {
-            std::unique_ptr<wasm_trap_t, TrapDelete> owned(trap);
+            const std::unique_ptr<wasm_trap_t, TrapDelete> owned(trap);
             wasm_name_t message;
             wasm_name_new_empty(&message);
             wasm_trap_message(trap, &message);
@@ -271,7 +271,7 @@ namespace hyprimate::wasm {
             wasm_valkind_t kind,
             bool no_result = false) noexcept {
             if (!type) return false;
-            std::unique_ptr<wasm_valtype_t, ValTypeDelete> value(wasm_valtype_new(kind));
+            const std::unique_ptr<wasm_valtype_t, ValTypeDelete> value(wasm_valtype_new(kind));
             if (!value) return false;
             const auto *params = wasm_functype_params(type);
             const auto *results = wasm_functype_results(type);
@@ -742,6 +742,7 @@ namespace hyprimate::wasm {
             std::memcpy(p, &value, sizeof value);
         }
 
+        // NOLINTNEXTLINE(misc-const-correctness): C ABI callback
         wasm_trap_t *math_callback(void *environment,
             wasmtime_caller_t *,
             const wasmtime_val_t *args,
@@ -750,6 +751,7 @@ namespace hyprimate::wasm {
             std::size_t nresults) noexcept {
             const auto &binding = *static_cast<const CallbackBinding *>(environment);
             auto &state = *binding.state;
+            // NOLINTNEXTLINE(misc-const-correctness): reassigned under probe
             bool math_admitted =
                 lifecycle_profile(state.import_profile) || worker_profile(state.import_profile);
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
@@ -846,9 +848,9 @@ namespace hyprimate::wasm {
             std::size_t nargs,
             wasmtime_val_t *results,
             std::size_t nresults) noexcept {
-            auto *binding = static_cast<CallbackBinding *>(environment);
+            const auto *binding = static_cast<CallbackBinding *>(environment);
             auto *state = binding ? binding->state : nullptr;
-            CallbackTimer timer(state ? state->host_ns : nullptr);
+            const CallbackTimer timer(state ? state->host_ns : nullptr);
             if (!state || (!state->host && !state->window_host) || !state->tick_active ||
                 (!args && nargs != 0) || !results || nresults != 1)
                 return callback_trap("Invalid host callback state");
@@ -1067,11 +1069,11 @@ namespace hyprimate::wasm {
 
             try {
                 auto *data = length == 0 ? base : base + ptr;
-                auto span = std::span<std::byte>(reinterpret_cast<std::byte *>(data), length);
+                const auto span = std::span<std::byte>(reinterpret_cast<std::byte *>(data), length);
                 std::int32_t result = 0;
                 if (parameterBatch) {
                     for (std::size_t i = 0; i < length / PARAMETER_BYTES; ++i) {
-                        auto value = span.subspan(i * PARAMETER_BYTES, PARAMETER_BYTES);
+                        const auto value = span.subspan(i * PARAMETER_BYTES, PARAMETER_BYTES);
                         result = state->window_host
                                      ? state->window_host(state->host_context,
                                            operation,
@@ -1117,7 +1119,9 @@ namespace hyprimate::wasm {
                     return nullptr;
                 }
             }
-            auto *result = no_result ? nullptr : wasm_valtype_new(kind);
+            // NOLINTNEXTLINE(misc-const-correctness): C API writes through pointer
+            wasm_valtype_t *result = nullptr;
+            if (!no_result) result = wasm_valtype_new(kind);
             if (!no_result && !result) {
                 for (std::size_t i = 0; i < count; ++i) wasm_valtype_delete(values[i]);
                 return nullptr;
@@ -1251,7 +1255,7 @@ namespace hyprimate::wasm {
         if (m_impl->module) return std::unexpected("Module is already prepared");
         Reservation reservation(true);
         if (!reservation) return std::unexpected("Live module limit (16) reached");
-        auto &runtime = engine_for(profile);
+        const auto &runtime = engine_for(profile);
         if (!runtime.value) return std::unexpected(runtime.error);
         struct ModuleDelete {
             void operator()(wasmtime_module_t *p) const noexcept {
@@ -1262,7 +1266,7 @@ namespace hyprimate::wasm {
             wasmtime_module_t *raw{};
             wasmtime_error_t *error{};
             {
-                std::lock_guard lock(compiler_mutex());
+                const std::lock_guard lock(compiler_mutex());
                 error = wasmtime_module_new(runtime.value,
                     reinterpret_cast<const std::uint8_t *>(bytes.data()),
                     bytes.size(),
@@ -1324,7 +1328,7 @@ namespace hyprimate::wasm {
         if (!module.m_impl || !module.m_impl->module)
             return std::unexpected("Module is not prepared");
         if (!reservation) return std::unexpected("A live instance reservation is required");
-        auto &runtime = engine_for(module.m_impl->profile);
+        const auto &runtime = engine_for(module.m_impl->profile);
         if (!runtime.value) return std::unexpected(runtime.error);
         struct StoreDelete {
             void operator()(wasmtime_store_t *p) const noexcept {
@@ -1340,7 +1344,7 @@ namespace hyprimate::wasm {
             auto *context = wasmtime_store_context(store.get());
             wasmtime_linker_t *linker_raw = wasmtime_linker_new(runtime.value);
             if (!linker_raw) return std::unexpected("Wasmtime linker allocation failed");
-            std::unique_ptr<wasmtime_linker_t, LinkerDelete> linker(linker_raw);
+            const std::unique_ptr<wasmtime_linker_t, LinkerDelete> linker(linker_raw);
 
             for (std::size_t i = 0; i < IMPORT_SPECS.size(); ++i) {
                 const auto &spec = IMPORT_SPECS[i];
@@ -1437,7 +1441,7 @@ namespace hyprimate::wasm {
         if (!m_impl || !m_impl->initialized ||
             m_impl->state.import_profile != ImportProfile::PaperOpenFiberProbe)
             return std::unexpected("Instance is not a Paper fiber probe");
-        auto &state = m_impl->state;
+        const auto &state = m_impl->state;
         if (state.busy || m_impl->fiber_budget_started || m_impl->fiber_faulted || !total_fuel)
             return std::unexpected("Paper fiber budget is unavailable");
 #ifdef WASMTIME_FEATURE_ASYNC
@@ -1757,15 +1761,15 @@ namespace hyprimate::wasm {
                 !worker_box(v.motion_body) || !worker_box(v.motion_capture) ||
                 !worker_box(v.presented_body) || !worker_box(v.previous_presented_body))
                 return false;
-            for (double x : v.pointer)
+            for (const double x : v.pointer)
                 if (!std::isfinite(x)) return false;
-            for (double x : v.edge_frame)
+            for (const double x : v.edge_frame)
                 if (!std::isfinite(x)) return false;
             if (!(v.flags & HyprimateWindowPointerValid) &&
                 (v.pointer[0] != 0 || v.pointer[1] != 0))
                 return false;
             if (v.edge == HyprimateWindowEdgeNone)
-                for (double x : v.edge_frame)
+                for (const double x : v.edge_frame)
                     if (x != 0) return false;
             if (!(v.motion_flags & HyprimateWindowMotionSample) &&
                 ((v.motion_flags & (HyprimateWindowTranslated | HyprimateWindowResized |
@@ -1900,7 +1904,7 @@ namespace hyprimate::wasm {
                         data = data.subspan(header);
                     }
                     const auto &spec = call.exchange->continuation_specs[slot];
-                    auto buffer = call.exchange->continuation_buffers[slot];
+                    const auto buffer = call.exchange->continuation_buffers[slot];
                     if (!spec.stride || data.empty() || data.size() % spec.stride ||
                         data.size() / spec.stride > spec.records || data.size() > spec.bytes ||
                         data.size() > buffer.size())
@@ -2425,6 +2429,7 @@ namespace hyprimate::wasm {
         if (!m_impl || !m_impl->initialized) return std::unexpected("Instance is not initialized");
         auto &state = m_impl->state;
         if (state.busy) return std::unexpected("Instance Store is already in use");
+        // NOLINTNEXTLINE(misc-const-correctness): reassigned under probe
         bool window_read_profile = lifecycle_profile(state.import_profile);
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
         window_read_profile =
@@ -2434,7 +2439,7 @@ namespace hyprimate::wasm {
             return std::unexpected("No successfully completed window execution is available");
         if (!read) return std::unexpected("Read callback must not be null");
         const auto memorySize = wasmtime_memory_data_size(state.context, &state.memory);
-        auto *base = wasmtime_memory_data(state.context, &state.memory);
+        const auto *base = wasmtime_memory_data(state.context, &state.memory);
         if ((offset & 3U) != 0 || (size & 3U) != 0 || (size == 0 && offset != 0) ||
             static_cast<std::size_t>(offset) > memorySize ||
             static_cast<std::size_t>(size) > memorySize - offset || (size != 0 && !base))

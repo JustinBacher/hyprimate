@@ -52,7 +52,7 @@ static void retire(WindowAnimationCore &core, Handle handle) {
 int main() {
     {
         WindowAnimationCore core;
-        CallbackLifetime lifetime;
+        const CallbackLifetime lifetime;
         WindowAnimationCore::Record initial = owned_record({}, true);
         const auto handle = initial.IDENTITY_HANDLE;
         core.admit(std::move(initial));
@@ -72,7 +72,7 @@ int main() {
             ++session_calls;
             return true;
         };
-        DyingPrivacyHooks hooks{readPrivacy, readFacts, unlocked};
+        const DyingPrivacyHooks hooks{readPrivacy, readFacts, unlocked};
         CHECK(!WindowDyingFrame::revoked(core, handle, lifetime.ticket(), hooks));
         CHECK(privacy_calls == 1 && facts_calls == 1 && session_calls == 1);
         privacy.protected_owner = true;
@@ -133,7 +133,7 @@ int main() {
         WindowAnimationCore::Record removed = owned_record({}, true);
         const auto removedHandle = removed.IDENTITY_HANDLE;
         reentrant.admit(std::move(removed));
-        CallbackLifetime reentrant_lifetime;
+        const CallbackLifetime reentrantLifetime;
         const auto erase = [&](WindowId) -> std::optional<OwnerPrivacy> {
             retire(reentrant, removedHandle);
             return OwnerPrivacy{.state = OwnerPrivacyState::Live, .protected_owner = false};
@@ -146,17 +146,17 @@ int main() {
         const auto sessionAfterErase = [] { return true; };
         CHECK(WindowDyingFrame::revoked(reentrant,
             removedHandle,
-            reentrant_lifetime.ticket(),
+            reentrantLifetime.ticket(),
             {erase, factsAfterErase, sessionAfterErase}));
         CHECK(should_not_read_facts == 0);
     }
     {
         WindowAnimationCore core;
-        CallbackLifetime lifetime;
+        const CallbackLifetime lifetime;
         WindowAnimationCore::Record initial = owned_record({}, true);
         const auto handle = initial.IDENTITY_HANDLE;
         core.admit(std::move(initial));
-        auto generation = DyingFrameGeneration{lifetime.ticket(), 3, 5};
+        const auto generation = DyingFrameGeneration{lifetime.ticket(), 3, 5};
         int geometries = 0, damages = 0;
         const auto advanceCurrent = [&](std::uint64_t configure, std::uint64_t continuation) {
             return configure == 3 && continuation == 5;
@@ -188,7 +188,7 @@ int main() {
     }
     {
         WindowAnimationCore core;
-        CallbackLifetime lifetime;
+        const CallbackLifetime lifetime;
         WindowAnimationCore::Record initial = owned_record({}, true);
         const auto handle = initial.IDENTITY_HANDLE;
         core.admit(std::move(initial));
@@ -249,7 +249,7 @@ int main() {
         const auto replacementHandle = replacement.IDENTITY_HANDLE;
         superseded.admit(std::move(replacement));
         superseded.record(replacementHandle)->last_frame = 10;
-        auto superseded_facts = DyingTerminalApprovalFacts{{1, 10, Clock::now()},
+        const auto supersededFacts = DyingTerminalApprovalFacts{{1, 10, Clock::now()},
             41,
             superseded.record(replacementHandle)->dying().close_revision,
             false,
@@ -272,7 +272,7 @@ int main() {
         };
         const auto supersededResult = WindowDyingFrame::terminal_approval(superseded,
             replacementHandle,
-            superseded_facts,
+            supersededFacts,
             {closeFacts, unlocked, noSwitch, bumpingGeometry, noApproval, current});
         CHECK(supersededResult.outcome == DyingTerminalApprovalOutcome::Unavailable);
         CHECK(!superseded_approval);

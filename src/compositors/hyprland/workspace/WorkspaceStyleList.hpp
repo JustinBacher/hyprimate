@@ -163,6 +163,7 @@ namespace hyprimate::workspace {
         bool enabled,
         bool style_bundle,
         const typename Style::Resources &resources) {
+        // NOLINTNEXTLINE(misc-const-correctness): assigned inside if constexpr requires-block
         double max_frame_gap = STALL_SECONDS;
         if constexpr (requires { Style::max_frame_gap(resources); }) {
             max_frame_gap = configured_frame_gap(
@@ -182,6 +183,7 @@ namespace hyprimate::workspace {
         const WorkspaceEffectPolicy &policy, const typename Style::Resources &resources) {
         const bool windowPlanes = policy.package_window_planes ||
                                   (policy.inherit_builtin && needs_window_planes<Style>(resources));
+        // NOLINTNEXTLINE(misc-const-correctness): assigned inside if constexpr requires-block
         bool native_direction = policy.native_timing;
         if constexpr (requires { Style::USES_NATIVE_DIRECTION; }) {
             if (policy.inherit_builtin) native_direction = Style::USES_NATIVE_DIRECTION;

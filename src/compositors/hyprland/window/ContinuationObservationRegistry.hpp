@@ -250,7 +250,7 @@ namespace hyprimate::hyprland {
         void clear_scope(const ScopedContinuation &scope) noexcept;
         template <class RetireScope, class Revoked>
         void revoke_handle(Handle handle, RetireScope retire_scope, Revoked revoked) noexcept {
-            for (auto &proof : observation_proofs)
+            for (const auto &proof : observation_proofs)
                 if (proof.used && proof.sample.handle == handle) {
                     const auto scope = proof.scope;
                     const auto witness = proof.witness;
@@ -263,7 +263,7 @@ namespace hyprimate::hyprland {
         }
         template <class RetireScope>
         void remove_monitor(MonitorId monitor, RetireScope retire_scope) noexcept {
-            for (auto &proof : observation_proofs)
+            for (const auto &proof : observation_proofs)
                 if (proof.used && proof.sealed && proof.scope.key.output.monitor == monitor) {
                     const auto scope = proof.scope;
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -279,7 +279,7 @@ namespace hyprimate::hyprland {
             RetireScope retire_scope,
             Revoked revoked) noexcept {
             if (!port.session_unlocked()) {
-                for (auto &proof : observation_proofs)
+                for (const auto &proof : observation_proofs)
                     if (proof.used && proof.sealed) {
                         const auto witness = proof.witness;
                         const auto scope = proof.scope;
@@ -290,7 +290,7 @@ namespace hyprimate::hyprland {
                         revoked(witness);
                     }
             }
-            for (auto &proof : observation_proofs) {
+            for (const auto &proof : observation_proofs) {
                 if (!proof.used || !proof.sealed || proof.scope.key.output.monitor != stamp.monitor)
                     continue;
                 auto current = proof.witness;

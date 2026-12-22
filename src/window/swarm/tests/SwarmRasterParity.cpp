@@ -280,7 +280,7 @@ namespace swarm_replay_test {
         Impl &operator=(Impl &&) = delete;
 
         explicit Impl(std::string_view sprite_name) {
-            RasterStateGuard state;
+            const RasterStateGuard state;
             if (!hyprimate::bake_swarm_atlas(
                     sprite_name, SWARM_TEST_SPRITE_DIR, false, sheet, atlas))
                 fail("cannot bake selected native Swarm atlas: " + std::string(sprite_name));
@@ -450,7 +450,7 @@ namespace swarm_replay_test {
             unsigned capture_width,
             unsigned capture_height,
             const Meshes &meshes) {
-            RasterStateGuard state;
+            const RasterStateGuard state;
             glActiveTexture(GL_TEXTURE0);
             glDisable(GL_DEPTH_TEST);
             glDisable(GL_CULL_FACE);

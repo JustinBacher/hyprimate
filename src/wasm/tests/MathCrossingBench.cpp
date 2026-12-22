@@ -41,7 +41,7 @@ namespace {
         }
     }
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) {
         std::cerr << "usage: shader-wasm-math-crossing-bench guest.wasm\n";
         return 2;
@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> names;
     names.reserve(50);
     for (unsigned op = 1; op <= 8; ++op)
-        for (int size : sizes)
+        for (const int size : sizes)
             names.push_back("m" + std::to_string(op) + "_" + std::to_string(size));
     names.emplace_back("empty_scalar");
     names.emplace_back("empty_batch");

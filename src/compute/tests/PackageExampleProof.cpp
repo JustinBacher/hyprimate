@@ -156,7 +156,7 @@ namespace {
             std::fprintf(stderr, "prepare %s/%s: %s\n", name, route, error.c_str());
             return false;
         }
-        Images images;
+        const Images images;
         if (!require(images.valid, "RGBA8 framebuffer complete")) return false;
         shader::Frame frame{};
         frame.tick = 1;
@@ -265,18 +265,18 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc > 2) {
         std::fprintf(stderr, "usage: %s [effects]\n", argv[0]);
         return 2;
     }
-    gl_harness::CContext context{64, 64};
+    const gl_harness::CContext context{64, 64};
     if (!context.valid()) {
         std::fprintf(stderr, "SKIP: no GLES context\n");
         return 77;
     }
     EGLContext owner = eglGetCurrentContext();
-    compute::GlResolver resolver{resolve, current, &owner};
+    const compute::GlResolver resolver{resolve, current, &owner};
     compute::Device probe;
     auto initialized = probe.initialize(resolver);
     if (!initialized) {

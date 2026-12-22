@@ -292,8 +292,8 @@ namespace hyprimate::shader {
 
                 bool held = false;
                 bool resize_held = false;
-                bool native_move = window->positionAnimation()->isBeingAnimated();
-                bool native_resize = window->sizeAnimation()->isBeingAnimated();
+                const bool nativeMove = window->positionAnimation()->isBeingAnimated();
+                const bool nativeResize = window->sizeAnimation()->isBeingAnimated();
                 if (g_layoutManager) {
                     const auto &drag = g_layoutManager->dragController();
                     const auto target = drag ? drag->target() : nullptr;
@@ -305,7 +305,7 @@ namespace hyprimate::shader {
                 }
 
                 if (!track) {
-                    track = admit(window, false, held || native_move || native_resize);
+                    track = admit(window, false, held || nativeMove || nativeResize);
                 }
                 if (!track || track->closed) {
                     continue;
@@ -344,7 +344,7 @@ namespace hyprimate::shader {
                 const bool resized =
                     previous.w != snapshot->body.w || previous.h != snapshot->body.h;
                 const bool opening = track->open_pending && !history->open_delivered;
-                const bool activeMotion = held || native_move || native_resize || moved;
+                const bool activeMotion = held || nativeMove || nativeResize || moved;
                 track->held = held;
                 if (activeMotion) {
                     track->priority = true;
@@ -356,7 +356,7 @@ namespace hyprimate::shader {
                     event = Event::Open;
                     emit = true;
                 } else if (activeMotion) {
-                    event = (resize_held || native_resize || resized) ? Event::Resize : Event::Move;
+                    event = (resize_held || nativeResize || resized) ? Event::Resize : Event::Move;
                     emit = true;
                 }
 

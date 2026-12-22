@@ -141,7 +141,7 @@ int main() {
         constexpr auto center = SHEET_GRID_VERTICES / 2;
         constexpr auto triangleValue = (SHEET_CELLS / 2 * SHEET_CELLS + SHEET_CELLS / 2) * 2;
         NormalizedSheet packet;
-        for (double sign : {1., -1.}) {
+        for (const double sign : {1., -1.}) {
             for (std::size_t i = 0; i < fold.size(); ++i) {
                 const auto uv = sheet_uv(i);
                 fold[i] = {uv.x - .5, uv.y - .5, sign * .4 * std::abs(uv.x - .5)};
@@ -294,7 +294,7 @@ int main() {
         switching_target.buffers = &reused;
         const auto checkSwitches = [&](auto fill, std::size_t expected_indices) {
             std::vector<animation::MeshVertex> expanded;
-            for (bool indexed : {false, true, false, true}) {
+            for (const bool indexed : {false, true, false, true}) {
                 switching_target.indexed = indexed;
                 const auto mesh = fill();
                 CHECK(mesh.window == &reused.window);

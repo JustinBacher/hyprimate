@@ -442,7 +442,7 @@ void main() {
 
     [[nodiscard]] RenderStatus render_reference(std::array<std::uint8_t, ATTACHMENT_BYTES> &first,
         std::array<std::uint8_t, ATTACHMENT_BYTES> &second) {
-        EglContext context{3};
+        const EglContext context{3};
         if (!context.valid) return RenderStatus::NoContext;
         std::string fragment{TWO_OUTPUT_SHADER};
         // The same shader body is used by both render lanes; only the version differs.
@@ -587,7 +587,7 @@ void main() {
         const auto spirv = compile_fragment(TWO_OUTPUT_SHADER);
         const auto split = split_gles2_mrt(spirv);
         check(static_cast<bool>(split), split ? "" : split.error());
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) return 77;
         // Real-context tests report the driver version so a harness can tell a
         // genuine GLES 2.0 result from a fallback skip.
@@ -621,7 +621,7 @@ void main() {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
     if (!glslang::InitializeProcess()) {
         std::cerr << "glslang process initialization failed\n";

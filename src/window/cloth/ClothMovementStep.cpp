@@ -43,7 +43,7 @@ namespace hyprimate::cloth_detail {
     // seeded tilt gives a perfectly flat sheet something to catch the air with.
     void MovementStepper::apply_air_drag(cloth::Point flow, float ripple) noexcept {
         const auto positions = m_solver.positions();
-        auto velocities = m_solver.velocities();
+        const auto velocities = m_solver.velocities();
         for (int row = 1; row < GRID; ++row) {
             const float down = static_cast<float>(row) / SHEET_CELLS;
             const float response = cloth_inverse_mass(row) / CLOTH_INV_MASS;

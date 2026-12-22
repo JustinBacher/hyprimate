@@ -718,7 +718,7 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
         std::int64_t composition;
         [[nodiscard]] bool allowed() const {
             if (active() != owner) return false;
-            auto *current = owner->turn(monitor);
+            const auto *current = owner->turn(monitor);
             return owner->m_lifecycle == lifecycle && current == turn &&
                    owner->m_gesture_revision == gesture_revision && current &&
                    owner->state(monitor) == entry &&

@@ -358,7 +358,7 @@ namespace {
             neighbor_tint(std::numeric_limits<std::uint64_t>::max(), 1, true, false, 1);
         CHECK(close(wrap[0], -.12) && close(wrap[1], 0) && close(wrap[2], 0));
 
-        SurfaceProjection flat{.u = .5,
+        const SurfaceProjection flat{.u = .5,
             .v = .5,
             .aspect = 2,
             .radius = 1,

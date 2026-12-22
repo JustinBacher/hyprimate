@@ -229,8 +229,8 @@ namespace {
     };
 
     void release_payload(PendingPayload &payload) {
-        for (char *extension : payload.owned_extensions) delete[] extension;
-        for (auto &binding : payload.bindings) {
+        for (const char *extension : payload.owned_extensions) delete[] extension;
+        for (const auto &binding : payload.bindings) {
             release_string(binding.name);
             release_string(binding.source);
         }
@@ -242,7 +242,8 @@ namespace {
     // failure the payload is released, `result` is left exactly as the caller
     // reset it, and false is returned so the caller declines without publishing
     // a partial result. On success the payload's strings belong to `result`.
-    bool publish_result(char *source, hyprimate_gles2_result &result, PendingPayload &payload);
+    bool publish_result(
+        const char *source, hyprimate_gles2_result &result, PendingPayload &payload);
 
     bool fill_result(const Gles2AdmittedShader &shader,
         hyprimate_gles2_result &result,
@@ -261,7 +262,7 @@ namespace {
             return false;
         }
 
-        char *source = clone_string(translation.source);
+        const char *source = clone_string(translation.source);
         if (!source) {
             release_payload(payload);
             return false;
@@ -274,7 +275,8 @@ namespace {
     // serve every stage of a split. On allocation failure everything is
     // released, `result` is left exactly as the caller reset it, and false
     // is returned.
-    bool publish_result(char *source, hyprimate_gles2_result &result, PendingPayload &payload) {
+    bool publish_result(
+        const char *source, hyprimate_gles2_result &result, PendingPayload &payload) {
         const auto extensions = payload.owned_extensions.empty()
                                     ? nullptr
                                     : new (std::nothrow)
@@ -576,7 +578,7 @@ namespace {
             }
             payload.bindings.push_back(binding);
         }
-        char *source = clone_string(stage_entry.source);
+        const char *source = clone_string(stage_entry.source);
         if (!source) {
             release_payload(payload);
             return false;

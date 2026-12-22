@@ -221,7 +221,8 @@ namespace hyprimate::workspace {
                 {},
                 1.F);
         };
-        const auto image = preview_target(owner, request.plan.side);
+        // NOLINTNEXTLINE(misc-const-correctness): moved from below
+        auto image = preview_target(owner, request.plan.side);
         const bool captured =
             image && data.original && allowedValue() && g_pHyprRenderer && request.scene_capturer &&
             request.scene_capturer->capture(*g_pHyprRenderer,

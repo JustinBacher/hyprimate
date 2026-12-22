@@ -394,10 +394,10 @@ namespace {
         CHECK(!model.active());
     }
     void worker_scale_preserves_contacts_and_hidden_transport() {
-        for (double span : {400., 800.}) {
+        for (const double span : {400., 800.}) {
             const Box source{100, 100, 2 * span, span};
             const Box target{source.x + 120, source.y + 30, source.w, source.h};
-            for (double multiplier : {0., .5, 1., 2.}) {
+            for (const double multiplier : {0., .5, 1., 2.}) {
                 PieceRelocation model;
                 model.reset(source, 1307, multiplier);
                 model.step(target, 0, true);
@@ -444,7 +444,7 @@ namespace {
     }
 
     void be12_opposite_sign_extreme_retarget_preserves_last_pose() {
-        for (double sign : {-1., 1.}) {
+        for (const double sign : {-1., 1.}) {
             const Box source{sign * 1e308, 0, PREVIEW.w, PREVIEW.h};
             const Box moved{source.x, 10, source.w, source.h};
             const Box opposite{-source.x, moved.y, moved.w, moved.h};

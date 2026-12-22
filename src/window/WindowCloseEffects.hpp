@@ -78,7 +78,7 @@ namespace hyprimate::animation {
             if constexpr (requires {
                               Style::can_retain_close(this->state(handle), this->m_resources);
                           }) {
-                auto &state = this->state(handle);
+                const auto &state = this->state(handle);
                 static_assert(noexcept(Style::can_retain_close(state, this->m_resources)));
                 return Style::can_retain_close(state, this->m_resources);
             }
@@ -91,7 +91,7 @@ namespace hyprimate::animation {
         }
         bool recenter_close(Handle handle) override {
             if constexpr (requires { Style::recenter_close(this->state(handle)); }) {
-                auto &state = this->state(handle);
+                const auto &state = this->state(handle);
                 static_assert(noexcept(Style::recenter_close(state)));
                 return Style::recenter_close(state);
             }
@@ -99,7 +99,7 @@ namespace hyprimate::animation {
         }
         RetainedCloseRecenter retained_close_recenter(Handle handle) override {
             if constexpr (requires { Style::retained_close_recenter(this->state(handle)); }) {
-                auto &state = this->state(handle);
+                const auto &state = this->state(handle);
                 static_assert(noexcept(Style::retained_close_recenter(state)));
                 return Style::retained_close_recenter(state);
             }
@@ -109,7 +109,7 @@ namespace hyprimate::animation {
             if constexpr (requires {
                               Style::retained_close_recenter_available(this->state(handle));
                           }) {
-                auto &state = this->state(handle);
+                const auto &state = this->state(handle);
                 static_assert(noexcept(Style::retained_close_recenter_available(state)));
                 return Style::retained_close_recenter_available(state);
             }
@@ -122,7 +122,7 @@ namespace hyprimate::animation {
         }
         bool requires_posed_close_blur(Handle handle) override {
             if constexpr (requires { Style::requires_posed_close_blur(this->state(handle)); }) {
-                auto &state = this->state(handle);
+                const auto &state = this->state(handle);
                 static_assert(noexcept(Style::requires_posed_close_blur(state)));
                 return Style::requires_posed_close_blur(state);
             }
@@ -130,7 +130,7 @@ namespace hyprimate::animation {
         }
         bool close_uses_native_blur(Handle handle) override {
             if constexpr (requires { Style::close_uses_native_blur(this->state(handle)); }) {
-                auto &state = this->state(handle);
+                const auto &state = this->state(handle);
                 static_assert(noexcept(Style::close_uses_native_blur(state)));
                 return Style::close_uses_native_blur(state);
             }
@@ -150,7 +150,7 @@ namespace hyprimate::animation {
         bool bind_close_source(Handle handle, Box &source, OwnedWindowImage &image) override {
             if constexpr (HAS_CLOSE_SOURCE) {
                 auto &state = this->state(handle);
-                auto &native = image.get<NativeImage>();
+                const auto &native = image.get<NativeImage>();
                 static_assert(noexcept(Style::bind_close_source(state, source, native)));
                 return Style::bind_close_source(state, source, native);
             }
@@ -163,7 +163,7 @@ namespace hyprimate::animation {
             OwnedWindowImage &image) override {
             if constexpr (HAS_RECENTERED_CLOSE_SOURCE) {
                 auto &state = this->state(handle);
-                auto &native = image.get<NativeImage>();
+                const auto &native = image.get<NativeImage>();
                 static_assert(noexcept(
                     Style::bind_recentered_close_source(state, source, paint, size, native)));
                 return Style::bind_recentered_close_source(state, source, paint, size, native);
@@ -177,7 +177,7 @@ namespace hyprimate::animation {
                                   this->state(handle), source, size, image.get<NativeImage>());
                           }) {
                 auto &state = this->state(handle);
-                auto &native = image.get<NativeImage>();
+                const auto &native = image.get<NativeImage>();
                 static_assert(
                     noexcept(Style::bind_interior_close_source(state, source, size, native)));
                 return Style::bind_interior_close_source(state, source, size, native);

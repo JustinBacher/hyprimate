@@ -35,7 +35,7 @@ namespace {
             auto owner = std::make_shared<Owner>();
             {
                 const WorkspaceHookLifetime::Scope scope{owner.get()};
-                auto native_callback = [&] {
+                const auto nativeCallback = [&] {
                     owner->shutdown();
                     owner->shutdown();
                     CHECK(owner->removals == 0);
@@ -48,7 +48,7 @@ namespace {
                     CHECK(owner->removals == 0);
                     owner->original();
                 } else {
-                    native_callback();
+                    nativeCallback();
                 }
                 CHECK(owner->removals == 0);
             }
@@ -62,7 +62,7 @@ namespace {
 
     void nested_callbacks_and_owner_pin() {
         auto owner = std::make_shared<Owner>();
-        std::weak_ptr<Owner> weak = owner;
+        const std::weak_ptr<Owner> weak = owner;
         {
             const WorkspaceHookLifetime::Scope outer{owner.get()};
             {
@@ -79,7 +79,7 @@ namespace {
     }
 
     void immediate_and_reentrant_shutdown() {
-        auto owner = std::make_shared<Owner>();
+        const auto owner = std::make_shared<Owner>();
         owner->reenter_shutdown = true;
         owner->shutdown();
         CHECK(owner->removals == 1);

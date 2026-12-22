@@ -75,7 +75,7 @@ namespace {
         CHECK(initialize(instance, module));
         auto work = job(event);
         auto params = parameters();
-        HyprimateWindowWorkerObstaclesV3 obstacles{};
+        const HyprimateWindowWorkerObstaclesV3 obstacles{};
         WorkerExchange exchange{};
         exchange.handoff_bytes = cloth_detail::handoff::HANDOFF_BYTES;
         exchange.presentation_checkpoints = true;
@@ -128,7 +128,7 @@ namespace {
         CHECK(initialize(instance, module));
         auto work = job(HyprimateOpen);
         auto params = parameters();
-        HyprimateWindowWorkerObstaclesV3 obstacles{};
+        const HyprimateWindowWorkerObstaclesV3 obstacles{};
         WorkerExchange exchange{};
         exchange.handoff_bytes = cloth_detail::handoff::HANDOFF_BYTES;
         exchange.presentation_checkpoints = true;
@@ -198,7 +198,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HyprimateOpen);
+            const auto work = job(HyprimateOpen);
             // One fuel unit is a yield interval, not the total invocation budget.
             // Poll the same invocation until its fixed 16-quantum budget traps.
             std::fill(storage.begin(), storage.end(), std::byte{0xa5});
@@ -287,7 +287,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HyprimateOpen);
+            const auto work = job(HyprimateOpen);
             obstacles.count = HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES + 1;
             CHECK(!instance.run_worker(work,
                 params,
@@ -302,7 +302,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HyprimateClose);
+            const auto work = job(HyprimateClose);
             cloth_detail::handoff::Buffer bytes{};
             auto position = cloth_detail::rest_grid();
             SheetGrid velocity{};
@@ -322,7 +322,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HyprimateClose);
+            const auto work = job(HyprimateClose);
             std::array<std::byte, 1> bytes{};
             exchange.handoff = bytes;
             exchange.last_drawn_serial = 77;
@@ -337,7 +337,7 @@ namespace {
         }
     }
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) {
         std::fprintf(stderr, "usage: %s simulation.wasm|effect.json\n", argv[0]);
         return 2;
@@ -346,21 +346,20 @@ int main(int argc, char **argv) {
     if (input_path.extension() == ".json") {
         std::ifstream manifest_stream(input_path, std::ios::binary);
         if (!manifest_stream) return 1;
-        std::string manifest{std::istreambuf_iterator<char>(manifest_stream), {}};
-        auto wasm_pos = manifest.find("\"wasm\"");
-        if (wasm_pos == std::string::npos) return 1;
-        auto path_pos = manifest.find("\"path\"", wasm_pos);
-        if (path_pos == std::string::npos) return 1;
-        auto colon = manifest.find(':', path_pos);
+        const std::string manifest{std::istreambuf_iterator<char>(manifest_stream), {}};
+        const auto wasmPos = manifest.find("\"wasm\"");
+        if (wasmPos == std::string::npos) return 1;
+        const auto pathPos = manifest.find("\"path\"", wasmPos);
+        if (pathPos == std::string::npos) return 1;
+        const auto colon = manifest.find(':', pathPos);
         if (colon == std::string::npos) return 1;
-        auto quote_start = manifest.find('"', colon);
-        if (quote_start == std::string::npos) return 1;
-        auto quote_end = manifest.find('"', quote_start + 1);
-        if (quote_end == std::string::npos) return 1;
-        std::filesystem::path wasm_path(
-            manifest.substr(quote_start + 1, quote_end - quote_start - 1));
+        const auto quoteStart = manifest.find('"', colon);
+        if (quoteStart == std::string::npos) return 1;
+        const auto quoteEnd = manifest.find('"', quoteStart + 1);
+        if (quoteEnd == std::string::npos) return 1;
+        std::filesystem::path wasm_path(manifest.substr(quoteStart + 1, quoteEnd - quoteStart - 1));
         if (wasm_path.is_relative()) {
-            auto parent = input_path.parent_path();
+            const auto parent = input_path.parent_path();
             if (!parent.empty()) wasm_path = parent / wasm_path;
         }
         input_path = wasm_path;

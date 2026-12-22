@@ -24,6 +24,7 @@ namespace {
         return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(eglGetProcAddress(name));
     }
 
+    // NOLINTNEXTLINE(misc-const-correctness): fixed callback signature
     bool compute_context_current(void *context) noexcept {
         return eglGetCurrentContext() == *static_cast<const EGLContext *>(context);
     }
@@ -275,7 +276,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const auto option = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
     const bool environment = argc == 2 && option == "--environment";
     const bool custom = argc == 3 && option == "--package";
@@ -286,7 +287,7 @@ int main(int argc, char **argv) {
             argv[0]);
         return EXIT_FAILURE;
     }
-    gl_harness::CContext context;
+    const gl_harness::CContext context;
     if (!context.valid()) return 77;
     std::fprintf(stderr,
         "GL_VENDOR=%s\nGL_RENDERER=%s\nGL_VERSION=%s\n",

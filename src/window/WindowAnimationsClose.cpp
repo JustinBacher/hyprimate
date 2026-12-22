@@ -218,7 +218,7 @@ namespace hyprimate::animation {
         CloseStart result = CloseStart::Declined;
         CloseStyleCapabilities caps;
         {
-            InFlightDraw flight{*this, handle};
+            const InFlightDraw flight{*this, handle};
             visit(handle, [&](IWindowEffectBackend &backend) {
                 caps.public_only = backend.traits().public_close_only;
                 if (caps.public_only &&
@@ -366,7 +366,7 @@ namespace hyprimate::animation {
             if (!callback.valid() || m_continuation_revision != bindContinuationRevision)
                 return false;
             auto *current = record(currentHandle);
-            auto *current_window = tracked(window_id);
+            const auto *current_window = tracked(window_id);
             return current && current->is_pending() && current->IDENTITY_HANDLE == currentHandle &&
                    current->IDENTITY_HANDLE.generation == bind_facts.handle.generation &&
                    current->phase.index() == 1 && current->pending().since == bind_facts.since &&
@@ -460,7 +460,7 @@ namespace hyprimate::animation {
         };
 #endif
         if (initializeStyle) {
-            InFlightDraw flight{*this, currentHandle};
+            const InFlightDraw flight{*this, currentHandle};
             entry->last_step = fadeout.now;
             entry->last_frame = 0;
             entry->stall_count = 0;
@@ -1007,7 +1007,7 @@ namespace hyprimate::animation {
         Frame next;
         {
             // Keep the style state and visuals alive if a callback retires this handle.
-            InFlightDraw flight{*this, currentHandle};
+            const InFlightDraw flight{*this, currentHandle};
             visit(currentHandle, [&](IWindowEffectBackend &backend) {
                 const perf::CpuScope profile{
                     profile_key(backend.kind(), "close"), perf::Phase::Update};

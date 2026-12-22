@@ -165,7 +165,7 @@ int main(int argc, char **argv) {
     h.upload(source_image(TW, TH));
     const int result = run_smoke_qualification(argc, argv, h);
     h.material.release();
-    for (GLuint id : programs.ids) glDeleteProgram(id);
+    for (const GLuint id : programs.ids) glDeleteProgram(id);
     glDeleteTextures(1, &h.texture);
     return result;
 }

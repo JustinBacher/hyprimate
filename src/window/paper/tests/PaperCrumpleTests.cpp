@@ -899,7 +899,7 @@ namespace {
     void test_opening_tool_reach_and_dwell() {
         // A fixed travel radius starved the far end of the strip; scaling the final
         // dwell only with duration left the 100 ms, zero-tension sheet still moving.
-        for (bool strip : {false, true}) {
+        for (const bool strip : {false, true}) {
             PaperParams p;
             p.duration = strip ? 0.6 : 0.1;
             p.fold_density = 0.95;
@@ -1108,7 +1108,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     // "stalled-open" runs only that test; no argument runs every test.
     if (argc > 1 && std::strcmp(argv[1], "stalled-open") == 0) {
         test_stalled_open_completes();

@@ -20,7 +20,7 @@ namespace hyprimate::gl {
 
     inline bool is_identifier(std::string_view token) noexcept {
         if (token.empty() || !is_letter(token.front())) return false;
-        for (char c : token)
+        for (const char c : token)
             if (!is_word_char(c)) return false;
         return true;
     }

@@ -68,7 +68,7 @@ namespace {
         Pixels source{}, actual{};
         Shadow shadow;
         constexpr Pixel clear{};
-        for (int generation : {0, 1}) {
+        for (const int generation : {0, 1}) {
             for (int y = 0; y < HEIGHT; ++y) {
                 for (int x = 0; x < WIDTH; ++x) {
                     const bool high = (x + y) % 2 != 0;
@@ -83,9 +83,9 @@ namespace {
             glTexSubImage2D(
                 GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, source.data());
             {
-                gl::CRawGlState<2, Shadow> state({.viewport_width = WIDTH,
-                                                     .viewport_height = HEIGHT,
-                                                     .framebuffer = framebuffer},
+                const gl::CRawGlState<2, Shadow> state({.viewport_width = WIDTH,
+                                                           .viewport_height = HEIGHT,
+                                                           .framebuffer = framebuffer},
                     shadow);
                 if (generation == 0) {
                     const GLenum none = GL_NONE;
@@ -175,7 +175,7 @@ namespace {
 
         Shadow shadow;
         const auto readback = [&](const CConstructionMaterial::View &view, Pixels &pixels) {
-            gl::CRawGlState<2, Shadow> state(
+            const gl::CRawGlState<2, Shadow> state(
                 {.viewport_width = WIDTH, .viewport_height = HEIGHT, .framebuffer = framebuffer},
                 shadow);
             CHECK(material.draw(batch, view, image, target));
@@ -439,7 +439,7 @@ void main() { color = texture(u_image, uv); }
         };
 
         Shadow shadow;
-        gl::CRawGlState<2, Shadow> state(
+        const gl::CRawGlState<2, Shadow> state(
             {.viewport_width = c.w, .viewport_height = c.h, .framebuffer = workFbo}, shadow);
         const gl::ClientPixelUnpack unpack;
         const IdentityReadbackState readbackState;
@@ -545,7 +545,7 @@ void main() { color = texture(u_image, uv); }
         glGenVertexArrays(1, &ambient_vao);
         glGenBuffers(1, &ambient_ebo);
         {
-            gl::CRawGlState<2, Shadow> state(
+            const gl::CRawGlState<2, Shadow> state(
                 {.viewport_width = WIDTH, .viewport_height = HEIGHT, .framebuffer = snapshot_fbo},
                 shadow);
             glFramebufferTexture2D(
@@ -588,12 +588,12 @@ void main() { color = texture(u_image, uv); }
         const auto draw = [&](const ConstructionBatch &overlays, unsigned fail_allocation = 0) {
             Pixels pixels;
             {
-                gl::CRawGlState<2, Shadow> state({.viewport_width = WIDTH,
-                                                     .viewport_height = HEIGHT,
-                                                     .framebuffer = framebuffer},
+                const gl::CRawGlState<2, Shadow> state({.viewport_width = WIDTH,
+                                                           .viewport_height = HEIGHT,
+                                                           .framebuffer = framebuffer},
                     shadow);
                 if (fail_allocation) {
-                    gl_harness::FailAllocation fault(
+                    const gl_harness::FailAllocation fault(
                         gl_harness::Allocation::Buffer, fail_allocation);
                     CHECK(!material.draw_close(*frame, overlays, *view, image, target));
                 } else {
@@ -623,7 +623,7 @@ void main() { color = texture(u_image, uv); }
         }
 
         {
-            gl::CRawGlState<2, Shadow> state(
+            const gl::CRawGlState<2, Shadow> state(
                 {.viewport_width = WIDTH, .viewport_height = HEIGHT, .framebuffer = framebuffer},
                 shadow);
             effects.add(front(0, WIDTH, HEIGHT));
@@ -733,7 +733,7 @@ void main() { color = texture(u_image, uv); }
         Shadow shadow;
         const auto readback = [&](const CConstructionMaterial::View &draw_view) {
             Pixels pixels{};
-            gl::CRawGlState<2, Shadow> state(
+            const gl::CRawGlState<2, Shadow> state(
                 {.viewport_width = WIDTH, .viewport_height = HEIGHT, .framebuffer = framebuffer},
                 shadow);
             CHECK(material.draw_close(*frame, effects, draw_view, image, target));
@@ -786,8 +786,8 @@ void main() { color = vec4(v_uv, 1.0); }
     }
 }  // namespace
 
-int main(int argc, char **argv) {
-    gl_harness::CContext context(WIDTH, HEIGHT);
+int main(int argc, char *const *argv) {
+    const gl_harness::CContext context(WIDTH, HEIGHT);
     if (!context.valid()) return 77;
     GLint minor = 0;
     glGetIntegerv(GL_MINOR_VERSION, &minor);
@@ -810,13 +810,13 @@ int main(int argc, char **argv) {
     CConstructionMaterial material;
     Shadow shadow;
     {
-        gl::CRawGlState<2, Shadow> state({}, shadow);
+        const gl::CRawGlState<2, Shadow> state({}, shadow);
         {
-            gl_harness::FailAllocation fault(gl_harness::Allocation::Texture2d);
+            const gl_harness::FailAllocation fault(gl_harness::Allocation::Texture2d);
             CHECK(!material.initialize(program));
         }
         {
-            gl_harness::FailAllocation fault(gl_harness::Allocation::Buffer);
+            const gl_harness::FailAllocation fault(gl_harness::Allocation::Buffer);
             CHECK(!material.initialize(program));
         }
         CHECK(material.initialize(program));
@@ -829,7 +829,7 @@ int main(int argc, char **argv) {
     check_close_body_mask(material, textures[0], textures[1], framebuffer);
     check_identity_transfer(material);
     {
-        gl::CRawGlState<2, Shadow> state({}, shadow);
+        const gl::CRawGlState<2, Shadow> state({}, shadow);
         material.release();
     }
     GLint fbo = -1;

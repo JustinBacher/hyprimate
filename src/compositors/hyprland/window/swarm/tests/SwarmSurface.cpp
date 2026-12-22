@@ -35,7 +35,7 @@ CSwarmSurface::~CSwarmSurface() {
     }
     const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
     const hyprimate::gl::CRawGlBracket<2> bracket{{}};
-    auto &renderer = *Render::GL::g_pHyprOpenGL;
+    const auto &renderer = *Render::GL::g_pHyprOpenGL;
     m_surface_shader.reset();
     m_field_shader.reset();
     if (m_vao != 0U) {
@@ -206,7 +206,8 @@ SP<Render::IFramebuffer> CSwarmSurface::filter(Render::CRenderContext &ctx,
     }
     const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
     const auto drawState = ctx.saveDrawState();
-    const auto output = hyprimate::gl::get_work_buffer(ctx, size);
+    // NOLINTNEXTLINE(misc-const-correctness): moved from below
+    auto output = hyprimate::gl::get_work_buffer(ctx, size);
     if (!output || !output->getTexture() || (output->getTexture()->m_texID == 0U) ||
         output->getTexture()->m_texID == input->getTexture()->m_texID) {
         (void)std::fprintf(stderr, "swarm surface: unable to allocate distinct work buffer\n");

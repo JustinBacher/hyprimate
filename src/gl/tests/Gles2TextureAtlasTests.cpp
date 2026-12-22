@@ -916,7 +916,8 @@ void main() {
                         filter == Gles2VolumeFilter::Nearest ? GL_NEAREST : GL_LINEAR;
                     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, filtering);
                     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, filtering);
-                    for (GLenum axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+                    for (const GLenum axis :
+                        {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
                         glTexParameteri(GL_TEXTURE_3D,
                             axis,
                             hardware_wrap(modes.wrap[axis == GL_TEXTURE_WRAP_S   ? 0
@@ -1022,7 +1023,7 @@ void main() {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     try {
         if (mode.empty()) {

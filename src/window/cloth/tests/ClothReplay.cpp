@@ -31,7 +31,7 @@ namespace {
         int frame,
         double time,
         const Box &box,
-        ClothFlutter &cloth,
+        const ClothFlutter &cloth,
         std::optional<Edge> edge = std::nullopt,
         const Box *obstacle = nullptr,
         const SheetGrid *clear_positions = nullptr) {
@@ -158,9 +158,9 @@ namespace {
 
     void transitions() {
         for (int variant = 0; variant < 3; ++variant) {
-            ClothParams params{.duration = variant == 0   ? .4
-                                           : variant == 2 ? 2.
-                                                          : .8,
+            const ClothParams params{.duration = variant == 0   ? .4
+                                                 : variant == 2 ? 2.
+                                                                : .8,
                 .flutter = variant == 0   ? 0.
                            : variant == 1 ? .5
                                           : 1.,

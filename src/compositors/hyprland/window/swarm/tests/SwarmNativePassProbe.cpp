@@ -371,7 +371,7 @@ namespace {
         SSwarmStyle native;
         native.creature = "spider";
         hyprimate::EdgeSet sides;
-        for (auto edge : {hyprimate::Edge::Top,
+        for (const auto edge : {hyprimate::Edge::Top,
                  hyprimate::Edge::Bottom,
                  hyprimate::Edge::Left,
                  hyprimate::Edge::Right})
@@ -602,7 +602,7 @@ namespace {
                 sides,
                 f::DURATION_SECONDS * 1000);
             for (unsigned step = 1; step <= steps; ++step) {
-                auto wire = f::observation(++tick, step * f::FRAME_SECONDS, capture, screen);
+                const auto wire = f::observation(++tick, step * f::FRAME_SECONDS, capture, screen);
                 require(
                     native.swarm.advance(f::FRAME_SECONDS), "native Open completed before sample");
                 observe(wire);
@@ -620,7 +620,7 @@ namespace {
                 const Box previous = capture;
                 capture.x += (step / 8) % 2 ? -6 : 6;
                 capture.y += (step / 11) % 2 ? -3 : 3;
-                auto wire = f::move_observation(++tick, capture, &previous, true, screen);
+                const auto wire = f::move_observation(++tick, capture, &previous, true, screen);
                 native.swarm.update_movement(
                     {.capture = capture, .body = capture, .screen = screen});
                 native.swarm.set_movement_params(parameters);
@@ -847,7 +847,7 @@ namespace {
             s::Program program;
             require(program.initialize_window(std::move(*package), *defaults, error, resolve),
                 "program prepare: " + error);
-            for (auto scenario : {Scenario::Open,
+            for (const auto scenario : {Scenario::Open,
                      Scenario::Move,
                      Scenario::Close,
                      Scenario::RetainedOpenClose,

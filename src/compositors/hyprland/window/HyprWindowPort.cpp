@@ -275,7 +275,7 @@ std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation
     const RetainedImage &image) {
     if (!m_continuation || !session_unlocked() || !fadeout || !window || !image)
         return std::nullopt;
-    auto found = std::ranges::find_if(
+    const auto found = std::ranges::find_if(
         m_fadeouts, [fadeout](const auto &item) { return item.id == fadeout; });
     if (found == m_fadeouts.end()) return std::nullopt;
     const auto native = found->object.lock();

@@ -67,8 +67,11 @@ namespace hyprimate {
             }
         }
         const auto fill = [&]<bool SHADED, bool INDEXED>() {
+            // NOLINTNEXTLINE(misc-const-correctness): incremented during fill
             auto window_vertex = window.begin();
+            // NOLINTNEXTLINE(misc-const-correctness): incremented during fill
             auto index = indices.begin();
+            // NOLINTNEXTLINE(misc-const-correctness): incremented during fill
             auto shade_vertex = shade.begin();
             for (const std::size_t tri : frame.order) {
                 const auto &corners = sheet_triangle(tri);

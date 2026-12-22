@@ -81,7 +81,7 @@ namespace sheet_shade_test {
         unsigned stale_delete_calls = 0;
         Anchors anchors;
         unsigned uploads = 0;
-        auto create = [&](std::uint8_t *pixels, int size) {
+        const auto create = [&](std::uint8_t *pixels, int size) {
             auto texture = makeShared<Texture>();
             glGenTextures(1, &texture->m_tex_id);
             glBindTexture(GL_TEXTURE_2D, texture->m_tex_id);
@@ -89,13 +89,13 @@ namespace sheet_shade_test {
             ++uploads;
             return texture;
         };
-        auto retain = [&](SP<Texture> texture) {
+        const auto retain = [&](SP<Texture> texture) {
             Owner owner;
             if (!owner.ensure_current()) return SP<Texture>{};
             anchors.keep(texture, owner);
             return texture;
         };
-        auto retire = [&](const SP<Texture> &texture, const Current &current) {
+        const auto retire = [&](const SP<Texture> &texture, const Current &current) {
             return anchors.disarm_replaced(
                 texture, current, [](Texture &stale) { stale.m_tex_id = 0; });
         };
@@ -117,7 +117,7 @@ namespace sheet_shade_test {
             const GLuint oldName = old->m_tex_id;
             old->destroyed_in = &stale_destroyed_in;
             old->delete_calls = &stale_delete_calls;
-            WP<Texture> weak{old};
+            const WP<Texture> weak{old};
             sample(oldName);
             CHECK(uploads == 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));

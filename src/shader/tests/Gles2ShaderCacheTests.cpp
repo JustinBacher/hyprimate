@@ -228,7 +228,7 @@ namespace {
     void round_trip_hit() {
         const TempDir dir;
         Gles2ShaderCache cache(dir.path);
-        KeyFixture fixture;
+        const KeyFixture fixture;
         const Gles2ShaderCacheEntry entry = base_entry("#version 100\nprecision mediump float;\n");
         CHECK(cache.store(fixture.key, entry).has_value());
         const auto hit = cache.lookup(fixture.key);
@@ -251,7 +251,7 @@ namespace {
         const std::string baseline = Gles2ShaderCache::key_hex(fixture.key);
         CHECK(cache.store(fixture.key, base_entry("v1")).has_value());
 
-        auto mutates = [&](auto mutate) {
+        const auto mutates = [&](auto mutate) {
             KeyFixture mutated = fixture;
             // The copied key still spans the original word buffer; rebind it
             // to this fixture's own words so word mutations take effect.
@@ -275,7 +275,7 @@ namespace {
     void corrupt_entries_rejected_and_regenerated() {
         const TempDir dir;
         Gles2ShaderCache cache(dir.path);
-        KeyFixture fixture;
+        const KeyFixture fixture;
         const std::string source = "#version 100\nvoid main() { gl_FragColor = vec4(1.0); }\n";
         CHECK(cache.store(fixture.key, base_entry(source)).has_value());
         const std::string hex = Gles2ShaderCache::key_hex(fixture.key);
@@ -323,7 +323,7 @@ namespace {
     void concurrent_writers_leave_one_complete_entry() {
         const TempDir dir;
         Gles2ShaderCache cache(dir.path);
-        KeyFixture fixture;
+        const KeyFixture fixture;
         const ::pid_t child = ::fork();
         CHECK(child >= 0);
         if (child == 0) {
@@ -374,7 +374,7 @@ namespace {
     void size_cap_refuses_oversized_entries() {
         const TempDir dir;
         Gles2ShaderCache cache(dir.path);
-        KeyFixture fixture;
+        const KeyFixture fixture;
         Gles2ShaderCacheEntry oversized =
             base_entry(std::string(Gles2ShaderCache::MAX_ENTRY_BYTES + 1, 'x'));
         CHECK(!cache.store(fixture.key, oversized).has_value());
@@ -385,7 +385,7 @@ namespace {
         if (::geteuid() == 0) return;  // chmod cannot block root reads.
         const TempDir dir;
         Gles2ShaderCache cache(dir.path);
-        KeyFixture fixture;
+        const KeyFixture fixture;
         CHECK(cache.store(fixture.key, base_entry("s")).has_value());
         const std::string path =
             entry_path(fs::path(dir.path), Gles2ShaderCache::key_hex(fixture.key));

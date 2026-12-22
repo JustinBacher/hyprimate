@@ -35,7 +35,7 @@ namespace hyprimate::animation {
                                     sizeof(Vertex),
                 0);
         }
-        bool indexed = false;
+        const bool indexed = false;
         if constexpr (requires { Canvas::indexed_meshes(); }) indexed = Canvas::indexed_meshes();
         if (!live()) return false;
         const MeshTarget<Vertex> target{draw.source,

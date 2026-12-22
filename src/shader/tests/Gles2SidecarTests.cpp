@@ -191,7 +191,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
         return request;
     }
 
-    [[nodiscard]] std::string sidecar_path_from_arguments(int argc, char **argv) {
+    [[nodiscard]] std::string sidecar_path_from_arguments(int argc, char *const *argv) {
         if (argc > 1) return argv[1];
         if (const char *env = std::getenv("HYPRIMATE_GLES2_SIDECAR")) return env;
         throw std::runtime_error(
@@ -199,7 +199,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
             "or set HYPRIMATE_GLES2_SIDECAR");
     }
 
-    [[nodiscard]] std::string effects_root_from_arguments(int argc, char **argv) {
+    [[nodiscard]] std::string effects_root_from_arguments(int argc, char *const *argv) {
         if (argc > 2) return argv[2];
         if (const char *env = std::getenv("HYPRIMATE_EFFECTS_DIR")) return env;
         throw std::runtime_error(
@@ -208,7 +208,8 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
     }
 
     [[nodiscard]] Package load_fade(const std::string &effects_root) {
-        const auto loaded = load_package(effects_root + "/fade/effect.json");
+        // NOLINTNEXTLINE(misc-const-correctness): moved from below
+        auto loaded = load_package(effects_root + "/fade/effect.json");
         check(static_cast<bool>(loaded), loaded ? "" : loaded.error().c_str());
         const auto validated = validate_package(*loaded);
         check(static_cast<bool>(validated), validated ? "" : validated.error().c_str());
@@ -1074,7 +1075,7 @@ void main() {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     std::string sidecar_path;
     try {
         sidecar_path = sidecar_path_from_arguments(argc, argv);

@@ -547,7 +547,7 @@ namespace {
         CHECK(h.images.empty());
         // The exact receipt and the broker's resulting revision are independently
         // necessary: neither a failed native result nor an old revision promotes.
-        for (bool native_success : {false, true}) {
+        for (const bool nativeSuccess : {false, true}) {
             Host denied;
             const auto w = denied.witness(1);
             CHECK(denied.acquire(w));
@@ -562,13 +562,13 @@ namespace {
             auto wrong = w;
             ++wrong.buffer;
             CHECK(!candidate.result({wrong, 201, true}, ScreenRevision{1}));
-            CHECK(denied.broker.commit_result({w, 201, native_success}));
-            CHECK(!candidate.result({w, 201, native_success},
-                native_success ? std::optional{ScreenRevision{2}} : std::nullopt));
+            CHECK(denied.broker.commit_result({w, 201, nativeSuccess}));
+            CHECK(!candidate.result({w, 201, nativeSuccess},
+                nativeSuccess ? std::optional{ScreenRevision{2}} : std::nullopt));
             CHECK(candidate.retired() && denied.promotions == 0 && denied.images.empty());
         }
         // A pending ID is not synchronous zero; zero is valid only when bound at composition.
-        for (bool pending : {false, true}) {
+        for (const bool pending : {false, true}) {
             Host host;
             const auto w = host.witness(1);
             CHECK(host.acquire(w));
@@ -728,7 +728,9 @@ void main() {
             CHECK(!instance.can_update_continuation_buffers());
             CHECK(instance.initialize_continuation(program, 0, 32, 32, error));
             CHECK(!instance.can_update_continuation_buffers());
-            Image scratch, first_target, replacement;
+            const Image scratch;
+            const Image firstTarget;
+            const Image replacement;
             HyprimateContinuationScreenV1 screen{};
             screen.width = screen.height = 32;
             HyprimateContinuationOutputV1 output{};
@@ -747,8 +749,8 @@ void main() {
                 draws,
                 error));
             CHECK(instance.render_continuation(
-                0, {first_target.framebuffer, first_target.texture, 32, 32}, error));
-            CHECK(first_target.pixel()[0] == 255);
+                0, {firstTarget.framebuffer, firstTarget.texture, 32, 32}, error));
+            CHECK(firstTarget.pixel()[0] == 255);
             CHECK(instance.accept_continuation(screen.tick));
             CHECK(instance.can_update_continuation_buffers());
             for (screen.tick = 2; screen.tick <= 4; ++screen.tick) {
@@ -896,7 +898,8 @@ void main() {
         {
             Instance instance;
             CHECK(instance.initialize_continuation(program, 0, 32, 32, error));
-            Image scratch, target;
+            const Image scratch;
+            const Image target;
             HyprimateContinuationScreenV1 screen{};
             screen.width = screen.height = 32;
             HyprimateContinuationOutputV1 output{};
@@ -1009,7 +1012,7 @@ void main() {
         // must advance without more input or an associated physical present.
         ContinuationConsumer consumer(host, host.scope);
         std::string error;
-        for (unsigned serial : {2U, 3U, 4U}) {
+        for (const unsigned serial : {2U, 3U, 4U}) {
             const auto w = acquire(serial);
             if (serial == 2) publish(w);
             CHECK(host.broker.scope_needs_tick(host.scope, w));
@@ -1276,10 +1279,10 @@ void main() {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc != 2 && !es30) return 2;
-    gl_harness::CContext context(32, 32);
+    const gl_harness::CContext context(32, 32);
     if (!context.valid()) return 77;
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);

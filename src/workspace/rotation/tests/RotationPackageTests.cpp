@@ -354,7 +354,7 @@ namespace {
     }
 
     bool run_case(const shader::Package &package,
-        Native &native,
+        const Native &native,
         GapFillStyle style,
         Direction direction,
         bool matching,
@@ -378,7 +378,7 @@ namespace {
             return false;
         }
         const auto workspaceViews = pair.views();
-        shader::Target target{.framebuffer = pair.package_output.framebuffer,
+        const shader::Target target{.framebuffer = pair.package_output.framebuffer,
             .texture = pair.package_output.texture,
             .width = WIDTH,
             .height = HEIGHT};
@@ -408,7 +408,7 @@ namespace {
                 .width = static_cast<float>(WIDTH),
                 .height = static_cast<float>(HEIGHT),
                 .direction = direction == Direction::Forward ? 1.F : -1.F});
-            shader::Source source{.width = WIDTH,
+            const shader::Source source{.width = WIDTH,
                 .height = HEIGHT,
                 .workspace_views = workspaceViews,
                 .workspace_same_wallpaper = matching};
@@ -495,7 +495,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const bool requireEs30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
     if (argc > 2 || (argc == 2 && !requireEs30)) return 2;
     const gl_harness::CContext context{WIDTH, HEIGHT};

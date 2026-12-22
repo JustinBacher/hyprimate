@@ -47,7 +47,7 @@ namespace hyprimate::workspace {
     }
 
     void WorkspaceRenderOutputState::restore_scanout(const PHLMONITOR &monitor) {
-        auto inhibited = std::exchange(m_scanout_inhibited, {});
+        const auto inhibited = std::exchange(m_scanout_inhibited, {});
         for (const auto &weak : inhibited) {
             const auto candidate = weak.lock();
             if (!candidate) {

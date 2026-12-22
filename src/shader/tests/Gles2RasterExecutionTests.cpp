@@ -119,7 +119,7 @@ namespace {
         const Gles2SidecarOutcome fragment = fake_outcome({});
         const Package package = fade_like_package();
 
-        auto vertex = fake_vertex();
+        const auto vertex = fake_vertex();
         auto caps = fake_caps();
         caps.is_es = false;
         CHECK(!Gles2RasterPass::prepare(caps, package, fade_like_pass(), vertex, fragment));
@@ -197,19 +197,19 @@ namespace {
                   .error()
                   .find("GL_OES_unknown_extension") != std::string::npos);
 
-        auto missing_id = fake_outcome({});
-        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), missing_id, fragment)
+        const auto missingId = fake_outcome({});
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), missingId, fragment)
                   .error()
                   .find("default quad contract") != std::string::npos);
 
-        auto other_id = fake_outcome({mk_attr("a_position", 0)});
-        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), other_id, fragment)
+        const auto otherId = fake_outcome({mk_attr("a_position", 0)});
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), otherId, fragment)
                   .error()
                   .find("a_position") != std::string::npos);
 
-        auto with_fragment_attribute = fake_outcome({mk_attr("a_position", 0)});
+        const auto withFragmentAttribute = fake_outcome({mk_attr("a_position", 0)});
         CHECK(Gles2RasterPass::prepare(
-                  fake_caps(), package, fade_like_pass(), vertex, with_fragment_attribute)
+                  fake_caps(), package, fade_like_pass(), vertex, withFragmentAttribute)
                   .error()
                   .find("must not reflect vertex attributes") != std::string::npos);
 
@@ -1552,7 +1552,7 @@ void main() { color = v_color; }
         glTexImage2D(
             GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, one_pixel.data());
 
-        auto make_fbo = [](unsigned w, unsigned h, GLuint &tex, GLuint &fbo) {
+        const auto makeFbo = [](unsigned w, unsigned h, GLuint &tex, GLuint &fbo) {
             glGenTextures(1, &tex);
             glBindTexture(GL_TEXTURE_2D, tex);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -1577,8 +1577,8 @@ void main() { color = v_color; }
         GLuint tex_large = 0, fbo_large = 0;
         const unsigned largeW = WIDTH * 2;
         const unsigned largeH = HEIGHT * 2;
-        make_fbo(WIDTH, HEIGHT, tex_small, fbo_small);
-        make_fbo(largeW, largeH, tex_large, fbo_large);
+        makeFbo(WIDTH, HEIGHT, tex_small, fbo_small);
+        makeFbo(largeW, largeH, tex_large, fbo_large);
 
         Program program;
         Instance instance;
@@ -1799,7 +1799,7 @@ void main() { color = v_color; }
         glGenBuffers(1, &caller_vbo);
         glBindBuffer(GL_ARRAY_BUFFER, caller_vbo);
         glEnableVertexAttribArray(1);
-        void *const sentinelPtr = reinterpret_cast<void *>(std::uintptr_t{16});
+        const void *const sentinelPtr = reinterpret_cast<void *>(std::uintptr_t{16});
         glVertexAttribPointer(1, 2, GL_SHORT, GL_TRUE, 8, sentinelPtr);
         glClear(GL_COLOR_BUFFER_BIT);
         const auto d1 =
@@ -1956,7 +1956,7 @@ void main() { color = v_color; }
                    ((x * 0x29U + lane * 0x41U + lanes) << 8) |
                    ((idx * 0x1DU + lane * 0x53U + 0x0AU) & 0xFFU);
         };
-        auto fill_field = [&](unsigned lanes) {
+        const auto fillField = [&](unsigned lanes) {
             std::vector<std::uint32_t> data(elements * lanes);
             for (unsigned y = 0; y < fh; ++y)
                 for (unsigned x = 0; x < fw; ++x)
@@ -1964,12 +1964,12 @@ void main() { color = v_color; }
                         data[(y * fw + x) * lanes + l] = cellValue(lanes, x, y, l);
             return data;
         };
-        const auto v1 = fill_field(1);
-        const auto v2 = fill_field(2);
-        const auto v3 = fill_field(3);
-        const auto v4 = fill_field(4);
+        const auto v1 = fillField(1);
+        const auto v2 = fillField(2);
+        const auto v3 = fillField(3);
+        const auto v4 = fillField(4);
 
-        auto pack = [](const std::span<const std::uint32_t> VALUES) {
+        const auto pack = [](const std::span<const std::uint32_t> VALUES) {
             std::vector<std::byte> bytes(VALUES.size() * 4);
             for (std::size_t i = 0; i < VALUES.size(); ++i) {
                 const std::uint32_t v = VALUES[i];
@@ -2030,7 +2030,7 @@ void main() { color = v_color; }
         field4.type = compute::Type{compute::Element::Uint, 4};
         package.fields = {field1, field2, field3, field4};
 
-        auto make_fragment = [&](bool swap_lanes) {
+        const auto makeFragment = [&](bool swap_lanes) {
             std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
                 "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
@@ -2073,8 +2073,8 @@ void main() { color = v_color; }
         glBindTexture(GL_TEXTURE_2D, source_texture);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 
-        auto render_into = [&](const std::string &fragment,
-                               std::array<std::uint8_t, fw * fh * 4> &out) {
+        const auto renderInto = [&](const std::string &fragment,
+                                    std::array<std::uint8_t, fw * fh * 4> &out) {
             Pass pass;
             pass.name = "render";
             pass.vertex = default_vertex();
@@ -2123,7 +2123,7 @@ void main() { color = v_color; }
 
         // (a) every texel passes with the exact expected uints across uvec1/uvec2/uvec3/uvec4.
         std::array<std::uint8_t, fw * fh * 4> good{};
-        render_into(make_fragment(false), good);
+        renderInto(makeFragment(false), good);
         for (unsigned y = 0; y < fh; ++y)
             for (unsigned x = 0; x < fw; ++x) {
                 const std::size_t off = (y * fw + x) * 4;
@@ -2132,7 +2132,7 @@ void main() { color = v_color; }
 
         // (b) negative: a swapped lane order fails at the same texels.
         std::array<std::uint8_t, fw * fh * 4> swapped{};
-        render_into(make_fragment(true), swapped);
+        renderInto(makeFragment(true), swapped);
         for (unsigned y = 0; y < fh; ++y)
             for (unsigned x = 0; x < fw; ++x) {
                 const std::size_t off = (y * fw + x) * 4;
@@ -2221,7 +2221,7 @@ void main() { color = v_color; }
             const std::size_t last = elements - 1;
             const std::size_t row0End = fw - 1;
             const std::size_t col0End = (fh - 1) * fw;
-            std::string fragment =
+            const std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
                 "    bool ok1 =\n"
                 "        hc_read_packed1(-1) == 0u &&\n"
@@ -2358,7 +2358,7 @@ void main() { color = v_color; }
                 "    bool ok = ok1 && ok2 && ok3 && ok4;\n"
                 "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
             std::array<std::uint8_t, fw * fh * 4> out{};
-            render_into(fragment, out);
+            renderInto(fragment, out);
             for (unsigned y = 0; y < fh; ++y)
                 for (unsigned x = 0; x < fw; ++x) {
                     const std::size_t off = (y * fw + x) * 4;
@@ -2369,7 +2369,7 @@ void main() { color = v_color; }
         // (f) hc_size_<alias> carries the LOGICAL extent, never the physical one,
         // for every lane count (1, 2, 3, 4).
         {
-            std::string fragment =
+            const std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
                 "    ivec3 want = ivec3(" +
                 std::to_string(fw) + ", " + std::to_string(fh) +
@@ -2388,7 +2388,7 @@ void main() { color = v_color; }
                 "    bool ok = logical && !physical;\n"
                 "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
             std::array<std::uint8_t, fw * fh * 4> out{};
-            render_into(fragment, out);
+            renderInto(fragment, out);
             for (unsigned y = 0; y < fh; ++y)
                 for (unsigned x = 0; x < fw; ++x) {
                     const std::size_t off = (y * fw + x) * 4;
@@ -2917,7 +2917,7 @@ void main() { color = v_color; }
     }
 
     int parity_reference(const std::filesystem::path &effects, const std::string &output) {
-        EglContext context{3};
+        const EglContext context{3};
         if (!context.valid) return 77;
         const char *const version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
         if (!version || !std::string_view{version}.starts_with("OpenGL ES 3.")) return 77;
@@ -2975,7 +2975,7 @@ void main() { color = v_color; }
     }
 
     int parity_check(const std::filesystem::path &effects, const std::string &reference_path) {
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) return 77;
         const char *const version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
         if (!version || !std::string_view{version}.starts_with("OpenGL ES 2.")) return 77;
@@ -3039,7 +3039,7 @@ void main() { color = v_color; }
     }
 
     int runtime_tests(const char *manifest, const char *sidecar_path, bool require_split) {
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) return 77;
         // Real-context tests report the driver version so a harness can tell a
         // genuine GLES 2.0 result from a fallback skip.

@@ -21,7 +21,7 @@ namespace {
     bool recording_enabled = false, playback_enabled = false, best_effort_close = false;
 
     HyprimateWindowObservationV1 synthetic_input(HyprimateWindowObservationV1 input) {
-        rec::Frame generated{input, {1280, 960}, 0};
+        const rec::Frame generated{input, {1280, 960}, 0};
         if (playback_enabled) {
             require(playback_index < playback_inputs.size(), "synthetic playback exhausted");
             const auto &selected = playback_inputs[playback_index++];
@@ -310,7 +310,7 @@ namespace {
     }
 
     void verify_shape_matte(s::Instance &instance,
-        Targets &targets,
+        const Targets &targets,
         const SheetFrame &frame,
         std::uint64_t request_tick,
         std::uint64_t pose_tick,
@@ -333,7 +333,8 @@ namespace {
             ~SampleTextures() {
                 glDeleteTextures(2, ids);
             }
-        } samples;
+        };
+        const SampleTextures samples;
         const auto upload = [](GLuint texture, const std::vector<std::uint8_t> &pixels) {
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexSubImage2D(
@@ -358,7 +359,7 @@ namespace {
         require(
             insideFrame(center), "fractional-opacity Cloth center is outside the raster target");
 
-        auto target = targets.dst();
+        const auto target = targets.dst();
         std::string error;
         const bool rendered = instance.render_window_pair(
             glass, target, s::WindowDrawMode::Replay, request_tick, &matte, error);
@@ -419,7 +420,7 @@ namespace {
     TrackResult drive(s::Instance &instance,
         const s::Values &values,
         hyprimate::wasm::WindowWorkerPool &pool,
-        Targets &targets,
+        const Targets &targets,
         NativeSheetRenderer &renderer,
         ClothFlutter &native,
         s::Event event,
@@ -432,7 +433,7 @@ namespace {
         bool accept_every = true,
         bool held_fade = false) {
         const bool motion = event == s::Event::Move || event == s::Event::Resize;
-        ClothMovementParams material{.strength = static_cast<double>(.65F),
+        const ClothMovementParams material{.strength = static_cast<double>(.65F),
             .flutter = .5,
             .shading = static_cast<double>(.7F),
             .variation = .5};
@@ -851,7 +852,7 @@ namespace {
             close_instance.authorize_worker_window(close_tick, pool, error);
         require(closeAuthorized, "Close authorize: " + error);
 
-        IsolatedRasterSource isolated;
+        const IsolatedRasterSource isolated;
         require(isolated.texture != targets.source && glIsTexture(isolated.texture),
             "retired draw source is not an independent GLES texture");
         const auto source = isolated.source();
@@ -911,7 +912,7 @@ namespace {
         std::vector<std::uint8_t> actual(RGBA_BYTES), expected(RGBA_BYTES);
         read_rgba(targets.framebuffer, actual);
         {
-            TargetSourceOverride override(targets, isolated.texture);
+            const TargetSourceOverride override(targets, isolated.texture);
             renderer.render(native_frame, static_cast<float>(native.opacity()), true, targets);
         }
         read_rgba(targets.native_output_framebuffer, expected);
@@ -1020,7 +1021,7 @@ namespace {
         };
         if (!motion)
             require(instance.set_window_obstacles(wireObstacles(openObstacles)), "Open obstacles");
-        auto pool = s::make_window_worker_pool();
+        const auto pool = s::make_window_worker_pool();
         require(bool(pool), "worker pool");
         Targets targets;
         std::optional<IsolatedRasterSource> faded_source;
@@ -1031,9 +1032,10 @@ namespace {
             faded_override.emplace(targets, faded_source->texture);
         }
         NativeSheetRenderer renderer;
-        ClothPhysics physics;
+        const ClothPhysics physics;
         ClothFlutter native;
-        ClothParams params{.duration = 1.4, .flutter = .5, .shading = static_cast<double>(.7F)};
+        const ClothParams params{
+            .duration = 1.4, .flutter = .5, .shading = static_cast<double>(.7F)};
         std::uint64_t tick = 0;
         Box capture = REST;
         std::vector<std::uint8_t> predecessor_pixels;
@@ -1218,7 +1220,7 @@ int main(int argc, char **argv) try {
         selected_case = inferred;
     }
     recording_enabled = record_path != nullptr;
-    gl_harness::CContext context(WIDTH, HEIGHT);
+    const gl_harness::CContext context(WIDTH, HEIGHT);
     require(context.valid(), "no GLES context");
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);

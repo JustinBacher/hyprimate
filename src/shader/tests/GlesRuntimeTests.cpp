@@ -505,7 +505,7 @@ void main() { color = vec4(hypr_physical_window_uv(), 0.0, 1.0); }
     }
 
     void immutable_half_float_sampling() {
-        Layers layers(1, 1);
+        const Layers layers(1, 1);
         constexpr Ref table{ResourceKind::Texture, 0};
         // Distinguish sub-RGBA8 steps and make their average exactly representable in binary16.
         constexpr std::array<std::uint16_t, 16> texels{
@@ -562,7 +562,7 @@ void main() {
         Layers layers(1, 1);
         constexpr Ref volume{ResourceKind::Texture, 0};
         constexpr Ref scratch{ResourceKind::Texture, 1};
-        auto make_package = [&](bool linear) {
+        const auto makePackage = [&](bool linear) {
             Package package;
             package.version = 2;
             package.textures = {
@@ -647,8 +647,8 @@ void main() {
             Instance instance;
             std::string error;
             const bool prepared =
-                checked(program.initialize(make_package(linear), {}, error, eglGetProcAddress),
-                    error) &&
+                checked(
+                    program.initialize(makePackage(linear), {}, error, eglGetProcAddress), error) &&
                 checked(instance.initialize(program, 1, 1, error), error);
             stateIsPreserved();
             if (prepared) {
@@ -661,7 +661,7 @@ void main() {
                     linear ? Pixel{112, 16, 32, 64} : Pixel{32, 64, 128, 224}));
             }
         }
-        auto wrong_volume = make_package(false);
+        auto wrong_volume = makePackage(false);
         wrong_volume.passes.back().fragment = R"(
 uniform highp sampler2D volumeSampler;
 layout(location=0) out vec4 color;
@@ -671,7 +671,7 @@ void main() { color = texture(volumeSampler, vec2(0.5)); }
         std::string error;
         CHECK(!mismatch.initialize(std::move(wrong_volume), {}, error, eglGetProcAddress));
         CHECK(error.find("unsupported or unmapped uniform: volumeSampler") != std::string::npos);
-        auto wrong_image = make_package(false);
+        auto wrong_image = makePackage(false);
         wrong_image.textures[0].format = Format::RGBA8;
         wrong_image.textures[0].image_depth = 0;
         wrong_image.textures[0].image = std::vector<std::uint8_t>(16, 255);
@@ -705,13 +705,13 @@ void main() { color = texture(volumeSampler, vec2(0.5)); }
     void workspace_views_are_borrowed_and_validated_before_ticks() {
         const Pixel red{200, 0, 0, 255}, green{0, 180, 0, 255};
         const GLuint redName = texture(1, 1, &red), greenName = texture(1, 1, &green);
-        Layers layers(1, 1);
+        const Layers layers(1, 1);
         std::array<GLuint, WORKSPACE_VIEW_COUNT> views{};
         const auto before = workspace_view_index(false, WorkspaceView::BeforeWindows);
         const auto after = workspace_view_index(true, WorkspaceView::AfterWindows);
         views[before] = redName;
         views[after] = greenName;
-        Source source{.width = 1, .height = 1, .workspace_views = views};
+        const Source source{.width = 1, .height = 1, .workspace_views = views};
         auto package = simple(R"(
 layout(location=0) out vec4 color;
 void main() {
@@ -1086,7 +1086,7 @@ void main() {
     }
 
     void borrowed_target_origin_clips_draw_and_clear() {
-        Layers layers(5, 5);
+        const Layers layers(5, 5);
         constexpr std::array<GLfloat, 4> exterior{80.F / 255, 0, 0, 1};
         glClearBufferfv(GL_COLOR, 0, exterior.data());
         auto target = layers.target;
@@ -1363,7 +1363,7 @@ void main() {
             // following draw leaves that union observable while still testing its RGB blend.
             Case{BlendMode::Maximum, {216, 160, 50, 192}},
         };
-        Layers layers(1, 1);
+        const Layers layers(1, 1);
         for (const auto &test : cases) {
             Package package;
             package.version = 2;
@@ -1627,7 +1627,7 @@ void main() {
     }
 
     void mutable_texture_capacity_reads_last_texel() {
-        Layers layers(4, 2);
+        const Layers layers(4, 2);
         Package package;
         package.version = 2;
         package.textures = {{.name = "capacity", .size = {.scale = {2, 1}, .padding = {2, 0}}}};
@@ -1663,7 +1663,7 @@ void main() { color = texelFetch(capacity, textureSize(capacity, 0) - ivec2(1), 
         CHECK(glGetError() == GL_NO_ERROR);
     }
     void fixed_simulation_storage_survives_source_resize() {
-        Layers layers(4, 4);
+        const Layers layers(4, 4);
         auto package = diffusion();
         package.textures[0].size = {2, 2};
         package.textures[1].size = package.textures[2].size = {4, 4};
@@ -1689,7 +1689,7 @@ void main() { color = texelFetch(capacity, textureSize(capacity, 0) - ivec2(1), 
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output_texture, 0);
         CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-        Target target{
+        const Target target{
             .framebuffer = framebuffer, .texture = output_texture, .width = 4, .height = 4};
 
         Package package;
@@ -1813,7 +1813,7 @@ void main() { color = hypr_sample_source(window_source, hypr_window_uv()); }
     }
 
     void mrt_dimensions_are_checked_after_capture_size_resolution() {
-        Layers layers(4, 4);
+        const Layers layers(4, 4);
         auto package = diffusion();
         package.textures[1].size = {4, 4};  // The other attachment scales with capture.
         Program program;
@@ -1835,7 +1835,7 @@ void main() { color = hypr_sample_source(window_source, hypr_window_uv()); }
     }
 
     void render_only_failure_preserves_committed_and_pending_simulation() {
-        Layers layers(4, 4);
+        const Layers layers(4, 4);
         Program program;
         Instance instance;
         std::string error;
@@ -1989,7 +1989,7 @@ void main() { color = values[1]; }
     }
 
     void feedback_storage_is_rebound_sequentially_for_uniform_and_vertex_inputs() {
-        Layers layers(4, 4);
+        const Layers layers(4, 4);
         constexpr Ref data{ResourceKind::Buffer, 0};
         constexpr Ref scratch{ResourceKind::Texture, 0};
         Package package;
@@ -2158,8 +2158,8 @@ void main() { sent=vec4(0); gl_Position=vec4(0,0,0,1); gl_PointSize=1.0; }
     }
 
     void feedback_instancing_uniform_blocks_and_host_state() {
-        Layers layers(8, 8);
-        Layers other(8, 8);
+        const Layers layers(8, 8);
+        const Layers other(8, 8);
         std::string error;
         Program program;
         Instance instance;
@@ -2170,7 +2170,7 @@ void main() { sent=vec4(0); gl_Position=vec4(0,0,0,1); gl_PointSize=1.0; }
         const auto uboAlignment = integer(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
         std::array<GLuint, 5> buffers{};
         glGenBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
-        for (auto name : buffers) {
+        for (const auto name : buffers) {
             glBindBuffer(GL_ARRAY_BUFFER, name);
             glBufferData(GL_ARRAY_BUFFER, uboAlignment + 128, nullptr, GL_STATIC_DRAW);
         }
@@ -2288,7 +2288,7 @@ void main() { sent=vec4(0); gl_Position=vec4(0,0,0,1); gl_PointSize=1.0; }
     }
 
     void failed_preparation_preserves_generation_and_checks_gpu_limits() {
-        Layers layers(2, 2);
+        const Layers layers(2, 2);
         Program program;
         Instance old_instance, fresh;
         std::string error;
@@ -2377,7 +2377,7 @@ void main() { color = vec4(intensity,0,0,1); }
     void float_outputs_follow_actual_framebuffer_support() {
         constexpr std::array formats{std::pair{Format::RGBA16F, GLenum{GL_RGBA16F}},
             std::pair{Format::RGBA32F, GLenum{GL_RGBA32F}}};
-        Layers layers(2, 2);
+        const Layers layers(2, 2);
         for (const auto &[format, glFormat] : formats) {
             const auto testTexture = texture(2, 2, nullptr, glFormat);
             GLuint fbo = 0;
@@ -2490,7 +2490,7 @@ layout(location=0) out highp vec4 color;
 void shade(out vec4 result) { result = TINT(0.125); }
 void main() { shade(color); }
 )");
-        Layers layers(2, 2);
+        const Layers layers(2, 2);
         Instance instance;
         if (checked(program.initialize(std::move(allowed), {}, error, eglGetProcAddress), error) &&
             checked(instance.initialize(program, 2, 2, error), error) &&
@@ -2510,7 +2510,7 @@ void main() { shade(color); }
         auto loaded = load_package(fixture.string());
         CHECK(loaded.has_value());
         if (!loaded) return;
-        Layers layers(8, 8);
+        const Layers layers(8, 8);
         const EGLDisplay display = eglGetCurrentDisplay();
         EGLContext context = eglGetCurrentContext();
         const EGLSurface drawSurface = eglGetCurrentSurface(EGL_DRAW);
@@ -2596,7 +2596,7 @@ void main() { shade(color); }
         auto loaded = load_package(fixture.string());
         CHECK(loaded.has_value());
         if (!loaded) return;
-        Layers layers(8, 8);
+        const Layers layers(8, 8);
         EGLContext context = eglGetCurrentContext();
         const hyprimate::compute::GlResolver computeResolver{
             driver_probe::resolve_compute, driver_probe::compute_context_current, &context};
@@ -2748,7 +2748,7 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
             driver_probe::resolve<Equation>(name("glBlendEquationSeparatei").c_str());
         const auto factors = driver_probe::resolve<Factors>(name("glBlendFuncSeparatei").c_str());
 
-        Layers layers(4, 4);
+        const Layers layers(4, 4);
         const auto snapshot = [&] {
             std::array<std::array<GLint, 11>, 3> slots{};
             constexpr std::array<GLenum, 6> tokens{GL_BLEND_SRC_RGB,
@@ -2819,9 +2819,9 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         CHECK(validate_package(bad));
 
         constexpr unsigned width = 16, height = 16;
-        Layers layers{width, height};
-        GLint original_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
-        GLint original_depth_func = integer(GL_DEPTH_FUNC);
+        const Layers layers{width, height};
+        const GLint originalRenderbuffer = integer(GL_RENDERBUFFER_BINDING);
+        const GLint originalDepthFunc = integer(GL_DEPTH_FUNC);
         const auto originalDepthMask = integer(GL_DEPTH_WRITEMASK);
         const bool originalDepthTest = glIsEnabled(GL_DEPTH_TEST);
         GLuint caller_depth = 0;
@@ -2939,9 +2939,9 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
             glEnable(GL_DEPTH_TEST);
         else
             glDisable(GL_DEPTH_TEST);
-        glDepthFunc(static_cast<GLenum>(original_depth_func));
+        glDepthFunc(static_cast<GLenum>(originalDepthFunc));
         glDepthMask(static_cast<GLboolean>(originalDepthMask));
-        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(original_renderbuffer));
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(originalRenderbuffer));
         glDeleteRenderbuffers(1, &caller_depth);
         CHECK(glGetError() == GL_NO_ERROR);
     }
@@ -3489,7 +3489,7 @@ void main() {
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const bool requireEs30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
     const gl_harness::CContext context(32, 32);
     if (!context.valid()) {

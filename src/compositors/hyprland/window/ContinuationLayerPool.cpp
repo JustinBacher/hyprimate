@@ -52,7 +52,7 @@ namespace hyprimate::hyprland {
         const bool allocatedValue = !slot->image;
         if (allocatedValue) {
             try {
-                gl::CRawGlBracket<1> guard({.framebuffer = 0});
+                const gl::CRawGlBracket<1> guard({.framebuffer = 0});
                 auto image =
                     gl::retain_native(g_pHyprRenderer->createFB("hyprimate continuation private"));
                 if (!image || !gl::allocate_framebuffer(*image, width, height, DRM_FORMAT_ABGR8888))

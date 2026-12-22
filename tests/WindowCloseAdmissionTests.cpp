@@ -388,7 +388,7 @@ int main() {
 
     {
         Fixture fixture;
-        auto saved = observation();
+        const auto saved = observation();
         WindowAnimationCore::MappedPhase phase;
         phase.drawn_worker_place = saved;
         fixture.admit(Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1}, phase);

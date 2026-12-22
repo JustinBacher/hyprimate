@@ -56,7 +56,7 @@ namespace {
     }
     void json_string(std::ostream &out, std::string_view s) {
         out << '"';
-        for (unsigned char c : s) {
+        for (const unsigned char c : s) {
             if (c == '"' || c == '\\')
                 out << '\\' << char(c);
             else if (c < 0x20) {
@@ -263,7 +263,7 @@ void main() {
         }
         auto sorted = values;
         std::sort(sorted.begin(), sorted.end());
-        auto percentile = [&](double p) {
+        const auto percentile = [&](double p) {
             return sorted[static_cast<std::size_t>(std::ceil(p * sorted.size())) - 1];
         };
         out << "{\"median\":" << percentile(.5) << ",\"p95\":" << percentile(.95)
@@ -589,7 +589,7 @@ void main() {
         if (timer.available) {
             glGetIntegerv(GPU_DISJOINT, &disjoint_after);
             if (!disjoint_before && !disjoint_after) {
-                for (GLuint query : timer.queries) {
+                for (const GLuint query : timer.queries) {
                     GLuint64 ns = 0;
                     timer.result(query, GL_QUERY_RESULT, &ns);
                     series.gpu.push_back(static_cast<double>(ns) / 1000.0);
@@ -632,7 +632,7 @@ void main() {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     std::string node = "/dev/dri/renderD128", json_path;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -646,7 +646,7 @@ int main(int argc, char **argv) {
         }
     }
     try {
-        fx::DrmEglContext egl(node);
+        const fx::DrmEglContext egl(node);
         if (!egl.valid()) return 77;
         EGLContext context = eglGetCurrentContext();
         std::ofstream file;
@@ -669,15 +669,16 @@ int main(int argc, char **argv) {
                "comparison only\",\"rows\":[";
         bool first = true;
         const std::filesystem::path root{HYPRIMATE_SHADER_EXAMPLES};
-        for (bool particles : {false, true}) {
+        for (const bool particles : {false, true}) {
             const std::array<unsigned, 4> sizes =
                 particles ? std::array<unsigned, 4>{1024, 16384, 65536, 0}
                           : std::array<unsigned, 4>{1, 64, 256, 512};
-            for (unsigned n : sizes)
+            for (const unsigned n : sizes)
                 if (n)
-                    for (unsigned count : {1U, 4U, 8U})
-                        for (bool chain : {true, false})
-                            for (Backend mode : {Backend::Auto, Backend::Native, Backend::Slibs}) {
+                    for (const unsigned count : {1U, 4U, 8U})
+                        for (const bool chain : {true, false})
+                            for (const Backend mode :
+                                {Backend::Auto, Backend::Native, Backend::Slibs}) {
                                 if (!first) out << ',';
                                 first = false;
                                 run(out, root, context, particles, n, count, chain, mode);

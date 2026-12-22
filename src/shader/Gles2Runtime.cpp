@@ -55,7 +55,8 @@ namespace hyprimate::shader {
                                          : capabilities.fragment_uint32_prelude_supported;
             options.volume_atlases.assign(volume_atlases.begin(), volume_atlases.end());
             options.packed_fields.assign(packed_fields.begin(), packed_fields.end());
-            const auto translation = translate_gles2(entry.spirv, entry.stage, options);
+            // NOLINTNEXTLINE(misc-const-correctness): moved from below
+            auto translation = translate_gles2(entry.spirv, entry.stage, options);
             if (!translation) return std::unexpected(origin + translation.error());
 
             for (const auto &extension : translation->required_extensions) {

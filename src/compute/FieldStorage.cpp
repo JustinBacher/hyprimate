@@ -108,7 +108,7 @@ namespace hyprimate::compute {
     }  // namespace
 
     State::~State() {
-        for (auto *storage = deferred.load(std::memory_order_relaxed); storage;) {
+        for (const auto *storage = deferred.load(std::memory_order_relaxed); storage;) {
             const auto next = storage->deferred_next;
             delete storage;
             storage = next;

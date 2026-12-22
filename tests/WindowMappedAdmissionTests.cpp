@@ -139,7 +139,7 @@ int main() {
     {
         Fixture f;
         f.admission.opening_edge = Edge::Top;
-        auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(!plan.aborted && plan.opening && plan.open_override);
         CHECK(f.admission.opening_seen && !f.admission.opening_edge);
         CHECK(f.admission.native_open_goal &&
@@ -154,12 +154,12 @@ int main() {
         auto facts = f.facts();
         facts.floating = true;
         facts.animating_in = false;
-        auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(!plan.aborted && plan.opening && plan.open_override);
         CHECK(f.admission.native_open_goal &&
               detail::same_box(*f.admission.native_open_goal, K_GOAL));
         CHECK(f.admission.opening_seen);
-        auto second = WindowMappedAdmission::prepare(facts, f.hooks());
+        const auto second = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(!second.aborted && !second.opening && !second.open_override);
         CHECK(f.admission.opening_seen && f.admission.native_open_goal &&
               detail::same_box(*f.admission.native_open_goal, K_GOAL));
@@ -184,7 +184,7 @@ int main() {
     }
     {
         Fixture f;
-        auto facts = f.facts();
+        const auto facts = f.facts();
         CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::Resize) == K_STYLE);
         CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::ConfiguredMove) ==
               K_STYLE);
@@ -210,7 +210,7 @@ int main() {
         Fixture f;
         auto *phase = f.phase();
         phase->pending_lifecycle_motion = MotionKind::Resize;
-        auto plan = WindowMappedAdmission::prepare(f.facts(), f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(f.facts(), f.hooks());
         CHECK(!plan.aborted && plan.active_motion == MotionKind::Resize &&
               plan.motion_style == K_STYLE);
         CHECK(phase->pending_lifecycle_motion == MotionKind::Resize && plan.pending_handoff);
@@ -223,7 +223,7 @@ int main() {
             CHECK(kind == MotionKind::Move && !require_sample);
             return true;
         };
-        auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(plan.pending_handoff && plan.compatible_handoff);
         CHECK(f.selection_calls == 0 && f.handoff_calls == 1);
     }
@@ -235,7 +235,7 @@ int main() {
             CHECK(kind == MotionKind::Move);
             return true;
         };
-        auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(
             !plan.aborted && plan.active_motion == MotionKind::Resize && !plan.retain_open_motion);
         CHECK(f.retain_calls == 1);
@@ -243,7 +243,7 @@ int main() {
     {
         Fixture f;
         f.phase()->mapped_motion = MotionKind::ConfiguredMove;
-        auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(!plan.retain_open_motion && f.retain_calls == 0 &&
               plan.active_motion == MotionKind::Move);
     }
@@ -251,7 +251,7 @@ int main() {
         Fixture f;
         f.retire_on_handoff = true;
         f.admission.rejected_motion = MotionKind::Resize;
-        auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(plan.aborted && f.handoff_calls == 1);
         CHECK(f.admission.rejected_motion == MotionKind::Resize &&
               f.core.mapped_record(f.handle) == nullptr);
@@ -259,7 +259,7 @@ int main() {
     {
         Fixture f;
         f.incarnation = 6;
-        auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
+        const auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(plan.aborted && f.selection_calls == 0);
     }
     {
@@ -283,7 +283,7 @@ int main() {
             ++f.public_calls;
             return false;
         };
-        auto facts = f.facts();
+        const auto facts = f.facts();
         auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(WindowMappedAdmission::resolve_current(plan, facts, f.hooks()));
         CHECK(!plan.current_allowed && plan.interrupt_current && f.public_calls == 2);

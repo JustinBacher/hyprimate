@@ -385,7 +385,7 @@ namespace hyprimate::perf {
                 (!witness.used || glIsQuery(witness.query))) {
                 GLint active = 0;
                 context.target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
-                for (auto &slot : context.slots) {
+                for (const auto &slot : context.slots) {
                     if (!slot.query) continue;
                     if (static_cast<GLuint>(active) == slot.query) {
                         context.end(GL_TIME_ELAPSED_EXT);

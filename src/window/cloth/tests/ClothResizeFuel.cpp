@@ -12,7 +12,7 @@
 #include "wasm/WasmRuntime.hpp"
 
 using namespace hyprimate::wasm;
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) {
         std::cerr << "usage: cloth-resize-fuel simulation.wasm\n";
         return 2;

@@ -41,7 +41,7 @@ namespace {
     };
 
     void selectors() {
-        Fixture fixture;
+        const Fixture fixture;
         const auto root = fixture.directory / "root";
         fs::create_directories(root / "sample");
         std::ofstream(root / "sample" / "effect.json") << "{}";
@@ -263,7 +263,7 @@ namespace {
 
         // An installed package is self-contained: a copy loads identically,
         // and a copy without its fragment shaders fails instead of finding them elsewhere.
-        Fixture external;
+        const Fixture external;
         const auto copy = external.directory / name;
         fs::copy(installedDir, copy, fs::copy_options::recursive);
         auto copied = load_package((copy / "effect.json").string());
@@ -318,7 +318,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     try {
         check(argc >= 2, "expected the installed shader directory and generated package arguments");
         const fs::path root = argv[1];

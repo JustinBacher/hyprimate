@@ -293,7 +293,7 @@ namespace hyprimate::cloth_detail {
             const ClothMovementParams &movement = target.movement;
             m_settings.gravity = static_cast<float>(-GRAVITY * movement.gravity);
             auto positions = m_solver.positions();
-            auto velocities = m_solver.velocities();
+            const auto velocities = m_solver.velocities();
             if (movement.springiness <= 0) {
                 m_pocket.reset();
             } else if (!m_pocket) {

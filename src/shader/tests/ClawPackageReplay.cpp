@@ -151,13 +151,13 @@ namespace {
         Pixels last;
     };
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if ((argc != 2 && !es30) || (argc == 3 && !es30)) {
         std::fprintf(stderr, "usage: %s effect.json [--require-es30]\n", argv[0]);
         return 2;
     }
-    gl_harness::CContext context(CANVAS_W, CANVAS_H);
+    const gl_harness::CContext context(CANVAS_W, CANVAS_H);
     if (!context.valid()) {
         std::fprintf(stderr, "SKIP: no GLES context\n");
         return 77;
@@ -210,10 +210,10 @@ int main(int argc, char **argv) try {
     };
     const auto swipesIndex = parameterIndex("swipes"), talonsIndex = parameterIndex("talons");
 
-    auto run = [&](std::uint64_t seed,
-                   const s::Values &values,
-                   unsigned stop_tick,
-                   bool collect_checks) -> SavedFrames {
+    const auto run = [&](std::uint64_t seed,
+                         const s::Values &values,
+                         unsigned stop_tick,
+                         bool collect_checks) -> SavedFrames {
         s::Instance instance;
         require(
             instance.initialize(program, WIDTH, HEIGHT, error), "instance initialize: " + error);
@@ -242,7 +242,7 @@ int main(int argc, char **argv) try {
                 "unexpected close status at tick " + std::to_string(tick));
             wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
-            s::Frame frame{.tick = tick,
+            const s::Frame frame{.tick = tick,
                 .seed = seed,
                 .event = s::Event::Close,
                 .elapsed = static_cast<float>(tick * DT),
@@ -371,23 +371,23 @@ int main(int argc, char **argv) try {
     const auto baseline = run(SEED, values, 300, true);
     const auto sameSeed = run(SEED, values, varietyTick, false);
     const auto alternate = run(SEED + 1, values, varietyTick, false);
-    auto frame_at = [](const SavedFrames &frames, unsigned tick) -> const Pixels & {
+    const auto frameAt = [](const SavedFrames &frames, unsigned tick) -> const Pixels & {
         const auto it = std::find_if(frames.frames.begin(),
             frames.frames.end(),
             [&](const auto &frame) { return frame.first == tick; });
         require(it != frames.frames.end(), "requested replay tick was not rendered");
         return it->second;
     };
-    require(frame_at(baseline, varietyTick) == frame_at(sameSeed, varietyTick),
+    require(frameAt(baseline, varietyTick) == frameAt(sameSeed, varietyTick),
         "same-seed replay is not deterministic");
-    const auto &repeat_pixels = frame_at(sameSeed, varietyTick);
-    const auto &alternate_pixels = frame_at(alternate, varietyTick);
+    const auto &repeat_pixels = frameAt(sameSeed, varietyTick);
+    const auto &alternate_pixels = frameAt(alternate, varietyTick);
     std::size_t different = 0;
     for (std::size_t i = 0; i < repeat_pixels.size(); i += 4)
         different += !std::equal(
             repeat_pixels.begin() + i, repeat_pixels.begin() + i + 4, alternate_pixels.begin() + i);
     threshold(different >= 96, "alternate-seed changed pixels", varietyTick, different, 96);
-    auto rejection = [&](auto mutate, const char *label) {
+    const auto rejection = [&](auto mutate, const char *label) {
         s::Instance instance;
         require(instance.initialize(program, WIDTH, HEIGHT, error), "rejection instance: " + error);
         auto wire = observation(1);
@@ -415,8 +415,8 @@ int main(int argc, char **argv) try {
     dense[swipesIndex].integer = 3;
     dense[talonsIndex].integer = 4;
     const auto denseFrames = run(SEED, dense, varietyTick, false);
-    check_initial(frame_at(denseFrames, 1), image, 1);
-    const auto denseBelow = stats(frame_at(denseFrames, varietyTick)).below;
+    check_initial(frameAt(denseFrames, 1), image, 1);
+    const auto denseBelow = stats(frameAt(denseFrames, varietyTick)).below;
     threshold(denseBelow >= 300, "dense below-window opaque pixels", varietyTick, denseBelow, 300);
     glDeleteFramebuffers(1, &fbo);
     glDeleteTextures(1, &color);

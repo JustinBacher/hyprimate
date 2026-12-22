@@ -240,6 +240,7 @@ void CWorkspaceAnimation::Impl::configure(
         if (!m_style_capabilities.scene.uses_previews) {
             m_observed.clear();
         }
+        // NOLINTNEXTLINE(misc-const-correctness): assigned inside if constexpr requires-block
         bool scene_supported = !policyValue.item_scene;
         if constexpr (requires {
                           Style::supports_package_scene(

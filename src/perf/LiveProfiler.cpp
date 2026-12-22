@@ -625,13 +625,13 @@ namespace hyprimate::perf {
 
     void start() {
         const auto memory = process_memory();
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         replace_state_locked(true, memory);
     }
     void stop() noexcept {
         const auto memory = process_memory();
         const auto stamp = now();
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
         const auto stoppedToken = token.load(std::memory_order_relaxed) & ~std::uint64_t{1};
         state->stopped = stamp;
@@ -666,7 +666,7 @@ namespace hyprimate::perf {
     }
     void reset() {
         const auto memory = process_memory();
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         // Select running-ness under the lock together with the replacement, not
         // from a stale pre-lock read a concurrent start/stop may have superseded.
         const bool running = (token.load(std::memory_order_relaxed) & 1U) != 0;
@@ -682,7 +682,7 @@ namespace hyprimate::perf {
         std::uint64_t total_cpu,
         std::uint64_t initial_finish) noexcept {
         const auto stamp = start + total_wall;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session) || !id) return;
         OutputTiming *slot = nullptr;
         for (auto &entry : state->output_timing) {
@@ -714,7 +714,7 @@ namespace hyprimate::perf {
         slot->finish.add(static_cast<double>(finish) / 1e6);
     }
     void output_drop(std::uint64_t session, OutputDrop reason) noexcept {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (current(session)) ++state->output_drops[static_cast<std::size_t>(reason)];
     }
     void output_interval(bool active) noexcept {
@@ -749,7 +749,7 @@ namespace hyprimate::perf {
         if (!m_session) return;
         const auto wall = now();
         const auto cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(m_session)) return;
         if (m_epoch != output_epoch || inside_output || !m_wall || !m_cpu || wall < m_wall ||
             cpu < m_cpu || state->outside_count == SAMPLES) {
@@ -780,7 +780,7 @@ namespace hyprimate::perf {
         if (!m_generation || !enabled()) return;
         const auto cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
         const auto wall = now();
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(m_generation)) return;
         const auto index = row_for(*state, m_key);
         if (index == ROWS) return;
@@ -792,9 +792,9 @@ namespace hyprimate::perf {
     FrameScope::FrameScope(Key key, std::uint64_t id) noexcept {
         m_session = generation();
         if (!(m_session & 1U) || !id) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(m_session)) return;
-        auto *monitor = monitor_for(*state, id);
+        const auto *monitor = monitor_for(*state, id);
         if (!monitor || !monitor->open) return;
         const auto row = row_for(*state, key);
         if (row == ROWS) return;
@@ -842,7 +842,7 @@ namespace hyprimate::perf {
     FrameScope::~FrameScope() {
         if (!m_token) return;
         const auto cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(m_session)) return;
         auto *aggregate = aggregate_for(*state, m_token);
         if (!aggregate) return;
@@ -855,7 +855,7 @@ namespace hyprimate::perf {
     }
     void frame_gpu_begin(std::uint64_t id, std::uint64_t session) noexcept {
         if (!id) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session)) return;
         if (auto *aggregate = aggregate_for(*state, id)) {
             ++aggregate->gpu_queries;
@@ -865,7 +865,7 @@ namespace hyprimate::perf {
     void frame_gpu_finish(
         std::uint64_t id, std::uint64_t session, bool valid, std::uint64_t elapsed_ns) noexcept {
         if (!id) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session)) return;
         auto *aggregate = aggregate_for(*state, id);
         if (!aggregate || !aggregate->gpu_pending) return;
@@ -876,7 +876,7 @@ namespace hyprimate::perf {
     }
     void frame_begin(std::uint64_t id, double refresh_hz) noexcept {
         if (!enabled()) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
         auto *monitor = monitor_for(*state, id);
         if (!monitor) return;
@@ -888,7 +888,7 @@ namespace hyprimate::perf {
     }
     void frame_end(std::uint64_t id) noexcept {
         if (!enabled()) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
         auto *monitor = monitor_for(*state, id);
         if (!monitor) return;
@@ -901,7 +901,7 @@ namespace hyprimate::perf {
         const auto session = generation();
         if (!(session & 1U)) return;
         const auto stamp = now();
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session)) return;
         const auto index = row_for(*state, key);
         auto *monitor = monitor_for(*state, id);
@@ -927,7 +927,7 @@ namespace hyprimate::perf {
         std::uint64_t id, std::uint64_t stamp, bool presented, double refresh_hz) noexcept {
         if (!enabled()) return;
         const auto arrival = now();
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
         auto *monitor = monitor_for(*state, id);
         if (!monitor) return;
@@ -974,7 +974,7 @@ namespace hyprimate::perf {
         monitor->previous_callback = mask;
     }
     void remove_monitor(std::uint64_t id) noexcept {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!enabled()) return;
         if (!state) return;
         close_aggregates(*state, id, false);
@@ -991,14 +991,14 @@ namespace hyprimate::perf {
         };
         if (recent(last_memory_claim.load(std::memory_order_relaxed))) return;
         {
-            std::lock_guard lock(mutex);
+            const std::lock_guard lock(mutex);
             if (!current(session) || recent(state->memory_time)) return;
             state->memory_time = stamp;
             last_memory_claim.store(stamp, std::memory_order_relaxed);
         }
 
         const auto sampled = process_memory();
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session) || state->memory_time != stamp) return;
         state->current = sampled;
         if (!state->current.valid) return;
@@ -1017,7 +1017,7 @@ namespace hyprimate::perf {
     void resource_sample(
         Key key, std::uint64_t cpu_bytes, std::uint64_t gpu_bytes, std::uint64_t session) noexcept {
         if ((session & 1U) == 0) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session)) return;
         const auto index = row_for(*state, key);
         if (index == ROWS) return;
@@ -1033,7 +1033,7 @@ namespace hyprimate::perf {
         std::uint64_t clipped_poses) noexcept {
         if (!std::isfinite(dropped_seconds) || dropped_seconds < 0) return;
         if (!enabled() || (!overload_events && !stretch_timeouts && !clipped_poses)) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
         const auto index = row_for(*state, key);
         if (index == ROWS) return;
@@ -1045,19 +1045,19 @@ namespace hyprimate::perf {
     }
     void gpu_sample(Key key, std::uint64_t session, std::uint64_t elapsed_ns) noexcept {
         if (!enabled()) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session)) return;
         const auto index = row_for(*state, key);
         if (index != ROWS) state->rows[index]->gpu.add(static_cast<double>(elapsed_ns) / 1e6);
     }
     void gpu_dropped(std::uint64_t session) noexcept {
         if (!enabled()) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (current(session)) ++state->dropped_gpu;
     }
     void gpu_status(std::uint64_t session, GpuStatus status) noexcept {
         if (!enabled()) return;
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         if (!current(session)) return;
         state->gpu_status = status;
         if (status == GpuStatus::Disjoint) ++state->disjoint_events;
@@ -1079,7 +1079,7 @@ namespace hyprimate::perf {
         constexpr std::size_t attempts = ROWS + MONITORS + SAMPLES + 1;
         for (std::size_t attempt = 0; attempt < attempts; ++attempt) {
             {
-                std::lock_guard lock(mutex);
+                const std::lock_guard lock(mutex);
                 selected_generation = token.load(std::memory_order_relaxed);
                 if (!(selected_generation & 1U)) {
                     if (stopped_generation == selected_generation && stopped_report)
@@ -1112,9 +1112,10 @@ namespace hyprimate::perf {
             if (cached) return *cached;
             if (captured) return state_json_impl(scratch.snapshot);
             if (stopped_source) {
-                auto computed = std::make_shared<const std::string>(state_json(*stopped_source));
+                const auto computed =
+                    std::make_shared<const std::string>(state_json(*stopped_source));
                 {
-                    std::lock_guard lock(mutex);
+                    const std::lock_guard lock(mutex);
                     if (token.load(std::memory_order_relaxed) == selected_generation &&
                         retained_state == stopped_source) {
                         stopped_report = computed;

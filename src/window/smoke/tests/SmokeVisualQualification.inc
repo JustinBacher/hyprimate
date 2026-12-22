@@ -2,7 +2,7 @@
 
 // Opt-in same-context native material versus package qualification.
 namespace {
-    int run_smoke_qualification(int argc, char **argv, Harness &harness) try {
+    int run_smoke_qualification(int argc, char *const *argv, Harness &harness) try {
         using namespace smoke_package_replay;
         std::filesystem::path package_path, timing_json;
         std::string_view selected_case, selected_size;
@@ -136,12 +136,15 @@ namespace {
                 s::Instance instance;
                 error.clear();
                 {
-                    auto probe = footprint.bracket(true);
+                    const auto probe = footprint.bracket(true);
                     if (!instance.initialize(program, width, height, error)) fail("cannot initialize instance: " + error);
                 }
                 CSmokeField field;
                 const hyprimate::ScopeExit release{[&] noexcept {
-                    { auto probe = smoke_footprint::Recorder::get().bracket(false); field.release(); }
+                    {
+                        const auto probe = smoke_footprint::Recorder::get().bracket(false);
+                        field.release();
+                    }
                     smoke_footprint::Recorder::get().end_case();
                 }};
                 Smoke native;
@@ -261,7 +264,7 @@ namespace {
                         harness.canvas = {double(width), double(height)};
                         std::optional<DrawTrace> draws;
                         if (traceDraws) draws.emplace(width, height);
-                        auto probe = footprint.bracket(false);
+                        const auto probe = footprint.bracket(false);
                         require(harness.material.simulate(field, state.native_frame, nativeTarget, harness.images()), "native simulation failed");
                         glBindFramebuffer(GL_FRAMEBUFFER, native_output.framebuffer);
                         glViewport(0, 0, width, height);
@@ -274,7 +277,7 @@ namespace {
                         std::optional<DrawTrace> draws;
                         if (traceDraws) draws.emplace(width, height);
                         error.clear();
-                        auto probe = footprint.bracket(true);
+                        const auto probe = footprint.bracket(true);
                         if (!instance.render_window(source, target, s::WindowDrawMode::Owner, state.tick, error)) fail("package render failed: " + error);
                         counted_package_draws = draws.has_value();
                         package_solver_draws = draws ? draws->internal_draws : 0;
@@ -343,7 +346,10 @@ namespace {
                 std::puts("  timing=SKIPPED");
                 failed |= !visualOk;
                 reportLifecycle();
-                { auto probe = footprint.bracket(true); instance.release(); }
+                {
+                    const auto probe = footprint.bracket(true);
+                    instance.release();
+                }
               }
               }
             }

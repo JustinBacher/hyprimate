@@ -320,7 +320,7 @@ namespace hyprimate::paper {
         const std::size_t previous = records.size();
         std::size_t kept = 0;
         for (std::size_t i = 0; i < previous; ++i) {
-            auto &record = records[i];
+            const auto &record = records[i];
             if (std::binary_search(incident.begin(), incident.end(), record.face)) continue;
             records[kept++] = record;
         }

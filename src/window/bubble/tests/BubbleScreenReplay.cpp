@@ -154,7 +154,7 @@ namespace {
         }
     }
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     if (argc != 2 && argc != 3) return 2;
     std::ifstream file(argv[1], std::ios::binary);
     require(bool(file), "open screen oracle wasm");
@@ -518,8 +518,8 @@ int main(int argc, char **argv) try {
         first.nodes[3] = {2, 20, 600, 5};
         first.segments[0] = {0, 2, 0, 20};
         first.beads[0] = {Lane{130, 210, 130, 210}, Lane{3, 0, 0, 0}};
-        HyprimateContinuationOutputV1 output{.logical = {100, 200, 400, 300}, .scale = 2};
-        HyprimateContinuationScreenV1 screen{.width = 800, .height = 600};
+        const HyprimateContinuationOutputV1 output{.logical = {100, 200, 400, 300}, .scale = 2};
+        const HyprimateContinuationScreenV1 screen{.width = 800, .height = 600};
         bubble_draw::buffer.used = 0;
         require(bubble_draw::pack(first, output, screen), "first screen geometry rejected");
         require(bubble_draw::buffer.used == 9 && bubble_draw::buffer.data[0].position[2] == 0 &&

@@ -119,7 +119,7 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, resolve),
             "program prepare: " + error);
-        Targets targets(width, height);
+        const Targets targets(width, height);
         {
             s::Instance instance;
             require(instance.initialize(program, width, height, error),
@@ -153,7 +153,7 @@ namespace {
                     static_cast<float>(goal.y),
                     static_cast<float>(goal.w),
                     static_cast<float>(goal.h)};
-                auto thread_cpu_ns = [] {
+                const auto threadCpuNs = [] {
                     timespec value{};
                     if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) != 0)
                         throw std::runtime_error("clock_gettime(CLOCK_THREAD_CPUTIME_ID) failed");
@@ -161,13 +161,13 @@ namespace {
                            static_cast<std::uint64_t>(value.tv_nsec);
                 };
                 const auto wallStart = std::chrono::steady_clock::now();
-                const auto cpuStart = thread_cpu_ns();
+                const auto cpuStart = threadCpuNs();
                 instance.profile_wasm(true);
                 const auto wasmBefore = instance.wasm_statistics();
                 const bool projected = instance.project_window(wire, frame, error);
                 const auto wasmAfter = instance.wasm_statistics();
                 instance.profile_wasm(false);
-                const auto cpuNs = thread_cpu_ns() - cpuStart;
+                const auto cpuNs = threadCpuNs() - cpuStart;
                 const auto wallNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now() - wallStart)
                                         .count();
@@ -231,7 +231,7 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, resolve),
             "program prepare: " + error);
-        Targets targets(width, height);
+        const Targets targets(width, height);
         const auto source = targets.source();
         const auto target = targets.target();
         constexpr Box screen{0, 0, 1920, 1080};
@@ -342,7 +342,7 @@ namespace {
         std::string_view required_renderer,
         std::string_view required_pci,
         bool small_tail) {
-        gl_harness::CContext context(1280, 720);
+        const gl_harness::CContext context(1280, 720);
         require(context.valid(), "cannot create GLES context");
         const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         require(renderer != nullptr, "cannot query GL renderer");
@@ -370,7 +370,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     try {
         bool require_es30 = false;
         bool small_tail = false;

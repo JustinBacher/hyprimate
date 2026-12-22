@@ -525,6 +525,7 @@ bool CAnimationTransformer::CBlurPairController::matches(const MappedBlurPair &p
     const SWindowTransformContext &context,
     const PHLMONITOR &monitor) const {
     const auto window = m_window.lock();
+    // NOLINTNEXTLINE(misc-const-correctness): set by diagnostics
     bool matched =
         input.success && input.framebuffer == ctx.m_data.currentFB && input.framebuffer &&
         input.framebuffer->getTexture() && input.box == pair.input_box &&
@@ -977,7 +978,7 @@ bool CAnimationTransformer::CPublishController::draw(Frame &frame) {
     const SWindowTransformBuffer &input = frame.input;
     const bool shader = frame.shader;
     const bool pairedBlur = frame.pose.paired_blur;
-    auto &canvas = *frame.canvas;
+    const auto &canvas = *frame.canvas;
     const auto &draw_value = *frame.draw;
     if (!m_animations.draw(m_handle, draw_value)) return false;
     // Stock continuation owner proof: the live real draw just succeeded.
@@ -1017,9 +1018,9 @@ void CAnimationTransformer::CPublishController::confirm_drawn(Frame &frame) {
     const bool shader = frame.shader;
     const auto sizeValue = frame.size;
     const bool transformedValue = frame.transformed;
-    auto &canvas = *frame.canvas;
+    const auto &canvas = *frame.canvas;
     const auto &draw_value = *frame.draw;
-    auto &worker_raster = frame.worker_raster;
+    const auto &worker_raster = frame.worker_raster;
     // Stock invokes this inside the nested source pass: renderingTransformedSource
     // is intentionally true here. The private draw neither proves the later scene
     // composite/output commit nor pixel parity with the eventual close snapshot.
@@ -1062,7 +1063,7 @@ void CAnimationTransformer::CPublishController::build_candidate(Frame &frame) {
     const bool transformedValue = frame.transformed;
     auto &canvas = *frame.canvas;
     const auto &draw_value = *frame.draw;
-    auto &worker_raster = frame.worker_raster;
+    const auto &worker_raster = frame.worker_raster;
     auto &candidate = frame.candidate;
     // This is only a candidate. Native Hyprland must report the final color
     // composite; a successful transformed work buffer is not scene acceptance.
@@ -1098,7 +1099,7 @@ void CAnimationTransformer::CPublishController::stage_and_report(Frame &frame) {
     const CBox sourceValue = frame.pose.source;
     const bool pairedBlur = frame.pose.paired_blur;
     const bool transformedValue = frame.transformed;
-    auto &canvas = *frame.canvas;
+    const auto &canvas = *frame.canvas;
     const auto &draw_value = *frame.draw;
     if (!pairedBlur) m_scene.stage(std::move(frame.candidate));
     if (transformedValue && !canvas.captures_pixels()) {
@@ -1156,7 +1157,7 @@ Render::SWindowTransformBuffer CAnimationTransformer::CPublishController::finish
     const CBox canvasValue = frame.pose.canvas;
     const bool transformedValue = frame.transformed;
     auto &canvas = *frame.canvas;
-    auto &worker_raster = frame.worker_raster;
+    const auto &worker_raster = frame.worker_raster;
     auto &candidate = frame.candidate;
     if (frame.pose.paired_blur) {
         // A worker that has no pose yet hides its window. The cleared layer

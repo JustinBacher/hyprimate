@@ -542,7 +542,7 @@ namespace hyprimate::shader {
             gl::Lexer lex{source};
             std::array<std::string_view, 6> previous{};
             for (auto tok = lex.next(); !tok.text.empty(); tok = lex.next()) {
-                auto token = tok.text;
+                const auto token = tok.text;
                 if (token == "#" || token == "packed" || token == "shared")
                     return fail(error, badLayout);
                 if (token == "{" && previous[4] == "uniform" &&
@@ -772,7 +772,7 @@ namespace hyprimate::shader {
             const auto wrap = texture.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
             glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, filter);
             glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, filter);
-            for (auto axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+            for (const auto axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
                 glTexParameteri(GL_TEXTURE_3D, axis, wrap);
             glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
             glBindTexture(GL_TEXTURE_3D, previous);
@@ -1381,7 +1381,7 @@ namespace hyprimate::shader {
                 if (!compute_device) {
                     return fail(error, "compute pass without field resources: " + pass.name);
                 }
-                auto descriptor = kernel_descriptor(spec, pass);
+                const auto descriptor = kernel_descriptor(spec, pass);
                 auto kernel = compute_device->prepare(descriptor);
                 if (!kernel) return fail(error, pass.name + ": " + kernel.error());
                 gpu.kernel = std::make_unique<CompiledKernel>(

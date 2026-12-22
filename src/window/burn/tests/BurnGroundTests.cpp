@@ -97,7 +97,7 @@ int main() {
     const BurnParams params;
     {
         CBurnGround ground;
-        auto first = step();
+        const auto first = step();
         ground.stamp({first.capture, .5, false, 1}, params, first);
         auto second = first;
         second.monitor = 2;

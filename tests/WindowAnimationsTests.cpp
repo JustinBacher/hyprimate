@@ -803,7 +803,7 @@ namespace {
         fixture.window();
         fixture.frame(1);
         const auto handle = fixture.handle();
-        auto *const state = fixture.state(handle);
+        const auto *const state = fixture.state(handle);
         const auto seed = state->seed;
         const auto starts = fixture.probe().starts;
         const auto previousSteps = fixture.probe().observed.size();
@@ -823,7 +823,7 @@ namespace {
         // The old monitor can still have a real pass queued while ownership has
         // changed, before the first destination frame. Never paint its stale pose.
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 73};
+        const FakeCanvas::Image image{.id = 73};
         CHECK(!fixture.module.draw(handle,
             {.canvas = &canvas,
                 .image = &image,
@@ -859,7 +859,7 @@ namespace {
             fixture.window();
             fixture.frame(1);
             const auto handle = fixture.handle();
-            auto *const state = fixture.state(handle);
+            const auto *const state = fixture.state(handle);
             const auto seed = state->seed;
             fixture.port.monitors.at(1).scale = 2;
             fixture.port.windows.at(1).scale = 2;
@@ -1267,7 +1267,7 @@ namespace {
         f.module.configure(f.policy);
         CHECK(f.handle() == handle && f.module.active(handle));
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 19};
+        const FakeCanvas::Image image{.id = 19};
         CHECK(f.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(f.resources.get<Effect>().log.drawn_speed == 2);
         CHECK(f.resources.get<Effect>().log.real_draws == 1);
@@ -1454,7 +1454,7 @@ namespace {
         f.frame(1);
         CHECK(f.handle() == move && !effect.steps.back().motion_geometry->active);
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 96};
+        const FakeCanvas::Image image{.id = 96};
         CHECK(f.module.draw(move, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(effect.drawn_speed == 2);
         window.held = true;
@@ -1508,7 +1508,7 @@ namespace {
         CHECK(move != open && !f.module.active(open) && effect.motions_started.size() == 1);
 
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 97};
+        const FakeCanvas::Image image{.id = 97};
         window.no_screen_share = true;
         CHECK(!f.module.draw(move, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
@@ -1552,7 +1552,7 @@ namespace {
         f.frame(1);
         const auto resize = f.handle();
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 98};
+        const FakeCanvas::Image image{.id = 98};
         effect.blur_safe = false;
         f.module.reload();
         f.module.configure(f.policy);
@@ -1582,7 +1582,7 @@ namespace {
         effect_log.draw_succeeds = false;
         CHECK(effect_log.steps.empty());
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 51};
+        const FakeCanvas::Image image{.id = 51};
         canvas.pass_kind = PassKind::WorkspaceSource;
         CHECK(!f.module.draw(*pending, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(f.module.suppresses(51));
@@ -1640,7 +1640,7 @@ namespace {
         const auto handle = f.handle(2);
         f.port.blurred_windows.insert(2);
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 55};
+        const FakeCanvas::Image image{.id = 55};
         CHECK(!f.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
 
@@ -1701,7 +1701,7 @@ namespace {
         const auto opened = f.handle(2);
         f.port.windows.at(2).no_screen_share = true;
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 52};
+        const FakeCanvas::Image image{.id = 52};
         CHECK(!f.module.draw(opened, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(f.resources.get<Effect>().log.real_draws == 0);
         f.port.windows.at(2).no_screen_share = false;
@@ -1739,7 +1739,7 @@ namespace {
         f.port.unlocked = false;
         FakeCanvas canvas;
         canvas.destination_live = true;
-        FakeCanvas::Image image{.id = 56};
+        const FakeCanvas::Image image{.id = 56};
         const Draw<FakeCanvas> draw{.canvas = &canvas, .image = &image, .real_pass = true};
         CHECK(!f.module.draw(*handle, draw));
         CHECK(f.module.suppresses(56) && f.module.active(*handle));
@@ -1756,7 +1756,7 @@ namespace {
         f.frame(1);
         const auto handle = f.handle();
         FakeCanvas canvas;
-        FakeCanvas::Image image{7};
+        const FakeCanvas::Image image{7};
         const Draw<FakeCanvas> draw{.canvas = &canvas, .image = &image};
         CHECK(f.module.draw(handle, draw));
         f.log().native_presentation = true;
@@ -3243,7 +3243,7 @@ namespace {
     }
 
     void translated_source_and_retained_close_presentation_offsets() {
-        Observation observation{.capture = {95, 95, 110, 90},
+        const Observation observation{.capture = {95, 95, 110, 90},
             .screen = {45, 34, 800, 600},
             .workspace_offset = {10, 20},
             .floating_offset = {-3, 4},
@@ -3461,7 +3461,7 @@ namespace {
             Fixture f;
             f.policy.style = Other::KIND;
             f.module.configure(f.policy);
-            auto &log = f.resources.get<Other>().log;
+            const auto &log = f.resources.get<Other>().log;
             f.window(1);
             f.frame(1);
             const auto handleValue2 = f.handle();
@@ -3576,7 +3576,7 @@ namespace {
             Fixture f;
             f.policy.style = Other::KIND;
             f.module.configure(f.policy);
-            auto &log = f.resources.get<Other>().log;
+            const auto &log = f.resources.get<Other>().log;
             f.window(1);
             f.frame(1);
             const auto handleValue = f.handle();
@@ -4159,7 +4159,7 @@ namespace {
         CHECK(owner.ticket().valid());
         CallbackLifetime::Ticket destroyed;
         {
-            CallbackLifetime temporary;
+            const CallbackLifetime temporary;
             destroyed = temporary.ticket();
             CHECK(destroyed.valid());
         }
@@ -4224,7 +4224,7 @@ namespace {
         fixture.frame(1);
         const auto handleValue = fixture.handle();
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 91};
+        const FakeCanvas::Image image{.id = 91};
         const Draw<FakeCanvas> drawValue{.canvas = &canvas, .image = &image, .real_pass = true};
         CHECK(fixture.module.draw(handleValue, drawValue));
         CHECK(fixture.port.retained_mapped_image(handleValue));
@@ -4754,7 +4754,7 @@ namespace {
         CHECK((fixture.port.ordered_events == std::vector<int>{1, 2, 3, 6, 5}));
 
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 76};
+        const FakeCanvas::Image image{.id = 76};
         const auto handle = fixture.handle();
         const auto source = detail::source_device(fixture.port.windows.at(1));
         CHECK(fixture.module.draw(handle,
@@ -4810,7 +4810,7 @@ namespace {
                 .alive = true,
                 .image_available = true};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
-            FakeCanvas::Image image{.id = 89};
+            const FakeCanvas::Image image{.id = 89};
             fixture.module.bind_fadeout(1, fade, image);
             CHECK(fixture.probe().authorizations == 0);
             CHECK(!fixture.module.active(handle));
@@ -4840,7 +4840,7 @@ namespace {
                 .alive = true,
                 .image_available = true};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
-            FakeCanvas::Image image{.id = 89};
+            const FakeCanvas::Image image{.id = 89};
             fixture.module.bind_fadeout(1, fade, image);
             CHECK(fixture.module.active(handle));
             fixture.probe().close_owner_pending = true;
@@ -5133,7 +5133,7 @@ namespace {
 
         fixture.frame();
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 75};
+        const FakeCanvas::Image image{.id = 75};
         const auto source = detail::source_device(fixture.port.windows.at(1));
         CHECK(fixture.module.draw(handle,
             {.canvas = &canvas,
@@ -5238,7 +5238,7 @@ namespace {
         CHECK(damaged(fixture, fixture.port.windows.at(1).capture));
 
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 71};
+        const FakeCanvas::Image image{.id = 71};
         CHECK(
             !fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
@@ -5283,7 +5283,7 @@ namespace {
         CHECK(damaged(fixture, fixture.port.windows.at(1).capture));
 
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 72};
+        const FakeCanvas::Image image{.id = 72};
         CHECK(
             !fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
@@ -5369,7 +5369,7 @@ namespace {
             fixture.frame();
 
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 73};
+            const FakeCanvas::Image image{.id = 73};
             fixture.port.scheduled.clear();
             fixture.module.fail_mapped_lifecycle(handle, 2);
             CHECK(fixture.module.active(handle));
@@ -5413,8 +5413,8 @@ namespace {
         CHECK(detail::same_box(source, fixture.port.windows.at(1).capture));
 
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 74};
-        Draw<FakeCanvas> owner{
+        const FakeCanvas::Image image{.id = 74};
+        const Draw<FakeCanvas> owner{
             .canvas = &canvas, .image = &image, .source = source, .real_pass = true, .monitor = 1};
         CHECK(fixture.module.draw(handle, owner));
         CHECK(fixture.probe().draws.size() == 1);
@@ -5464,7 +5464,7 @@ namespace {
             if (change == Change::Body) current.body.x += 1;
             if (change == Change::Protection) current.no_screen_share = true;
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 75};
+            const FakeCanvas::Image image{.id = 75};
             Draw<FakeCanvas> owner{.canvas = &canvas,
                 .image = &image,
                 .source = {248, 168, 704, 434},
@@ -5519,7 +5519,7 @@ namespace {
                 untrusted_queued.capture.x += 17;
                 FakeCanvas canvas;
                 canvas.pass_kind = PassKind::WorkspaceSource;
-                FakeCanvas::Image image{.id = 76};
+                const FakeCanvas::Image image{.id = 76};
                 Draw<FakeCanvas> capture{.canvas = &canvas,
                     .image = &image,
                     .source = detail::source_device(original),
@@ -5572,7 +5572,7 @@ namespace {
                 fixture.log().during_draw = {};
                 fixture.port.monitors.at(1).screen = original.screen;
                 canvas.pass_kind = PassKind::Live;
-                Draw<FakeCanvas> owner{.canvas = &canvas,
+                const Draw<FakeCanvas> owner{.canvas = &canvas,
                     .image = &image,
                     .source = detail::source_device(original),
                     .real_pass = true,
@@ -5701,8 +5701,8 @@ namespace {
             CHECK(fixture.state(handle)->worker_lease);
 
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 87};
-            Draw<FakeCanvas> owner{.canvas = &canvas,
+            const FakeCanvas::Image image{.id = 87};
+            const Draw<FakeCanvas> owner{.canvas = &canvas,
                 .image = &image,
                 .source = detail::source_device(fixture.port.windows.at(1)),
                 .real_pass = true,
@@ -5778,8 +5778,8 @@ namespace {
         visible.frame();
         const auto handle = visible.handle();
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 88};
-        Draw<FakeCanvas> owner{.canvas = &canvas,
+        const FakeCanvas::Image image{.id = 88};
+        const Draw<FakeCanvas> owner{.canvas = &canvas,
             .image = &image,
             .source = detail::source_device(visible.port.windows.at(1)),
             .real_pass = true,
@@ -6620,7 +6620,7 @@ namespace {
             const auto handle = fixture.handle();
             auto &observation = fixture.port.windows.at(1);
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 89};
+            const FakeCanvas::Image image{.id = 89};
             const Draw<FakeCanvas> owner{.canvas = &canvas,
                 .image = &image,
                 .source = detail::source_device(observation),
@@ -6712,7 +6712,7 @@ namespace {
                 .image_available = true};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 89};
+            const FakeCanvas::Image image{.id = 89};
             fixture.module.bind_fadeout(1, fade, image);
             CHECK(!fixture.module.suppresses(fade.fadeout));
             CHECK(!fixture.port.suppressed.contains(fade.fadeout));
@@ -6733,7 +6733,7 @@ namespace {
                 CHECK(ready && ready->staged && !ready->owner_pending);
                 if (!ready || !ready->staged) continue;
                 CHECK(!fixture.module.suppresses(fade.fadeout));
-                Draw<FakeCanvas> draw{.canvas = &canvas,
+                const Draw<FakeCanvas> draw{.canvas = &canvas,
                     .image = &image,
                     .source = ready->staged->presentation,
                     .real_pass = true,
@@ -6766,8 +6766,8 @@ namespace {
         fixture.frame();
         const auto handle = fixture.handle();
         FakeCanvas canvas;
-        FakeCanvas::Image image{.id = 89};
-        Draw<FakeCanvas> owner{.canvas = &canvas,
+        const FakeCanvas::Image image{.id = 89};
+        const Draw<FakeCanvas> owner{.canvas = &canvas,
             .image = &image,
             .source = detail::source_device(fixture.port.windows.at(1)),
             .real_pass = true,
@@ -6833,21 +6833,21 @@ namespace {
             CHECK(damaged(fixture, bridge.bounds_device));
             CHECK(fixture.probe().authorizations == authorizations + 1);
             CHECK(fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, bridge));
-            Draw<FakeCanvas> bridge_draw{.canvas = &canvas,
+            const Draw<FakeCanvas> bridgeDraw{.canvas = &canvas,
                 .image = &image,
                 .source = bridge.presentation,
                 .real_pass = true,
                 .monitor = 1,
                 .frame = bridge.frame,
                 .close_bridge_serial = bridge.serial};
-            auto other = bridge_draw;
+            auto other = bridgeDraw;
             other.monitor = 2;
             CHECK(!fixture.module.draw(handle, other));
             canvas.rendering_capture = true;
-            CHECK(!fixture.module.draw(handle, bridge_draw));
+            CHECK(!fixture.module.draw(handle, bridgeDraw));
             canvas.rendering_capture = false;
             CHECK(fixture.module.active(handle));
-            CHECK(fixture.module.draw(handle, bridge_draw));
+            CHECK(fixture.module.draw(handle, bridgeDraw));
             CHECK(fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, bridge));
             CHECK(!fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, bridge));
             CHECK(!fixture.module.confirm_lifecycle_close_presented(
@@ -6924,7 +6924,7 @@ namespace {
             CHECK(pending && pending->bridge);
             if (!pending || !pending->bridge) continue;
             const auto bridge = *pending->bridge;
-            Draw<FakeCanvas> request{.canvas = &canvas,
+            const Draw<FakeCanvas> request{.canvas = &canvas,
                 .image = &image,
                 .source = bridge.presentation,
                 .real_pass = true,
@@ -6956,7 +6956,7 @@ namespace {
             const std::weak_ptr<int> lifetime = fixture.state(handle)->lifetime;
 
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 84};
+            const FakeCanvas::Image image{.id = 84};
             fixture.log().during_draw = [&] {
                 auto &window = fixture.port.windows.at(1);
                 if (workspaceChanged)
@@ -7036,7 +7036,7 @@ namespace {
             }
             FakeCanvas canvas;
             canvas.rendering_capture = true;
-            FakeCanvas::Image image{.id = 85};
+            const FakeCanvas::Image image{.id = 85};
 
             CHECK(!fixture.module.draw(handle,
                 {.canvas = &canvas,
@@ -7058,7 +7058,7 @@ namespace {
         synchronous.port.windows.at(1).workspace = 2;
         FakeCanvas canvas;
         canvas.rendering_capture = true;
-        FakeCanvas::Image image{.id = 86};
+        const FakeCanvas::Image image{.id = 86};
         CHECK(synchronous.module.draw(handle,
             {.canvas = &canvas,
                 .image = &image,
@@ -7318,7 +7318,7 @@ namespace {
         CHECK(f.paint(*tick, next));
         CHECK(f.broker.composed({next, 1, {}, ContinuationEvidence::Stock}));
         CHECK(f.broker.commit_result({next, 1, true, ContinuationEvidence::Stock}));
-        auto fence = f.submission(2, 1);
+        const auto fence = f.submission(2, 1);
         CHECK(f.broker.acquire_submission(fence, f.PAINT));
         CHECK(!f.broker.abandon_stock_submission(fence));
     }
@@ -7422,10 +7422,10 @@ namespace {
         const auto exact = f.submission(2, 1);
         CHECK(f.broker.acquire_submission(exact, f.PAINT));
         const ProducerKey exactProducer{2, 10, 1, 1};
-        ScopedContinuation exact_aggregate{{10, 0, {2, 1}}, f.scope};
+        const ScopedContinuation exactAggregate{{10, 0, {2, 1}}, f.scope};
         CHECK(f.broker.reserve_producer(
             exactProducer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
-        CHECK(f.broker.reserve_scope(exact_aggregate, f.limits));
+        CHECK(f.broker.reserve_scope(exactAggregate, f.limits));
         const auto exactStaged = f.stage(exactProducer, exact);
         CHECK(exactStaged);
         if (!exactStaged) return;
@@ -7443,7 +7443,7 @@ namespace {
         CHECK(!f.broker.commit_result({b, 0, true, ContinuationEvidence::Stock}));
         CHECK(!f.broker.commit_result({b, 0, false, ContinuationEvidence::Stock}));
         CHECK(f.broker.retained_work(f.aggregate));
-        CHECK(f.broker.retained_work(exact_aggregate));
+        CHECK(f.broker.retained_work(exactAggregate));
 
         // Next render_begin: B's unresolved unassociated transaction is
         // cancelled closed, once, then its output is revoked. Had a delayed
@@ -7453,7 +7453,7 @@ namespace {
         CHECK(!f.broker.cancel_unassociated(b));
         CHECK(!f.broker.retained_work(f.aggregate));
         f.broker.revoke_output(b.output);
-        CHECK(f.broker.retained_work(exact_aggregate));
+        CHECK(f.broker.retained_work(exactAggregate));
 
         // The exact private path still settles its sample normally.
         CHECK(f.complete(exact));
@@ -7464,7 +7464,7 @@ namespace {
         const auto w = f.submission(1, 1);
         CHECK(f.broker.reserve_producer(
             f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
-        auto receipt = std::make_shared<PublicationReceipt>();
+        const auto receipt = std::make_shared<PublicationReceipt>();
         CHECK(receipt->begin(1));
         CHECK(!receipt->begin(1));
         CHECK(!receipt->begin(2));
@@ -7502,7 +7502,7 @@ namespace {
             PublicationKind::AcceptedOwnerDraw,
             revoked.limits,
             revoked.lanes));
-        auto pending = std::make_shared<PublicationReceipt>();
+        const auto pending = std::make_shared<PublicationReceipt>();
         CHECK(pending->begin(1));
         const auto staged = revoked.stage(revoked.producer, revoked.submission(1, 1));
         CHECK(staged);
@@ -7518,7 +7518,7 @@ namespace {
             PublicationKind::AcceptedOwnerDraw,
             expired.limits,
             expired.lanes));
-        auto deadline = std::make_shared<PublicationReceipt>();
+        const auto deadline = std::make_shared<PublicationReceipt>();
         CHECK(deadline->begin(1));
         const auto expiring = expired.stage(expired.producer, expired.submission(1, 1));
         CHECK(expiring);
@@ -7544,7 +7544,7 @@ namespace {
                 f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             auto w = f.submission(1, 1);
             w.time = stagedAt;
-            auto receipt = std::make_shared<PublicationReceipt>();
+            const auto receipt = std::make_shared<PublicationReceipt>();
             CHECK(receipt->begin(1));
             const auto staged = f.stage(f.producer, w);
             CHECK(staged);
@@ -7568,19 +7568,19 @@ namespace {
             // ends 2s after the advanced reading, not at the first deadline.
             injected_now = stagedAt + std::chrono::seconds(10);
             const auto restagedDeadline = injected_now + std::chrono::seconds(2);
-            auto second_receipt = std::make_shared<PublicationReceipt>();
-            CHECK(second_receipt->begin(1));
+            const auto secondReceipt = std::make_shared<PublicationReceipt>();
+            CHECK(secondReceipt->begin(1));
             const auto restaged = f.stage(f.producer, w, 2);
             CHECK(restaged);
             if (!restaged) return;
-            CHECK(f.broker.bind_publication_receipt(*restaged, second_receipt, 1));
+            CHECK(f.broker.bind_publication_receipt(*restaged, secondReceipt, 1));
             f.broker.expire(deadline + justPast);
-            CHECK(second_receipt->snapshot().id == 0);
+            CHECK(secondReceipt->snapshot().id == 0);
             f.broker.expire(restagedDeadline);
-            CHECK(second_receipt->snapshot().id == 0);
+            CHECK(secondReceipt->snapshot().id == 0);
             f.broker.expire(restagedDeadline + justPast);
-            CHECK(second_receipt->snapshot().id == 1 &&
-                  second_receipt->snapshot().result == PublicationResult::Expired);
+            CHECK(secondReceipt->snapshot().id == 1 &&
+                  secondReceipt->snapshot().result == PublicationResult::Expired);
         }
         {
             // A witnessed time at exactly the deadline still accepts.
@@ -7606,7 +7606,7 @@ namespace {
                 f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             auto w = f.submission(1, 1);
             w.time = deadline + justPast;
-            auto receipt = std::make_shared<PublicationReceipt>();
+            const auto receipt = std::make_shared<PublicationReceipt>();
             CHECK(receipt->begin(1));
             const auto staged = f.stage(f.producer, w);
             CHECK(staged);
@@ -7778,7 +7778,7 @@ namespace {
 
     void continuation_commit_once_and_replay() {
         ContinuationFixture f;
-        auto w1 = f.submission(1, 1);
+        const auto w1 = f.submission(1, 1);
         CHECK(!f.broker.acquire_submission(w1, {}));
         CHECK(f.broker.reserve_producer(
             f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
@@ -7808,7 +7808,7 @@ namespace {
         CHECK(!f.broker.scope_needs_tick(f.aggregate, w1));
         CHECK(!f.broker.begin_output_tick(f.aggregate, w1, f.port.now, true));
         CHECK(f.complete(w1));
-        auto w2 = f.submission(1, 2);
+        const auto w2 = f.submission(1, 2);
         CHECK(f.broker.acquire_submission(w2, f.PAINT));
         CHECK(f.broker.scope_needs_tick(f.aggregate, w2));
         const auto tick = f.broker.begin_output_tick(f.aggregate, w2, f.port.now, true);
@@ -7828,7 +7828,7 @@ namespace {
         wrong = w2;
         ++wrong.buffer;
         CHECK(!f.broker.committed_revision(f.aggregate, {wrong, 102, true}));
-        auto w3 = f.submission(1, 3);
+        const auto w3 = f.submission(1, 3);
         CHECK(f.broker.acquire_submission(w3, f.PAINT));
         CHECK(f.broker.scope_needs_tick(f.aggregate, w3));
         CHECK(!f.broker.committed_revision(f.aggregate, exact));
@@ -7917,7 +7917,7 @@ namespace {
 
     void continuation_mixed_revocation_and_failed_commit() {
         ContinuationFixture f;
-        auto w1 = f.submission(1, 1);
+        const auto w1 = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w1, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         const ProducerKey other{2, 10, 1, 1};
@@ -7932,7 +7932,7 @@ namespace {
         CHECK(f.broker.accept_owner({*b, w1, f.scope, OwnerDrawProof::FinalRetainedComposite}));
         CHECK(f.broker.seal_collection(w1));
         CHECK(f.complete(w1));
-        auto w2 = f.submission(1, 2);
+        const auto w2 = f.submission(1, 2);
         CHECK(f.broker.acquire_submission(w2, f.PAINT));
         const auto tick = f.broker.begin_output_tick(f.aggregate, w2, f.port.now, true);
         CHECK(tick && tick->packets == 2);
@@ -7942,7 +7942,7 @@ namespace {
         f.broker.revoke_producer(f.producer);
         auto debt = f.broker.erase_debt(w2.output);
         CHECK(debt);
-        auto w3 = f.submission(1, 3);
+        const auto w3 = f.submission(1, 3);
         CHECK(f.broker.acquire_submission(w3, f.REPAIR));
         CHECK(!f.broker.replay(f.aggregate, w3));
         if (!debt) return;
@@ -7950,7 +7950,7 @@ namespace {
         CHECK(!f.broker.commit_result({w3, 999, true}));
         CHECK(f.broker.commit_result({w3, 103, false}));
         CHECK(f.broker.erase_debt(w3.output));
-        auto w4 = f.submission(1, 4);
+        const auto w4 = f.submission(1, 4);
         CHECK(f.broker.acquire_submission(w4, f.REPAIR));
         CHECK(f.complete(w4, true, debt->revision));
         CHECK(f.broker.erase_debt(w4.output));
@@ -8501,7 +8501,7 @@ namespace {
         const auto staged = f.stage(f.producer, source);
         CHECK(staged);
         if (!staged) return;
-        auto receipt = std::make_shared<PublicationReceipt>();
+        const auto receipt = std::make_shared<PublicationReceipt>();
         CHECK(receipt->begin(1));
         CHECK(f.broker.bind_publication_receipt(*staged, receipt, 1));
         f.broker.revoke_producer(f.producer);
@@ -8877,20 +8877,20 @@ namespace {
         CHECK(!f.stage(f.producer, w));
         CHECK(!f.broker.stage_records(f.producer, 1, {1}, {w.model_frame}, 1, bytes));
 
-        auto first_receipt = std::make_shared<PublicationReceipt>();
-        auto second_receipt = std::make_shared<PublicationReceipt>();
-        CHECK(first_receipt->begin(1));
-        CHECK(second_receipt->begin(1));
-        CHECK(f.broker.bind_publication_receipt(*first, first_receipt, 1));
-        CHECK(f.broker.bind_publication_receipt(*second, second_receipt, 1));
+        const auto firstReceipt = std::make_shared<PublicationReceipt>();
+        const auto secondReceipt = std::make_shared<PublicationReceipt>();
+        CHECK(firstReceipt->begin(1));
+        CHECK(secondReceipt->begin(1));
+        CHECK(f.broker.bind_publication_receipt(*first, firstReceipt, 1));
+        CHECK(f.broker.bind_publication_receipt(*second, secondReceipt, 1));
         CHECK(f.broker.discard_staged(*second));
-        CHECK(second_receipt->snapshot().id == 1 &&
-              second_receipt->snapshot().result == PublicationResult::Rejected);
-        CHECK(first_receipt->snapshot().id == 0);
+        CHECK(secondReceipt->snapshot().id == 1 &&
+              secondReceipt->snapshot().result == PublicationResult::Rejected);
+        CHECK(firstReceipt->snapshot().id == 0);
         CHECK(f.broker.accept_owner({*first, w, f.scope, OwnerDrawProof::FinalMappedBody}));
-        CHECK(first_receipt->snapshot().id == 1 &&
-              first_receipt->snapshot().result == PublicationResult::Accepted);
-        CHECK(second_receipt->snapshot().result == PublicationResult::Rejected);
+        CHECK(firstReceipt->snapshot().id == 1 &&
+              firstReceipt->snapshot().result == PublicationResult::Accepted);
+        CHECK(secondReceipt->snapshot().result == PublicationResult::Rejected);
         CHECK(!f.stage(f.producer, w));
         CHECK(!f.broker.stage_records(f.producer, 1, {1}, {w.model_frame}, 1, bytes));
     }
@@ -9212,7 +9212,7 @@ namespace {
 
     void continuation_replacement_repairs_before_paint() {
         ContinuationFixture f;
-        auto old = f.submission(1, 1);
+        const auto old = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(old, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         const auto tick = f.broker.begin_output_tick(f.aggregate, old, f.port.now, true);
@@ -9334,7 +9334,7 @@ namespace {
             f.frame();
             const auto handle = f.handle();
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 89};
+            const FakeCanvas::Image image{.id = 89};
             CHECK(f.module.draw(handle,
                 {.canvas = &canvas,
                     .image = &image,
@@ -9397,7 +9397,7 @@ namespace {
             fixture.frame();
             const auto handle = fixture.handle();
             FakeCanvas canvas;
-            FakeCanvas::Image image{.id = 89};
+            const FakeCanvas::Image image{.id = 89};
             CHECK(fixture.module.draw(handle,
                 {.canvas = &canvas,
                     .image = &image,
@@ -9580,28 +9580,28 @@ namespace {
         const auto newStage = adopt(replacement);
         CHECK(oldStage && newStage && *oldStage != *newStage);
         if (!oldStage || !newStage) return;
-        auto old_receipt = std::make_shared<PublicationReceipt>();
-        auto new_receipt = std::make_shared<PublicationReceipt>();
-        CHECK(old_receipt->begin(1));
-        CHECK(new_receipt->begin(1));
-        CHECK(f.broker.bind_publication_receipt(*oldStage, old_receipt, 1));
-        CHECK(f.broker.bind_publication_receipt(*newStage, new_receipt, 1));
+        const auto oldReceipt = std::make_shared<PublicationReceipt>();
+        const auto newReceipt = std::make_shared<PublicationReceipt>();
+        CHECK(oldReceipt->begin(1));
+        CHECK(newReceipt->begin(1));
+        CHECK(f.broker.bind_publication_receipt(*oldStage, oldReceipt, 1));
+        CHECK(f.broker.bind_publication_receipt(*newStage, newReceipt, 1));
         CHECK(f.complete(source));
         const auto current = f.submission(1, 2);
         CHECK(f.broker.acquire_submission(current, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(
             !f.broker.accept_owner({*newStage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
-        CHECK(new_receipt->snapshot().id == 0);
+        CHECK(newReceipt->snapshot().id == 0);
         CHECK(
             f.broker.accept_owner({*oldStage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
-        CHECK(old_receipt->snapshot().result == PublicationResult::Accepted);
+        CHECK(oldReceipt->snapshot().result == PublicationResult::Accepted);
         f.broker.revoke_producer(old);
         CHECK(!f.broker.producer_ready(old, 0).has_value());
         CHECK(f.broker.producer_ready(replacement, 0) == false);
-        CHECK(new_receipt->snapshot().id == 0);
+        CHECK(newReceipt->snapshot().id == 0);
         CHECK(f.broker.discard_staged(*newStage));
-        CHECK(new_receipt->snapshot().result == PublicationResult::Rejected);
+        CHECK(newReceipt->snapshot().result == PublicationResult::Rejected);
         CHECK(f.broker.producer_ready(replacement, 0) == true);
     }
 
@@ -9662,7 +9662,7 @@ namespace {
             const auto bytes = std::as_bytes(std::span{&value, std::size_t{1}});
             CHECK(!reserved.broker.stage_records(
                 reserved.producer, 0, {1}, {sample.model_frame}, 1, bytes));
-            auto block = [&] {
+            const auto block = [&] {
                 std::vector<std::byte> storage(reserved.limits.packet_bytes);
                 std::copy(bytes.begin(), bytes.end(), storage.begin());
                 return ReservedBlock{std::move(storage), bytes.size()};
@@ -9840,7 +9840,7 @@ namespace {
             const auto first = f.submission(1, 1);
             CHECK(f.broker.reserve_producer(
                 f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
-            auto receipt = std::make_shared<PublicationReceipt>();
+            const auto receipt = std::make_shared<PublicationReceipt>();
             CHECK(receipt->begin(1));
             const std::array<float, 1> record{0.5F};
             const auto stale = f.broker.stage_records(
@@ -9880,7 +9880,7 @@ namespace {
 
     void continuation_first_close_rebind_is_private_and_exact() {
         ContinuationFixture f;
-        auto first = f.submission(1, 1);
+        const auto first = f.submission(1, 1);
         CHECK(!f.broker.producer_ready(f.producer, 0));
         CHECK(f.broker.reserve_producer(
             f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
@@ -9899,7 +9899,7 @@ namespace {
         CHECK(!f.broker.rebind_staged(*staged, original, {first.model_frame}));
         CHECK(f.broker.rebind_staged(*staged, original, {first.model_frame + 1}));
         CHECK(!f.broker.rebind_staged(*staged, original, {first.model_frame + 2}));
-        auto witness = f.submission(1, 2);
+        const auto witness = f.submission(1, 2);
         CHECK(witness.model_frame == first.model_frame + 1);
         CHECK(f.broker.acquire_submission(witness, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));

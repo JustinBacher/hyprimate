@@ -38,7 +38,7 @@ namespace {
 }  // namespace
 
 int main() {
-    gl_harness::CContext fixture(8, 8);
+    const gl_harness::CContext fixture(8, 8);
     if (!fixture.valid()) return 1;
     const EGLDisplay display = eglGetCurrentDisplay();
     const EGLContext caller = eglGetCurrentContext();
@@ -193,7 +193,7 @@ int main() {
         Anchors anchors;
         Cache cache;
         unsigned uploads = 0, stale_deletes = 0;
-        auto create = [&](std::uint8_t *pixels, int width) {
+        const auto create = [&](std::uint8_t *pixels, int width) {
             auto texture = makeShared<Texture>();
             glGenTextures(1, &texture->m_tex_id);
             glBindTexture(GL_TEXTURE_2D, texture->m_tex_id);
@@ -201,13 +201,13 @@ int main() {
             ++uploads;
             return texture;
         };
-        auto retain = [&](SP<Texture> texture) {
+        const auto retain = [&](SP<Texture> texture) {
             sheet_shade_test::Owner resource_owner;
             if (!resource_owner.ensure_current()) return SP<Texture>{};
             anchors.keep(texture, resource_owner);
             return texture;
         };
-        auto retire = [&](const SP<Texture> &texture, const Current &current) {
+        const auto retire = [&](const SP<Texture> &texture, const Current &current) {
             return anchors.disarm_replaced(
                 texture, current, [](Texture &stale) { stale.m_tex_id = 0; });
         };

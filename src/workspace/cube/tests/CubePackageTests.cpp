@@ -223,7 +223,7 @@ namespace {
         // Test values are small and finite; plain IEEE754 binary16 conversion suffices.
         const auto bits = std::bit_cast<std::uint32_t>(value);
         const auto sign = static_cast<std::uint16_t>((bits >> 16) & 0x8000U);
-        int exponent = static_cast<int>((bits >> 23) & 0xFFU) - 127;
+        const int exponent = static_cast<int>((bits >> 23) & 0xFFU) - 127;
         std::uint32_t fraction = bits & 0x7FFFFFU;
         if (exponent >= 16) return static_cast<std::uint16_t>(sign | 0x7C00U);
         if (exponent < -24) return sign;
@@ -513,7 +513,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc < 2) return 2;
     bool require_es30 = false, require_fp16 = false, quick = false;
     std::filesystem::path evidence;

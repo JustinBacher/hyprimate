@@ -16,20 +16,20 @@ namespace hyprimate::animation {
     class PublicationReceipt {
       public:
         bool begin(std::uint64_t id) noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             if (!id || id <= m_last_id || m_pending) return false;
             m_last_id = m_pending = id;
             return true;
         }
         bool begin_fifo(std::uint64_t id) noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             if (!id || id <= m_last_id || m_pending || m_count == m_fifo.size()) return false;
             m_last_id = id;
             m_fifo[(m_head + m_count++) % m_fifo.size()] = {id, PublicationResult::Pending};
             return true;
         }
         bool finish(std::uint64_t id, PublicationResult result) noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             if (!id || result == PublicationResult::Pending) return false;
             for (std::size_t i = 0; i < m_count; ++i) {
                 auto &entry = m_fifo[(m_head + i) % m_fifo.size()];
@@ -45,7 +45,7 @@ namespace hyprimate::animation {
             return true;
         }
         void revoke_pending() noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             for (std::size_t i = 0; i < m_count; ++i) {
                 auto &entry = m_fifo[(m_head + i) % m_fifo.size()];
                 if (entry.result == PublicationResult::Pending)
@@ -57,20 +57,20 @@ namespace hyprimate::animation {
             }
         }
         bool ready() const noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             return m_pending == 0 && m_count < m_fifo.size();
         }
         PublicationSnapshot snapshot() const noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             return m_terminal;
         }
         PublicationSnapshot fifo_snapshot() const noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             if (!m_count || m_fifo[m_head].result == PublicationResult::Pending) return {};
             return m_fifo[m_head];
         }
         bool acknowledge(std::uint64_t id) noexcept {
-            std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(m_mutex);
             if (!id || !m_count || m_fifo[m_head].id != id ||
                 m_fifo[m_head].result == PublicationResult::Pending)
                 return false;

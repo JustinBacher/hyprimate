@@ -403,7 +403,7 @@ namespace {
                 return instance.render(
                     fixture.source(smix, dmix, reversed), fixture.target(), live, error);
             };
-        for (int direction : {1, -1}) {
+        for (const int direction : {1, -1}) {
             const bool reversed = direction < 0;
             const JourneyEndpoint from{.identity = reversed ? 2 : 1,
                 .numbered = reversed ? 2U : 1U,
@@ -423,7 +423,7 @@ namespace {
                 planet::make_journey(from, to, journey_options, double(WIDTH) / HEIGHT);
             for (const auto mixes :
                 {std::array{1.F, 1.F}, std::array{.3F, .7F}, std::array{0.F, 0.F}}) {
-                for (bool descending : {false, true}) {
+                for (const bool descending : {false, true}) {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
                         const float phase =
                             PHASES[descending ? PHASES.size() - 1 - phase_index : phase_index];
@@ -568,7 +568,7 @@ namespace {
                 values ? error.c_str() : values.error().c_str());
             return false;
         }
-        Fixture fixture(hud);
+        const Fixture fixture(hud);
         PlanetTestRenderer renderer;
         if (!fixture.valid() || !renderer.initialize_raw() ||
             !renderer.prepare_depth(depth_png ? depth_image_path : ""))
@@ -578,10 +578,10 @@ namespace {
         settings.overlay_mode = hud ? 1 : 2;
         settings.window_mode = floating ? 1 : 0;
         std::uint64_t tick = 0;
-        for (auto layout :
+        for (const auto layout :
             {planet::Layout::Monitor, planet::Layout::All, planet::Layout::SolarSystem}) {
             bool preview_seen = false;
-            for (int direction : {1, -1}) {
+            for (const int direction : {1, -1}) {
                 const bool reversed = direction < 0;
                 const JourneyEndpoint from{.identity = reversed ? 2 : 1,
                     .numbered = reversed ? 2U : 1U,
@@ -606,7 +606,7 @@ namespace {
                 }
                 const auto journey =
                     planet::make_journey(from, to, options, double(WIDTH) / HEIGHT);
-                for (bool descending : {false, true}) {
+                for (const bool descending : {false, true}) {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
                         if (quick_wide && (descending || phase_index != 4)) continue;
                         const float phase =
@@ -889,7 +889,7 @@ bool micro(const shader::Package &package) {
         std::fprintf(stderr, "micro initialization failed: %s\n", error.c_str());
         return false;
     }
-    Fixture fixture;
+    const Fixture fixture;
     PlanetTestRenderer renderer;
     if (!fixture.valid() || !renderer.initialize_raw() || !renderer.prepare_depth("")) return false;
     const JourneyEndpoint from{.identity = 1, .numbered = 1, .logical_order = 1};
@@ -999,7 +999,7 @@ bool marker_test() {
     if (!draw(.5F)) return false;
     const auto original = fixture.read();
     setenv("HYPRIMATE_PLANET_PHASE_MARKER", "1", 1);
-    for (float phase : {.25F, .5F}) {
+    for (const float phase : {.25F, .5F}) {
         if (!draw(phase)) return false;
         const auto pixels = fixture.read();
         const auto word = std::bit_cast<std::uint32_t>(phase);
@@ -1143,7 +1143,7 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     return true;
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc < 2 || argc > 3 ||
         (argc == 3 && std::string_view(argv[2]) != "--require-es30" &&
             std::string_view(argv[2]) != "--bench" && std::string_view(argv[2]) != "--micro" &&
@@ -1270,7 +1270,7 @@ int main(int argc, char **argv) {
                 p / n,
                 bench_native_frames);
         }
-        auto median = [](std::vector<double> v) {
+        const auto median = [](std::vector<double> v) {
             std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
             return v[v.size() / 2];
         };
@@ -1412,7 +1412,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "Planet HUD window modes produced no visible difference\n");
         return 1;
     }
-    for (bool hud : {false, true}) {
+    for (const bool hud : {false, true}) {
         const auto wide =
             shader::load_package((std::filesystem::path(argv[1]).parent_path() /
                                   (hud ? "effect-wide-live-layers.json" : "effect-wide.json"))
@@ -1421,8 +1421,8 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "wide Planet package failed: %s\n", wide.error().c_str());
             return 1;
         }
-        for (bool floating : {false, true})
-            for (bool inventory : {false, true})
+        for (const bool floating : {false, true})
+            for (const bool inventory : {false, true})
                 if (!run_wide(*wide, hud, floating, inventory)) {
                     std::fprintf(stderr,
                         "wide Planet replay failed hud=%d floating=%d inventory=%d\n",

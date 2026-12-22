@@ -4,7 +4,7 @@
 
 #include "wasm/WasmRuntime.hpp"
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc < 2) {
         std::cerr << "usage: shader-wasm-module-size-tests module.wasm [...]\n";
         return 2;

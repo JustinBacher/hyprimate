@@ -209,7 +209,7 @@ namespace hyprimate::animation::test {
             ++warp_depth;
             maximum_warp_depth = std::max(maximum_warp_depth, warp_depth);
             if (lifecycle_events != nullptr) lifecycle_events->push_back(9);
-            if (auto it = windows.find(window); it != windows.end()) {
+            if (const auto it = windows.find(window); it != windows.end()) {
                 auto &obs = it->second;
                 obs.capture.x += box.x - obs.body.x;
                 obs.capture.y += box.y - obs.body.y;
@@ -221,7 +221,7 @@ namespace hyprimate::animation::test {
                 --warp_depth;
                 return;
             }
-            if (auto it = windows.find(window); it != windows.end()) {
+            if (const auto it = windows.find(window); it != windows.end()) {
                 auto &obs = it->second;
                 obs.capture.w += box.w - obs.body.w;
                 obs.capture.h += box.h - obs.body.h;

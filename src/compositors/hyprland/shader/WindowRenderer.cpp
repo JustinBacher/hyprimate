@@ -1258,8 +1258,8 @@ namespace hyprimate::shader {
         const bool mappedPair = request.mapped_pair;
         const bool alphaCoverage = request.alpha_coverage;
         const auto &input = request.input;
-        auto &ctx = *request.ctx;
-        Source &source = request.source;
+        const auto &ctx = *request.ctx;
+        const Source &source = request.source;
         const Box &pose_source = request.pose_source;
         const auto &canvas = draw.canvas_box;
         const auto &output_size = request.output_size;

@@ -83,13 +83,13 @@ namespace hyprimate::shader {
         {
             // A named depth group is shared by several passes; delete once.
             std::vector<GLuint> unique;
-            for (GLuint name : depth_names)
+            for (const GLuint name : depth_names)
                 if (name && !std::ranges::contains(unique, name)) unique.push_back(name);
             if (!unique.empty())
                 glDeleteRenderbuffers(static_cast<GLsizei>(unique.size()), unique.data());
         }
         for (const auto &sides : m_texture_names)
-            for (GLuint name : sides)
+            for (const GLuint name : sides)
                 if (name) glDeleteTextures(1, &name);
         abandon();
     }
@@ -282,7 +282,7 @@ namespace hyprimate::shader {
                         "declared side");
                 if (const auto declined = planTexture(pass.name, output.index))
                     return std::unexpected(*declined);
-                auto &plan = plans[output.index];
+                const auto &plan = plans[output.index];
                 if (count == 1 && outputs > 1) {
                     if (j == 0)
                         shared = plan.extent;
@@ -328,7 +328,7 @@ namespace hyprimate::shader {
                 extent.height > static_cast<unsigned>(max_renderbuffer))
                 return std::optional<std::string>(
                     pass_name + ": depth dimensions exceed the GLES renderbuffer limit");
-            for (auto &plan : depth_plans) {
+            for (const auto &plan : depth_plans) {
                 if (!plan.claimed || plan.named != named) continue;
                 // Named groups share one buffer; unnamed groups share by extent.
                 const bool same = named ? (plan.group == group) : (plan.extent == extent);
@@ -358,7 +358,7 @@ namespace hyprimate::shader {
             if (const auto declined = planDepth(pass.name, i, extent, group, named))
                 return std::unexpected(*declined);
         }
-        for (auto &plan : depth_plans)
+        for (const auto &plan : depth_plans)
             total_bytes += std::size_t{plan.extent.width} * plan.extent.height * 2;
         if (total_bytes > budget)
             return std::unexpected("shader instance exceeds its GLES 2.0 storage budget");

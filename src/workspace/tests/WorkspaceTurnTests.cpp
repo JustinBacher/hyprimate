@@ -145,7 +145,7 @@ namespace {
 
             void damage() override {
                 FakeWorkspaceTurnPort::damage();
-                if (auto callback = std::exchange(on_damage, {})) {
+                if (const auto callback = std::exchange(on_damage, {})) {
                     callback();
                 }
             }
@@ -413,17 +413,17 @@ namespace {
     }
 
     void endpoint_sample_can_be_reversed_before_or_after_display() {
-        for (bool display_endpoint : {false, true}) {
+        for (const bool displayEndpoint : {false, true}) {
             Fixture fixture;
             fixture.start();
             fixture.present();
             for (int i = 0; i < 4; ++i) {
                 fixture.frame(fixture.b, .24);
             }
-            fixture.frame(fixture.b, .05, display_endpoint);
+            fixture.frame(fixture.b, .05, displayEndpoint);
             CHECK(fixture.turn.drawable() && fixture.turn.progress() == 1);
             fixture.turn.begin(fixture.b, fixture.a, 1.0, LINEAR);
-            CHECK(std::abs(fixture.turn.progress() - (display_endpoint ? 1. : .96)) < 1e-12);
+            CHECK(std::abs(fixture.turn.progress() - (displayEndpoint ? 1. : .96)) < 1e-12);
             fixture.frame(fixture.a, .01);
             CHECK(fixture.turn.progress() < 1);
             fixture.turn.cancel();
@@ -540,13 +540,13 @@ namespace {
     }
 
     void bundled_style_timing_slow_frame_preserves_only_the_builtin_journey() {
-        for (bool bundled_style_timing : {false, true}) {
+        for (const bool bundledStyleTiming : {false, true}) {
             Fixture fixture;
-            fixture.port.frame_gap = configured_frame_gap(1.0, true, bundled_style_timing);
+            fixture.port.frame_gap = configured_frame_gap(1.0, true, bundledStyleTiming);
             fixture.start();
             fixture.present();
             fixture.frame(fixture.b, .32);
-            if (bundled_style_timing) {
+            if (bundledStyleTiming) {
                 CHECK(fixture.turn.active());
                 CHECK(std::abs(fixture.turn.progress() - .32) < 1e-6);
                 fixture.frame(fixture.b, 1.01);
@@ -816,8 +816,8 @@ namespace {
         int depth = 2;
         int *marker = &depth;
         try {
-            ScopedRestore depth_scope{depth};
-            ScopedRestore marker_scope{marker};
+            const ScopedRestore depthScope{depth};
+            const ScopedRestore markerScope{marker};
             ++depth;
             marker = nullptr;
             throw 1;
@@ -831,7 +831,7 @@ namespace {
             std::function<void()> callback;
             bool capture(CaptureKind kind, const Composition &composition) override {
                 const bool result = FakeWorkspacePort::capture(kind, to_fake(composition));
-                if (auto call = std::exchange(callback, {})) {
+                if (const auto call = std::exchange(callback, {})) {
                     call();
                 }
                 return result;

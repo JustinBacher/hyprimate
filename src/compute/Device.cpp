@@ -146,7 +146,7 @@ namespace hyprimate::compute {
     }
     void State::release_gl() noexcept {
         end_batch();
-        for (auto &kernel : kernels) {
+        for (const auto &kernel : kernels) {
             // A live context permits normal destruction. Abandon is used by
             // Device::abandon instead, when no GL call is legal.
             if (kernel->gles2_executor) kernel->gles2_executor->release();
@@ -523,7 +523,7 @@ namespace hyprimate::compute {
     }
     void Device::abandon() noexcept {
         if (!m_state) return;
-        for (auto &kernel : m_state->kernels)
+        for (const auto &kernel : m_state->kernels)
             if (kernel->gles2_executor) kernel->gles2_executor->abandon();
         m_state->alive = false;
         m_state.reset();
@@ -561,7 +561,7 @@ namespace hyprimate::compute {
                     if (slot.type.scalar != Element::Uint && list != &desc.parameters)
                         return std::unexpected("kernel '" + desc.name + "': binding '" + slot.name +
                                                "' is not an unsigned packed GLES 2.0 field");
-            if (auto limit = candidate_limit(state.caps.slibs, desc); !limit.empty())
+            if (const auto limit = candidate_limit(state.caps.slibs, desc); !limit.empty())
                 return std::unexpected("kernel '" + desc.name + "': " + limit);
             auto plan = gles2_compute_plan(desc, Domain{}, state.caps.width, state.caps.height);
             if (!plan) return std::unexpected("kernel '" + desc.name + "': " + plan.error());

@@ -488,7 +488,7 @@ namespace {
     }
 
     // Called only at RENDER_BEGIN, before any pass can repaint the acquired output.
-    void observe_retained(Render::CRenderContext &ctx) {
+    void observe_retained(const Render::CRenderContext &ctx) {
         auto &w = state.witness;
         if (w.phase != Phase::Collecting || w.scale != 1.F ||
             w.transform != WL_OUTPUT_TRANSFORM_NORMAL || w.scene_size != w.output_size)
@@ -503,17 +503,17 @@ namespace {
             });
         if (!buffer || seed == state.seeds.end()) return;
 
-        CRegion patch{PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE};
-        auto damaged_patch = patch.copy().intersect(ctx.m_data.damage);
-        auto final_patch = patch.copy().intersect(ctx.m_data.finalDamage);
+        const CRegion patch{PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE};
+        const auto damagedPatch = patch.copy().intersect(ctx.m_data.damage);
+        const auto finalPatch = patch.copy().intersect(ctx.m_data.finalDamage);
         CRegion requested{DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE};
         requested.subtract(ctx.m_data.damage);
         const auto extent = ctx.m_data.damage.copy().getExtents();
-        if (!damaged_patch.empty() || !final_patch.empty() || !requested.empty() ||
+        if (!damagedPatch.empty() || !finalPatch.empty() || !requested.empty() ||
             ctx.m_data.damage.empty() || extent.w > 128 || extent.h > 128)
             return;
         if (state.erase_mode != EraseMode::NoErase) {
-            CRegion footprint{FOOTPRINT_X, FOOTPRINT_Y, FOOTPRINT_WIDTH, FOOTPRINT_HEIGHT};
+            const CRegion footprint{FOOTPRINT_X, FOOTPRINT_Y, FOOTPRINT_WIDTH, FOOTPRINT_HEIGHT};
             if (!footprint.copy().intersect(ctx.m_data.damage).empty() ||
                 !footprint.copy().intersect(ctx.m_data.finalDamage).empty())
                 return;
@@ -1565,7 +1565,7 @@ namespace {
                     mirror_denied(mirror.frame.serial, "source-stale-backing");
                     return;
                 }
-                CRegion glyph{MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT};
+                const CRegion glyph{MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT};
                 const bool disjoint = glyph.copy().intersect(ctx.m_data.damage).empty() &&
                                       glyph.copy().intersect(ctx.m_data.finalDamage).empty();
                 if (ctx.m_data.damage.empty() || ctx.m_data.finalDamage.empty() || !disjoint ||
@@ -1746,11 +1746,11 @@ namespace {
         if (lua_gettop(l) != 1 || !lua_isboolean(l, 1))
             return luaL_error(l, "mirror_run expects a repair boolean");
         const auto source = mirror.source.lock(), destination = mirror.destination.lock();
-        static CConfigValue<Config::INTEGER> staged{"render:new_render_scheduling"};
+        static const CConfigValue<Config::INTEGER> STAGED{"render:new_render_scheduling"};
         if (mirror.step != MirrorStep::Idle || !mirror.baseline_valid || !mirror.seed_valid ||
             !mirror.clean_valid || !source || !destination || !source->m_frameScheduler ||
             !destination->m_frameScheduler || !source->m_commitCoordinator ||
-            !destination->m_commitCoordinator || !staged.good() || *staged ||
+            !destination->m_commitCoordinator || !STAGED.good() || *STAGED ||
             source->m_commitCoordinator->asyncEnabled() ||
             destination->m_commitCoordinator->asyncEnabled() ||
             source->m_commitCoordinator->hasPendingCommit() ||
@@ -1870,7 +1870,7 @@ namespace {
                     return;
                 const auto serial = state.pending_witness.serial;
                 if (state.pending_seed) {
-                    auto entry = std::find_if(state.seeds.begin(),
+                    const auto entry = std::find_if(state.seeds.begin(),
                         state.seeds.end(),
                         [&buffer](const Witness &item) { return item.buffer.lock() == buffer; });
                     if (entry == state.seeds.end())

@@ -339,7 +339,7 @@ namespace hyprimate::shader {
 
     bool ContinuationConsumer::begin(
         Program &program, const animation::SubmissionWitness &w, bool visible, std::string &error) {
-        Call call(*this);
+        const Call call(*this);
         if (!call) return false;
         if (m_tick) return false;
         if (w.output != M_SCOPE.key.output || !M_SCOPE.key.prepared_generation ||
@@ -512,7 +512,7 @@ namespace hyprimate::shader {
         const animation::SubmissionWitness &w,
         ContinuationPlacement placement,
         std::uint64_t token) noexcept {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !valid_placement(placement) ||
             placement == ContinuationPlacement::UnderOwner || !token)
             return false;
@@ -715,7 +715,7 @@ namespace hyprimate::shader {
         const animation::SubmissionWitness &w,
         ContinuationPlacement placement,
         std::uint64_t token) {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !valid_placement(placement) ||
             placement == ContinuationPlacement::UnderOwner || !token)
             return false;
@@ -726,7 +726,7 @@ namespace hyprimate::shader {
         const animation::SubmissionWitness &w,
         animation::WindowId window,
         std::uint64_t token) {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !window || !token) return false;
         auto *layers = select(mode, w);
         if (!layers) return false;
@@ -743,7 +743,7 @@ namespace hyprimate::shader {
     }
     bool ContinuationConsumer::under_pending(
         const animation::SubmissionWitness &w, animation::WindowId window) noexcept {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !window) return false;
         if (!matching(w) || m_composed) return false;
         const Layers *layers = &candidate();
@@ -763,7 +763,7 @@ namespace hyprimate::shader {
         const animation::SubmissionWitness &w,
         std::uint64_t producer,
         std::uint64_t token) {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !producer || !token) return false;
         auto *layers = select(mode, w);
         return layers &&
@@ -772,7 +772,7 @@ namespace hyprimate::shader {
     bool ContinuationConsumer::skip(const animation::SubmissionWitness &w,
         ContinuationPlacement placement,
         std::uint64_t producer) noexcept {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !matching(w) || !valid_placement(placement) || m_composed ||
             (placement != ContinuationPlacement::UnderOwner && producer))
             return false;
@@ -796,7 +796,7 @@ namespace hyprimate::shader {
     }
 
     bool ContinuationConsumer::composed(const animation::CompositionReceipt &receipt) noexcept {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !matching(receipt.witness) || receipt.evidence != receipt.witness.evidence ||
             !m_accepted || m_composed)
             return false;
@@ -806,14 +806,14 @@ namespace hyprimate::shader {
     }
     bool ContinuationConsumer::commit_queued(
         const animation::SubmissionWitness &w, std::uint64_t id) noexcept {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !matching(w) || !m_composed || m_commit_id || !id) return false;
         m_commit_id = id;
         return true;
     }
     bool ContinuationConsumer::result(const animation::CommitReceipt &receipt,
         std::optional<animation::ScreenRevision> broker_committed) noexcept {
-        Call call(*this);
+        const Call call(*this);
         if (!call || !matching(receipt.witness) || receipt.evidence != receipt.witness.evidence ||
             !m_composed || !m_commit_id || receipt.commit_id != *m_commit_id)
             return false;
@@ -833,7 +833,7 @@ namespace hyprimate::shader {
         return finish_tick(true);
     }
     bool ContinuationConsumer::finish_stock_frame(const animation::SubmissionWitness &w) noexcept {
-        Call call{*this};
+        const Call call{*this};
         if (!call || w.evidence != animation::ContinuationEvidence::Stock || !matching(w) ||
             !m_accepted || m_composed)
             return false;

@@ -436,12 +436,12 @@ namespace {
         incomplete.ids[SSmokePrograms::Pressure] = 0;
         CHECK(!material.initialize(incomplete));
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture3d);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Texture3d);
             CHECK(!material.initialize(programs));
             CHECK(!material.initialize(incomplete));
         }
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             CHECK(!material.initialize(programs));
             CSmokeField field;
             CHECK(!material.simulate(field, {}, {}, {}));
@@ -474,14 +474,15 @@ namespace {
             CSmokeField pending;
             Image before;
             {
-                gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d, occurrence);
+                const gl_harness::FailAllocation fail(
+                    gl_harness::Allocation::Texture2d, occurrence);
                 harness.frame.size.x += 32;
                 harness.frame.time += 1.0 / 60;
                 before = harness.render(survivor);
                 CHECK(survivor.framebuffer() == survivorValue);
                 {
                     const bool pairFailure = occurrence == 0;
-                    AllocationTrace trace{pairFailure};
+                    const AllocationTrace trace{pairFailure};
                     CHECK(!harness.material.simulate(
                         pending, harness.frame, harness.target, harness.images()));
                     CHECK(trace.rejected_pair == pairFailure);
@@ -897,7 +898,7 @@ namespace {
 #include "SmokePackageReplay.inc"
 #include "SmokeQualification.inc"
 #endif
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
     if (argc == 2 && std::strcmp(argv[1], "--visual-metrics-self-test") == 0) {
         try {

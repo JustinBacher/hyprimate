@@ -446,8 +446,8 @@ namespace {
         const Box wider{moved.x, moved.y, moved.w + 23, moved.h};
         hop.step(input(wider, true));
         check_identity(hop, wider);
-        auto bad_time = input(wider, true, std::numeric_limits<double>::quiet_NaN());
-        hop.step(bad_time);
+        const auto badTime = input(wider, true, std::numeric_limits<double>::quiet_NaN());
+        hop.step(badTime);
         CHECK(!hop.active() && !hop.crane() && hop.bearers().empty());
         check_identity(hop, wider);
     }
@@ -594,7 +594,7 @@ int main() {
     fast_upward_drag_keeps_already_clear_sheave_tracking();
     resize_grab_does_not_resume_a_settling_carry();
     worker_scale_and_hidden_simulation();
-    for (double hz : {60., 120., 144.}) crew_gathers_lifts_plants_and_disperses(hz);
+    for (const double hz : {60., 120., 144.}) crew_gathers_lifts_plants_and_disperses(hz);
     crew_regrab_preserves_pose_and_seed_varies_the_cast();
     const std::array single{SCREEN};
     const std::array multiple{
@@ -603,10 +603,10 @@ int main() {
     crane_reverses_slackens_and_leaves({640, 230, 240, 225}, single, -1, false);
     crane_regrab_reuses_the_displayed_rig(false);
     crane_regrab_reuses_the_displayed_rig(true);
-    for (bool quick_drag : {false, true}) {
-        short_move_picks_up_then_sets_down(IntactTransportKind::CrewCarry, quick_drag);
-        short_move_picks_up_then_sets_down(IntactTransportKind::Crane, quick_drag);
-        short_move_picks_up_then_sets_down(IntactTransportKind::Crane, quick_drag, multiple);
+    for (const bool quickDrag : {false, true}) {
+        short_move_picks_up_then_sets_down(IntactTransportKind::CrewCarry, quickDrag);
+        short_move_picks_up_then_sets_down(IntactTransportKind::Crane, quickDrag);
+        short_move_picks_up_then_sets_down(IntactTransportKind::Crane, quickDrag, multiple);
     }
     losing_every_grip_sets_down_on_the_reversal_frame();
     more_bearers_join_when_the_window_enters_open_space();

@@ -24,7 +24,7 @@ namespace {
         return 31;
     }
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 3) return 1;
     constexpr std::array names{"hyprimate_import_value", "hyprimate_import_bias"};
     // Reloads may reuse both the library handle and its virtual addresses. Slots

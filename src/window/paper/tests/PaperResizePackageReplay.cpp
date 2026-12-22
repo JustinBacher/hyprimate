@@ -662,7 +662,7 @@ namespace {
         require(produced.pose.flags == received.pose.flags, "bridge changed clipping flags");
     }
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc == 4 && std::string_view(argv[2]) == "--bridge") {
         for (const double scale : {.75, 1.5})
@@ -675,7 +675,7 @@ int main(int argc, char **argv) try {
             argv[0]);
         return 2;
     }
-    gl_harness::CContext context;
+    const gl_harness::CContext context;
     if (!context.valid()) return 77;
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);

@@ -42,16 +42,16 @@ namespace {
     std::array<std::uint64_t, math_parity::RESULT_COUNT> expected_results() {
         std::array<std::uint64_t, math_parity::RESULT_COUNT> result{};
         std::size_t idx = 0;
-        auto append = [&](double v) { result[idx++] = std::bit_cast<std::uint64_t>(v); };
+        const auto append = [&](double v) { result[idx++] = std::bit_cast<std::uint64_t>(v); };
 
-        for (double x : math_parity::TRIG_INPUTS) append(hm_sin(x));
-        for (double x : math_parity::TRIG_INPUTS) append(hm_cos(x));
-        for (double x : math_parity::EXP_INPUTS) append(hm_exp(x));
-        for (double x : math_parity::EXPM1_INPUTS) append(hm_expm1(x));
+        for (const double x : math_parity::TRIG_INPUTS) append(hm_sin(x));
+        for (const double x : math_parity::TRIG_INPUTS) append(hm_cos(x));
+        for (const double x : math_parity::EXP_INPUTS) append(hm_exp(x));
+        for (const double x : math_parity::EXPM1_INPUTS) append(hm_expm1(x));
         for (const auto &pair : math_parity::ATAN2_INPUTS) append(hm_atan2(pair[0], pair[1]));
         for (const auto &pair : math_parity::HYPOT_INPUTS) append(hm_hypot(pair[0], pair[1]));
         for (const auto &pair : math_parity::POW_INPUTS) append(hm_pow(pair[0], pair[1]));
-        for (double x : math_parity::ASIN_INPUTS) append(hm_asin(x));
+        for (const double x : math_parity::ASIN_INPUTS) append(hm_asin(x));
 
         return result;
     }
@@ -69,7 +69,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) {
         std::cerr << "usage: shader-wasm-math-parity guest.wasm\n";
         return 2;

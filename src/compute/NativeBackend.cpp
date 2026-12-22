@@ -236,7 +236,7 @@ namespace hyprimate::compute::detail {
             integer(GL_READ_BUFFER) != GL_COLOR_ATTACHMENT0)
             return std::unexpected("native probe: read framebuffer is incomplete or misconfigured");
         // ANGLE_PACK_REVERSE_ROW_ORDER cannot affect a single-row transfer.
-        gl::ClientPixelPack pack;
+        const gl::ClientPixelPack pack;
         std::array<GLuint, 4> result{};
         glReadPixels(0, 0, 1, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, result.data());
         constexpr std::array<GLuint, 4> expected{

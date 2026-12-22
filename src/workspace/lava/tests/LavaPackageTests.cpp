@@ -483,8 +483,8 @@ namespace {
     }
 
     bool verify_native_pair(const std::array<Package, MODE_COUNT> &packages,
-        WorkspacePair &pair,
-        Target &target,
+        const WorkspacePair &pair,
+        const Target &target,
         Renderer &renderer) {
         constexpr std::size_t witnessPhase = 2;
         ModeImages native_witnesses{};
@@ -652,8 +652,8 @@ namespace {
                 !prepare_instance(packages[0], 3, old_material, old_program, old_instance, error))
                 return false;
             {
-                WorkspacePair pair;
-                Target target;
+                const WorkspacePair pair;
+                const Target target;
                 if (!lava_renderer_tests::draw(old_renderer,
                         pair.view(false, WorkspaceView::Composite),
                         pair.view(true, WorkspaceView::Composite),
@@ -675,8 +675,8 @@ namespace {
             const EglContextId current{display, replacement};
             CHECK(classify_context_owner(oldOwner, current, false) == ContextOwnerState::Replaced);
             CHECK(!oldOwner.current());
-            WorkspacePair pair;
-            Target target;
+            const WorkspacePair pair;
+            const Target target;
             const Pixels sentinel = read_output(target.framebuffer, WIDTH, HEIGHT);
             const GLuint sentinelProgram = gl_harness::build_program(
                 "#version 300 es\nvoid main(){gl_Position=vec4(0.0);}",
@@ -767,7 +767,7 @@ namespace {
         return exercised && restored && removed;
     }
 
-    int run(int argc, char **argv) {
+    int run(int argc, char *const *argv) {
         const bool packageOnlyEs30 =
             argc == 4 && std::string_view(argv[3]) == "--package-only-es30";
         const bool recreate = argc == 4 && std::string_view(argv[3]) == "--context-recreate";
@@ -812,8 +812,8 @@ namespace {
                     "3.1");
             return context_recreation(packages, nativeBurn) && g_failures == 0 ? 0 : 1;
         }
-        WorkspacePair pair;
-        Target target;
+        const WorkspacePair pair;
+        const Target target;
         if (packageOnlyEs30) {
             const bool melt = verify_package_endpoints(packages[0], false, pair, target);
             const bool burn = verify_package_endpoints(packages[1], true, pair, target);
@@ -842,6 +842,6 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     return run(argc, argv);
 }

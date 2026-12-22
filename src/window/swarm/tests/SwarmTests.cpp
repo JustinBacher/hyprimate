@@ -942,7 +942,7 @@ namespace {
         // Just below +2^63 is valid; +2^63 itself must be rejected before conversion.
         const double end = std::ldexp(192.0, 63);
         for (const double origin : {-end, std::nextafter(end, 0.0), end}) {
-            SwarmPlacement edge{
+            const SwarmPlacement edge{
                 .capture = {.x = 0.0, .y = 0.0, .w = 64.0, .h = 64.0},
                 .body = {.x = 0.0, .y = 0.0, .w = 64.0, .h = 64.0},
                 .screen = {.x = origin, .y = 0.0, .w = 1.0, .h = 1.0},
@@ -963,7 +963,7 @@ namespace {
     void extreme_geometry_keeps_rows_and_bounds_representable() {
         const double maxValue = std::numeric_limits<double>::max();
         for (const double height : {1e100, maxValue}) {
-            SwarmPlacement tall{
+            const SwarmPlacement tall{
                 .capture = {.x = 0.0, .y = 0.0, .w = 1.0, .h = height},
                 .body = {.x = 0.0, .y = 0.0, .w = 1.0, .h = height},
                 .screen = {.x = 0.0, .y = 0.0, .w = 1.0, .h = height},
@@ -995,7 +995,7 @@ namespace {
         }
         // Overflow in spacing (infinity) or underflow to zero must not produce a cell.
         for (const double sizeValue : {maxValue, std::numeric_limits<double>::denorm_min()}) {
-            SwarmPlacement square{
+            const SwarmPlacement square{
                 .capture = {.x = 0.0, .y = 0.0, .w = sizeValue, .h = sizeValue},
                 .body = {.x = 0.0, .y = 0.0, .w = sizeValue, .h = sizeValue},
                 .screen = {.x = 0.0, .y = 0.0, .w = sizeValue, .h = sizeValue},
@@ -1425,7 +1425,7 @@ namespace {
             std::numeric_limits<double>::denorm_min(),
             std::numeric_limits<double>::max(),
             -std::numeric_limits<double>::max()};
-        double SwarmParams::*fields[] = {&SwarmParams::speed,
+        constexpr double SwarmParams::*fields[] = {&SwarmParams::speed,
             &SwarmParams::stagger,
             &SwarmParams::cohesion,
             &SwarmParams::separation,
@@ -1434,7 +1434,7 @@ namespace {
             &SwarmParams::wander,
             &SwarmParams::variation};
         for (const auto field : fields) {
-            for (double value : values) {
+            for (const double value : values) {
                 SwarmParams params;
                 params.*field = value;
                 Swarm swarm;
@@ -1465,7 +1465,7 @@ namespace {
             std::numeric_limits<double>::denorm_min(),
             std::numeric_limits<double>::max(),
             -std::numeric_limits<double>::max()};
-        for (double value : values) {
+        for (const double value : values) {
             const int frame = walk_frame(value, std::numeric_limits<double>::denorm_min(), 8);
             CHECK(frame >= 0 && frame < 8);
             const SpriteFrame shape{.core = std::numeric_limits<double>::denorm_min(),

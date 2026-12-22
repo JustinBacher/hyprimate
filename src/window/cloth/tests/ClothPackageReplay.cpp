@@ -137,13 +137,13 @@ namespace {
             glBindTexture(GL_TEXTURE_2D, 0);
         }
         ~Targets() {
-            for (GLuint *framebuffer : {&framebuffer,
+            for (const GLuint *framebuffer : {&framebuffer,
                      &native_window_framebuffer,
                      &native_shade_framebuffer,
                      &native_output_framebuffer}) {
                 glDeleteFramebuffers(1, framebuffer);
             }
-            for (GLuint *texture :
+            for (const GLuint *texture :
                 {&source, &output, &native_window, &native_shade, &native_output}) {
                 glDeleteTextures(1, texture);
             }
@@ -632,7 +632,7 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
     }
 
     void run(const char *manifest, bool require_es30, bool shading_enabled, float scale) {
-        gl_harness::CContext context(WIDTH, HEIGHT);
+        const gl_harness::CContext context(WIDTH, HEIGHT);
         if (!context.valid()) throw std::runtime_error("SKIP: no GLES context");
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -675,14 +675,14 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
         s::Instance instance;
         const bool instanceReady = instance.initialize(program, WIDTH, HEIGHT, error);
         require(instanceReady, "instance initialize: " + error);
-        Targets targets;
+        const Targets targets;
         NativeSheetRenderer native_renderer;
         const auto source = targets.src();
         const auto target = targets.dst();
-        auto pool = s::make_window_worker_pool();
+        const auto pool = s::make_window_worker_pool();
         require(static_cast<bool>(pool), "cannot create the worker pool");
 
-        ClothPhysics physics;
+        const ClothPhysics physics;
         ClothFlutter native;
         Box capture = REST;
         if (scale != 1) {
@@ -843,7 +843,7 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
     }
 }  // namespace
 
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc != 2 && !es30) {
         std::fprintf(stderr, "usage: %s effect.json [--require-es30]\n", argv[0]);

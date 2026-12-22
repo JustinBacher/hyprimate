@@ -474,7 +474,7 @@ int main() {
     {
         // Start on a gently cylindrical interaction sheet: its curvature forces
         // adaptive bisection without relying on a particular random force seed.
-        auto initial = curved_surface();
+        const auto initial = curved_surface();
         char diagnostic[512]{};
         std::size_t diagnostic_size = 0;
         bool capture_ready = false, started = false, fault_reached = false;
@@ -614,7 +614,7 @@ int main() {
         // Hold a worker after it takes the close handoff, then destroy its pool.
         // No animation or event-thread handle remains to keep the surface alive.
         auto initial = curved_surface();
-        std::weak_ptr<const PaperSurface> handoff = initial;
+        const std::weak_ptr<const PaperSurface> handoff = initial;
         auto workers = std::make_unique<PaperWorkers>();
         std::shared_ptr<PaperRun> run;
         worker_allocation_entered.store(false, std::memory_order_relaxed);

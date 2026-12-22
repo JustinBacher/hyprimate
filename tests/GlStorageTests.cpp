@@ -6,7 +6,7 @@
 #include "gl/Storage.hpp"
 
 int main() {
-    gl_harness::CContext context{8, 8};
+    const gl_harness::CContext context{8, 8};
     if (!context.valid()) {
         return 1;
     }

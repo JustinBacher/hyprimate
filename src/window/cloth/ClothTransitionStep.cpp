@@ -227,7 +227,7 @@ namespace hyprimate::cloth_detail {
         hook.released = true;
         hook.start = -1;
         m_solver.free(index(column, 0));
-        auto velocities = m_solver.velocities();
+        const auto velocities = m_solver.velocities();
         for (int j = 0; j <= depth; ++j) {
             const double scale = std::pow(1.0 - static_cast<double>(j) / (depth + 1), 2);
             velocities[index(column, j)] += kick * static_cast<float>(scale);
@@ -373,8 +373,8 @@ namespace hyprimate::cloth_detail {
         }
 
         // Drive hooked / grip vertices.
-        auto positions = m_solver.positions();
-        auto velocities = m_solver.velocities();
+        const auto positions = m_solver.positions();
+        const auto velocities = m_solver.velocities();
         if (m_kind == Transition::Open && (m_edge == Edge::Right || m_edge == Edge::Left)) {
             drive_vertex(m_grip_vertex, grip_target(time));
             for (int i = 0; i < GRID; ++i) {

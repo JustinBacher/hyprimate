@@ -142,14 +142,14 @@ namespace hyprimate::shader {
 
         friend std::expected<void, std::string> configure_gles2_uint32(Gles2CompilerGLSL &, bool);
         friend std::expected<bool, std::string> lower_gles2_uint_type(
-            Gles2CompilerGLSL &, const spirv_cross::SPIRType &, std::uint32_t, std::string &);
+            const Gles2CompilerGLSL &, const spirv_cross::SPIRType &, std::uint32_t, std::string &);
         friend std::expected<bool, std::string> lower_gles2_uint_instruction(
             Gles2CompilerGLSL &, const spirv_cross::Instruction &);
         friend std::expected<bool, std::string> lower_gles2_uint_bitcast(
             Gles2CompilerGLSL &, std::uint32_t, std::uint32_t, std::uint32_t);
         friend std::expected<void, std::string> emit_gles2_uint_prelude(Gles2CompilerGLSL &);
         friend std::expected<void, std::string> collect_gles2_uint_resources(
-            Gles2CompilerGLSL &, Gles2Reflection &);
+            const Gles2CompilerGLSL &, Gles2Reflection &);
     };
 
     [[nodiscard]] std::expected<Gles2Translation, std::string> translate_gles2(

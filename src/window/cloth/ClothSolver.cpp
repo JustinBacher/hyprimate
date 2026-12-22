@@ -453,10 +453,10 @@ namespace hyprimate::cloth {
         std::vector<std::size_t> next_level(SHEET_GRID_VERTICES, 0);
         for (const auto &constraint : constraints) {
             std::size_t level = 0;
-            for (auto vertex : constraint.vertices) {
+            for (const auto vertex : constraint.vertices) {
                 level = std::max(level, next_level[vertex]);
             }
-            for (auto vertex : constraint.vertices) {
+            for (const auto vertex : constraint.vertices) {
                 next_level[vertex] = level + 1;
             }
             if (level == result.ends.size()) {

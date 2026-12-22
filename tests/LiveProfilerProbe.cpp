@@ -59,7 +59,7 @@ int main() {
     reset();
     emit("idle_storage");
     {
-        CpuScope disabled(PAPER, Phase::Update);
+        const CpuScope disabled(PAPER, Phase::Update);
     }
     gpu_sample(PAPER, generation(), 1000);
     emit("disabled");
@@ -67,11 +67,11 @@ int main() {
     const auto first = generation();
     emit("idle_running");
     {
-        CpuScope update(PAPER, Phase::Update);
+        const CpuScope update(PAPER, Phase::Update);
         for (unsigned i = 0; i < 10000; ++i) std::atomic_signal_fence(std::memory_order_seq_cst);
     }
     std::thread worker([] {
-        CpuScope simulation(PAPER, Phase::Worker);
+        const CpuScope simulation(PAPER, Phase::Worker);
         for (unsigned i = 0; i < 10000; ++i) std::atomic_signal_fence(std::memory_order_seq_cst);
     });
     worker.join();
@@ -99,7 +99,7 @@ int main() {
     gpu_sample(PAPER, first, 99'000'000);
     frame(11, PAPER, 2'030'000'000);
     {
-        CpuScope disabled(PAPER, Phase::Draw);
+        const CpuScope disabled(PAPER, Phase::Draw);
     }
     emit("stopped");
     stop();
@@ -108,7 +108,7 @@ int main() {
     gpu_sample(PAPER, first, 99'000'000);
     emit("new_session");
     {
-        CpuScope stale(PAPER, Phase::Setup);
+        const CpuScope stale(PAPER, Phase::Setup);
         reset();
         resource_sample(PAPER, 123, 456, stale.session());
     }
@@ -141,19 +141,19 @@ int main() {
     frame_begin(11, 100);
     std::uint64_t first_frame = 0, second_frame = 0;
     {
-        FrameScope a(SMOKE, 11);
+        const FrameScope a(SMOKE, 11);
         first_frame = a.token();
         frame_gpu_begin(first_frame, a.session());
     }
     {
-        FrameScope b(SMOKE, 11);
+        const FrameScope b(SMOKE, 11);
         frame_gpu_begin(b.token(), b.session());
         frame_gpu_finish(b.token(), b.session(), true, 2'000'000);
     }
     frame_end(11);
     frame_begin(12, 100);
     {
-        FrameScope a(SMOKE, 12);
+        const FrameScope a(SMOKE, 12);
         second_frame = a.token();
         frame_gpu_begin(second_frame, a.session());
     }
@@ -163,7 +163,7 @@ int main() {
     frame_gpu_finish(first_frame, generation(), true, 3'000'000);
     frame_begin(11, 100);
     {
-        FrameScope a(SMOKE, 11);
+        const FrameScope a(SMOKE, 11);
         frame_gpu_begin(a.token(), a.session());
         frame_gpu_finish(a.token(), a.session(), false, 0);
     }
@@ -176,7 +176,7 @@ int main() {
     start();
     for (unsigned i = 0; i < 600; ++i) {
         frame_begin(11, 100);
-        FrameScope scope(SMOKE, 11);
+        const FrameScope scope(SMOKE, 11);
         if (scope.token()) frame_gpu_begin(scope.token(), scope.session());
         frame_end(11);
     }
@@ -186,9 +186,9 @@ int main() {
     reset();
     start();
     {
-        OutsideOutputScope outer(11, "outer");
+        const OutsideOutputScope outer(11, "outer");
         {
-            OutsideOutputScope inner(11, "inner");
+            const OutsideOutputScope inner(11, "inner");
         }  // Nested collapses into outermost.
     }
     emit("outside_nested");
@@ -196,14 +196,14 @@ int main() {
     start();
     output_interval(true);  // Inside an output callback.
     {
-        OutsideOutputScope inside(11, "inside_output");
+        const OutsideOutputScope inside(11, "inside_output");
     }  // Skipped, not counted/dropped.
     output_interval(false);
     emit("outside_inside_output");
     reset();
     start();
     {
-        OutsideOutputScope crossing(11, "epoch_crossing");
+        const OutsideOutputScope crossing(11, "epoch_crossing");
         output_interval(true);
         output_interval(false);  // Epoch advances while the scope is open.
     }
@@ -211,7 +211,7 @@ int main() {
     reset();
     start();
     {
-        OutsideOutputScope stale(11, "stale");
+        const OutsideOutputScope stale(11, "stale");
         reset();  // Stale generation: destructor discards without recording.
     }
     emit("outside_stale_scope");
@@ -253,11 +253,11 @@ int main() {
     {
         std::string operation = "dynamic-before-record";
         {
-            OutsideOutputScope dynamic_op(11, operation);
+            const OutsideOutputScope dynamicOp(11, operation);
         }
         operation.assign("mutated-after-record");
         {
-            OutsideOutputScope temporary_op(11, std::string{"temporary-operation"});
+            const OutsideOutputScope temporaryOp(11, std::string{"temporary-operation"});
         }
     }
     emit("outside_dynamic_operation");
@@ -267,7 +267,7 @@ int main() {
         std::string operation(80, 'x');
         operation.replace(0, 4, "long");
         {
-            OutsideOutputScope long_operation(11, operation);
+            const OutsideOutputScope longOperation(11, operation);
         }
         operation.assign(80, 'y');
     }
@@ -275,7 +275,7 @@ int main() {
     reset();
     start();
     for (unsigned i = 0; i < 600; ++i) {
-        OutsideOutputScope scope(11, "bounded-outside");
+        const OutsideOutputScope scope(11, "bounded-outside");
     }
     emit("outside_bounded");
     reset();
@@ -303,7 +303,7 @@ int main() {
                 gpu_sample(fresh, session, 2'000);
                 frame_begin(11, 100);
                 {
-                    FrameScope scope(fresh, 11);
+                    const FrameScope scope(fresh, 11);
                     if (scope.token()) frame_gpu_begin(scope.token(), scope.session());
                 }
                 frame_end(11);
@@ -316,7 +316,7 @@ int main() {
                     500'000'000ULL,
                     100'000'000ULL,
                     200'000'000ULL);
-                OutsideOutputScope outside(11, "growth-outside-operation-with-a-long-name");
+                const OutsideOutputScope outside(11, "growth-outside-operation-with-a-long-name");
             }
         });
         ready.store(true, std::memory_order_release);

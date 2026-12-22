@@ -105,7 +105,8 @@ namespace hyprimate::gl {
             return false;
         }
         detail::SNoShadow shadow;
-        FramebufferScissorScope<detail::SNoShadow> framebuffer_scope{shadow, source_fbo, draw_fbo};
+        const FramebufferScissorScope<detail::SNoShadow> framebufferScope{
+            shadow, source_fbo, draw_fbo};
         if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
         if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
         GLint read_buffer = 0;

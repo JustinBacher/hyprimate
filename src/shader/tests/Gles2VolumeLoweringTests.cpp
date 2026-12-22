@@ -447,7 +447,7 @@ void main() {
     enum class RenderStatus : std::uint8_t { Success = 0, Failure = 1, NoContext = 77 };
 
     [[nodiscard]] RenderStatus render_es3_reference(Pixels &pixels) {
-        EglContext context{3};
+        const EglContext context{3};
         if (!context.valid) return RenderStatus::NoContext;
         const GLuint program = link_program(R"GLSL(#version 300 es
 in vec2 a_position;
@@ -473,7 +473,7 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
             volume.data());
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        for (GLenum axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+        for (const GLenum axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
             glTexParameteri(GL_TEXTURE_3D, axis, GL_REPEAT);
         const GLint sampler = glGetUniformLocation(program, "u_volume");
         check(sampler >= 0, "the reference program reflects the volume sampler");
@@ -488,7 +488,7 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
             Gles2Stage::Fragment,
             volume_options());
         check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
-        EglContext context{2};
+        const EglContext context{2};
         if (!context.valid) return RenderStatus::NoContext;
         const GLuint program = link_program(R"GLSL(
 attribute vec2 a_position;
@@ -507,7 +507,7 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
             client.unpack_subimage
                 ? std::size_t{layout.atlas_width + 1} * (layout.atlas_height + 1) + 1
                 : atlasBytes);
-        auto atlas = std::span{storage}.first(atlasBytes);
+        const auto atlas = std::span{storage}.first(atlasBytes);
         const auto repacked =
             repack_gles2_volume_r8(volume, VOLUME_SIZE, VOLUME_SIZE, VOLUME_SIZE, layout, atlas);
         check(static_cast<bool>(repacked), repacked ? "" : repacked.error());
@@ -639,7 +639,7 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
     if (!glslang::InitializeProcess()) {
         std::cerr << "glslang process initialization failed\n";

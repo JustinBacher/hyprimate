@@ -58,7 +58,7 @@ namespace hyprimate::compute::detail {
         Capabilities &caps,
         std::span<const std::string_view> extensions) {
         caps.slibs = {};
-        auto fail = [&](std::string message) -> Result<RasterPointer> {
+        const auto fail = [&](std::string message) -> Result<RasterPointer> {
             caps.slibs.available = false;
             caps.slibs.reason = std::move(message);
             return std::unexpected(caps.slibs.reason);

@@ -76,7 +76,7 @@ namespace hyprimate::animation {
         const WindowId entryOrigin = entry->ORIGIN;
         const FrameId entryFrame = entry->last_frame;
         const auto superseded = [&] {
-            auto *now = borrow_record();
+            const auto *now = borrow_record();
             return !now || !now->is_mapped() || now->monitor != entryMonitor ||
                    now->captured_scale != capturedScale || now->last_frame != entryFrame ||
                    now->ORIGIN != entryOrigin;

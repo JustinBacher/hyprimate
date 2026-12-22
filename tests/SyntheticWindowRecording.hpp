@@ -56,12 +56,12 @@ namespace hyprimate::test::recording {
     inline bool valid(const Frame &f) {
         const auto &v = f.input;
         auto finite = [](double x) { return std::isfinite(x) && std::abs(x) <= 1e9; };
-        auto box = [&](const double (&b)[4], bool positive) {
+        const auto box = [&](const double (&b)[4], bool positive) {
             return std::all_of(std::begin(b), std::end(b), finite) &&
                    (!positive ||
                        (b[2] > 0 && b[3] > 0 && finite(b[0] + b[2]) && finite(b[1] + b[3])));
         };
-        auto zero = [](const auto &a) {
+        const auto zero = [](const auto &a) {
             return std::all_of(std::begin(a), std::end(a), [](double x) { return x == 0; });
         };
         return v.tick && v.phase == HyprimateWindowObserve && v.event <= 3 &&

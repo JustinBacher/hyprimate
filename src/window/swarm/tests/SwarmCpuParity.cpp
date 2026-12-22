@@ -89,9 +89,9 @@ namespace {
             swarm_probe_command(native, c);
             if (!invoke(instance, 1, state) || !invoke(instance, 2, state)) return false;
             const auto expected = SwarmTestAccess::snapshot(native);
-            auto expected_bytes = std::as_bytes(std::span(expected));
-            if (state.snapshot.size() != expected_bytes.size() ||
-                !std::equal(state.snapshot.begin(), state.snapshot.end(), expected_bytes.begin())) {
+            const auto expectedBytes = std::as_bytes(std::span(expected));
+            if (state.snapshot.size() != expectedBytes.size() ||
+                !std::equal(state.snapshot.begin(), state.snapshot.end(), expectedBytes.begin())) {
                 std::cerr << path << ": snapshot mismatch at command " << serial << " event "
                           << c.event << '\n';
                 return false;
@@ -269,7 +269,7 @@ namespace {
         return true;
     }
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 5 && argc != 6) {
         std::cerr << "usage: swarm-cpu-parity mode0.wasm mode4.wasm mode2.wasm mode5.wasm "
                      "[frozen.wasm]\n";

@@ -252,7 +252,7 @@ namespace {
         const FoamFilm *first = &foam.film(slots[0]);
         const FoamFilm *third = &foam.film(slots[2]);
         const double firstRadius = foam.film(slots[0]).radius;
-        FoamFilm taken = foam.take(slots[1]);
+        const FoamFilm taken = foam.take(slots[1]);
         CHECK(taken.live);
         CHECK(!foam.film(slots[1]).live);
         CHECK(foam.spawn({.x = 100, .y = 0}, {}, .05, 600, 1, 10) == slots[1]);

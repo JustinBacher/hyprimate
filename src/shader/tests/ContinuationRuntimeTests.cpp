@@ -97,10 +97,10 @@ namespace {
     };
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc != 2 && !es30) return 2;
-    gl_harness::CContext context(32, 32);
+    const gl_harness::CContext context(32, 32);
     if (!context.valid()) return 77;
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -122,7 +122,9 @@ int main(int argc, char **argv) {
     Instance consumer, sibling;
     check(consumer.initialize_continuation(program, 0, 32, 32, error), "consumer initializes");
     check(sibling.initialize_continuation(program, 0, 32, 32, error), "separate Store initializes");
-    Image scratch, candidate, other;
+    const Image scratch = Image();
+    const Image candidate = Image();
+    const Image other = Image();
     HyprimateContinuationScreenV1 screen{
         .tick = 1, .elapsed_s = 0, .delta_s = 0.016, .width = 32, .height = 32};
     const HyprimateContinuationOutputV1 output{
@@ -287,7 +289,7 @@ int main(int argc, char **argv) {
     check(bad_draw.update_continuation(
               screen, output, std::span(&input, 1), scratch.target(), result, draws, error),
         "draw failure candidate updates");
-    Target invalid{};
+    const Target invalid{};
     check(!bad_draw.render_continuation(0, invalid, error), "invalid private target rejects draw");
     check(!bad_draw.accept_continuation(screen.tick), "failed candidate cannot promote");
     // A special-only or pinned partition must accept its own records and notices,

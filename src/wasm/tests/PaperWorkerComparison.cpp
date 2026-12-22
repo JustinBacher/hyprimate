@@ -540,8 +540,8 @@ namespace {
             const std::array workerParametersValue{floating(.55F), floating(.7F), floating(.45F)};
             WorkerExchange exchange{};
             exchange.handoff_bytes = paper_interaction_handoff::V3_BYTES;
-            auto begin_job = make_job(trace[0], capture, true);
-            const auto beginResult = invalid_instance.run_worker(begin_job,
+            const auto beginJob = make_job(trace[0], capture, true);
+            const auto beginResult = invalid_instance.run_worker(beginJob,
                 workerParametersValue,
                 OUTPUT_SPECS,
                 invalid_packet,
@@ -569,7 +569,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2) {
         std::cerr << "usage: paper-worker-comparison simulation.wasm\n";
         return 2;

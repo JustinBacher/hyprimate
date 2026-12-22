@@ -333,7 +333,7 @@ namespace {
         const Box enlarged{moved.x - 20, moved.y - 10, moved.w + 20, moved.h + 10};
         MotionSite native(42, TransportVariant::Native);
         CHECK(!native.advance(first(HOME, moved)).running && native.batch().count == 0);
-        for (auto variant : {TransportVariant::Crane, TransportVariant::PieceByPiece}) {
+        for (const auto variant : {TransportVariant::Crane, TransportVariant::PieceByPiece}) {
             MotionSite site(42, variant);
             CHECK(site.advance(first(HOME, moved)).running);
             CHECK(site.kind() == (variant == TransportVariant::Crane ? MotionSite::Kind::Crane
@@ -605,11 +605,11 @@ namespace {
     void worker_multiplier_keeps_every_motion_variant_running() {
         const Box moved{HOME.x + 35, HOME.y, HOME.w, HOME.h};
         const Box enlarged{HOME.x, HOME.y, HOME.w + 40, HOME.h + 20};
-        for (auto variant : {TransportVariant::CrewCarry,
+        for (const auto variant : {TransportVariant::CrewCarry,
                  TransportVariant::Crane,
                  TransportVariant::PieceByPiece}) {
-            for (double multiplier : {0., .5, 1., 2.}) {
-                for (bool resize : {false, true}) {
+            for (const double multiplier : {0., .5, 1., 2.}) {
+                for (const bool resize : {false, true}) {
                     MotionSite site(1307, variant, multiplier);
                     const Box body = resize ? enlarged : moved;
                     const auto press = resize ? resizing(first(HOME, body)) : first(HOME, body);

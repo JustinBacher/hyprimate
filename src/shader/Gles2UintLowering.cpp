@@ -426,10 +426,10 @@ namespace hyprimate::shader {
         void preserve_uint_indices(ParsedIR &ir) {
             std::unordered_map<std::uint32_t, std::uint32_t> indices;
             for (const auto functionId : ir.ids_for_type[spirv_cross::TypeFunction]) {
-                auto &function = ir.get<spirv_cross::SPIRFunction>(functionId);
+                const auto &function = ir.get<spirv_cross::SPIRFunction>(functionId);
                 for (const auto blockId : function.blocks) {
-                    auto &block = ir.get<spirv_cross::SPIRBlock>(blockId);
-                    for (auto &instruction : block.ops) {
+                    const auto &block = ir.get<spirv_cross::SPIRBlock>(blockId);
+                    for (const auto &instruction : block.ops) {
                         switch (static_cast<Op>(instruction.op)) {
                             case Op::OpAccessChain:
                             case Op::OpInBoundsAccessChain:
@@ -554,8 +554,10 @@ namespace hyprimate::shader {
             "uint32 emulation is disabled: uint use requires a qualified highp precision profile";
     }
 
-    std::expected<bool, std::string> lower_gles2_uint_type(
-        Gles2CompilerGLSL &compiler, const SPIRType &type, std::uint32_t, std::string &emitted) {
+    std::expected<bool, std::string> lower_gles2_uint_type(const Gles2CompilerGLSL &compiler,
+        const SPIRType &type,
+        std::uint32_t,
+        std::string &emitted) {
         if (type.basetype != SPIRType::UInt) return false;
         if (!compiler.m_emulate_uint32) return std::unexpected(UINT_PRECISION_DECLINE);
         if (type.width != 32)
@@ -654,7 +656,8 @@ namespace hyprimate::shader {
         const auto uintComponent = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
             const auto *type = logical_value_type(compiler.ir, id);
             const auto lanes = type ? uint_lane_count(compiler.ir, *type) : std::nullopt;
-            const auto expression = compiler.to_expression(id);
+            // NOLINTNEXTLINE(misc-const-correctness): moved from below
+            auto expression = compiler.to_expression(id);
             if (lanes && *lanes > 1) return "(" + expression + ")[" + std::to_string(lane) + "].xy";
             return expression;
         };
@@ -912,7 +915,8 @@ namespace hyprimate::shader {
         const auto uintComponent = [&](std::uint32_t id, std::uint32_t lane) -> std::string {
             const auto *type = logical_value_type(compiler.ir, id);
             const auto lanes = type ? uint_lane_count(compiler.ir, *type) : std::nullopt;
-            const auto expression = compiler.to_expression(id);
+            // NOLINTNEXTLINE(misc-const-correctness): moved from below
+            auto expression = compiler.to_expression(id);
             if (lanes && *lanes > 1) return "(" + expression + ")[" + std::to_string(lane) + "].xy";
             return expression;
         };
@@ -1078,14 +1082,14 @@ highp int g_u_to_s(highp vec2 value) {
     }
 
     std::expected<void, std::string> collect_gles2_uint_resources(
-        Gles2CompilerGLSL &compiler, Gles2Reflection &reflection) {
+        const Gles2CompilerGLSL &compiler, Gles2Reflection &reflection) {
         const auto resources = compiler.get_shader_resources();
         for (const auto &resource : resources.gl_plain_uniforms) {
             const auto &type = compiler.get_type(resource.base_type_id);
             if (!is_uint32_type(type)) continue;
             const auto name =
                 resource.name.empty() ? compiler.get_fallback_name(resource.id) : resource.name;
-            auto found = std::find_if(reflection.uniforms.begin(),
+            const auto found = std::find_if(reflection.uniforms.begin(),
                 reflection.uniforms.end(),
                 [&](const Gles2Uniform &uniform) { return uniform.name == name; });
             if (found == reflection.uniforms.end())

@@ -60,8 +60,8 @@ namespace math_parity {
     constexpr auto with_specials(const std::array<double, N> &regular) {
         std::array<double, N + SPECIALS.size()> out{};
         std::size_t i = 0;
-        for (double x : regular) out[i++] = x;
-        for (double x : SPECIALS) out[i++] = x;
+        for (const double x : regular) out[i++] = x;
+        for (const double x : SPECIALS) out[i++] = x;
         return out;
     }
 
@@ -70,8 +70,8 @@ namespace math_parity {
         std::array<std::array<double, 2>, N + PAIR_SPECIALS.size() * PAIR_SPECIALS.size()> out{};
         std::size_t i = 0;
         for (const auto &pair : regular) out[i++] = pair;
-        for (double a : PAIR_SPECIALS) {
-            for (double b : PAIR_SPECIALS) out[i++] = {a, b};
+        for (const double a : PAIR_SPECIALS) {
+            for (const double b : PAIR_SPECIALS) out[i++] = {a, b};
         }
         return out;
     }

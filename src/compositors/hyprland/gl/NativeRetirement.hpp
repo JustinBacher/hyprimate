@@ -66,7 +66,7 @@ namespace hyprimate::gl {
         void collect() noexcept {
             if (m_cursor == m_entries.end()) m_cursor = m_entries.begin();
             for (unsigned n = 0; n < 8 && m_cursor != m_entries.end(); ++n) {
-                auto it = m_cursor++;
+                const auto it = m_cursor++;
                 if (it->second.resource.strongRef() != 1) continue;
                 if (it->second.disarmed) {
                     if constexpr (requires { Scope{}; }) {
@@ -118,6 +118,7 @@ namespace hyprimate::gl {
         // No detach API on the host SP. In the unrecoverable unload/OOM case, leave one
         // reference outstanding without allocating or calling a foreign-context destructor.
         static void abandon(SP<T> &resource) noexcept {
+            // NOLINTNEXTLINE(misc-const-correctness): union holds reference
             union Unreleased {
                 SP<T> reference;
                 explicit Unreleased(SP<T> &source) : reference(std::move(source)) {

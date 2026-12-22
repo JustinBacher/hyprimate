@@ -107,7 +107,7 @@ namespace hyprimate::shader {
         }
 
         [[nodiscard]] std::string fallback_sampler_name(
-            Gles2CompilerGLSL &compiler, std::uint32_t id) {
+            const Gles2CompilerGLSL &compiler, std::uint32_t id) {
             const auto &name = compiler.get_name(id);
             return name.empty() ? compiler.get_fallback_name(id) : name;
         }
@@ -285,7 +285,8 @@ namespace hyprimate::shader {
             if (volume_inputs.contains(input.sampler_name))
                 return std::unexpected(
                     diagnostic("volume atlas", input.sampler_name, "duplicate sampler name"));
-            const auto rewrite = hyprimate::gl::generate_gles2_volume_sampler(
+            // NOLINTNEXTLINE(misc-const-correctness): moved from below
+            auto rewrite = hyprimate::gl::generate_gles2_volume_sampler(
                 input.volume, input.layout, input.sampler_name);
             if (!rewrite)
                 return std::unexpected(
@@ -370,10 +371,11 @@ namespace hyprimate::shader {
                 }
             });
         std::unordered_map<std::uint32_t, std::uint32_t> image_sources;
-        auto resolve_sampler = [&](std::uint32_t image_id,
-                                   std::string_view construct,
-                                   bool allow_cube) -> std::expected<SamplerInfo, std::string> {
-            if (auto it = image_sources.find(image_id); it != image_sources.end())
+        const auto resolveSampler =
+            [&](std::uint32_t image_id,
+                std::string_view construct,
+                bool allow_cube) -> std::expected<SamplerInfo, std::string> {
+            if (const auto it = image_sources.find(image_id); it != image_sources.end())
                 image_id = it->second;
             for (std::size_t depth = 0; depth < sampler_arguments.size(); ++depth) {
                 const auto arg = sampler_arguments.find(image_id);
@@ -381,7 +383,7 @@ namespace hyprimate::shader {
                 image_id = arg->second;
             }
             std::string name;
-            auto *variable = compiler.maybe_get_backing_variable(image_id);
+            const auto *variable = compiler.maybe_get_backing_variable(image_id);
             if (variable)
                 name = fallback_sampler_name(compiler, variable->self);
             else
@@ -422,7 +424,8 @@ namespace hyprimate::shader {
                 return std::unexpected(diagnostic(
                     construct, name, "isampler types require integer texture packing (Phase D)"));
             if (component_type.basetype == spirv_cross::SPIRType::UInt) {
-                if (auto *packed = packed_input_for(name); packed && image.image.dim == spv::Dim2D)
+                if (const auto *packed = packed_input_for(name);
+                    packed && image.image.dim == spv::Dim2D)
                     return SamplerInfo{
                         variable->self, name, texture_size_uniform_name(name), true, *packed};
                 return std::unexpected(diagnostic(
@@ -440,7 +443,7 @@ namespace hyprimate::shader {
             return SamplerInfo{variable->self, name, texture_size_uniform_name(name)};
         };
 
-        auto remember_sampler =
+        const auto rememberSampler =
             [&](const SamplerInfo &sampler,
                 std::uint32_t result_id,
                 std::string_view construct) -> std::expected<void, std::string> {
@@ -479,7 +482,7 @@ namespace hyprimate::shader {
             const auto functionId = pending_functions.back();
             pending_functions.pop_back();
             if (!visited_functions.insert(functionId).second) continue;
-            auto *function = compiler.maybe_get<spirv_cross::SPIRFunction>(functionId);
+            const auto *function = compiler.maybe_get<spirv_cross::SPIRFunction>(functionId);
             if (!function) continue;
             for (const auto blockId : function->blocks) {
                 const auto &block = compiler.get<spirv_cross::SPIRBlock>(blockId);
@@ -512,14 +515,14 @@ namespace hyprimate::shader {
                     if (imageIndex && instruction.length > *imageIndex &&
                         !is_texture_fetch_operation(op) && !is_texture_size_operation(op)) {
                         auto image_id = operands[*imageIndex];
-                        if (auto it = image_sources.find(image_id); it != image_sources.end())
+                        if (const auto it = image_sources.find(image_id); it != image_sources.end())
                             image_id = it->second;
                         const auto &image_type = compiler.expression_type(image_id);
                         if ((image_type.basetype == spirv_cross::SPIRType::Image ||
                                 image_type.basetype == spirv_cross::SPIRType::SampledImage) &&
                             image_type.image.dim == spv::Dim3D) {
                             const auto construct = image_op_construct(op);
-                            auto *variable = compiler.maybe_get_backing_variable(image_id);
+                            const auto *variable = compiler.maybe_get_backing_variable(image_id);
                             if (!variable || variable->storage != spv::StorageClassUniformConstant)
                                 return std::unexpected(diagnostic(construct,
                                     fallback_sampler_name(compiler, image_id),
@@ -533,7 +536,7 @@ namespace hyprimate::shader {
                             // the atlas is single-level, so that sampling is served as-is.
                             const bool implicitLod = (op == spv::Op::OpImageSampleImplicitLod &&
                                                       instruction.length == 4);
-                            auto *lod_constant =
+                            const auto *lod_constant =
                                 (op == spv::Op::OpImageSampleExplicitLod && instruction.length >= 6)
                                     ? compiler.maybe_get<spirv_cross::SPIRConstant>(operands[5])
                                     : nullptr;
@@ -561,7 +564,7 @@ namespace hyprimate::shader {
                     const bool fetch = is_texture_fetch_operation(op);
                     const auto construct =
                         fetch ? std::string_view{"texelFetch"} : std::string_view{"textureSize"};
-                    auto sampler = resolve_sampler(operands[2], construct, !fetch);
+                    auto sampler = resolveSampler(operands[2], construct, !fetch);
                     if (!sampler) return std::unexpected(sampler.error());
                     if (op == spv::Op::OpImageSparseFetch)
                         return std::unexpected(diagnostic("sparse texelFetch",
@@ -597,7 +600,7 @@ namespace hyprimate::shader {
                             return std::unexpected(diagnostic(
                                 construct, sampler->name, "malformed textureSize image operands"));
                     }
-                    if (auto remembered = remember_sampler(*sampler, operands[1], construct);
+                    if (auto remembered = rememberSampler(*sampler, operands[1], construct);
                         !remembered)
                         return remembered;
                 }
@@ -632,7 +635,7 @@ namespace hyprimate::shader {
             if (component.basetype == spirv_cross::SPIRType::Int ||
                 component.basetype == spirv_cross::SPIRType::UInt) {
                 const std::string name = fallback_sampler_name(compiler, sampler.id);
-                if (auto *packed = packed_input_for(name)) {
+                if (const auto *packed = packed_input_for(name)) {
                     state.packed_samplers[sampler.id] = *packed;
                     continue;
                 }
@@ -717,7 +720,7 @@ namespace hyprimate::shader {
                 expression = "ivec2(" + sampler.texture_size_name + ")";
             } else {
                 const auto lod = operands[3];
-                auto *constant = compiler.maybe_get<spirv_cross::SPIRConstant>(lod);
+                const auto *constant = compiler.maybe_get<spirv_cross::SPIRConstant>(lod);
                 const bool lodIsZero = constant && constant->scalar_i64() == 0;
                 if (lodIsZero) {
                     expression = "ivec2(" + sampler.texture_size_name + ")";
@@ -757,26 +760,26 @@ namespace hyprimate::shader {
         if (!operands || instruction.length < 4) return false;
 
         auto &state = feature_state(compiler);
-        auto is_vertex_id = [&](std::uint32_t id) {
+        const auto isVertexId = [&](std::uint32_t id) {
             if (state.vertex_id_left_shifts.contains(id)) return true;
-            auto *variable = compiler.maybe_get_backing_variable(id);
+            const auto *variable = compiler.maybe_get_backing_variable(id);
             return variable && compiler.has_decoration(variable->self, spv::DecorationBuiltIn) &&
                    compiler.get_decoration(variable->self, spv::DecorationBuiltIn) ==
                        spv::BuiltInVertexId;
         };
-        auto is_plain_vertex_id = [&](std::uint32_t id) {
+        const auto isPlainVertexId = [&](std::uint32_t id) {
             if (state.vertex_id_left_shifts.contains(id)) return false;
-            auto *variable = compiler.maybe_get_backing_variable(id);
+            const auto *variable = compiler.maybe_get_backing_variable(id);
             return variable && compiler.has_decoration(variable->self, spv::DecorationBuiltIn) &&
                    compiler.get_decoration(variable->self, spv::DecorationBuiltIn) ==
                        spv::BuiltInVertexId;
         };
-        auto constant_integer = [&](std::uint32_t id) -> std::optional<std::int64_t> {
-            auto *constant = compiler.maybe_get<spirv_cross::SPIRConstant>(id);
+        const auto constantInteger = [&](std::uint32_t id) -> std::optional<std::int64_t> {
+            const auto *constant = compiler.maybe_get<spirv_cross::SPIRConstant>(id);
             if (!constant) return std::nullopt;
             return constant->scalar_i64();
         };
-        auto mask_exponent = [](std::uint64_t mask) -> std::optional<std::uint64_t> {
+        const auto maskExponent = [](std::uint64_t mask) -> std::optional<std::uint64_t> {
             const std::uint64_t next = mask + 1U;
             if (next == 0 || (next & (next - 1U)) != 0) return std::nullopt;
             std::uint64_t exponent = 0;
@@ -786,12 +789,12 @@ namespace hyprimate::shader {
 
         const std::uint32_t lhs = operands[2];
         const std::uint32_t rhs = operands[3];
-        const bool lhsVertexId = is_vertex_id(lhs);
-        const bool rhsVertexId = is_vertex_id(rhs);
+        const bool lhsVertexId = isVertexId(lhs);
+        const bool rhsVertexId = isVertexId(rhs);
         if (!lhsVertexId && !rhsVertexId) return false;
         const std::uint32_t vertexId = lhsVertexId ? lhs : rhs;
         const std::uint32_t constantId = lhsVertexId ? rhs : lhs;
-        const bool plainVertexId = is_plain_vertex_id(vertexId);
+        const bool plainVertexId = isPlainVertexId(vertexId);
         const std::string vertexExpression = "a_vertex_id";
         const auto resultType = operands[0];
         const auto resultId = operands[1];
@@ -799,7 +802,7 @@ namespace hyprimate::shader {
         if (result_type_info.vecsize != 1 || result_type_info.columns != 1) return false;
 
         if (op == spv::Op::OpBitwiseAnd) {
-            const auto constant = constant_integer(constantId);
+            const auto constant = constantInteger(constantId);
             if (!constant || *constant < 0) return false;
             const auto mask = static_cast<std::uint64_t>(*constant);
             std::string expression;
@@ -811,7 +814,7 @@ namespace hyprimate::shader {
                        state.vertex_id_left_shifts.at(vertexId) == 1U) {
                 expression = "int(2.0 * mod(" + vertexExpression + ", 2.0))";
             } else if (plainVertexId) {
-                const auto exponent = mask_exponent(mask);
+                const auto exponent = maskExponent(mask);
                 if (!exponent) return false;
                 if (*exponent == 1U)
                     expression = "int(mod(" + vertexExpression + ", 2.0))";
@@ -828,7 +831,7 @@ namespace hyprimate::shader {
         if (op == spv::Op::OpShiftRightLogical || op == spv::Op::OpShiftRightArithmetic ||
             op == spv::Op::OpShiftLeftLogical) {
             if (!lhsVertexId || !plainVertexId) return false;
-            const auto shift = constant_integer(rhs);
+            const auto shift = constantInteger(rhs);
             if (!shift || *shift < 0 || *shift >= 32) return false;
             const auto shiftValue = static_cast<std::uint32_t>(*shift);
             const std::string exponent = "exp2(float(" + std::to_string(shiftValue) + "))";
@@ -854,7 +857,7 @@ namespace hyprimate::shader {
         if (is_image_sampling_operation(op)) {
             const auto *operands = compiler.stream(instruction);
             if (operands) {
-                auto *var = compiler.maybe_get_backing_variable(operands[2]);
+                const auto *var = compiler.maybe_get_backing_variable(operands[2]);
                 if (var && feature_state(compiler).packed_samplers.contains(var->self))
                     return std::unexpected(
                         diagnostic("texture", {}, "packed fields are served by texelFetch only"));
@@ -867,7 +870,7 @@ namespace hyprimate::shader {
             if (!operands || instruction.length < expectedLength)
                 return std::unexpected(diagnostic("texture", {}, "malformed image operation"));
             const auto &state = feature_state(compiler);
-            if (auto *var = compiler.maybe_get_backing_variable(operands[2]);
+            if (const auto *var = compiler.maybe_get_backing_variable(operands[2]);
                 var && state.packed_samplers.contains(var->self))
                 return std::unexpected(
                     diagnostic("texture", {}, "packed fields are served by texelFetch only"));
@@ -938,7 +941,8 @@ namespace hyprimate::shader {
                 }
             }
             if (packed_lod_id) {
-                auto *lod_constant = compiler.maybe_get<spirv_cross::SPIRConstant>(*packed_lod_id);
+                const auto *lod_constant =
+                    compiler.maybe_get<spirv_cross::SPIRConstant>(*packed_lod_id);
                 if (!(lod_constant && lod_constant->scalar_i64() == 0))
                     return std::unexpected(
                         diagnostic("texelFetch", sampler.name, "packed fields support LOD 0 only"));
@@ -1011,7 +1015,7 @@ namespace hyprimate::shader {
             }
         }
 
-        auto *lod_constant =
+        const auto *lod_constant =
             lod_id ? compiler.maybe_get<spirv_cross::SPIRConstant>(*lod_id) : nullptr;
         const bool lodIsZero = !lod_id || (lod_constant && lod_constant->scalar_i64() == 0);
         const std::string samplerExpression = compiler.to_expression(operands[2]);

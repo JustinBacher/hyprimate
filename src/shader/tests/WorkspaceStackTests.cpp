@@ -297,7 +297,7 @@ void main() {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     const bool requireEs30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
     const gl_harness::CContext context(32, 32);
     if (!context.valid()) return 77;

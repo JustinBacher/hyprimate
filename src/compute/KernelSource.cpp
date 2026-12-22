@@ -203,7 +203,7 @@ namespace hyprimate::compute {
         for (auto tok = lex.next(); !tok.empty(); tok = lex.next()) {
             const auto s = tok.text;
             const auto line = tok.line;
-            auto bad = [&](std::string_view reason) {
+            const auto bad = [&](std::string_view reason) {
                 return fail("line " + std::to_string(line) + ": " + std::string(reason) + " '" +
                             std::string(s) + "'");
             };
@@ -281,7 +281,7 @@ namespace hyprimate::compute {
         const auto read = "hc_read_" + std::string(alias);
         const std::string t(type_name(type));
         const auto fetch = [&](const std::string &coord) {
-            std::string value =
+            const std::string value =
                 "texelFetch(" + sampler + "," + coord + ",0)" + SELECTORS[type.lanes];
             return type.scalar == Element::Float ? "uintBitsToFloat(" + value + ")" : value;
         };

@@ -1083,7 +1083,7 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     bool require_es30 = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};

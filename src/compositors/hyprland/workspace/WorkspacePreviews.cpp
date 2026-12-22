@@ -148,7 +148,7 @@ std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::local_wallpaper(
     if (!allowed()) {
         return {};
     }
-    auto capture_scope = owner->m_capture_activity.preview_depth();
+    const auto captureScope = owner->m_capture_activity.preview_depth();
     const auto wallpaperValue = entry->destination_frame.wallpaper;
     const auto image = preview_target(owner, monitor, side);
     if (!write_thumbnail(owner, wallpaperValue, image, [&] { return allowed(); })) {

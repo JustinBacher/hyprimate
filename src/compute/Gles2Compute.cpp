@@ -388,7 +388,7 @@ namespace hyprimate::compute {
             const BodyRange &body,
             const std::unordered_set<std::string> &allowed_helpers,
             bool unsigned_path = false) {
-            auto fail = [&](unsigned line, std::string reason) -> Result<void> {
+            const auto fail = [&](unsigned line, std::string reason) -> Result<void> {
                 return std::unexpected("kernel '" + desc.name + "': line " + std::to_string(line) +
                                        ": " + std::move(reason));
             };
@@ -758,7 +758,7 @@ namespace hyprimate::compute {
 
     Result<Gles2ComputePlan> gles2_compute_plan(
         const KernelDesc &desc, Domain domain, unsigned width, unsigned height) {
-        auto fail = [&](std::string reason) -> Result<Gles2ComputePlan> {
+        const auto fail = [&](std::string reason) -> Result<Gles2ComputePlan> {
             return std::unexpected("kernel '" + desc.name + "': " + std::move(reason));
         };
         if (auto validated = validate_kernel(desc); !validated)
@@ -976,7 +976,7 @@ namespace hyprimate::compute {
     }
 
     void Gles2ComputeExecutor::release() noexcept {
-        auto &state = m_state;
+        const auto &state = m_state;
         if (!state) return;
         // GPU-resident inputs are borrowed names; only the CPU route owns them.
         if (!state->gpu_inputs)

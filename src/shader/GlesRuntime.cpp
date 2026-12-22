@@ -1032,10 +1032,11 @@ namespace hyprimate::shader {
     std::optional<std::pair<std::size_t, std::size_t>> Instance::Impl::phase_range(
         Phase phase) const {
         const auto &package = owner->PACKAGE;
-        std::size_t begin = continuation ? package.continuations[*continuation].begin : 0U;
-        std::size_t end = continuation                    ? package.continuations[*continuation].end
-                          : package.continuations.empty() ? package.passes.size()
-                                                          : package.continuations.front().begin;
+        const std::size_t begin = continuation ? package.continuations[*continuation].begin : 0U;
+        const std::size_t end = continuation ? package.continuations[*continuation].end
+                                : package.continuations.empty()
+                                    ? package.passes.size()
+                                    : package.continuations.front().begin;
         if (continuation && phase == Phase::Render) {
             return std::nullopt;
         }
@@ -1142,7 +1143,7 @@ namespace hyprimate::shader {
                             (*frame.raster_values)[*group.gate].integer < group.minimum)
                             continue;
                         for (unsigned repeat = 0; repeat < group.repeat; ++repeat)
-                            for (auto pass : group.passes)
+                            for (const auto pass : group.passes)
                                 if (!dispatchPass(pass, group.index + repeat)) return false;
                     }
                 } else {
@@ -1869,7 +1870,7 @@ namespace hyprimate::shader {
                 return fail(error, "invalid or aliased borrowed wallpaper input");
             source.environment = env;
         }
-        gles_detail::ContinuationDrawRequest request{preparation.begin, preparation.end};
+        const gles_detail::ContinuationDrawRequest request{preparation.begin, preparation.end};
         if (!render_impl(source, target, request, error)) {
             m_impl->transaction.faulted = true;
             state.clear_prefixes();
@@ -1965,14 +1966,14 @@ namespace hyprimate::shader {
             // Transfer only the committed snapshot, never the solver state on normal paints.
             if (auto slot = m_impl->owner->PACKAGE.window_lifecycle->handoff_field;
                 slot && !handoff.bytes.empty()) {
-                auto &field = m_impl->gpu.field(
+                const auto &field = m_impl->gpu.field(
                     {ResourceKind::Field, static_cast<std::uint16_t>(*slot), Side::Single});
                 try {
                     handoff.bytes.resize(*m_impl->owner->PACKAGE.window_lifecycle->handoff_bytes);
                 } catch (const std::bad_alloc &) {
                     return {};
                 }
-                auto payload = std::span(handoff.bytes).last(field.layout().logical_bytes);
+                const auto payload = std::span(handoff.bytes).last(field.layout().logical_bytes);
                 if (!m_impl->owner->compute_device->readback(field, payload)) return {};
             }
             return handoff;
@@ -2158,7 +2159,7 @@ namespace hyprimate::shader {
         if (!m_impl || !m_impl->guest.window() || !m_impl->owner->PACKAGE.window_lifecycle ||
             !m_impl->owner->PACKAGE.window_lifecycle->presentation_checkpoints)
             return false;
-        auto &window = *m_impl->guest.window();
+        const auto &window = *m_impl->guest.window();
         auto *worker = window.worker.get();
         if (!worker || !worker->lease.live()) return false;
         const auto &profile = *m_impl->owner->PACKAGE.window_lifecycle;
@@ -3223,7 +3224,7 @@ namespace hyprimate::shader {
                     glBindTexture(GL_TEXTURE_2D, source.destination_texture);
                 if (source.lower_scene) glBindTexture(GL_TEXTURE_2D, source.lower_scene);
                 if (program.PACKAGE.environment.used()) {
-                    for (auto texture : {source.environment.original,
+                    for (const auto texture : {source.environment.original,
                              source.environment.processed,
                              source.environment.state,
                              source.environment.disturbances}) {
@@ -3645,7 +3646,7 @@ namespace hyprimate::shader {
         if (!preflight_render_entry(source, target, needs, facts, error) ||
             !validate_retired_raster(request, source, target, error))
             return false;
-        WindowRoute route;
+        const WindowRoute route;
         WindowExecutionFacts execution_facts;
         execution_facts.retired = &request;
         auto execution = RenderExecutionContext::normal();

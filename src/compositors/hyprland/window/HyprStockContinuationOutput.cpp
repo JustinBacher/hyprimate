@@ -172,7 +172,7 @@ const hyprimate::shader::ContinuationDeclaration *CHyprStockContinuationOutput::
 
 void CHyprStockContinuationOutput::remove_capture_hooks() noexcept {
     m_capture_hooks_active = false;
-    for (auto &foot : m_feet) {
+    for (const auto &foot : m_feet) {
         if (!foot.capture_dirty && !foot.mirror_dirty) continue;
         if (const auto monitor = foot.native_monitor.lock()) {
             if (monitor->resources()) monitor->resources()->invalidateMirrorFB();
@@ -626,7 +626,7 @@ void CHyprStockContinuationOutput::render_begin(
         STOCK_DENY("no output slot");
         return;
     }
-    SubmissionWitness w{.output = {id, incarnation(id)},
+    const SubmissionWitness w{.output = {id, incarnation(id)},
         .serial = ++m_next_serial,
         .model_frame = stamp->frame,
         .regular_workspace = regular,
@@ -1316,7 +1316,7 @@ bool CHyprStockContinuationOutput::with_original_wallpaper(const SubmissionWitne
     const auto source = authorized();
     if (!source) return false;
     const auto owner = source->owner.lock();
-    OriginalWallpaperEvidence evidence{.witness = w,
+    const OriginalWallpaperEvidence evidence{.witness = w,
         .texture_identity = reinterpret_cast<std::uintptr_t>(source->texture.get()),
         .owner_identity = reinterpret_cast<std::uintptr_t>(owner.get()),
         .content_revision = 0,
@@ -1356,7 +1356,7 @@ bool CHyprStockContinuationOutput::validate_original_wallpaper(const SubmissionW
         request.logical_crop.x != w.logical_x || request.logical_crop.y != w.logical_y ||
         request.logical_crop.w != w.logical_width || request.logical_crop.h != w.logical_height)
         return false;
-    auto *out = find(w);
+    const auto *out = find(w);
     const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
     if (!m->installed || !m_capture_hooks_active || !out || !out->active || !monitor ||
         mirrored(monitor) || !m->port.session_unlocked() || !m_draw_context ||
@@ -1382,7 +1382,7 @@ bool CHyprStockContinuationOutput::original_wallpaper_identity_still_authorized(
         request.logical_crop.y != w.logical_y || request.logical_crop.w != w.logical_width ||
         request.logical_crop.h != w.logical_height)
         return false;
-    auto *out = find(w);
+    const auto *out = find(w);
     auto *ctx = out && m_draw_output == out ? m_draw_context : nullptr;
     const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
     if (!m->installed || !m_capture_hooks_active || !out || !out->active || !monitor || !ctx ||
@@ -1437,7 +1437,7 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     std::uint32_t width,
     std::uint32_t height,
     const hyprimate::shader::ContinuationGeometry &geometry) noexcept {
-    auto *out = find(w);
+    const auto *out = find(w);
     auto *ctx = out ? context_for(*out) : nullptr;
     const auto deny = [](const char *why) -> std::optional<hyprimate::shader::ContinuationLayer> {
         STOCK_DENY(why);

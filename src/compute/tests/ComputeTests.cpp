@@ -67,6 +67,7 @@ namespace {
     void GL_APIENTRY no_op_dispatch(GLuint, GLuint, GLuint) noexcept {
     }
 
+    // NOLINTNEXTLINE(misc-const-correctness): fixed callback signature
     bool is_current(void *owner) noexcept {
         const auto *context = static_cast<const ContextOwner *>(owner);
         return context && context->live && context->context != EGL_NO_CONTEXT &&
@@ -346,7 +347,7 @@ namespace {
                 }
             }
             const std::string glslType(type_name(type));
-            KernelDesc desc{"float_arithmetic_" + std::to_string(lanes),
+            const KernelDesc desc{"float_arithmetic_" + std::to_string(lanes),
                 "void kernel(ivec3 id, inout " + glslType +
                     " result) { result = hc_read_a(id) + hc_read_b(id) * gain; }",
                 {{"a", type}, {"b", type}},
@@ -365,7 +366,7 @@ namespace {
             REQUIRE_RESULT(prepared, "prepare float arithmetic kernel");
             REQUIRE(
                 check_backend(*prepared, preference, caps), "float arithmetic route check failed");
-            ParameterValue gain{gain_values, lanes};
+            const ParameterValue gain{gain_values, lanes};
             const std::array<const Field *, 2> inputs{&field_a, &field_b};
             const std::array<Field *, 1> outputs{&output};
             const std::array<ParameterValue, 1> parameters{gain};
@@ -393,7 +394,7 @@ namespace {
             expected[i] = av[i] + (i < bv.size() ? 2.0F * bv[i] : 0.0F);
         REQUIRE(upload(device, a, av), "could not upload differently sized input a");
         REQUIRE(upload(device, b, bv), "could not upload differently sized input b");
-        KernelDesc desc{"different_input_domains",
+        const KernelDesc desc{"different_input_domains",
             "void kernel(ivec3 id, inout float result) { result = hc_read_a(id) + hc_read_b(id) * "
             "scale; }",
             {{"a", scalar}, {"b", scalar}},
@@ -403,7 +404,7 @@ namespace {
         REQUIRE_RESULT(prepared, "prepare differently sized input kernel");
         REQUIRE(check_backend(*prepared, preference, caps),
             "differently sized input route check failed");
-        ParameterValue scale{std::array<float, 4>{2.0F, 0.0F, 0.0F, 0.0F}, 1};
+        const ParameterValue scale{std::array<float, 4>{2.0F, 0.0F, 0.0F, 0.0F}, 1};
         const std::array<const Field *, 2> inputs{&a, &b};
         const std::array<Field *, 1> outputs{&output};
         const std::array<ParameterValue, 1> parameters{scale};
@@ -429,7 +430,7 @@ namespace {
         for (unsigned i = 0; i < count; ++i)
             expected[i] = (i ? values[i - 1] : 0) + (i + 1 < count ? values[i + 1] : 0);
         REQUIRE(upload(device, input, values), "could not upload indexed input");
-        KernelDesc desc{"indexed_edges",
+        const KernelDesc desc{"indexed_edges",
             "void kernel(ivec3 id, inout int result) { int i = hc_index(id); result = "
             "hc_read_src(i - 1) + hc_read_src(i + 1); }",
             {{"src", type}},
@@ -487,7 +488,7 @@ namespace {
             17U};
         REQUIRE(upload(device, signed_in, signedValues), "could not upload signed MRT input");
         REQUIRE(upload(device, unsigned_in, unsignedValues), "could not upload unsigned MRT input");
-        KernelDesc desc{"mixed_integer_mrt",
+        const KernelDesc desc{"mixed_integer_mrt",
             "void kernel(ivec3 id, inout ivec4 signedResult, inout uvec4 unsignedResult) { "
             "signedResult = hc_read_s(id); unsignedResult = hc_read_u(id) + increment; }",
             {{"s", signedType}, {"u", unsignedType}},
@@ -496,7 +497,7 @@ namespace {
         auto prepared = device.prepare(desc);
         REQUIRE_RESULT(prepared, "prepare mixed signed/unsigned MRT kernel");
         REQUIRE(check_backend(*prepared, preference, caps), "mixed MRT route check failed");
-        ParameterValue increment{std::array<std::uint32_t, 4>{1U, 2U, 3U, 4U}, 4};
+        const ParameterValue increment{std::array<std::uint32_t, 4>{1U, 2U, 3U, 4U}, 4};
         const std::array<const Field *, 2> inputs{&signed_in, &unsigned_in};
         const std::array<Field *, 2> outputs{&signed_out, &unsigned_out};
         const std::array<ParameterValue, 1> parameters{increment};
@@ -532,7 +533,7 @@ namespace {
         std::vector<std::uint32_t> expected(values.size()), actual(values.size());
         for (std::size_t i = 0; i < values.size(); ++i) expected[i] = values[i] + incrementValue;
         REQUIRE(upload(device, input, values), "could not upload unsigned wrap input");
-        KernelDesc desc{"unsigned_wrap",
+        const KernelDesc desc{"unsigned_wrap",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_src(id) + increment; }",
             {{"src", type}},
             {{"result", type}},
@@ -540,7 +541,7 @@ namespace {
         auto prepared = device.prepare(desc);
         REQUIRE_RESULT(prepared, "prepare unsigned wrap kernel");
         REQUIRE(check_backend(*prepared, preference, caps), "unsigned wrap route check failed");
-        ParameterValue increment{std::array<std::uint32_t, 4>{incrementValue, 0U, 0U, 0U}, 1};
+        const ParameterValue increment{std::array<std::uint32_t, 4>{incrementValue, 0U, 0U, 0U}, 1};
         const std::array<const Field *, 1> inputs{&input};
         const std::array<Field *, 1> outputs{&output};
         const std::array<ParameterValue, 1> parameters{increment};
@@ -670,7 +671,7 @@ namespace {
         REQUIRE(upload(device, first, cpu), "could not upload stencil impulses");
         Field *current_field = &first;
         Field *next_field = &second;
-        KernelDesc desc{"jacobi_five_point",
+        const KernelDesc desc{"jacobi_five_point",
             "void kernel(ivec3 id, inout float result) { result = 0.5 * hc_read_src(id) + 0.125 * "
             "(hc_read_src(ivec3(id.x-1,id.y,id.z)) + hc_read_src(ivec3(id.x+1,id.y,id.z)) + "
             "hc_read_src(ivec3(id.x,id.y-1,id.z)) + hc_read_src(ivec3(id.x,id.y+1,id.z))); }",
@@ -762,7 +763,7 @@ namespace {
         REQUIRE(upload(device, velocity_a, velocity), "could not upload particle velocities");
         FieldPair positions{std::move(position_a), std::move(position_b)};
         FieldPair velocities{std::move(velocity_a), std::move(velocity_b)};
-        KernelDesc desc{"particle_step",
+        const KernelDesc desc{"particle_step",
             "void kernel(ivec3 id, inout vec2 nextPosition, inout vec2 nextVelocity) { vec2 p = "
             "hc_read_position(id) + hc_read_velocity(id) * dt; if (p.x >= 1.0) p.x -= 1.0; if (p.y "
             ">= 1.0) p.y -= 1.0; if (p.x < 0.0) p.x += 1.0; if (p.y < 0.0) p.y += 1.0; "
@@ -773,8 +774,9 @@ namespace {
         auto prepared = device.prepare(desc);
         REQUIRE_RESULT(prepared, "prepare particle step");
         REQUIRE(check_backend(*prepared, preference, caps), "particle route check failed");
-        ParameterValue dt{std::array<float, 4>{0.5F, 0.0F, 0.0F, 0.0F}, 1};
-        ParameterValue accel{std::array<float, 4>{acceleration[0], acceleration[1], 0.0F, 0.0F}, 2};
+        const ParameterValue dt{std::array<float, 4>{0.5F, 0.0F, 0.0F, 0.0F}, 1};
+        const ParameterValue accel{
+            std::array<float, 4>{acceleration[0], acceleration[1], 0.0F, 0.0F}, 2};
         const std::array<ParameterValue, 2> parameters{dt, accel};
         const std::array<std::reference_wrapper<const Kernel>, 1> kernels{std::cref(*prepared)};
         {
@@ -949,7 +951,7 @@ namespace {
             "could not allocate state-test output");
         const std::vector<std::uint32_t> seed(domain.x, 5U);
         REQUIRE(upload(device, input, seed), "could not upload state-test input");
-        KernelDesc desc{"state_scope",
+        const KernelDesc desc{"state_scope",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_src(id) + uint(id.x + 1); "
             "}",
             {{"src", type}},
@@ -1632,7 +1634,8 @@ namespace {
 
     bool pooling_test(Device &device) {
         const FieldDesc desc{{Element::Int, 1}, {5, 3, 1}};
-        std::vector<std::int32_t> nonzero(15, 123), cleared(15, -1);
+        const std::vector<std::int32_t> nonzero(15, 123);
+        std::vector<std::int32_t> cleared(15, -1);
         Field field;
         REQUIRE(allocate<std::int32_t>(device, desc, field), "could not allocate pool fixture");
         REQUIRE(upload(device, field, nonzero), "could not dirty pool fixture");
@@ -1665,7 +1668,7 @@ namespace {
         std::vector<std::uint32_t> values(domain.x);
         for (unsigned i = 0; i < domain.x; ++i) values[i] = 0xfffffff0U + i;
         REQUIRE(upload(device, input, values), "could not upload warm input");
-        KernelDesc desc{"warm_uniform_dispatch",
+        const KernelDesc desc{"warm_uniform_dispatch",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_src(id) + amount; }",
             {{"src", type}},
             {{"result", type}},
@@ -1673,7 +1676,7 @@ namespace {
         auto prepared = device.prepare(desc);
         REQUIRE_RESULT(prepared, "prepare warm counter kernel");
         REQUIRE(check_backend(*prepared, preference, caps), "warm counter route check failed");
-        ParameterValue amount{std::array<std::uint32_t, 4>{1U, 0U, 0U, 0U}, 1};
+        const ParameterValue amount{std::array<std::uint32_t, 4>{1U, 0U, 0U, 0U}, 1};
         const std::array<ParameterValue, 1> parameters{amount};
         const std::array<std::reference_wrapper<const Kernel>, 1> kernels{std::cref(*prepared)};
         auto batch = device.begin(kernels);
@@ -1748,7 +1751,7 @@ namespace {
         REQUIRE(compile_failure.error().find("compile_failure") != std::string::npos,
             "compile error did not name its kernel");
 
-        KernelDesc desc{"dispatch_failure",
+        const KernelDesc desc{"dispatch_failure",
             "void kernel(ivec3 id, inout float result) { result = hc_read_src(id) + amount; }",
             {{"src", type}},
             {{"result", type}},
@@ -1789,13 +1792,13 @@ namespace {
             "wrong dispatch arity was not rejected");
         batch = Batch{};
 
-        KernelDesc two_outputs{"duplicate_outputs",
+        const KernelDesc twoOutputs{"duplicate_outputs",
             "void kernel(ivec3 id, inout float left, inout float right) { left = 1.0; right = 2.0; "
             "}",
             {},
             {{"left", type}, {"right", type}},
             {}};
-        auto two = device.prepare(two_outputs);
+        auto two = device.prepare(twoOutputs);
         REQUIRE_RESULT(two, "prepare duplicate output fixture");
         const std::array<std::reference_wrapper<const Kernel>, 1> twoKernels{std::cref(*two)};
         auto two_batch = device.begin(twoKernels);
@@ -1827,9 +1830,9 @@ namespace {
         if (capabilities.native.available) {
             ContextOwner broken = owner;
             broken.deny_native = true;
-            GlResolver broken_resolver{resolve_proc, is_current, &broken};
+            const GlResolver brokenResolver{resolve_proc, is_current, &broken};
             Device missing_proc;
-            auto initialized = missing_proc.initialize(broken_resolver, Backend::Native);
+            auto initialized = missing_proc.initialize(brokenResolver, Backend::Native);
             REQUIRE(!initialized,
                 "native initialization succeeded with missing required resolver functions");
             REQUIRE(initialized.error().find("glDispatchCompute") != std::string::npos,
@@ -1839,9 +1842,9 @@ namespace {
 
             ContextOwner no_op = owner;
             no_op.no_op_dispatch = true;
-            GlResolver no_op_resolver{resolve_proc, is_current, &no_op};
+            const GlResolver noOpResolver{resolve_proc, is_current, &no_op};
             Device false_native;
-            auto false_native_result = false_native.initialize(no_op_resolver, Backend::Native);
+            auto false_native_result = false_native.initialize(noOpResolver, Backend::Native);
             REQUIRE(
                 !false_native_result &&
                     false_native_result.error().find(
@@ -1849,7 +1852,7 @@ namespace {
                 "native initialization accepted a no-op glDispatchCompute resolver");
             if (capabilities.slibs.available) {
                 Device fallback;
-                REQUIRE_RESULT(fallback.initialize(no_op_resolver, Backend::Auto),
+                REQUIRE_RESULT(fallback.initialize(noOpResolver, Backend::Auto),
                     "initialize no-op native fallback");
                 REQUIRE(!fallback.capabilities().native.available &&
                             fallback.capabilities().native.reason.find(
@@ -1875,13 +1878,13 @@ namespace {
             peer.initialize(resolver, preference), "initialize independent device fixture");
         const Type type{Element::Uint, 1};
         const Domain domain{4, 1, 1};
-        KernelDesc cross_desc{"cross_device_field",
+        const KernelDesc crossDesc{"cross_device_field",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_src(id); }",
             {{"src", type}},
             {{"result", type}},
             {}};
-        auto local_kernel = stale_device.prepare(cross_desc);
-        auto peer_kernel = peer.prepare(cross_desc);
+        auto local_kernel = stale_device.prepare(crossDesc);
+        auto peer_kernel = peer.prepare(crossDesc);
         REQUIRE_RESULT(local_kernel, "prepare local ownership kernel");
         REQUIRE_RESULT(peer_kernel, "prepare peer ownership kernel");
         Field local_input, local_output, peer_input;
@@ -1908,7 +1911,7 @@ namespace {
         REQUIRE(
             !stale_device.begin(foreignKernelSet), "kernel from another live device was accepted");
 
-        KernelDesc desc{"stale_generation",
+        const KernelDesc desc{"stale_generation",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_previous(id); }",
             {{"previous", type}},
             {{"result", type}},
@@ -2001,7 +2004,7 @@ namespace {
 
         g_texture_storage_fault_triggered = false;
         g_fail_next_texture_storage = true;
-        auto failed = device.allocate(recoveryDesc);
+        const auto failed = device.allocate(recoveryDesc);
         const bool faultTriggered = g_texture_storage_fault_triggered;
         g_fail_next_texture_storage = false;
         REQUIRE(faultTriggered, "texture-storage fault did not reach the real storage call");
@@ -2063,27 +2066,27 @@ namespace {
         const Type type{Element::Uint, 1};
         const Domain domain{7, 5, 1};
         const FieldDesc desc{type, domain};
-        KernelDesc first_desc{"mixed_order_native_first",
+        const KernelDesc firstDesc{"mixed_order_native_first",
             "void kernel(ivec3 id, inout uint result) { result = uint(hc_index(id)) + 3u; }",
             {},
             {{"result", type}},
             {}};
-        KernelDesc middle_desc{"mixed_order_slips_fallback",
+        const KernelDesc middleDesc{"mixed_order_slips_fallback",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_src(id) + 2u; }",
             {{"src", type}},
             {{"result", type}},
             {}};
-        KernelDesc last_desc{"mixed_order_native_last",
+        const KernelDesc lastDesc{"mixed_order_native_last",
             "void kernel(ivec3 id, inout uint result) { result = hc_read_src(id) * 4u; }",
             {{"src", type}},
             {{"result", type}},
             {}};
-        auto first = device.prepare(first_desc);
+        auto first = device.prepare(firstDesc);
         REQUIRE_RESULT(first, "prepare first Auto/native ordering kernel");
         REQUIRE(first->backend() == Backend::Native, "first Auto kernel did not select Native");
 
         g_fail_next_native_shader_creation = true;
-        auto middle = device.prepare(middle_desc);
+        auto middle = device.prepare(middleDesc);
         const bool nativeCreationWasIntercepted = !g_fail_next_native_shader_creation;
         g_fail_next_native_shader_creation = false;
         REQUIRE(nativeCreationWasIntercepted,
@@ -2092,7 +2095,7 @@ namespace {
         REQUIRE(middle->backend() == Backend::Slibs && !middle->fallback_reason().empty(),
             "middle Auto kernel did not fall back from Native to SLIBS");
 
-        auto last = device.prepare(last_desc);
+        auto last = device.prepare(lastDesc);
         REQUIRE_RESULT(last, "prepare final Auto/native ordering kernel");
         REQUIRE(last->backend() == Backend::Native, "final Auto kernel did not return to Native");
 
@@ -2229,12 +2232,12 @@ namespace {
         REQUIRE(raster_and_native_state_test(device, caps, preference),
             "state restoration test failed");
         REQUIRE(pixel_transfer_state_test(device), "pixel-transfer state restoration test failed");
-        KernelDesc safe_state_kernel{"caller_state_gate",
+        const KernelDesc safeStateKernel{"caller_state_gate",
             "void kernel(ivec3 id, inout uint result) { result = uint(id.x); }",
             {},
             {{"result", {Element::Uint, 1}}},
             {}};
-        auto safe_state = device.prepare(safe_state_kernel);
+        auto safe_state = device.prepare(safeStateKernel);
         REQUIRE_RESULT(safe_state, "prepare caller state gate kernel");
         REQUIRE(
             check_backend(*safe_state, preference, caps), "caller state gate route check failed");
@@ -2249,7 +2252,7 @@ namespace {
         bool run_ownership,
         Capabilities *probed_caps = nullptr) {
         Device device;
-        auto initialized = device.initialize(resolver, preference);
+        const auto initialized = device.initialize(resolver, preference);
         if (!success(initialized,
                 preference == Backend::Auto     ? "initialize auto device"
                 : preference == Backend::Native ? "initialize strict native device"
@@ -2292,7 +2295,7 @@ namespace {
         return success(device.release(), "release compute device");
     }
 
-    bool forced_native_rejection(GlResolver resolver, ContextOwner &owner) {
+    bool forced_native_rejection(GlResolver resolver, const ContextOwner &owner) {
         const auto before = owner.native_lookups;
         Device native;
         auto initialized = native.initialize(resolver, Backend::Native);
@@ -2304,7 +2307,7 @@ namespace {
         return true;
     }
 
-    bool parse_options(int argc, char **argv, Options &options) {
+    bool parse_options(int argc, char *const *argv, Options &options) {
         for (int i = 1; i < argc; ++i) {
             const std::string_view arg(argv[i]);
             if (arg == "--require-es30")
@@ -2344,10 +2347,10 @@ namespace {
     }
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     Options options;
     if (!parse_options(argc, argv, options)) return 2;
-    gl_harness::CContext context;
+    const gl_harness::CContext context;
     if (!context.valid()) {
         std::fprintf(stderr, "SKIP: EGL GLES context unavailable; use EGL_PLATFORM=surfaceless\n");
         return 77;
@@ -2385,7 +2388,7 @@ int main(int argc, char **argv) {
     }
 
     ContextOwner owner{eglGetCurrentContext()};
-    GlResolver resolver{resolve_proc, is_current, &owner};
+    const GlResolver resolver{resolve_proc, is_current, &owner};
     bool ok = true;
     if (options.backend) {
         if (*options.backend == Backend::Native && major == 3 && minor == 0) {

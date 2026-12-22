@@ -756,7 +756,7 @@ namespace hyprimate::animation {
             return false;
         bool found = false;
         for (std::size_t i = 0; i < m->active_producer_count; ++i) {
-            auto &p = *m->producer_slots[m->active_producers[i]];
+            const auto &p = *m->producer_slots[m->active_producers[i]];
             if (p.used && p.key == key && p.reservation_token == token) {
                 if (p.kind != PublicationKind::AcceptedOwnerDraw ||
                     p.reservation_sample.model_frame != w.model_frame || p.owner_proof ||
@@ -939,7 +939,7 @@ namespace hyprimate::animation {
             !std::isfinite(r.progress) || r.progress < 0 || r.progress > 1 ||
             r.witness.time > p->stage_deadline)
             return false;
-        ScopedContinuation id{
+        const ScopedContinuation id{
             {p->key.prepared_generation, p->declaration, r.witness.output}, r.scope};
         auto *a = m->aggregate(id);
         if (!a || a->limits != p->limits || !p->has_free_sample() || !m->room(*a, *p) ||
@@ -992,7 +992,7 @@ namespace hyprimate::animation {
         std::array<Impl::Aggregate *, A> destinations{};
         for (std::size_t i = 0; i < r.routes.size(); ++i) {
             const auto &route = r.routes[i];
-            auto *o = m->output(route.output);
+            const auto *o = m->output(route.output);
             if (!o || o->revoked || !o->collect || o->witness.evidence != r.witness.evidence ||
                 o->witness.exclusion_epoch != route.exclusion_epoch || !valid_scope(route.scope) ||
                 route.scope.kind != r.scope.kind ||
@@ -1001,7 +1001,7 @@ namespace hyprimate::animation {
                 !visible_scope(route.scope, o->witness) || route.expires <= r.witness.time ||
                 route.expires - r.witness.time > std::chrono::seconds(2))
                 return false;
-            ScopedContinuation id{
+            const ScopedContinuation id{
                 {p->key.prepared_generation, p->declaration, route.output}, route.scope};
             auto *a = m->aggregate(id);
             if (!a || a->limits != p->limits ||
@@ -1344,7 +1344,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::stage_screen(const ScreenTick &t, const ScreenMaterial &material) {
         auto *a = m->aggregate(t.continuation);
-        auto *o = m->output(t.continuation.key.output);
+        const auto *o = m->output(t.continuation.key.output);
         if (m->stopped || !a || !o || !m->tick_matches(*a, t) || a->staged ||
             !m->admitted(o->witness) || o->witness.serial != t.submission ||
             (material.placements & ~a->limits.placements) || (!a->visible && material.placements))
@@ -1512,7 +1512,7 @@ namespace hyprimate::animation {
         return true;
     }
     std::optional<EraseDebt> ContinuationBroker::erase_debt(OutputEpoch id) const {
-        auto *o = m->output(id);
+        const auto *o = m->output(id);
         if (!o || !is_usable(o->debt)) return std::nullopt;
         return EraseDebt{id, EraseRevision{o->debt_version}, o->debt};
     }

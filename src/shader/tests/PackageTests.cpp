@@ -109,7 +109,7 @@ namespace {
     }
     void strict_schema() {
         Fixture f;
-        for (auto j : {Json{{"fragment", "simple.frag"}},
+        for (const auto j : {Json{{"fragment", "simple.frag"}},
                  Json{{"version", 3}, {"fragment", "simple.frag"}},
                  Json{{"version", 1.0}, {"fragment", "simple.frag"}},
                  Json{{"version", 1}, {"fragment", "simple.frag"}, {"unsupported", true}}})
@@ -241,7 +241,7 @@ namespace {
     }
     void depth_attachment_contract() {
         Fixture f;
-        auto v2 = Json{{"version", 2},
+        const auto v2 = Json{{"version", 2},
             {"textures", {{"scene", {{"lifetime", "transient"}}}}},
             {"passes",
                 Json::array({
@@ -489,7 +489,7 @@ namespace {
         Fixture f;
         constexpr std::array custom{
             "additive", "maximum", "destination_in", "source_in", "destination_over"};
-        auto v1 = Json{{"version", 1},
+        const auto v1 = Json{{"version", 1},
             {"textures", {{"scratch", {{"lifetime", "transient"}}}}},
             {"passes",
                 Json::array({raster("accumulate", "render", "scratch"),
@@ -520,7 +520,7 @@ namespace {
             check(!f.load(bad), "custom blend modes cannot target borrowed output");
         }
 
-        auto cpu = Json{{"version", 2},
+        const auto cpu = Json{{"version", 2},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
             {"buffers", {{"geometry", {{"bytes", 48}, {"ping_pong", true}}}}},
             {"parameters", {{"gain", {{"type", "float"}, {"default", 0.0}}}}},
@@ -692,29 +692,29 @@ namespace {
         f.file("package/render.frag",
             "layout(location=0) out vec4 color; void "
             "main(){color=texture(hypr_wallpaper_original,vec2(0.0));}\n");
-        auto load_at = [&](const Json &json) {
+        const auto loadAt = [&](const Json &json) {
             f.file("package/effect.json", json.dump());
             return load_package((package / "effect.json").string());
         };
         auto nested = minimal();
         nested["fragment"] = "nested/simple.frag";
-        check(bool(load_at(nested)), "nested fragment loads");
+        check(bool(loadAt(nested)), "nested fragment loads");
         auto helpers = minimal();
         helpers["helpers"] = {"nested/helper.glsl"};
-        check(bool(load_at(helpers)), "nested helper loads");
+        check(bool(loadAt(helpers)), "nested helper loads");
         auto texture = minimal();
         texture["textures"] = {{"art", {{"path", "nested/art.png"}}}};
-        auto textured = load_at(texture);
+        auto textured = loadAt(texture);
         check(bool(textured) && textured->textures.size() == 1 &&
                   textured->textures[0].image.size() == 8,
             "nested PNG loads");
         auto buffer = minimal();
         buffer["buffers"] = {{"Constants", {{"bytes", 8}, {"path", "nested/data.bin"}}}};
-        auto buffered = load_at(buffer);
+        auto buffered = loadAt(buffer);
         check(bool(buffered) && buffered->buffers[0].initial.size() == 8 &&
                   buffered->buffers[0].initial[0] == 0x11,
             "nested buffer loads");
-        auto compute = Json::parse(R"json({
+        const auto compute = Json::parse(R"json({
         "version": 1,
         "events": ["wallpaper"],
         "environment": {"original": true},
@@ -733,43 +733,43 @@ namespace {
              "inputs": {"heat": "heat.read"}, "outputs": ["output"]}
         ]
     })json");
-        check(bool(load_at(compute)), "nested kernels load");
+        check(bool(loadAt(compute)), "nested kernels load");
 
         // Out-of-policy assets are rejected even when the target exists and is inert.
         auto bad = minimal();
         bad["fragment"] = "../escape.frag";
-        check(!load_at(bad), "fragment cannot traverse the package");
+        check(!loadAt(bad), "fragment cannot traverse the package");
         bad = minimal();
         bad["fragment"] = (f.directory / "escape.frag").string();
-        check(!load_at(bad), "fragment cannot be absolute");
+        check(!loadAt(bad), "fragment cannot be absolute");
         auto helper_bad = minimal();
         helper_bad["helpers"] = {"../escape.frag"};
-        check(!load_at(helper_bad), "helpers cannot traverse the package");
+        check(!loadAt(helper_bad), "helpers cannot traverse the package");
         auto kernel_bad = compute;
         kernel_bad["passes"][0]["kernel"] = "../escape.glsl";
-        check(!load_at(kernel_bad), "kernel cannot traverse the package");
+        check(!loadAt(kernel_bad), "kernel cannot traverse the package");
         auto buffer_bad = minimal();
         buffer_bad["buffers"] = {{"Constants", {{"bytes", 8}, {"path", "../escape.bin"}}}};
-        check(!load_at(buffer_bad), "buffer cannot traverse the package");
+        check(!loadAt(buffer_bad), "buffer cannot traverse the package");
         buffer_bad = minimal();
         buffer_bad["buffers"] = {
             {"Constants", {{"bytes", 8}, {"path", (f.directory / "escape.bin").string()}}}};
-        check(!load_at(buffer_bad), "buffer cannot be absolute");
+        check(!loadAt(buffer_bad), "buffer cannot be absolute");
         auto texture_bad = minimal();
         texture_bad["textures"] = {{"art", {{"path", "../art.png"}}}};
-        check(!load_at(texture_bad), "PNG cannot traverse the package");
+        check(!loadAt(texture_bad), "PNG cannot traverse the package");
         std::filesystem::create_symlink("../escape.frag", package / "link.frag", error);
         if (!error) {
             auto symlinked = minimal();
             symlinked["fragment"] = "link.frag";
-            check(!load_at(symlinked), "fragment cannot be a package symlink");
+            check(!loadAt(symlinked), "fragment cannot be a package symlink");
         }
 
         // FIFOs are legitimate nonregular assets and are rejected without blocking or a writer.
         check(::mkfifo((package / "pipe.frag").c_str(), 0600) == 0, "create FIFO fixture");
         auto fifo = minimal();
         fifo["fragment"] = "pipe.frag";
-        check(!load_at(fifo), "fragment cannot be a FIFO");
+        check(!loadAt(fifo), "fragment cannot be a FIFO");
 
         // Home expansion remains available to the trusted manifest selection only.
         const char *saved_home = std::getenv("HOME");
@@ -777,7 +777,7 @@ namespace {
         setenv("HOME", f.directory.c_str(), 1);
         auto home_fragment = minimal();
         home_fragment["fragment"] = "~/escape.frag";
-        check(!load_at(home_fragment), "fragment cannot expand the home directory");
+        check(!loadAt(home_fragment), "fragment cannot expand the home directory");
         std::filesystem::create_directories(f.directory / "manifest-package", error);
         check(!error, "create manifest fixture directory");
         f.file("manifest-package/simple.frag", fragmentSource);
@@ -951,7 +951,7 @@ namespace {
     void environment_contracts() {
         Fixture f;
         f.file("simple.frag", "layout(location=0) out vec4 color; void main(){color=vec4(0.0);}");
-        Json wallpaper = {{"version", 1},
+        const Json wallpaper = {{"version", 1},
             {"events", {"wallpaper"}},
             {"environment",
                 {{"original", true},
@@ -979,7 +979,7 @@ namespace {
         bad["events"].push_back("move");
         check(!f.load(bad), "one package must not share a wallpaper and window scope");
 
-        Json window = {{"version", 1},
+        const Json window = {{"version", 1},
             {"events", {"move"}},
             {"environment",
                 {{"processed", true},
@@ -1012,7 +1012,7 @@ namespace {
         f.file("render.frag",
             "layout(location=0) out vec4 color; void "
             "main(){color=texture(hypr_wallpaper_original,vec2(0.0));}\n");
-        Json j = Json::parse(R"json({
+        const Json j = Json::parse(R"json({
         "version": 1,
         "events": ["wallpaper"],
         "environment": {"original": true},
@@ -1161,7 +1161,7 @@ namespace {
         Fixture f;
         f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
         f.file("owned.frag", "layout(location=0) out vec4 color; void main(){color=vec4(1.0);}");
-        Json manifest{
+        const Json manifest{
             {"version", 2},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
             {"window_lifecycle", {{"version", 1}}},
@@ -1286,7 +1286,7 @@ namespace {
         Fixture f;
         f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
         f.file("owned.frag", "layout(location=0) out vec4 color; void main(){color=vec4(1.0);}");
-        Json manifest{
+        const Json manifest{
             {"version", 2},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
             {"window_lifecycle", {{"version", 1}}},
@@ -1501,7 +1501,7 @@ namespace {
     void window_capture_projection_manifest() {
         Fixture f;
         f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
-        Json manifest{
+        const Json manifest{
             {"version", 2},
             {"events", {"open", "close"}},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
@@ -2253,7 +2253,7 @@ namespace {
     void window_worker_contract() {
         Fixture f;
         f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
-        Json worker{
+        const Json worker{
             {"version", 2},
             {"events", {"move"}},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
@@ -2577,7 +2577,7 @@ namespace {
     void window_lifecycle_material_contract() {
         Fixture f;
         f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
-        auto manifest = Json{
+        const auto manifest = Json{
             {"version", 2},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
             {"buffers",
@@ -2649,7 +2649,7 @@ namespace {
         f.file("lifecycle.frag",
             "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); "
             "}\n");
-        Json manifest{
+        const Json manifest{
             {"version", 2},
             {"events", {"open", "close"}},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
@@ -2740,7 +2740,7 @@ namespace {
     void window_gpu_update_contract() {
         Fixture f;
         f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
-        auto manifest = Json{
+        const auto manifest = Json{
             {"version", 2},
             {"events", {"open", "close"}},
             {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
@@ -2933,7 +2933,7 @@ namespace {
         Fixture f;
         f.file("views.frag",
             "layout(location=0) out vec4 color; void main(){color=texture(beforeView,hypr_uv);}\n");
-        Json j = {{"version", 2},
+        const Json j = {{"version", 2},
             {"events", {"workspace"}},
             {"workspace_capture", {{"profile", "window_coverage"}}},
             {"passes",
@@ -3066,7 +3066,7 @@ namespace {
                 !rejected && rejected.error().find("generated helper prefix") != std::string::npos,
                 "generated helper prefix rejected for pass inputs");
         }
-        auto v2 = Json{{"version", 2},
+        const auto v2 = Json{{"version", 2},
             {"textures", {{"scene", {{"lifetime", "transient"}}}}},
             {"passes",
                 Json::array({

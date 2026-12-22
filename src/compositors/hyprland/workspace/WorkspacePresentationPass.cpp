@@ -522,7 +522,8 @@ namespace {
                 fb == ctx.m_data.currentFB || fb == ctx.m_data.outFB) {
                 return {};
             }
-            const auto texture = fb->getTexture();
+            // NOLINTNEXTLINE(misc-const-correctness): moved from below
+            auto texture = fb->getTexture();
             if (!texture || !texture->m_texID ||
                 texture->m_texID == texture_name(ctx.m_data.currentFB) ||
                 texture->m_texID == texture_name(ctx.m_data.outFB)) {

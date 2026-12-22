@@ -81,7 +81,7 @@ namespace {
         }
         bool ragged_movement_edge() const {
             std::size_t min_width = 96, max_width = 0;
-            for (auto width : movement_rows)
+            for (const auto width : movement_rows)
                 if (width) {
                     min_width = std::min(min_width, width);
                     max_width = std::max(max_width, width);
@@ -90,7 +90,7 @@ namespace {
         }
         bool ragged_visual_edge() const {
             std::size_t min_width = 96, max_width = 0;
-            for (auto width : visible_rows)
+            for (const auto width : visible_rows)
                 if (width) {
                     min_width = std::min(min_width, width);
                     max_width = std::max(max_width, width);
@@ -174,10 +174,10 @@ namespace {
         return static_cast<unsigned char>(std::lround(std::clamp(f, 0.F, 1.F) * 255));
     }
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc != 2 && !es30) return 2;
-    gl_harness::CContext context(96, 64);
+    const gl_harness::CContext context(96, 64);
     if (!context.valid()) return 77;
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -207,14 +207,14 @@ int main(int argc, char **argv) try {
     target.clear_before_render = true;
     CBurnGround native, other_native;
     FieldShape native_field, other_field;
-    auto runner = [&](s::Instance &consumer,
-                      CBurnGround &reference,
-                      Box logical,
-                      std::uint32_t scope,
-                      std::uint64_t seed,
-                      FieldShape &field_shape,
-                      bool visual = false,
-                      const s::EnvironmentInputs *environment = nullptr) {
+    const auto runner = [&](s::Instance &consumer,
+                            CBurnGround &reference,
+                            Box logical,
+                            std::uint32_t scope,
+                            std::uint64_t seed,
+                            FieldShape &field_shape,
+                            bool visual = false,
+                            const s::EnvironmentInputs *environment = nullptr) {
         require(reference.initialize_stream(seed), "native reference stream initialization");
         ScreenFacts screen{};
         screen.monitor = 1;
@@ -279,7 +279,7 @@ int main(int argc, char **argv) try {
             for (const auto &notice : notices)
                 if (notice.kind == HyprimateContinuationInterrupted)
                     reference.release_routed(notice.event_seed, notice.producer_token);
-            HyprimateContinuationScreenV1 frame{tick, time, dt, 96, 64, {0, 0}};
+            const HyprimateContinuationScreenV1 frame{tick, time, dt, 96, 64, {0, 0}};
             HyprimateContinuationFrameResultV1 result{};
             const bool updated = consumer.update_continuation(
                 frame, output, inputs, target, result, draws, error, notices);
@@ -439,11 +439,11 @@ int main(int argc, char **argv) try {
         true);
     const Box visualScreen{0, 0, 960, 640}, visualClose{100, 130, 400, 250};
     const Box visualFrom{400, 180, 320, 220}, visualTo{650, 200, 320, 220};
-    auto move_record = record(HyprimateMove, visualFrom, visualTo, 1.F, 401);
-    move_visual({move_record}, .016);
+    const auto moveRecord = record(HyprimateMove, visualFrom, visualTo, 1.F, 401);
+    move_visual({moveRecord}, .016);
     require(move_visual_pixels.visible > 0 && move_visual_pixels.ragged_visual_edge(),
         "POST_WALLPAPER Move trail is invisible or has a rectangular edge");
-    auto quiet_move_record = move_record;
+    auto quiet_move_record = moveRecord;
     quiet_move_record.fragment_density = quiet_move_record.smoke_density =
         quiet_move_record.ember_density = 0;
     no_debris({quiet_move_record}, .016);
@@ -500,8 +500,8 @@ int main(int argc, char **argv) try {
     require(hotContact() >= 3, "fast retrace detached the hot trail from the moving edge");
     for (int i = 0; i < 4; ++i) no_debris({}, .15);
     require(hotContact() == 0, "contact reheated the persistent scorch");
-    auto close_record = record(HyprimateClose, visualClose, visualClose, 0.F, 402);
-    close_visual({close_record}, .016);
+    const auto closeRecord = record(HyprimateClose, visualClose, visualClose, 0.F, 402);
+    close_visual({closeRecord}, .016);
     require(close_visual_pixels.visible > 0,
         "POST_WALLPAPER Close rendered no visible pixels: " +
             std::to_string(close_visual_pixels.visible));
@@ -519,7 +519,7 @@ int main(int argc, char **argv) try {
             std::to_string(contour_rows) + " columns=" + std::to_string(contour_columns) +
             " horizontal spread=" + std::to_string(horizontal_spread) +
             " vertical spread=" + std::to_string(vertical_spread));
-    const std::vector<BurnGroundRecord> visualOverlap{close_record, move_record};
+    const std::vector<BurnGroundRecord> visualOverlap{closeRecord, moveRecord};
     overlap_visual(visualOverlap, .016);
     const auto closeOnlyExclusive = close_visual_pixels.visible_in_x(visualScreen, 150, 350);
     const auto closeOverlapExclusive = overlap_visual_pixels.visible_in_x(visualScreen, 150, 350);

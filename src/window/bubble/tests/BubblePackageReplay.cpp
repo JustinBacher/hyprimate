@@ -120,7 +120,7 @@ namespace {
         }
         ~Native() {
             material.release();
-            for (auto p : {programs.membrane,
+            for (const auto p : {programs.membrane,
                      programs.curl,
                      programs.particles,
                      programs.film,
@@ -198,7 +198,9 @@ namespace {
             float(-placement.source_pos.y / size.y),
             float(w / size.x),
             float(h / size.y)};
-        Target guest(w, h), actual(w, h), reference(w, h), transparent(w, h);
+        const Target guest(w, h);
+        const Target actual(w, h), transparent(w, h);
+        const Target reference(w, h);
         s::Program program;
         s::Instance instance;
         initialize(program, instance, package, w, h, true);
@@ -289,12 +291,13 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
         bool &small,
         bool &large,
         bool &visible) {
-        Target result(width, height), reference(width, height);
+        const Target result(width, height);
+        const Target reference(width, height);
         s::Program program;
         s::Instance instance;
         initialize(program, instance, package, width, height);
         hyprimate::BubbleFormation model;
-        hyprimate::Vec2 size{double(width), double(height)};
+        const hyprimate::Vec2 size{double(width), double(height)};
         model.begin(size, seed);
         for (unsigned tick = 1; tick <= 64; ++tick) {
             const float progress = float(tick - 1) / 63.F;
@@ -302,7 +305,7 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
             hyprimate::BubbleFrame frame{};
             frame.size = size;
             model.write_frame(frame);
-            auto bubbles = std::span(frame.formation).first(frame.formation_count);
+            const auto bubbles = std::span(frame.formation).first(frame.formation_count);
             for (const auto &b : bubbles)
                 if (b.visibility > 0 && b.radius > 0) {
                     small |= b.radius < 3;
@@ -328,7 +331,9 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
 
     void neck_and_parent(s::Package package, Native &native) {
         constexpr unsigned w = 256, h = 192;
-        Target result(w, h), reference(w, h), parent(w, h), transparent(w, h);
+        const Target result(w, h);
+        const Target reference(w, h);
+        const Target parent(w, h), transparent(w, h);
         // This synthetic, overlapping pair exercises the exact same material with a neck, collapse,
         // squashing, and unequal thicknesses; formation itself currently emits no attached films.
         std::array<hyprimate::BubbleMicro, 3> bubbles{};
@@ -426,13 +431,13 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
         compare(over(front, layer), parent.pixels(), 6, "destination-over parent");
     }
 }  // namespace
-int main(int argc, char **argv) {
+int main(int argc, char *const *argv) {
     if (argc != 2 && !(argc == 3 && std::string_view(argv[2]) == "--require-es30")) {
         std::fprintf(stderr, "usage: %s effect.json [--require-es30]\n", argv[0]);
         return 2;
     }
     try {
-        gl_harness::CContext context(512, 512);
+        const gl_harness::CContext context(512, 512);
         require(context.valid(), "EGL context unavailable");
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);

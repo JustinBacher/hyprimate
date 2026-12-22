@@ -73,7 +73,7 @@ int main() {
     {
         // Same face count reuses m_neighbors, resetting it before m_heads grows.
         // Fail that growth, then revisit the original cache key on this mesh.
-        FailAllocation fail(pointCount * sizeof(std::size_t));
+        const FailAllocation fail(pointCount * sizeof(std::size_t));
         built = mesh.build(larger);
     }
     CHECK(fault_observed);

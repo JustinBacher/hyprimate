@@ -172,8 +172,8 @@ namespace {
         const auto plan = hyprimate::gl::plan_close_crop(source, BACKING);
         CHECK(plan.has_value());
         if (!plan) return;
-        Target backing = make_target(6, 5, source_pixels(6, 5));
-        Target destination =
+        const Target backing = make_target(6, 5, source_pixels(6, 5));
+        const Target destination =
             make_target(plan->width, plan->height, filled(plan->width, plan->height, DIRTY));
         CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
         std::array<GLuint, 2> sentinels{};
@@ -223,8 +223,8 @@ namespace {
         CHECK(plan.has_value());
         if (!plan) return;
         CHECK(plan->clear_first);
-        Target backing = make_target(6, 5, source_pixels(6, 5));
-        Target destination =
+        const Target backing = make_target(6, 5, source_pixels(6, 5));
+        const Target destination =
             make_target(plan->width, plan->height, filled(plan->width, plan->height, DIRTY));
         CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
         std::array<GLuint, 2> sentinels{};
@@ -275,8 +275,8 @@ namespace {
         const auto plan = hyprimate::gl::plan_close_crop({1.2, 0.8, 3.0, 2.0}, BACKING);
         CHECK(plan.has_value());
         if (!plan) return;
-        Target backing = make_target(6, 5, source_pixels(6, 5));
-        Target destination =
+        const Target backing = make_target(6, 5, source_pixels(6, 5));
+        const Target destination =
             make_target(plan->width, plan->height, filled(plan->width, plan->height, DIRTY));
         const std::vector<Pixel> dirty = filled(plan->width, plan->height, DIRTY);
         // Zero framebuffers and an inconsistent plan copy nothing.
@@ -339,13 +339,13 @@ namespace {
         // only a nonzero error), then through the production wrapper,
         // which must copy nothing.
         {
-            Target integer_destination = make_integer_target(
+            const Target integerDestination = make_integer_target(
                 plan->width, plan->height, filled_u32(plan->width, plan->height, UINT_FILL));
             const std::vector<PixelU> integerDirty =
                 filled_u32(plan->width, plan->height, UINT_FILL);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, backing.framebuffer);
             CHECK(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, integer_destination.framebuffer);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, integerDestination.framebuffer);
             CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
             glReadBuffer(GL_COLOR_ATTACHMENT0);
             glBlitFramebuffer(plan->source_left,
@@ -359,10 +359,10 @@ namespace {
                 GL_COLOR_BUFFER_BIT,
                 GL_NEAREST);
             CHECK(glGetError() != GL_NO_ERROR);
-            CHECK(read_integer_target(integer_destination) == integerDirty);
+            CHECK(read_integer_target(integerDestination) == integerDirty);
             CHECK(!hyprimate::gl::blit_close_crop(
-                backing.framebuffer, integer_destination.framebuffer, *plan));
-            CHECK(read_integer_target(integer_destination) == integerDirty);
+                backing.framebuffer, integerDestination.framebuffer, *plan));
+            CHECK(read_integer_target(integerDestination) == integerDirty);
             CHECK(glGetError() == GL_NO_ERROR);
         }
         // The drain is a baseline, not a global swallow: with a pre-existing

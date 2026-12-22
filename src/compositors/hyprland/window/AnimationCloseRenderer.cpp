@@ -620,12 +620,12 @@ void CAnimationCloseRenderer::draw_item(
             return;
         const auto framebuffer = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
         if (!framebuffer || !framebuffer->getTexture()) return;
-        auto native_guard = centered_native_guard(guard);
+        const auto nativeGuard = centered_native_guard(guard);
         const auto effects = item.fadeout->effects();
         if (effects.preBlur || effects.dimAroundAlpha > 0.F)
-            native.draw_backdrop(effects, native_guard);
-        submit(native.prepare_texture(
-            *item.fadeout, framebuffer->getTexture(), effects, native_guard));
+            native.draw_backdrop(effects, nativeGuard);
+        submit(
+            native.prepare_texture(*item.fadeout, framebuffer->getTexture(), effects, nativeGuard));
     };
     const auto queueNativeFallback = [&](bool pending) {
         if (!item.fadeout) return;

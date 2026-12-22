@@ -112,8 +112,8 @@ namespace hyprimate::construction::studies {
             if (!valid(crop)) continue;
             for (std::size_t i = 0; i < m_patch_count; ++i)
                 if (valid(intersection(m_patches[i].visible, crop))) return false;
-            for (double x : {crop.x, crop.x + crop.w}) {
-                for (double y : {crop.y, crop.y + crop.h}) {
+            for (const double x : {crop.x, crop.x + crop.w}) {
+                for (const double y : {crop.y, crop.y + crop.h}) {
                     const auto corner = rest_point(face, {x, y});
                     if (!valid(corner)) return false;
                     floor = std::max(floor, corner.y);
@@ -208,7 +208,7 @@ namespace hyprimate::construction::studies {
         primary.upper = {std::lerp(primary.lower.start, primary.lower.at(.17), m_bite),
             rootRate * (1 + .46 * m_bite)};
         for (std::size_t depth = 1; depth < m_region_count; ++depth) {
-            for (int side : {-1, 1}) {
+            for (const int side : {-1, 1}) {
                 const int index = int(root) + int(depth) * side;
                 if (index < 0 || index >= int(m_region_count)) continue;
                 auto &region = m_regions[static_cast<std::size_t>(index)];

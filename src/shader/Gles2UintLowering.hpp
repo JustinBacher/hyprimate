@@ -13,7 +13,7 @@ namespace hyprimate::shader {
     [[nodiscard]] std::expected<void, std::string> configure_gles2_uint32(
         Gles2CompilerGLSL &compiler, bool emulate);
     [[nodiscard]] std::expected<bool, std::string> lower_gles2_uint_type(
-        Gles2CompilerGLSL &compiler,
+        const Gles2CompilerGLSL &compiler,
         const spirv_cross::SPIRType &type,
         std::uint32_t id,
         std::string &emitted);
@@ -28,5 +28,5 @@ namespace hyprimate::shader {
     [[nodiscard]] std::expected<void, std::string> emit_gles2_uint_prelude(
         Gles2CompilerGLSL &compiler);
     [[nodiscard]] std::expected<void, std::string> collect_gles2_uint_resources(
-        Gles2CompilerGLSL &compiler, Gles2Reflection &reflection);
+        const Gles2CompilerGLSL &compiler, Gles2Reflection &reflection);
 }  // namespace hyprimate::shader

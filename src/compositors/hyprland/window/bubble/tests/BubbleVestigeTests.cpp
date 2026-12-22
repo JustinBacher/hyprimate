@@ -108,7 +108,7 @@ namespace {
         ScreenDriver driver;
         auto &vestige = driver.resources.vestige;
         add_wake(vestige);
-        auto clock = makeShared<SBubbleImpactClock>();
+        const auto clock = makeShared<SBubbleImpactClock>();
         const BubbleImpact impact{.radius = 5, .delay = 1};
         CHECK(vestige.deposit(OTHER_MONITOR, {.x = 200, .y = 200}, std::span{&impact, 1}, clock));
         CHECK(vestige.active(OTHER_MONITOR));

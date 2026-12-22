@@ -306,7 +306,7 @@ namespace hyprimate::animation {
                            !(window->previous && window->previous->layout_animated)));
         };
         std::optional<Handle> admission_expected = window->handle;
-        MappedAdmissionFacts admission_facts{
+        const MappedAdmissionFacts admissionFacts{
             .floating = observation.floating,
             .animating_in = observation.animating_in,
             .no_screen_share = observation.no_screen_share,
@@ -421,7 +421,7 @@ namespace hyprimate::animation {
             const auto *entry = record(*window->handle);
             return entry != nullptr && entry->is_mapped();
         };
-        MappedAdmissionHooks admission_hooks{
+        const MappedAdmissionHooks admissionHooks{
             .public_mapped_only = admissionPublicOnly,
             .public_source_allowed = admissionPublicSource,
             .blur_required = blurRequired,
@@ -442,25 +442,25 @@ namespace hyprimate::animation {
             .current_is_lifecycle = admissionLifecycle,
             .still_current = admissionStillCurrent,
         };
-        auto plan = WindowMappedAdmission::prepare(admission_facts, admission_hooks);
+        auto plan = WindowMappedAdmission::prepare(admissionFacts, admissionHooks);
         if (plan.aborted) return;
         const auto beforeOpenCheck = admission_expected;
         if (!reborrow() || window->handle != beforeOpenCheck) return;
-        auto *current = beforeOpenCheck ? record(*beforeOpenCheck) : nullptr;
+        const auto *current = beforeOpenCheck ? record(*beforeOpenCheck) : nullptr;
         if (beforeOpenCheck && (!current || !current->is_mapped())) return;
-        MappedAdmissionFacts current_facts = admission_facts;
+        MappedAdmissionFacts current_facts = admissionFacts;
         current_facts.driven = window->driven;
         current_facts.current_handle = window->handle;
         current_facts.no_screen_share = observation.no_screen_share;
         admission_expected = window->handle;
-        if (!WindowMappedAdmission::resolve_current(plan, current_facts, admission_hooks)) return;
+        if (!WindowMappedAdmission::resolve_current(plan, current_facts, admissionHooks)) return;
         const bool openingValue = plan.opening;
         const auto openKind = plan.open_kind;
         const bool openOverride = plan.open_override;
         auto motion_style = plan.motion_style;
         active_motion = plan.active_motion;
-        bool eligible_motion = plan.eligible_motion;
-        bool exclusive_open = plan.exclusive_open;
+        const bool eligibleMotion = plan.eligible_motion;
+        const bool exclusiveOpen = plan.exclusive_open;
         current = window->handle ? record(*window->handle) : nullptr;
         if (window->handle && (!current || !current->is_mapped())) return;
         if (current) {
@@ -490,7 +490,7 @@ namespace hyprimate::animation {
                 const auto currentHandle = current->IDENTITY_HANDLE;
                 bool accepted = false;
                 std::uint64_t handoff_seed = 0;
-                InFlightDraw flight{*this, currentHandle};
+                const InFlightDraw flight{*this, currentHandle};
                 visit(currentHandle, [&](IWindowEffectBackend &backend) {
                     if (backend.supports_begin_motion()) {
                         handoff_seed = next_seed();
@@ -549,7 +549,7 @@ namespace hyprimate::animation {
             if (!reborrow() || window->handle != currentHandleValue ||
                 !mapped_record(currentHandleValue))
                 return;
-            InFlightDraw flight{*this, currentHandleValue};
+            const InFlightDraw flight{*this, currentHandleValue};
             visit(currentHandleValue, [&](IWindowEffectBackend &backend) {
                 const perf::CpuScope profile{
                     profile_key(backend.kind(), "open"), perf::Phase::Setup};
@@ -591,7 +591,7 @@ namespace hyprimate::animation {
                 if (!reborrow() || window->handle != currentHandleValue) return;
                 if (auto *entry = record(currentHandleValue))
                     entry->continuation_event_seed = initial.seed;
-                if (exclusive_open) {
+                if (exclusiveOpen) {
                     window->admission.exclusive_open_goal = observation.goal_body;
                 }
                 window->admission.opening_edge = effects.opening_edge;
@@ -601,7 +601,7 @@ namespace hyprimate::animation {
             }
         }
         if (!window->handle && motion_style) {
-            if (window->admission.rejected_motion || !eligible_motion ||
+            if (window->admission.rejected_motion || !eligibleMotion ||
                 !mappedAllowed(*motion_style, nullptr, active_motion)) {
                 return;  // A selected but unavailable event presents natively.
             }
@@ -609,7 +609,7 @@ namespace hyprimate::animation {
             if (const auto handle = acquire(*window, observation, next_seed(), *motion_style)) {
                 if (!reborrow()) return;
                 bool accepted = false;
-                InFlightDraw flight{*this, *handle};
+                const InFlightDraw flight{*this, *handle};
                 visit(*handle, [&](IWindowEffectBackend &backend) {
                     const auto motion = *active_motion;
                     const perf::CpuScope profile{
@@ -1049,7 +1049,7 @@ namespace hyprimate::animation {
         bool settle_open_alpha_value = false;
         if (!workspaceBypass && !entry->mapped().mapped_motion && observation->animating_in &&
             !entry->mapped().open_alpha_settled) {
-            InFlightDraw flight{*this, currentHandle};
+            const InFlightDraw flight{*this, currentHandle};
             visit(currentHandle, [&](IWindowEffectBackend &backend) {
                 settle_open_alpha_value = backend.settles_open_alpha(currentHandle);
             });
@@ -1057,7 +1057,7 @@ namespace hyprimate::animation {
         if (!refreshFrame()) return;
         Frame next;
         {
-            InFlightDraw flight{*this, currentHandle};
+            const InFlightDraw flight{*this, currentHandle};
             visit(currentHandle, [&](IWindowEffectBackend &backend) {
                 if (step.movement_enabled && m_port.has_visible_outputs() &&
                     backend.needs_visible_outputs()) {
@@ -1198,7 +1198,7 @@ namespace hyprimate::animation {
                 }
                 std::optional<Frame> projection;
                 {
-                    InFlightDraw flight{*this, currentHandle};
+                    const InFlightDraw flight{*this, currentHandle};
                     visit(currentHandle, [&](IWindowEffectBackend &backend) {
                         projection = backend.project_mapped(currentHandle, projected);
                     });
@@ -1250,7 +1250,7 @@ namespace hyprimate::animation {
                     if (entry->current.publish_projected_work) {
                         bool authorized = false;
                         {
-                            InFlightDraw flight{*this, currentHandle};
+                            const InFlightDraw flight{*this, currentHandle};
                             visit(currentHandle, [&](IWindowEffectBackend &backend) {
                                 authorized = backend.authorize_projected_mapped(currentHandle,
                                     ProjectedMappedFacts{
@@ -1394,7 +1394,7 @@ namespace hyprimate::animation {
             if (projected_value && entry->current.publish_projected_work) {
                 bool ok = true;
                 {
-                    InFlightDraw flight{*this, currentHandle};
+                    const InFlightDraw flight{*this, currentHandle};
                     visit(currentHandle, [&](IWindowEffectBackend &backend) {
                         ok = backend.stage_approved_mapped(currentHandle, step);
                     });

@@ -209,7 +209,7 @@ int main() {
 
     {
         WindowAnimationCore core;
-        CallbackLifetime lifetime;
+        const CallbackLifetime lifetime;
         const Handle handle{.style = K_STYLE_VALUE, .index = 4, .generation = 3};
         admit_dying(core, handle, true);
         const auto view = WindowAnimationCore::dying_view(*core.record(handle));
@@ -230,7 +230,7 @@ int main() {
     }
     {
         WindowAnimationCore core;
-        CallbackLifetime lifetime;
+        const CallbackLifetime lifetime;
         const Handle handle{.style = K_STYLE_VALUE, .index = 5, .generation = 6};
         admit_dying(core, handle, true);
         const auto view = WindowAnimationCore::dying_view(*core.record(handle));
@@ -264,7 +264,7 @@ int main() {
     }
     {
         WindowAnimationCore core;
-        CallbackLifetime lifetime;
+        const CallbackLifetime lifetime;
         const Handle handle{.style = K_STYLE_VALUE, .index = 7, .generation = 1};
         admit_dying(core, handle, false);
         bool geometry_called = false;
@@ -298,7 +298,7 @@ int main() {
     }
     {
         WindowAnimationCore core;
-        CallbackLifetime lifetime;
+        const CallbackLifetime lifetime;
         const Handle handle{.style = K_STYLE_VALUE, .index = 9, .generation = 2};
         admit_dying(core, handle, true);
         const auto ticket = lifetime.ticket();

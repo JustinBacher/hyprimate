@@ -149,8 +149,8 @@ namespace {
         BurnFixture fixture;
         fixture.source = desktop(0, width, height);
         fixture.destination = desktop(1, width, height);
-        Pixels source_bottom = fixture.source;
-        Pixels destination_bottom = fixture.destination;
+        const Pixels sourceBottom = fixture.source;
+        const Pixels destinationBottom = fixture.destination;
         Pixels source_windows = fixture.source;
         Pixels destination_windows = fixture.destination;
         for (Pixels *windows :
@@ -220,9 +220,9 @@ namespace {
                 }
             }
         }
-        fixture.planes.source_bottom = make_texture(width, height, source_bottom);
+        fixture.planes.source_bottom = make_texture(width, height, sourceBottom);
         fixture.planes.source_windows = make_texture(width, height, source_windows);
-        fixture.planes.destination_bottom = make_texture(width, height, destination_bottom);
+        fixture.planes.destination_bottom = make_texture(width, height, destinationBottom);
         fixture.planes.destination_windows = make_texture(width, height, destination_windows);
         return fixture;
     }
@@ -982,7 +982,7 @@ namespace {
             renderer.release();
             return;
         }
-        BurnFixture burn = burn_fixture(width, height);
+        const BurnFixture burn = burn_fixture(width, height);
         const Pixels &source_pixels = burn.source;
         const Pixels &destination_pixels = burn.destination;
         const GLuint sourceValue = make_texture(width, height, source_pixels);

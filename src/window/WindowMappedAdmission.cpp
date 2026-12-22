@@ -97,7 +97,7 @@ namespace hyprimate::animation {
         const bool hasHandle = facts.current_handle.has_value();
         bool lifecycle = false;
         if (hasHandle) {
-            auto *phase = hooks.mapped_phase();
+            const auto *phase = hooks.mapped_phase();
             const auto lifecycleValue = hooks.current_is_lifecycle();
             if (!phase || !lifecycleValue) {
                 plan.aborted = true;
@@ -192,7 +192,7 @@ namespace hyprimate::animation {
         if (plan.active_motion && plan.motion_style && !plan.pending_handoff) {
             bool probe = true;
             if (hasHandle) {
-                auto *phase = hooks.mapped_phase();
+                const auto *phase = hooks.mapped_phase();
                 if (!phase) {
                     plan.aborted = true;
                     return plan;
@@ -211,7 +211,7 @@ namespace hyprimate::animation {
             }
         }
         if (hasHandle && lifecycle && plan.active_motion && plan.motion_style) {
-            auto *phase = hooks.mapped_phase();
+            const auto *phase = hooks.mapped_phase();
             if (!phase) {
                 plan.aborted = true;
                 return plan;

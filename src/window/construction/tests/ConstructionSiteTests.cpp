@@ -739,7 +739,7 @@ namespace {
         constexpr Vec3 floor{180, 240, 9};
         for (const auto job :
             {CrewJob::Carry, CrewJob::Guide, CrewJob::Brace, CrewJob::Fasten, CrewJob::Weld}) {
-            for (double work : {.44, .55, FASTENER_STRIKE, .80}) {
+            for (const double work : {.44, .55, FASTENER_STRIKE, .80}) {
                 const CrewCues cues{.floor = floor,
                     .far_contact = floor + Vec3{13, -32, -4},
                     .near_contact = floor + Vec3{19, -31, -4},
@@ -754,7 +754,7 @@ namespace {
                 ConstructionBatch reference;
                 draw_crew(reference, cues);
                 CHECK(reference.count > 0 && !reference.overflow);
-                for (double scale : {.125, .5, 1.0, 2.0, 4.0}) {
+                for (const double scale : {.125, .5, 1.0, 2.0, 4.0}) {
                     auto scaled = cues;
                     scaled.scale = scale;
                     scaled.far_contact = floor + (cues.far_contact - floor) * scale;
@@ -792,7 +792,7 @@ namespace {
         for (const Box body :
             {Box{100, 100, 480, 320}, Box{100, 100, 800, 550}, Box{100, 100, 1600, 1100}}) {
             const Box area{0, 0, body.w + 400, body.h + 400};
-            for (double multiplier : {0.0, .5, 1.0, 2.0}) {
+            for (const double multiplier : {0.0, .5, 1.0, 2.0}) {
                 ConstructionSite reference, scaled;
                 reference.build(body, body, area, 42, OPEN_SECONDS);
                 scaled.build(body, body, area, 42, OPEN_SECONDS, multiplier);
@@ -966,7 +966,7 @@ int main() {
     CHECK(delay >= 30);
     CHECK(std::abs((delayed.first - early.first) - delay) <= 2);
     CHECK(std::abs((delayed.strike - early.strike) - delay) <= 2);
-    for (auto seed : {42ULL, 43ULL}) {
+    for (const auto seed : {42ULL, 43ULL}) {
         installation({170, 160, 800, 550}, seed, 60);
         installation({161.6, 80.8, 480, 320}, seed, 120);
         installation(

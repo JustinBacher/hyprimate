@@ -84,7 +84,7 @@ namespace {
         }
     }
 }  // namespace
-int main(int argc, char **argv) try {
+int main(int argc, char *const *argv) try {
     if (argc != 2) return 2;
     std::ifstream file(argv[1], std::ios::binary);
     require(bool(file), "open worker probe");
@@ -97,7 +97,7 @@ int main(int argc, char **argv) try {
     std::puts(
         "Private diagnostic: sample_s selects measured work; production worker advance_s remains "
         "capped at .05s.");
-    for (unsigned count : {0U, 140U, 160U}) {
+    for (const unsigned count : {0U, 140U, 160U}) {
         measure(module, count, .05, 0);
         measure(module, count, .25, 1);
         for (unsigned steps = 1; steps <= 5; ++steps) measure(module, count, .05, steps);

@@ -50,7 +50,7 @@ namespace planet_renderer_tests {
         std::filesystem::remove(malformed);
         const std::string emptyValue = path + ".empty";
         {
-            std::ofstream empty(emptyValue, std::ios::trunc);
+            const std::ofstream empty(emptyValue, std::ios::trunc);
         }
         CHECK(!renderer.prepare_depth(emptyValue));
         CHECK(!renderer.depth_error().empty());
@@ -133,10 +133,10 @@ namespace planet_renderer_tests {
         const auto baseline = read();
         require(glGetError() == GL_NO_ERROR);
         // Neither a failed vertex store nor a failed index store publishes a VAO.
-        for (unsigned occurrence : {1U, 2U}) {
+        for (const unsigned occurrence : {1U, 2U}) {
             settings.quality = static_cast<int>(occurrence);
             {
-                gl_harness::FailAllocation fail(gl_harness::Allocation::Buffer, occurrence);
+                const gl_harness::FailAllocation fail(gl_harness::Allocation::Buffer, occurrence);
                 CHECK(!draw());
             }
             settings.quality = 0;
@@ -164,7 +164,7 @@ namespace planet_renderer_tests {
         const GLuint large = textures.output;
         require(large != 0);
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::Renderbuffer);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Renderbuffer);
             CHECK(!draw(0));
         }
         textures.width = WIDTH;
@@ -223,7 +223,7 @@ namespace planet_renderer_tests {
             return custom;
         };
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             require(draw());
             CHECK(depthSource() == 0);
             CHECK(read() == baseline);
@@ -241,7 +241,7 @@ namespace planet_renderer_tests {
         require(renderer.prepare_depth(replacementValue));
         std::filesystem::remove(replacementValue);
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             require(draw());
             CHECK(depthSource() == 0);
             CHECK(read() == baseline);  // Never sample the retained previous PNG.
@@ -268,7 +268,7 @@ namespace planet_renderer_tests {
         const std::array<PlanetNeighborTextures, 1> unknown{
             {{.endpoint = {.identity = 3, .placement = 3}, .center = {}}}};
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             CHECK(!draw(.5, unknown));
         }
         require(draw(.5, unknown));
@@ -313,9 +313,9 @@ namespace planet_renderer_tests {
         glDeleteTextures(static_cast<GLsizei>(outputs.size()), outputs.data());
     }
     void check_renderer_ownership(PlanetTestRenderer &renderer,
-        PlanetFrameTextures &textures,
+        const PlanetFrameTextures &textures,
         const planet_hop::Journey &journey,
-        PlanetRenderSettings &settings,
+        const PlanetRenderSettings &settings,
         int width,
         int height,
         const std::vector<unsigned char> &expected,
