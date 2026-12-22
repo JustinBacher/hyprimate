@@ -819,11 +819,11 @@ namespace hyprimate::shader {
         request.capture = capture;
         request.alpha_coverage = alpha_coverage;
         const auto *queued = draw.queued_source;
-        // A secondary live output can replay the synchronous lifecycle's committed
+        // A secondary live output can replay the lifecycle's committed
         // color/matte pair but never acquire the owner pose. The queued source comes
         // from the isolated native window pass.
         const bool secondary_mapped_pair =
-            mapped_pair && !physical_owner && !closing && lifecycle && !worker_version &&
+            mapped_pair && !physical_owner && !closing && lifecycle &&
             !draw.canvas->captures_pixels() && draw.canvas->pass() == animation::PassKind::Live &&
             !draw.includes_desktop_pixels && queued && queued->window == draw.window &&
             queued->monitor && draw.monitor && queued->monitor != draw.monitor &&
