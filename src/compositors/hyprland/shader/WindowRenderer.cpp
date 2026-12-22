@@ -37,6 +37,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "shader/WindowReceiptViewport.hpp"
 #include "shared/ScopeExit.hpp"
+#include "window/WindowAnimationGeometry.hpp"
 #include "window/construction/ConstructionOwnershipDiagnostics.hpp"
 
 namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
@@ -466,7 +467,8 @@ namespace hyprimate::shader {
             const auto bottom = std::max(result.y + result.h, old.y + old.h);
             result = {left, top, right - left, bottom - top};
         }
-        return result;
+        return animation::detail::fit_canvas(
+            result, {capture.w, capture.h}, m_impl->initial_scale, MAX_EDGE, hyprland::MAX_PIXELS);
     }
 
     bool WindowRenderer::resize(const Box &capture, double scale, std::string &error) {
@@ -1025,10 +1027,13 @@ namespace hyprimate::shader {
                                                    bounds[1] * draw.scale,
                                                    bounds[2] * draw.scale,
                                                    bounds[3] * draw.scale};
-            CBox box{pose_source.x + selected_bounds.x,
-                pose_source.y + selected_bounds.y,
-                selected_bounds.w,
-                selected_bounds.h};
+            // The viewport and its domain shrink with a canvas fitted to the limits.
+            const auto fitted = animation::detail::fit_canvas(selected_bounds,
+                {pose_source.w, pose_source.h},
+                1.0,
+                MAX_EDGE,
+                hyprland::MAX_PIXELS);
+            CBox box{pose_source.x + fitted.x, pose_source.y + fitted.y, fitted.w, fitted.h};
             const auto snapped = Render::pixelBoxForLogical(box.expand(1.0), 1.0);
             const Box receipt{snapped.x, snapped.y, snapped.w, snapped.h};
             const auto raster = extent(receipt.w, receipt.h);

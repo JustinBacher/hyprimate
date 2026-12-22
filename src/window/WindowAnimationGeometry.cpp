@@ -149,4 +149,25 @@ namespace hyprimate::animation::detail {
                fits(box.y) && fits(box.w) && fits(box.h) && fits(box.x + box.w) &&
                fits(box.y + box.h);
     }
+
+    Box fit_canvas(
+        const Box &bounds, Vec2 size, double scale, double max_edge, double max_pixels) noexcept {
+        const double left = std::max(0.0, -bounds.x), top = std::max(0.0, -bounds.y);
+        const double right = std::max(0.0, bounds.x + bounds.w - size.x);
+        const double bottom = std::max(0.0, bounds.y + bounds.h - size.y);
+        const auto fits = [&](double share) {
+            // Mapped admission pads each side by two device pixels, then rounds outward.
+            const double width = std::ceil((size.x + share * (left + right)) * scale) + 8;
+            const double height = std::ceil((size.y + share * (top + bottom)) * scale) + 8;
+            return width <= max_edge && height <= max_edge && width * height <= max_pixels;
+        };
+        if (fits(1)) return bounds;
+        double low = 0, high = 1;
+        for (int step = 0; step < 20; ++step) {
+            const double middle = (low + high) / 2;
+            (fits(middle) ? low : high) = middle;
+        }
+        return {
+            -low * left, -low * top, size.x + low * (left + right), size.y + low * (top + bottom)};
+    }
 }  // namespace hyprimate::animation::detail

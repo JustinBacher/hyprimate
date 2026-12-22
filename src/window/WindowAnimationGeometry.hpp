@@ -36,6 +36,11 @@ namespace hyprimate::animation::detail {
     // Before compositor Pixman/GL conversions, require safe coordinates,
     // extents and endpoints in both logical and physical pixels.
     bool raster_safe(const Box &box, double scale) noexcept;
+    // `bounds` around a capture of `size`, with every margin shrunk by one common
+    // factor until the padded device canvas fits the surface limits. An effect
+    // that outgrows them loses its far edges instead of the whole animation.
+    Box fit_canvas(
+        const Box &bounds, Vec2 size, double scale, double max_edge, double max_pixels) noexcept;
 
     template <class Port>
     void damage_box(Port &port, const Box &box, bool profile) {

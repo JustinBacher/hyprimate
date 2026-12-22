@@ -215,4 +215,18 @@ int main() {
         scene.advance_on_output = false;
         scene.facts = good_facts;
     }
+    {
+        // A cloth envelope around a wide window exceeds the surface limits.
+        const Vec2 size{1399, 1048};
+        const Box wanted{-1900, -1550, 5199, 4148};
+        const Box kept = detail::fit_canvas({-100, -80, 1599, 1208}, size, 1, 8192, 16'777'216);
+        CHECK(detail::same_box(kept, {-100, -80, 1599, 1208}));
+        const Box fitted = detail::fit_canvas(wanted, size, 1, 8192, 16'777'216);
+        CHECK((fitted.w + 8) * (fitted.h + 8) <= 16'777'216);
+        CHECK(fitted.w * fitted.h > 0.95 * 16'777'216);
+        CHECK(fitted.x < 0 && fitted.x + fitted.w > size.x);
+        CHECK(fitted.y < 0 && fitted.y + fitted.h > size.y);
+        const Box narrow = detail::fit_canvas(wanted, size, 2, 8192, 16'777'216);
+        CHECK(2 * narrow.w + 8 <= 8192 && (2 * narrow.w + 8) * (2 * narrow.h + 8) <= 16'777'216);
+    }
 }
