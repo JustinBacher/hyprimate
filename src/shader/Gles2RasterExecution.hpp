@@ -201,6 +201,8 @@ namespace hyprimate::shader {
             GLuint unit = 0;
             Ref source;
             GLuint volume = 0;
+            bool native_volume = false;
+            bool grid_fetch = false;
             std::optional<std::size_t> field_view;
             // True exactly for borrowed (non-Texture) samplers that need a
             // per-draw sampling-scope override; computed once in prepare and

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <deque>
@@ -746,6 +747,38 @@ namespace hyprimate::shader {
             }
         };
 
+        using UploadVolume = void(GL_APIENTRY *)(
+            GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
+
+        bool upload_window_volume(
+            UploadVolume upload, const Texture &texture, GLuint &name, std::string &error) {
+            const auto previous = integer(GL_TEXTURE_BINDING_3D);
+            const auto alignment = integer(GL_UNPACK_ALIGNMENT);
+            glGenTextures(1, &name);
+            if (!name) return fail(error, "cannot allocate GLES 2.0 volume");
+            glBindTexture(GL_TEXTURE_3D, name);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            upload(GL_TEXTURE_3D,
+                0,
+                GL_LUMINANCE,
+                texture.image_width,
+                texture.image_height,
+                texture.image_depth,
+                0,
+                GL_LUMINANCE,
+                GL_UNSIGNED_BYTE,
+                texture.image.data());
+            const auto filter = texture.linear ? GL_LINEAR : GL_NEAREST;
+            const auto wrap = texture.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, filter);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, filter);
+            for (auto axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+                glTexParameteri(GL_TEXTURE_3D, axis, wrap);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+            glBindTexture(GL_TEXTURE_3D, previous);
+            return gl_ok(error, "uploading GLES 2.0 volume");
+        }
+
         // GLES 2.0 admission: the direct raster path executes an ordered chain of
         // color-only raster passes (initialize, update and render phases, with
         // optional iterations) that ends in one final default-quad pass writing
@@ -754,10 +787,20 @@ namespace hyprimate::shader {
         // declines precisely; nothing unsupported is approximated.
         [[nodiscard]] std::expected<void, std::string> gles2_raster_gate(const Package &package) {
             if (package.passes.empty()) return std::unexpected("GLES 2.0 requires a raster pass");
+            const auto &window = package.window_lifecycle;
+            if (window && (window->worker_version || !window->gpu_update ||
+                              !window->gpu_update->extent_parameters || !package.meshes.empty() ||
+                              !package.fields.empty()))
+                return std::unexpected(
+                    "GLES 2.0 requires a synchronous window with a fixed GPU grid");
             std::array<bool, MAX_TEXTURES> written{};
             const std::size_t final_index = package.passes.size() - 1;
             for (std::size_t i = 0; i < package.passes.size(); ++i) {
                 const auto &pass = package.passes[i];
+                if (window && i < window->raster_begin() && !pass.cpu.empty()) continue;
+                if (window && (pass.depth_test != DepthTest::Disabled ||
+                                  (i != final_index && pass.phase != Phase::Update)))
+                    return std::unexpected("GLES 2.0 window grid requires color-only updates");
                 if (pass.compute || pass.transform_feedback || !pass.cpu.empty() ||
                     !pass.kernel.empty())
                     return std::unexpected(
@@ -806,9 +849,6 @@ namespace hyprimate::shader {
                     written[output.index] = true;
                 }
             }
-            if (package.window_lifecycle)
-                return std::unexpected(
-                    "window lifecycle is outside the GLES 2.0 direct raster path");
             if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
                 return std::unexpected(
                     "workspace capture beyond legacy is outside the GLES 2.0 direct raster path");
@@ -822,7 +862,7 @@ namespace hyprimate::shader {
             if (package.event_capabilities)
                 return std::unexpected(
                     "window event capabilities are outside the GLES 2.0 direct raster path");
-            if (!package.wasm.empty())
+            if (!window && !package.wasm.empty())
                 return std::unexpected("CPU modules are outside the GLES 2.0 direct raster path");
             for (const auto &field : package.fields) {
                 if (field.type.scalar != compute::Element::Uint || field.type.lanes < 1 ||
@@ -837,7 +877,8 @@ namespace hyprimate::shader {
                         "GLES 2.0 raster field '" + field.name + "' cannot be scaled");
             }
             for (const auto &texture : package.textures) {
-                if (texture.first_owner_extent || (!texture.image.empty() && !texture.image_depth))
+                if ((!texture.image_depth && texture.first_owner_extent != window.has_value()) ||
+                    (!texture.image.empty() && !texture.image_depth))
                     return std::unexpected("GLES 2.0 texture '" + texture.name +
                                            "' is not a render target or immutable R8 volume");
             }
@@ -929,12 +970,46 @@ namespace hyprimate::shader {
         impl->owner_resolver = compute_resolver;
         impl->non_egl_owner_proved = !owner_context.valid();
         impl->limits = limits;
+        if (impl->package.window_lifecycle) {
+            auto wasm = prepare_package_wasm(impl->package);
+            if (!wasm) return fail(error, wasm.error());
+            impl->cpu_module = std::move(wasm->module);
+            impl->capture_export_index = wasm->capture_export;
+            for (std::size_t i = 0; i < impl->package.passes.size(); ++i)
+                impl->passes[i].cpu_function = wasm->pass_exports[i];
+        }
+        UploadVolume upload_volume = nullptr;
+        if (impl->package.window_lifecycle) {
+            const auto *raw = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+            const std::string_view extensions = raw ? raw : "";
+            if (!gl::has_extension(extensions, "GL_EXT_texture_rg") &&
+                std::ranges::any_of(impl->package.textures, [](const Texture &t) {
+                    return t.format == Format::R16F || t.format == Format::RG16F;
+                }))
+                return fail(
+                    error, "GLES 2.0 single and dual channel targets require GL_EXT_texture_rg");
+            if (gl::has_extension(extensions, "GL_OES_texture_3D")) {
+                const auto max_size = static_cast<unsigned>(integer(GL_MAX_3D_TEXTURE_SIZE));
+                if (std::ranges::all_of(impl->package.textures, [&](const Texture &t) {
+                        return !t.image_depth ||
+                               (t.image_width <= max_size && t.image_height <= max_size &&
+                                   t.image_depth <= max_size &&
+                                   (caps.texture_npot.available ||
+                                       (std::has_single_bit(t.image_width) &&
+                                           std::has_single_bit(t.image_height) &&
+                                           std::has_single_bit(t.image_depth))));
+                    }))
+                    upload_volume =
+                        reinterpret_cast<UploadVolume>(eglGetProcAddress("glTexImage3DOES"));
+            }
+        }
         auto &raster = impl->gles2_raster.emplace();
         raster.capabilities = caps;
         raster.bound_fields.assign(field_bindings.begin(), field_bindings.end());
         raster.variants.reserve(impl->package.passes.size());
         std::array<std::optional<gl::Gles2TextureAtlasLayout>, MAX_TEXTURES> volume_layouts;
         std::vector<Gles2SidecarVolumeBinding> volume_bindings;
+        bool native_volume_uploaded = false;
         const auto reflects_sampler = [](const Gles2SidecarOutcome &stage, std::string_view name) {
             return std::ranges::any_of(stage.bindings, [&](const auto &binding) {
                 return binding.kind == Gles2SidecarBindingKind::Sampler && binding.name == name;
@@ -942,6 +1017,10 @@ namespace hyprimate::shader {
         };
         for (std::size_t i = 0; i < impl->package.passes.size(); ++i) {
             const auto &pass = impl->package.passes[i];
+            if (!pass.cpu.empty()) {
+                raster.variant_counts[i] = 0;
+                continue;
+            }
             volume_bindings.clear();
             for (const auto &binding : pass.inputs) {
                 if (binding.resource.kind != ResourceKind::Texture) continue;
@@ -993,11 +1072,42 @@ namespace hyprimate::shader {
             request.standard_derivatives_available = caps.standard_derivatives.available;
             request.shader_texture_lod_available = caps.shader_texture_lod.available;
             request.draw_buffers_available = caps.draw_buffers.available;
-            const auto prepare_variant = [&](const Gles2SidecarOutcome &vertex,
-                                             const Gles2SidecarOutcome &fragment) {
+            const auto prepare_variant = [&](Gles2SidecarOutcome vertex,
+                                             Gles2SidecarOutcome fragment) {
                 if (!vertex.admitted()) return fail(error, "GLES 2.0 sidecar: " + vertex.reason);
                 if (!fragment.admitted())
                     return fail(error, "GLES 2.0 sidecar: " + fragment.reason);
+                // Older sidecars emit only the atlas helper. Keep using that layout
+                // unless an earlier pass already committed to native volume storage.
+                if (upload_volume) {
+                    for (const auto *stage : {&vertex, &fragment}) {
+                        if (stage->source.contains("#ifdef HYPRIMATE_NATIVE_VOLUME")) continue;
+                        for (const auto &binding : pass.inputs) {
+                            if (binding.resource.kind != ResourceKind::Texture ||
+                                !volume_layouts[binding.resource.index] ||
+                                !reflects_sampler(*stage, binding.name))
+                                continue;
+                            if (native_volume_uploaded)
+                                return fail(error, "inconsistent GLES 2.0 volume shader variants");
+                            upload_volume = nullptr;
+                        }
+                    }
+                }
+                if (impl->package.window_lifecycle && !volume_bindings.empty()) {
+                    for (auto *stage : {&vertex, &fragment}) {
+                        if (!stage->source.contains("#ifdef HYPRIMATE_NATIVE_VOLUME")) continue;
+                        if (!upload_volume) {
+                            stage->source.insert(
+                                stage->source.find('\n') + 1, "#define HYPRIMATE_GRID_R8 1\n");
+                            continue;
+                        }
+                        stage->source.insert(stage->source.find('\n') + 1,
+                            "#extension GL_OES_texture_3D : require\n"
+                            "#define HYPRIMATE_NATIVE_VOLUME(tex, fn) uniform highp sampler3D tex; "
+                            "float fn(sampler2D atlas, vec3 coord) { return texture3D(tex, "
+                            "coord).r; }\n");
+                    }
+                }
                 for (const auto &binding : pass.inputs) {
                     if (binding.resource.kind != ResourceKind::Texture ||
                         !volume_layouts[binding.resource.index] ||
@@ -1008,6 +1118,18 @@ namespace hyprimate::shader {
                     auto &name = impl->assets[index];
                     if (name) continue;
                     const auto &texture = impl->package.textures[index];
+                    if (upload_volume) {
+                        native_volume_uploaded = true;
+                        const auto bytes = texture.image.size();
+                        if (bytes > MAX_INSTANCE_BYTES - impl->immutable_asset_bytes)
+                            return fail(error, "GLES 2.0 volume exceeds shader storage budget");
+                        if (!upload_window_volume(upload_volume, texture, name, error))
+                            return false;
+                        count_storage(impl->stats, bytes);
+                        impl->stats.upload_bytes += bytes;
+                        impl->immutable_asset_bytes += bytes;
+                        continue;
+                    }
                     const auto &layout = *volume_layouts[index];
                     const auto bytes = std::size_t{layout.atlas_width} * layout.atlas_height;
                     if (bytes > MAX_INSTANCE_BYTES - impl->immutable_asset_bytes)

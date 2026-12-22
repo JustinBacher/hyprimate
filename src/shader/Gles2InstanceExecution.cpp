@@ -75,16 +75,24 @@ namespace hyprimate::shader {
     bool Instance::Impl::execute_gles2(
         const Source &source, const Target &target, bool live, std::string &error) {
         if (!admit_nonwindow_raster(false, error)) return false;
+        return draw_gles2(source, target, live, nullptr, error);
+    }
+
+    bool Instance::Impl::draw_gles2(const Source &source,
+        const Target &target,
+        bool live,
+        const Timing *window_frame,
+        std::string &error) {
         if (!gpu.armed || !owner->owner_context_is_current())
             return fail(error, "GLES 2.0 draw requires its prepared owner context");
         for (const auto &[name, field] : owner->gles2_raster->bound_fields) {
             if (!field.alive())
                 return fail(error, "bound field '" + name + "' is expired or released");
         }
-        if (!live && !transaction.primed)
+        if (!window_frame && !live && !transaction.primed)
             return fail(error, "read-only shader draw requires a live initialization");
         if (!target.clips.empty() || target.private_clip || target.final_viewport ||
-            target.private_output || target.physical_placement)
+            target.private_output || (!window_frame && target.physical_placement))
             return fail(error,
                 "clipped, mapped or leased output is outside the GLES 2.0 direct raster path");
         if (target.composite && (!owner->direct() || target.clear_before_render))
@@ -127,8 +135,10 @@ namespace hyprimate::shader {
         }
         const auto &raster = *owner->gles2_raster;
         const auto *resources = gpu.gles2_targets ? &*gpu.gles2_targets : nullptr;
-        const bool commit = live && (!transaction.primed || transaction.pending);
-        const auto &timing = commit ? transaction.pending_frame : transaction.committed_frame;
+        const bool commit = live && (window_frame || !transaction.primed || transaction.pending);
+        const auto &timing = window_frame ? *window_frame
+                             : commit     ? transaction.pending_frame
+                                          : transaction.committed_frame;
         const Frame &frame = timing.frame;
         const auto &seed = timing.seed;
         {
@@ -205,7 +215,7 @@ namespace hyprimate::shader {
                 if (const auto drawn = pass.draw(frame,
                         source,
                         output,
-                        owner->values,
+                        timing.raster_values ? *timing.raster_values : owner->values,
                         resources,
                         {iteration, iterations, seed});
                     !drawn)
@@ -233,7 +243,7 @@ namespace hyprimate::shader {
                 const bool run_initialize = commit && !transaction.primed;
                 for (std::size_t i = 0; i + 1 < passes.size(); ++i) {
                     const auto &pass = passes[i];
-                    if ((pass.phase == Phase::Initialize && !run_initialize) ||
+                    if (!pass.cpu.empty() || (pass.phase == Phase::Initialize && !run_initialize) ||
                         (pass.phase == Phase::Update && !commit))
                         continue;
                     for (unsigned iteration = 0; iteration < pass.iterations; ++iteration) {
@@ -368,7 +378,7 @@ namespace hyprimate::shader {
             ++stats.render_passes;
         }
         if (!gl_ok(error, "restoring GLES 2.0 shader target state")) return false;
-        if (commit) {
+        if (commit && !window_frame) {
             transaction.committed_frame = transaction.pending_frame;
             transaction.pending = false;
             transaction.primed = true;

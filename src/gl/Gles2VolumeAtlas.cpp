@@ -218,7 +218,41 @@ namespace hyprimate::gl {
                   " filter, " + std::to_string(layout.tiles_per_row) + " tiles per row, " +
                   std::to_string(layout.atlas_width) + "x" + std::to_string(layout.atlas_height) +
                   " atlas. All layout constants are baked in; the only uniform is the sampler2D.\n";
+        // The host can opt into hardware trilinear filtering at link time.
+        // Keep the atlas variant usable by older hosts and plain ESSL 100.
+        source += "#ifdef HYPRIMATE_NATIVE_VOLUME\n";
+        source += "HYPRIMATE_NATIVE_VOLUME(hypr_volume_native_" + identifier + ", " +
+                  function_name + ")\n";
+        source += "#else\n";
+        // Match the eight fractional coordinate bits and round-to-even byte
+        // interpolation observed in Mesa's R8 sampler. Quantize before repeat
+        // wrapping so small negative coordinates retain their fractional bits.
+        if (volume.filter == Gles2VolumeFilter::Linear) {
+            source += R"(
+#if defined(HYPRIMATE_GRID_R8) && !defined(HYPRIMATE_GRID_R8_HELPERS)
+#define HYPRIMATE_GRID_R8_HELPERS
+float hypr_round_even(float x) {
+    float i = floor(x);
+    float f = x - i;
+    return i + (f == 0.5 ? mod(i, 2.0) : step(0.5, f));
+}
+float hypr_r8_lerp(float a, float b, float weight) {
+    return a + hypr_round_even((b - a) * weight);
+}
+#endif
+)";
+        }
         source += "float " + function_name + "(sampler2D atlas, vec3 coord) {\n";
+        if (volume.filter == Gles2VolumeFilter::Linear) {
+            source += "#ifdef HYPRIMATE_GRID_R8\n    vec3 units = 256.0 * vec3(" +
+                      float_literal(volume.width) + ", " + float_literal(volume.height) + ", " +
+                      float_literal(volume.depth) + ");\n";
+            source += R"(    vec3 scaled = coord * units;
+    coord = vec3(hypr_round_even(scaled.x), hypr_round_even(scaled.y),
+                 hypr_round_even(scaled.z)) / units;
+#endif
+)";
+        }
         source += "    vec3 c = coord;\n";
         emit_axis(
             source, "x", "coord.x", volume.width, volume.wrap[0], volume.filter, "xi", "xn", "xf");
@@ -266,11 +300,21 @@ namespace hyprimate::gl {
             source += tap("n", "i", "1");
             source += tap("i", "n", "1");
             source += tap("n", "n", "1");
-            source +=
-                "    return mix(mix(mix(vii0, vni0, xf), mix(vin0, vnn0, xf), yf), "
-                "mix(mix(vii1, vni1, xf), mix(vin1, vnn1, xf), yf), zf);\n";
+            source += R"(#ifdef HYPRIMATE_GRID_R8
+    vec4 a = floor(vec4(vii0, vni0, vin0, vnn0) * 255.0 + 0.5);
+    vec4 b = floor(vec4(vii1, vni1, vin1, vnn1) * 255.0 + 0.5);
+    float lo = hypr_r8_lerp(hypr_r8_lerp(a.x, a.y, xf), hypr_r8_lerp(a.z, a.w, xf), yf);
+    float hi = hypr_r8_lerp(hypr_r8_lerp(b.x, b.y, xf), hypr_r8_lerp(b.z, b.w, xf), yf);
+    // Keep R8 normalization separate from the caller's arithmetic. Folding
+    // the scale into later operations can change rounding and accumulate
+    // visible drift across simulation steps.
+    return clamp(hypr_r8_lerp(lo, hi, zf) * (1.0 / 255.0), 0.0, 1.0);
+#else
+    return mix(mix(mix(vii0, vni0, xf), mix(vin0, vnn0, xf), yf), mix(mix(vii1, vni1, xf), mix(vin1, vnn1, xf), yf), zf);
+#endif
+)";
         }
-        source += "}\n";
+        source += "}\n#endif\n";
 
         return Gles2VolumeSamplerRewrite{identifier, function_name, std::move(source), {}};
     }

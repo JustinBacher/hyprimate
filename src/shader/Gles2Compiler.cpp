@@ -458,7 +458,10 @@ namespace hyprimate::shader {
             if (stage == Gles2Stage::Vertex)
                 reflect_attributes(compiler, resources, result.reflection);
             reflect_uniforms(compiler, resources, result.reflection);
-            reflect_samplers(compiler, resources, result.reflection);
+            // The window prelude declares optional inputs even for passes that never sample them.
+            reflect_samplers(compiler,
+                compiler.get_shader_resources(compiler.get_active_interface_variables()),
+                result.reflection);
             result.source = compiler.compile();
             normalize_gles2_array_constants(result.source);
             if (compiler.diagnostic()) return std::unexpected(prefix + *compiler.diagnostic());

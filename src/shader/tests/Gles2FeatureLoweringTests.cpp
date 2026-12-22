@@ -257,8 +257,9 @@ precision highp float;
 precision highp int;
 uniform sampler2D source_tex;
 layout(location=0) out vec4 color;
+uniform sampler2D other_tex;
 vec4 sample_local(sampler2D local_tex) { return texelFetch(local_tex, ivec2(0), 0); }
-void main() { color = sample_local(source_tex); }
+void main() { color = sample_local(source_tex) + sample_local(other_tex); }
 )",
             "texelFetch",
             "local_tex");
@@ -271,6 +272,23 @@ void main() { color = texelFetchOffset(source_tex, ivec2(0), 0, ivec2(1)); }
 )",
             "texelFetch",
             "source_tex");
+    }
+
+    void named_source_sampling() {
+        constexpr const char *source = R"(#version 310 es
+precision highp float;
+precision highp int;
+uniform sampler2D window_tex;
+layout(location=0) out vec4 color;
+vec4 tap(sampler2D tex, ivec2 p) { return texelFetch(tex, p, 0); }
+vec4 sample_local(sampler2D src) { return tap(src, textureSize(src, 0) / 2); }
+void main() { color = sample_local(window_tex); }
+)";
+        const auto result = translate_gles2(compile_fragment(source), Gles2Stage::Fragment);
+        check(static_cast<bool>(result), result ? "" : result.error());
+        check(result->source.contains("hypr_texsize_window_tex") &&
+                  !result->source.contains("hypr_texsize_src"),
+            "nested helpers resolve their size uniform to the source binding");
     }
 
     void ordinary_texture_and_cube_size() {
@@ -911,6 +929,7 @@ int main(int argc, char **argv) {
         nonzero_lod_and_extension();
         vertex_id_and_derivative_extensions();
         unsupported_samplers_and_offsets();
+        named_source_sampling();
         ordinary_texture_and_cube_size();
         multiple_fragment_outputs_require_draw_buffers();
         int_varying_array_constant_and_modulo();

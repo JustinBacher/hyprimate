@@ -893,6 +893,11 @@ namespace hyprimate::shader {
             return retired_window.has_value();
         }
 
+        bool draw_gles2(const Source &source,
+            const Target &target,
+            bool live,
+            const gles_detail::Timing *window_frame,
+            std::string &error);
         bool execute_gles2(
             const Source &source, const Target &target, bool live, std::string &error);
 

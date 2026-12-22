@@ -185,7 +185,9 @@ namespace hyprimate::shader {
             auto &plan = plans[index];
             if (plan.allocated) return std::nullopt;
             const auto &texture = package.textures[index];
-            plan.extent = gles_detail::texture_extent(texture.size, capture);
+            plan.extent = texture.first_owner_extent
+                              ? capture
+                              : gles_detail::texture_extent(texture.size, capture);
             if (!plan.extent.bounded() ||
                 plan.extent.width > static_cast<unsigned>(limits.texture) ||
                 plan.extent.height > static_cast<unsigned>(limits.texture) ||
@@ -196,6 +198,12 @@ namespace hyprimate::shader {
                 case Format::RGBA8:
                     plan.bytes = 4;
                     break;
+                case Format::R16F:
+                case Format::RG16F:
+                    if (!package.window_lifecycle || !texture.first_owner_extent)
+                        return std::optional<std::string>(
+                            pass_name + ": texture format is not GLES 2.0 render storage");
+                    [[fallthrough]];
                 case Format::RGBA16F:
                     if (!capabilities.texture_half_float.available ||
                         !capabilities.color_buffer_half_float.available)
@@ -207,7 +215,9 @@ namespace hyprimate::shader {
                         return std::optional<std::string>(pass_name +
                                                           ": linear RGBA16F storage requires "
                                                           "GL_OES_texture_half_float_linear");
-                    plan.bytes = 8;
+                    plan.bytes = texture.format == Format::R16F    ? 2
+                                 : texture.format == Format::RG16F ? 4
+                                                                   : 8;
                     break;
                 default:
                     return std::optional<std::string>(
@@ -229,6 +239,9 @@ namespace hyprimate::shader {
         const std::size_t final_index = passes.size() - 1;
         for (std::size_t i = 0; i < passes.size(); ++i) {
             const auto &pass = passes[i];
+            if (package.window_lifecycle && i < package.window_lifecycle->raster_begin() &&
+                !pass.cpu.empty() && !variant_counts[i])
+                continue;
             if (pass.compute || pass.transform_feedback || !pass.cpu.empty() ||
                 !pass.kernel.empty())
                 return std::unexpected(
@@ -400,14 +413,17 @@ namespace hyprimate::shader {
                     GLuint name = 0;
                     glGenTextures(1, &name);
                     glBindTexture(GL_TEXTURE_2D, name);
+                    const GLenum format = texture.format == Format::R16F    ? GL_RED
+                                          : texture.format == Format::RG16F ? GL_RG
+                                                                            : GL_RGBA;
                     glTexImage2D(GL_TEXTURE_2D,
                         0,
-                        GL_RGBA,
+                        format,
                         static_cast<GLsizei>(plans[i].extent.width),
                         static_cast<GLsizei>(plans[i].extent.height),
                         0,
-                        GL_RGBA,
-                        texture.format == Format::RGBA16F ? gl::HALF_FLOAT_OES : GL_UNSIGNED_BYTE,
+                        format,
+                        texture.format == Format::RGBA8 ? GL_UNSIGNED_BYTE : gl::HALF_FLOAT_OES,
                         zeros.data());
                     const GLint filter = texture.linear ? GL_LINEAR : GL_NEAREST;
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);

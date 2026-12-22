@@ -280,11 +280,16 @@ void main() {
         // quickly the domain sweeps over a wake.
         vec2 edge = min(guv, 1.0 - guv) * p21.xy;
         float band = max(.1 * min(p21.xy.x, p21.xy.y), 64.0);
-        float ragged = noise3(vec3(world / extent * 2.3 + 31.0, p12.y * .3 + p12.z * 3.0)) * .7 +
-            noise3(vec3(world / extent * 6.1 + 47.0, p12.y * .5 + p12.z * 7.0)) * .3;
-        float reach = band * (.15 + 1.2 * ragged);
-        float faded = smoothstep(reach - .3 * band, reach + .3 * band, min(edge.x, edge.y));
-        density *= faded * faded;
+        // R8 noise is at most one. Beyond (.15 + 1.2 + .3) bands the fade is
+        // always one. Leave a small margin for rounding on lower precision GPUs.
+        float edgeDistance = min(edge.x, edge.y);
+        if (edgeDistance < 1.66 * band) {
+            float ragged = noise3(vec3(world / extent * 2.3 + 31.0, p12.y * .3 + p12.z * 3.0)) * .7 +
+                noise3(vec3(world / extent * 6.1 + 47.0, p12.y * .5 + p12.z * 7.0)) * .3;
+            float reach = band * (.15 + 1.2 * ragged);
+            float faded = smoothstep(reach - .3 * band, reach + .3 * band, edgeDistance);
+            density *= faded * faded;
+        }
         vec3 colour = dye.rgb / dye.a;
         float luma = dot(colour, vec3(.299, .587, .114));
         colour = mix(vec3(luma), colour, .85);

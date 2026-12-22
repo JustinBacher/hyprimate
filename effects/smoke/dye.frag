@@ -321,8 +321,11 @@ void main() {
     // Faster openings still gather a head instead of running the reveal before dye can arrive.
     float recharge = opening ? p12.x * 8.0 + 2.7 * max(p13.x - p12.w, 0.0)
                              : p12.x * 5.0;
-    dye += materialAt(mix(luv + drift * phase, clamp(buv, 0.0, 1.0), p09.y), .03 + .08 * p09.y) *
-        deficit * (1.0 - exp(-recharge));
+    // Each materialAt reads five window texels. Skip sources with zero contribution.
+    if (deficit > 0.0) {
+        dye += materialAt(mix(luv + drift * phase, clamp(buv, 0.0, 1.0), p09.y), .03 + .08 * p09.y) *
+            deficit * (1.0 - exp(-recharge));
+    }
 
     // A travelling mass sheds clumps of itself from its rear and flanks at irregular places
     // and times; once outside the body they carry its momentum away as the wake. Shedding
@@ -355,15 +358,19 @@ void main() {
             noise3(vec3(q / scale * 3.2, p12.y * 2.3 + p12.z * 7.0)));
         float shed = reach * band * puffs * massed * mix(phase, 1.0, p09.y) * p13.y *
             smoothstep(40.0, 600.0, speed);
-        dye += materialAt(clamp(buv, 0.0, 1.0), .05) * shed * p14.y * p12.x * 9.0 *
-            clamp(1.0 - dye.a / full, 0.0, 1.0);
+        if (shed > 0.0) {
+            dye += materialAt(clamp(buv, 0.0, 1.0), .05) * shed * p14.y * p12.x * 9.0 *
+                clamp(1.0 - dye.a / full, 0.0, 1.0);
+        }
     }
     // A settling body's rim, the last part to condense, keeps fizzing off wisps of itself.
     if (p09.x > 0.0) {
         float rim = smoothstep(-.25 * scale, -.03 * scale, sd) * (1.0 - smoothstep(0.0, .12 * scale, sd));
         float puffs = smoothstep(.45, .75, noise3(vec3(q / scale * 2.6, p12.y * 1.4 + p12.z * 5.0)));
-        dye += materialAt(clamp(luv, 0.0, 1.0), .04) * rim * puffs * max(phase, .6 * p09.x) *
-            p13.y * p09.x * p14.y * p12.x * 28.0 * clamp(1.0 - dye.a / full, 0.0, 1.0);
+        if (rim > 0.0 && puffs > 0.0) {
+            dye += materialAt(clamp(luv, 0.0, 1.0), .04) * rim * puffs * max(phase, .6 * p09.x) *
+                p13.y * p09.x * p14.y * p12.x * 28.0 * clamp(1.0 - dye.a / full, 0.0, 1.0);
+        }
     }
 
     // Opening from an edge: wisps of smoke appear along the screen edge where the head
@@ -383,11 +390,15 @@ void main() {
         float depthHalf = abs(p11.zw.x) * p03.xy.x + abs(p11.zw.y) * p03.xy.y;
         vec2 facing = side * clamp(dot(rel, side), -spread, spread) + p11.zw * .9 * depthHalf;
         vec2 band_uv = facing / (2.0 * p03.xy) + .5;
-        dye += materialAt(band_uv, .06) * band * streams * p15.y * p12.x * 14.0;
+        if (band > 0.0 && streams > 0.0) {
+            dye += materialAt(band_uv, .06) * band * streams * p15.y * p12.x * 14.0;
+        }
     }
     vec2 border = smoothstep(vec2(0.0), 6.0 * texel, uv) * smoothstep(vec2(0.0), 6.0 * texel, 1.0 - uv);
-    frag = min(dye * border.x * border.y, vec4(3.0));
+    // Keep both outputs independent when ES 2 splits this pass into two draws.
+    vec4 deposited = min(dye * border.x * border.y, vec4(3.0));
+    frag = deposited;
     // New smoke is age zero, so it dilutes the age of what was already here but never
     // restarts it.
-    aged = vec4(age * carried / max(dye.a, 1e-4) * frag.a, 0.0, 0.0, 1.0);
+    aged = vec4(age * carried / max(dye.a, 1e-4) * deposited.a, 0.0, 0.0, 1.0);
 }

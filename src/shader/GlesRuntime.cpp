@@ -1474,7 +1474,7 @@ namespace hyprimate::shader {
             return fail(error, "no prepared GLES shader program");
         }
         const auto &prepared = *program.m_impl;
-        if (prepared.gles2_raster)
+        if (prepared.gles2_raster && !prepared.package.window_lifecycle)
             return initialize_gles2(program, width, height, error, ancillary_bytes, continuation);
         if (continuation && *continuation >= prepared.package.continuations.size())
             return fail(error, "unknown continuation declaration");
@@ -1575,7 +1575,8 @@ namespace hyprimate::shader {
             return false;
         }
         // Allocating GL resources also mutates bindings that the caller's active TF may need.
-        if (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED)) {
+        if (!prepared.gles2_raster && integer(GL_TRANSFORM_FEEDBACK_ACTIVE) &&
+            !integer(GL_TRANSFORM_FEEDBACK_PAUSED)) {
             return fail(error, "caller transform feedback is active and unpaused");
         }
         auto instance = std::make_shared<Impl>();
@@ -1596,7 +1597,14 @@ namespace hyprimate::shader {
         instance->gpu.capture = capture;
         if (prepared.cpu_module && !instance->guest.initialize_cpu(prepared, continuation, error))
             return false;
-        if (!instance->gpu.allocate(prepared, instance->storage_limit(), instance->stats, error)) {
+        // ES2 lifecycle storage is entirely first-owner sized. The grid becomes
+        // known only after the first projection has staged its parameters.
+        if (prepared.gles2_raster) {
+            if (!prepared.owner_context_is_current() || !capture.bounded() ||
+                !prepared.limits.viewport_fits(width, height))
+                return fail(error, "invalid GLES 2.0 window context or capture dimensions");
+        } else if (!instance->gpu.allocate(
+                       prepared, instance->storage_limit(), instance->stats, error)) {
             discard_errors();
             return false;
         }
@@ -2048,15 +2056,18 @@ namespace hyprimate::shader {
                 return fail(error, "capture dimensions exceed the GLES/bounded extent");
             }
             lane.gpu.capture = {static_cast<unsigned>(width), static_cast<unsigned>(height)};
-            if (!gl_ok(error, "entering capture instance preparation") ||
-                (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED))) {
-                if (error.empty()) error = "caller transform feedback is active and unpaused";
-                return false;
-            }
-            if (!lane.gpu.allocate(*lane.owner, lane.storage_limit(), lane.stats, error) ||
-                !gl_ok(error, "restoring caller state after capture preparation")) {
-                discard_errors();
-                return false;
+            if (!lane.owner->gles2_raster) {
+                if (!gl_ok(error, "entering capture instance preparation") ||
+                    (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) &&
+                        !integer(GL_TRANSFORM_FEEDBACK_PAUSED))) {
+                    if (error.empty()) error = "caller transform feedback is active and unpaused";
+                    return false;
+                }
+                if (!lane.gpu.allocate(*lane.owner, lane.storage_limit(), lane.stats, error) ||
+                    !gl_ok(error, "restoring caller state after capture preparation")) {
+                    discard_errors();
+                    return false;
+                }
             }
             lane.gpu.capture_storage_allocated = true;
         }
@@ -3240,9 +3251,58 @@ namespace hyprimate::shader {
         const WindowExecutionFacts &execution_facts,
         WindowState *window_state,
         std::string &error) {
-        if (!admit_window_raster_target(source, target, facts, error) ||
-            !preflight_render_resources(source, target, needs, facts, error))
-            return false;
+        if (!admit_window_raster_target(source, target, facts, error)) return false;
+        if (owner->gles2_raster) {
+            if (!window_state || !route.pose || execution_facts.retired || source.lower_scene ||
+                !owner->owner_context_is_current())
+                return fail(error, "invalid GLES 2.0 window route or context");
+            const auto &placement = target.physical_placement;
+            const auto finite = [](float v) { return std::isfinite(v); };
+            if (!placement || !std::ranges::all_of(placement->origin, finite) ||
+                !std::ranges::all_of(placement->source, finite) || placement->source[2] <= 0 ||
+                placement->source[3] <= 0)
+                return fail(error, "invalid GLES 2.0 physical window placement");
+            auto &window = *window_state;
+            const auto &execution = *execution_facts.execution;
+            const bool staged = route.pose_source == WindowRoute::PoseSource::Staged;
+            Timing timing{route.pose->frame, seed_values(route.pose->frame.seed)};
+            timing.raster_values = staged ? &window.staged_values : &window.committed_values;
+            if (!gpu.gles2_targets) {
+                if (!staged) return fail(error, "window grid has no first owner");
+                const auto &package = owner->package;
+                const auto indices = *package.window_lifecycle->gpu_update->extent_parameters;
+                const auto width = window.staged_values[indices[0]].integer;
+                const auto height = window.staged_values[indices[1]].integer;
+                if (width <= 0 || height <= 0) return fail(error, "invalid first-owner grid");
+                const auto &raster = *owner->gles2_raster;
+                const auto limit = storage_limit();
+                if (!limit || !budget_fits(0, gpu.asset_budget_bytes, gpu.ancillary_bytes))
+                    return fail(error, "GLES 2.0 window storage exceeds instance budget");
+                const auto grid_budget = *limit - gpu.asset_budget_bytes - gpu.ancillary_bytes;
+                auto targets = Gles2RasterTargets::create(package,
+                    raster.capabilities,
+                    std::span{raster.variant_counts}.first(package.passes.size()),
+                    {static_cast<unsigned>(width), static_cast<unsigned>(height)},
+                    owner->limits,
+                    grid_budget);
+                if (!targets) return fail(error, targets.error());
+                stats.allocated_bytes = targets->bytes();
+                stats.allocations = targets->storage_allocations();
+                gpu.gles2_targets.emplace(std::move(*targets));
+            }
+            if (!draw_gles2(source, target, route.step_window_update, &timing, error)) {
+                if (route.step_window_update) transaction.faulted = true;
+                return false;
+            }
+            if (execution.capture_lane()) {
+                window.promote_staged();
+                transaction.primed = true;
+            } else if (route.promote && !execution.defer_pair_promotion()) {
+                guest.promote_window(*owner, gpu);
+            }
+            return true;
+        }
+        if (!preflight_render_resources(source, target, needs, facts, error)) return false;
         return submit_window_raster(
             source, target, route, execution_facts, window_state, facts.scope, error);
     }

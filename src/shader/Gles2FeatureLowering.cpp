@@ -32,6 +32,7 @@ namespace hyprimate::shader {
 
         struct FeatureState {
             std::map<std::uint32_t, SamplerInfo> used_samplers;
+            std::unordered_set<std::uint32_t> fetched_samplers;
             std::unordered_map<std::uint32_t, SamplerInfo> operation_samplers;
             std::unordered_map<std::uint32_t, VolumeSamplerInfo> volume_samplers;
             std::unordered_map<std::uint32_t, VolumeSamplerInfo> volume_samples;
@@ -345,12 +346,40 @@ namespace hyprimate::shader {
             compiler.add_header_line("attribute highp float a_vertex_id;");
         }
 
+        // A helper's sampler parameter can use a synthetic size uniform only when
+        // every call supplies the same binding. Collect calls before resolving
+        // operations so traversal order cannot hide a conflicting call site.
+        std::unordered_map<std::uint32_t, std::uint32_t> sampler_arguments;
+        compiler.ir.for_each_typed_id<spirv_cross::SPIRFunction>(
+            [&](std::uint32_t, const spirv_cross::SPIRFunction &caller) {
+                for (const auto block : caller.blocks) {
+                    for (const auto &op : compiler.get<spirv_cross::SPIRBlock>(block).ops) {
+                        if (op.op != spv::OpFunctionCall || op.length < 4) continue;
+                        const auto *args = compiler.stream(op);
+                        const auto &callee = compiler.get<spirv_cross::SPIRFunction>(args[2]);
+                        for (std::size_t i = 0; i < callee.arguments.size() && i + 3 < op.length;
+                            ++i) {
+                            const auto &param = callee.arguments[i];
+                            if (compiler.get<spirv_cross::SPIRType>(param.type).basetype !=
+                                spirv_cross::SPIRType::SampledImage)
+                                continue;
+                            auto [it, inserted] = sampler_arguments.emplace(param.id, args[i + 3]);
+                            if (!inserted && it->second != args[i + 3]) it->second = 0;
+                        }
+                    }
+                }
+            });
         std::unordered_map<std::uint32_t, std::uint32_t> image_sources;
         auto resolve_sampler = [&](std::uint32_t image_id,
                                    std::string_view construct,
                                    bool allow_cube) -> std::expected<SamplerInfo, std::string> {
             if (auto it = image_sources.find(image_id); it != image_sources.end())
                 image_id = it->second;
+            for (std::size_t depth = 0; depth < sampler_arguments.size(); ++depth) {
+                const auto arg = sampler_arguments.find(image_id);
+                if (arg == sampler_arguments.end() || !arg->second) break;
+                image_id = arg->second;
+            }
             std::string name;
             auto *variable = compiler.maybe_get_backing_variable(image_id);
             if (variable)
@@ -433,6 +462,11 @@ namespace hyprimate::shader {
             if (inserted)
                 compiler.add_header_line(
                     "uniform highp vec2 " + entry->second.texture_size_name + ";");
+            if (stage == Gles2Stage::Fragment && construct == "texelFetch" && !sampler.packed &&
+                state.fetched_samplers.insert(sampler.variable_id).second) {
+                const auto bias = "hypr_grid_bias_" + sampler_identifier(sampler.name);
+                compiler.add_header_line("#ifndef " + bias + "\n#define " + bias + " 0.0\n#endif");
+            }
             state.operation_samplers[result_id] = sampler;
             return {};
         };
@@ -837,6 +871,18 @@ namespace hyprimate::shader {
                 var && state.packed_samplers.contains(var->self))
                 return std::unexpected(
                     diagnostic("texture", {}, "packed fields are served by texelFetch only"));
+            if (op == spv::OpImageSampleImplicitLod && instruction.length == 4) {
+                const auto *var = compiler.maybe_get_backing_variable(operands[2]);
+                if (var && state.fetched_samplers.contains(var->self)) {
+                    const auto &input = state.used_samplers.at(var->self);
+                    const auto expression = "texture2D(" + compiler.to_expression(operands[2]) +
+                                            ", " + compiler.to_expression(operands[3]) +
+                                            ", -hypr_grid_bias_" + sampler_identifier(input.name) +
+                                            ")";
+                    compiler.emit_op(operands[0], operands[1], expression, false);
+                    return true;
+                }
+            }
             const auto sample = state.volume_samples.find(operands[1]);
             if (sample == state.volume_samples.end()) return false;
             const auto &sampler = sample->second;
@@ -973,7 +1019,10 @@ namespace hyprimate::shader {
         std::string expression;
         if (lod_is_zero) {
             expression = "texture2D(" + sampler_expression + ", " + coordinate + " / " +
-                         sampler.texture_size_name + ")";
+                         sampler.texture_size_name;
+            if (state.fetched_samplers.contains(sampler.variable_id))
+                expression += ", hypr_grid_bias_" + sampler_identifier(sampler.name);
+            expression += ")";
         } else {
             const std::string lod_expression = compiler.to_expression(*lod_id);
             const std::string lod_float = "float(" + lod_expression + ")";

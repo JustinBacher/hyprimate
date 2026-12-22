@@ -414,7 +414,8 @@ namespace hyprimate::shader {
             if (name == kSourceSampler) return Ref{ResourceKind::Source};
             if (name == kDestinationSampler) return Ref{ResourceKind::Destination};
             const auto input = std::ranges::find(pass.inputs, name, &Binding::name);
-            if (input == pass.inputs.end() || input->resource.kind != ResourceKind::Texture)
+            if (input == pass.inputs.end() || (input->resource.kind != ResourceKind::Texture &&
+                                                  input->resource.kind != ResourceKind::Source))
                 return std::nullopt;
             return input->resource;
         };
@@ -637,7 +638,23 @@ namespace hyprimate::shader {
         } else {
             shaders[0] = *shader;
         }
-        if (auto shader = compile_shader(GL_FRAGMENT_SHADER, fragment.source, prefix); !shader) {
+        // On a single-level linear grid, normalized texel centres can round
+        // toward a neighbour. Use nearest minification for integer fetches
+        // and linear magnification for filtered reads. Opposite LOD biases
+        // span a 4096:1 footprint without requiring mipmaps or an ES3 sampler.
+        std::string grid_defines;
+        for (const auto &input : pass.inputs) {
+            if (input.resource.kind != ResourceKind::Texture) continue;
+            const auto &texture = package.textures[input.resource.index];
+            const auto bias = "hypr_grid_bias_" + input.name;
+            if (texture.first_owner_extent && texture.linear &&
+                fragment.source.contains("#ifndef " + bias + "\n"))
+                grid_defines += "#define " + bias + " 12.0\n";
+        }
+        auto fragment_source = fragment.source;
+        if (!grid_defines.empty())
+            fragment_source.insert(fragment_source.find('\n') + 1, grid_defines);
+        if (auto shader = compile_shader(GL_FRAGMENT_SHADER, fragment_source, prefix); !shader) {
             glDeleteShader(shaders[0]);
             return std::unexpected(shader.error());
         } else {
@@ -683,8 +700,11 @@ namespace hyprimate::shader {
             slot.location = glGetUniformLocation(prepared.program_, slot.name.c_str());
             if (slot.location < 0) continue;
             if (slot.builtin != 0) {
+                const bool physical =
+                    package.window_lifecycle && (slot.builtin - 1 == BuiltinPhysicalOrigin ||
+                                                    slot.builtin - 1 == BuiltinPhysicalSource);
                 if (const auto gate = gles_detail::gate_builtin_uniform(
-                        slot.builtin - 1, package, pass, true, prefix, slot.name);
+                        slot.builtin - 1, package, pass, !physical, prefix, slot.name);
                     !gate) {
                     cleanup();
                     return std::unexpected(gate.error());
@@ -695,7 +715,14 @@ namespace hyprimate::shader {
             if (std::ranges::find(prepared.samplers_, binding->name, &SamplerSlot::name) !=
                 prepared.samplers_.end())
                 continue;
-            const GLint location = glGetUniformLocation(prepared.program_, binding->name.c_str());
+            const auto ref = sampler_source(binding->name);
+            const GLint native_location = ref && volume_texture(*ref)
+                                              ? glGetUniformLocation(prepared.program_,
+                                                    ("hypr_volume_native_" + binding->name).c_str())
+                                              : -1;
+            const GLint location = native_location >= 0 ? native_location
+                                                        : glGetUniformLocation(prepared.program_,
+                                                              binding->name.c_str());
             if (location < 0) continue;  // linker-stripped: no unit is assigned
             if (prepared.samplers_.size() == gles_detail::MAX_SHADER_SAMPLERS) {
                 cleanup();
@@ -713,6 +740,9 @@ namespace hyprimate::shader {
             } else {
                 slot.source = *sampler_source(binding->name);
                 slot.volume = volume_texture(slot.source);
+                slot.native_volume = native_location >= 0;
+                slot.grid_fetch =
+                    grid_defines.contains("#define hypr_grid_bias_" + binding->name + " ");
                 slot.borrows_sampling_scope = slot.source.kind != ResourceKind::Texture;
             }
             prepared.samplers_.push_back(std::move(slot));
@@ -791,9 +821,8 @@ namespace hyprimate::shader {
                 std::to_string(values.size()) + ", expected " + std::to_string(parameter_count_));
         if (!target.clips.empty())
             return std::unexpected("clip submissions are outside the direct raster path");
-        if (target.private_clip || target.final_viewport || target.physical_placement)
-            return std::unexpected(
-                "clipped or physically placed targets are outside the direct raster path");
+        if (target.private_clip || target.final_viewport)
+            return std::unexpected("clipped or mapped targets are outside the direct raster path");
         for (const auto &slot : uniforms_) {
             if (slot.location < 0 || slot.parameter == 0) continue;
             const Value &value = values[slot.parameter - 1];
@@ -1008,6 +1037,16 @@ namespace hyprimate::shader {
                     case BuiltinWorkspaceSameWallpaper:
                         glUniform1i(slot.location, source.workspace_same_wallpaper);
                         break;
+                    case BuiltinPhysicalOrigin:
+                        if (target.physical_placement)
+                            glUniform2fv(
+                                slot.location, 1, target.physical_placement->origin.data());
+                        break;
+                    case BuiltinPhysicalSource:
+                        if (target.physical_placement)
+                            glUniform4fv(
+                                slot.location, 1, target.physical_placement->source.data());
+                        break;
                     case BuiltinSnapshotBacking:
                         if (snapshot)
                             glUniform2iv(slot.location, 1, snapshot->backing_size.data());
@@ -1112,19 +1151,22 @@ namespace hyprimate::shader {
         }
 
         std::array<GLint, gles_detail::MAX_SHADER_SAMPLERS> previous_textures{};
-        // Only the two borrowed images need texture-state overrides; the
-        // owned atlases already have the sampling policy baked into their layout.
-        std::array<std::optional<gl::Gles2TextureSamplingScope>, 2> borrowed_sampling;
+        // A borrowed texture can have multiple aliases. Restore each in reverse order.
+        std::array<std::optional<gl::Gles2TextureSamplingScope>, gles_detail::MAX_SHADER_SAMPLERS>
+            borrowed_sampling;
         std::size_t borrowed_count = 0;
         for (const auto &sampler : samplers_) {
             const GLuint texture = sampled_texture(sampler);
             glActiveTexture(GL_TEXTURE0 + sampler.unit);
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_textures[sampler.unit]);
-            glBindTexture(GL_TEXTURE_2D, texture);
+            glGetIntegerv(sampler.native_volume ? GL_TEXTURE_BINDING_3D : GL_TEXTURE_BINDING_2D,
+                &previous_textures[sampler.unit]);
+            glBindTexture(sampler.native_volume ? GL_TEXTURE_3D : GL_TEXTURE_2D, texture);
             // FieldStorage allocation already bakes NEAREST/CLAMP_TO_EDGE into
             // the texture (FieldStorage.cpp:89-93); field slots keep that policy
             // and take no sampling-scope override. One predicate, shared by bind
             // and restore: SamplerSlot::borrows_sampling_scope.
+            if (sampler.grid_fetch)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             if (sampler.borrows_sampling_scope) {
                 // Same sampling policy as the GLES3 borrowed-image sampler objects.
                 borrowed_sampling[borrowed_count++].emplace(
@@ -1175,8 +1217,11 @@ namespace hyprimate::shader {
         // Unwind in reverse in case both uniforms borrow the same texture.
         for (auto sampler = samplers_.rbegin(); sampler != samplers_.rend(); ++sampler) {
             glActiveTexture(GL_TEXTURE0 + sampler->unit);
+            if (sampler->grid_fetch)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             if (sampler->borrows_sampling_scope) borrowed_sampling[--borrowed_count].reset();
-            glBindTexture(GL_TEXTURE_2D, previous_textures[sampler->unit]);
+            glBindTexture(sampler->native_volume ? GL_TEXTURE_3D : GL_TEXTURE_2D,
+                previous_textures[sampler->unit]);
         }
         if (!samplers_.empty()) glActiveTexture(previous_active_texture);
         if (culling) glEnable(GL_CULL_FACE);
