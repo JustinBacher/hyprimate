@@ -25,18 +25,40 @@ namespace hyprimate {
     double burn_arrival(Vec2 uv, std::uint64_t seed, double variation) noexcept {
         const double X = 2 * uv.x - 1, Y = 2 * uv.y - 1;
         const double R = std::max(std::abs(X), std::abs(Y));
-        const double S = burn_phase(seed), V = std::clamp(variation, 0., 1.);
+        const double V = std::clamp(variation, 0., 1.);
+        if (R <= 0 || V <= 0) return std::clamp(R, 0., 1.);
+        const double S = burn_phase(seed);
         const double ANGLE = std::atan2(Y, X);
-        const double A = ANGLE + .19 * std::sin(3 * ANGLE + S + 1.3 * R);
-        const double GRAIN = .5 + .19 * std::sin(3 * A + S) + .14 * std::sin(7 * A - S) +
-                             .10 * std::sin(17 * A + 2 * S + 4 * R) +
-                             .05 * std::sin(41 * A + S + 6 * R) + .02 * std::sin(89 * A - S);
-        const double RADIUS = std::lerp(R, std::hypot(X, Y) * .70710678, .82 * V);
-        // Isolated ignition sites touch 1 at the perimeter, so the fire starts
-        // immediately even where the rounded interior has a short travel time.
-        const double SITE = .5 + .5 * std::cos(5 * ANGLE + S + .7 * std::sin(3 * ANGLE - S));
+        const double B1 = S * 1.61803399;
+        const double B2 = S * 2.71828183 + 1.1;
+        const double A =
+            ANGLE + .24 * V * std::sin(3 * ANGLE + S) + .12 * V * std::cos(5 * ANGLE - 1.3 * S);
+        const double GRAIN = .5 + .18 * std::sin(3 * A + S) + .14 * std::sin(7 * A - S) +
+                             .10 * std::sin(13 * A + 2 * S) + .06 * std::cos(19 * A + 1.7 * S) +
+                             .02 * std::sin(37 * A - S);
+        const double DIR = std::clamp(
+            .5 + .5 * (.78 * std::cos(ANGLE - B1) + .22 * std::cos(2 * ANGLE - B2)), 0., 1.);
+        const double BASE_R = std::lerp(R, std::hypot(X, Y) * .70710678, .72 * V);
+        const double WRAP = smoothstep(.10, .68, DIR);
+        const double PWR = std::lerp(1., std::lerp(1.92, .42, smoothstep(.08, .88, DIR)), V);
+        const double EDGE_CAP = std::lerp(1., (.48 + .48 * WRAP) * (1 - .24 * GRAIN), V);
+        const double SITE = .5 + .5 * std::cos(5 * A + S + .8 * std::sin(3 * A - B2));
         const double SITE2 = SITE * SITE, SITE4 = SITE2 * SITE2;
-        return std::lerp(RADIUS * (1 - .43 * V * GRAIN), R, smoothstep(.65, 1., R) * SITE4 * SITE4);
+        const double STEP = std::pow(std::max(BASE_R, 1e-6), PWR);
+        const double WAVE = std::clamp(
+            STEP + .018 * V * std::sin(6.28318530718 * STEP) * std::sin(9 * A + B2), 0., 1.);
+        const double CORE =
+            std::clamp(WAVE * EDGE_CAP + (1 - EDGE_CAP) * std::pow(std::max(BASE_R, 1e-6), 3.) *
+                                             .42 * smoothstep(.24, .88, DIR + .28 * SITE),
+                0.,
+                1.);
+        const double EDGE_MIN = std::min(std::abs(X), std::abs(Y));
+        const double CORNER = EDGE_MIN / R;
+        const double CORNER_BOOST = smoothstep(.70, 1., R) * (CORNER * CORNER * CORNER) * V;
+        const double SITE_BOOST =
+            .92 * smoothstep(.72, 1., R) * SITE4 * smoothstep(.18, .85, DIR) * V;
+        const double WEIGHT = std::clamp(std::max(CORNER_BOOST, SITE_BOOST), 0., 1.);
+        return std::lerp(CORE, std::max(CORE, R), WEIGHT);
     }
     void BurnSimulation::open(Box capture, const BurnParams &params, std::uint64_t seed) noexcept {
         reset();

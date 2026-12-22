@@ -6,16 +6,29 @@ layout(location=0) out vec4 color;
 float burnArrival(vec2 uv, float seedPhase, float variation) {
     vec2 p=2.0*uv-1.0;
     float r=max(abs(p.x),abs(p.y));
-    float angle=dot(p,p)>0.0 ? atan(p.y,p.x) : 0.0;
-    float a=angle+0.19*sin(3.0*angle+seedPhase+1.3*r);
-    float grain=0.5+0.19*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
-        0.10*sin(17.0*a+2.0*seedPhase+4.0*r)+0.05*sin(41.0*a+seedPhase+6.0*r)+
-        0.02*sin(89.0*a-seedPhase);
     float v=clamp(variation,0.0,1.0);
-    float radius=mix(r,length(p)*0.70710678,0.82*v);
-    float site=0.5+0.5*cos(5.0*angle+seedPhase+0.7*sin(3.0*angle-seedPhase));
+    if(r<=0.0 || v<=0.0) return clamp(r,0.0,1.0);
+    float angle=atan(p.y,p.x);
+    float b1=seedPhase*1.61803399;
+    float b2=seedPhase*2.71828183+1.1;
+    float a=angle+0.24*v*sin(3.0*angle+seedPhase)+0.12*v*cos(5.0*angle-1.3*seedPhase);
+    float grain=0.5+0.18*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
+        0.10*sin(13.0*a+2.0*seedPhase)+0.06*cos(19.0*a+1.7*seedPhase)+0.02*sin(37.0*a-seedPhase);
+    float dir=clamp(0.5+0.5*(0.78*cos(angle-b1)+0.22*cos(2.0*angle-b2)),0.0,1.0);
+    float baseR=mix(r,length(p)*0.70710678,0.72*v);
+    float wrap=smoothstep(0.10,0.68,dir);
+    float pwr=mix(1.0,mix(1.92,0.42,smoothstep(0.08,0.88,dir)),v);
+    float edgeCap=mix(1.0,(0.48+0.48*wrap)*(1.0-0.24*grain),v);
+    float site=0.5+0.5*cos(5.0*a+seedPhase+0.8*sin(3.0*a-b2));
     float site2=site*site,site4=site2*site2;
-    return mix(radius*(1.0-0.43*v*grain),r,smoothstep(0.65,1.0,r)*site4*site4);
+    float stepV=pow(max(baseR,1e-6),pwr);
+    float wave=clamp(stepV+0.018*v*sin(6.28318530718*stepV)*sin(9.0*a+b2),0.0,1.0);
+    float core=clamp(wave*edgeCap+(1.0-edgeCap)*pow(max(baseR,1e-6),3.0)*0.42*smoothstep(0.24,0.88,dir+0.28*site),0.0,1.0);
+    float corner=min(abs(p.x),abs(p.y))/r;
+    float cornerBoost=smoothstep(0.70,1.0,r)*(corner*corner*corner)*v;
+    float siteBoost=0.92*smoothstep(0.72,1.0,r)*site4*smoothstep(0.18,0.85,dir)*v;
+    float weight=clamp(max(cornerBoost,siteBoost),0.0,1.0);
+    return mix(core,max(core,r),weight);
 }
 float burnHash(vec2 cell) {
     vec3 p=fract(vec3(cell.xyx)*vec3(0.1031,0.1030,0.0973));
