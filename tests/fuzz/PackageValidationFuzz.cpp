@@ -29,9 +29,9 @@ namespace {
     using namespace hyprimate::shader;
     namespace compute = hyprimate::compute;
 
-    constexpr std::size_t kMaxInputBytes = 16384;
-    constexpr std::size_t kMaxBodyBytes = 2048;
-    constexpr std::size_t kMaxPayloadBytes = 512;
+    constexpr std::size_t K_MAX_INPUT_BYTES = 16384;
+    constexpr std::size_t K_MAX_BODY_BYTES = 2048;
+    constexpr std::size_t K_MAX_PAYLOAD_BYTES = 512;
 
     // Bounded cursor over the fuzz input. Every read advances the cursor
     // (or yields a default at end of input), so generated sizes are
@@ -165,7 +165,7 @@ namespace {
                 break;
             }
             case 2:  // Raw fuzz slice as the whole body.
-                body = reader.take(kMaxBodyBytes);
+                body = reader.take(K_MAX_BODY_BYTES);
                 break;
             default: {  // Token soup from GLSL fragments and separators.
                 constexpr std::array<std::string_view, 28> kSnippets{"#version 300 es\n",
@@ -202,12 +202,12 @@ namespace {
                 for (unsigned i = 0; i < pieces; ++i) {
                     body += reader.pick(kSnippets);
                     body += reader.pick(kSeparators);
-                    if (body.size() > kMaxBodyBytes) break;
+                    if (body.size() > K_MAX_BODY_BYTES) break;
                 }
                 break;
             }
         }
-        if (body.size() > kMaxBodyBytes) body.resize(kMaxBodyBytes);
+        if (body.size() > K_MAX_BODY_BYTES) body.resize(K_MAX_BODY_BYTES);
         return body;
     }
 
@@ -307,7 +307,7 @@ namespace {
             texture.image_height = texture.size.height;
             const std::size_t count = std::size_t{texture.size.width} * texture.size.height *
                                       texture.image_depth * kBytesPerPixel[format_index];
-            if (count < kMaxPayloadBytes) texture.image = reader.take_exact(count);
+            if (count < K_MAX_PAYLOAD_BYTES) texture.image = reader.take_exact(count);
         } else if (reader.chance(30)) {
             texture.image = reader.take<std::vector<std::uint8_t>>(64);
             texture.image_width = reader.below(16);
@@ -358,7 +358,7 @@ namespace {
         buffer.lifetime = reader.pick_enum(kLifetimes);
         buffer.ping_pong = reader.chance(30);
         if (reader.chance(40))
-            buffer.initial = reader.take<std::vector<std::uint8_t>>(kMaxPayloadBytes);
+            buffer.initial = reader.take<std::vector<std::uint8_t>>(K_MAX_PAYLOAD_BYTES);
         return buffer;
     }
 
@@ -531,7 +531,7 @@ namespace {
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
-    if (!data || size == 0 || size > kMaxInputBytes) return 0;
+    if (!data || size == 0 || size > K_MAX_INPUT_BYTES) return 0;
     Reader reader{data, size, 0};
     const Package package = build_package(reader);
     // Accept and reject are both interesting: validation must return an

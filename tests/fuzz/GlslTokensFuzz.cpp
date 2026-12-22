@@ -22,7 +22,7 @@
 namespace {
     namespace gl = hyprimate::gl;
 
-    constexpr std::size_t kMaxInputBytes = 16384;
+    constexpr std::size_t K_MAX_INPUT_BYTES = 16384;
 
     [[noreturn]] void invariant_failed() {
         std::abort();
@@ -207,7 +207,7 @@ namespace {
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
-    if (!data || size == 0 || size > kMaxInputBytes) return 0;
+    if (!data || size == 0 || size > K_MAX_INPUT_BYTES) return 0;
     const std::string source(reinterpret_cast<const char *>(data), size);
     const std::string_view view(source);
     // Both splice settings, each on and off: plain lexing sees splices as
