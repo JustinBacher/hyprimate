@@ -177,8 +177,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     // serial per process): assets are created once, effect.json is the only
     // file rewritten per iteration.
     static const ScratchPackage scratch;
-    const std::uint8_t empty_input = 0;
-    const std::uint8_t *input = data ? data : &empty_input;
+    const std::uint8_t emptyInput = 0;
+    const std::uint8_t *input = data ? data : &emptyInput;
     const auto manifest = scratch.directory / "effect.json";
     write_file_or_fail(
         manifest, {reinterpret_cast<const char *>(input), size}, "write effect.json");

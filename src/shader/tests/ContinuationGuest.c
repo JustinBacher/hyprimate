@@ -27,20 +27,20 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     if (count < 0 || (count && hyprimate_continuation_read_records(0, &record, 1))) return 1;
     if (count && (hyprimate_continuation_record_info(0, info, (uint32_t)count) ||
         info[0].producer_token != 7 || info[0].scope_tag != scope)) return 1;
-    const int notice_count = hyprimate_continuation_notice_count();
+    const int noticeCount = hyprimate_continuation_notice_count();
     HyprimateContinuationNoticeV1 notices[768] = {{0}};
-    const int read_count = notice_count - (record == 4.0f && notice_count ? 1 : 0);
-    if (notice_count < 0 || notice_count > 768 ||
-        (read_count && hyprimate_continuation_read_notices(0, notices, (uint32_t)read_count)) ||
-        (read_count && hyprimate_continuation_read_notices(0, notices, 1))) return 1;
+    const int readCount = noticeCount - (record == 4.0f && noticeCount ? 1 : 0);
+    if (noticeCount < 0 || noticeCount > 768 ||
+        (readCount && hyprimate_continuation_read_notices(0, notices, (uint32_t)readCount)) ||
+        (readCount && hyprimate_continuation_read_notices(0, notices, 1))) return 1;
     // Consecutive stock motion samples must arrive one per tick with their own notice.
     const int motion = record == 5.0f || record == 6.0f;
-    if (motion && (count != 1 || read_count != 1 || record != 5.0f + updates ||
+    if (motion && (count != 1 || readCount != 1 || record != 5.0f + updates ||
         notices[0].revision != updates + 1)) return 1;
     const uint32_t expected = motion ? HYPRIMATE_CONTINUATION_PROGRESS : HYPRIMATE_CONTINUATION_INTERRUPTED;
-    if (read_count && (notices[0].producer_token != 7 || notices[0].scope_tag != scope ||
+    if (readCount && (notices[0].producer_token != 7 || notices[0].scope_tag != scope ||
         notices[0].kind != expected || notices[0].event_seed != 9 ||
-        notices[read_count - 1].producer_token != 7)) return 1;
+        notices[readCount - 1].producer_token != 7)) return 1;
     if (record == 2.0f) __builtin_trap();
     result.header.reserved = record == 3.0f;
     ++updates;

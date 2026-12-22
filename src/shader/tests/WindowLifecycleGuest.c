@@ -123,12 +123,12 @@ int32_t indexed_prefix_project(void) {
         observation.phase != HYPRIMATE_WINDOW_PROJECT || step_count == 0) return 1;
     const int32_t count = observation.acquisition_seed == 0x243f6a8885a308d3ULL ? 4 :
         step_count == 1 ? 9 : step_count == 2 ? 0 : step_count == 3 ? 3 : 6;
-    const uint32_t vertex_count = step_count == 1 ? 6 : step_count == 2 ? 0 : 3;
+    const uint32_t vertexCount = step_count == 1 ? 6 : step_count == 2 ? 0 : 3;
     if (extent_set_int(0, count) != 0 ||
-        hyprimate_window_stage_output(0, vertex_count ? vertices : 0,
-            vertex_count * 2 * sizeof(float)) != 0 ||
-        hyprimate_window_stage_output(1, vertex_count ? COLORS : 0,
-            vertex_count * 4 * sizeof(float)) != 0) return 1;
+        hyprimate_window_stage_output(0, vertexCount ? vertices : 0,
+            vertexCount * 2 * sizeof(float)) != 0 ||
+        hyprimate_window_stage_output(1, vertexCount ? COLORS : 0,
+            vertexCount * 4 * sizeof(float)) != 0) return 1;
     HyprimateWindowPoseResultV1 pose = {0};
     pose.bounds[2] = pose.bounds[3] = 32;
     return hyprimate_window_pose_result(&pose);

@@ -53,12 +53,12 @@ int32_t worker(void) {
     float pressure_positions[12];
     float pressure_colors[24];
     if (pressure) {
-        const uint32_t held_mask = job.observation.event == HYPRIMATE_RESIZE ?
+        const uint32_t heldMask = job.observation.event == HYPRIMATE_RESIZE ?
             HYPRIMATE_WINDOW_RESIZE_HELD : HYPRIMATE_WINDOW_MOVE_HELD;
         const uint64_t tick = job.observation.tick;
         if (tick == 100) return 1; /* This older target must be superseded. */
         if (tick == 101) {
-            if (pressure_stage != 0 || !(job.observation.flags & held_mask) ||
+            if (pressure_stage != 0 || !(job.observation.flags & heldMask) ||
                 !(job.observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) ||
                 job.observation.motion_capture[0] != 10 ||
                 job.advance_s > 1.0 / 60.0) return 1;
@@ -67,7 +67,7 @@ int32_t worker(void) {
         } else if (tick == 103 || tick == 104) {
             const uint32_t wanted = tick == 103 ? 1 : 2;
             if (pressure_stage != wanted || job.serial != pressure_serial + 1 ||
-                !!(job.observation.flags & held_mask) != (tick == 104) ||
+                !!(job.observation.flags & heldMask) != (tick == 104) ||
                 job.advance_s > 1.0 / 60.0) return 1;
             ++pressure_stage;
             pressure_serial = job.serial;
