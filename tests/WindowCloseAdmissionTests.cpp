@@ -173,7 +173,7 @@ namespace {
                 .monitor = 9,
                 .workspace = 8,
                 .captured_scale = 2,
-                .identity_handle = value,
+                .IDENTITY_HANDLE = value,
                 .phase = std::move(phase)};
             core.admit(std::move(entry));
         }

@@ -25,8 +25,8 @@ namespace {
     void construction_reserves_only_its_own_slot() {
         struct Constructed {
             int value;
-            explicit Constructed(int valueValue, const std::function<void()> &during = {})
-                : value(valueValue) {
+            explicit Constructed(int value_value, const std::function<void()> &during = {})
+                : value(value_value) {
                 if (during) during();
             }
         };

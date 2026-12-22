@@ -99,7 +99,7 @@ namespace hyprimate::animation {
             Box source_device{};
             Box footprint{};
             Frame current{};
-            const Handle identity_handle;
+            const Handle IDENTITY_HANDLE;
             std::variant<MappedPhase, PendingCapturePhase, DyingOwnedPhase, DyingNativePhase> phase;
             bool stepped = false;
             bool no_screen_share = false;

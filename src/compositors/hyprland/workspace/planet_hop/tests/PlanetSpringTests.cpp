@@ -51,8 +51,8 @@ int main() {
     const auto heavy = spring_curve({.stiffness = 100, .damping = 40, .mass = 4}, seconds);
     const auto light = spring_curve({.stiffness = 100, .damping = 40, .mass = 1}, seconds);
     CHECK(std::abs(light(.25) - heavy(.25)) > .04);
-    const auto LONG = spring_curve({.stiffness = 100, .damping = 20, .mass = 1}, 10);
-    CHECK(LONG(.9) < LONG(.99) && LONG(.99) < 1);
+    const auto longValue = spring_curve({.stiffness = 100, .damping = 20, .mass = 1}, 10);
+    CHECK(longValue(.9) < longValue(.99) && longValue(.99) < 1);
     // Braking at the last representable position below one can put its
     // half-gap endpoint exactly on one through round-to-even.
     const double last = std::nextafter(1.0, 0.0);
@@ -71,12 +71,12 @@ int main() {
     constexpr double tiny = std::numeric_limits<float>::denorm_min() / 1000.0;
     constexpr double huge = std::numeric_limits<float>::max() / 1000.0;
     for (const float dampingValue : std::array{0.F, 20.F, 40.F}) {
-        const auto SHORT =
+        const auto shortValue =
             spring_curve({.stiffness = 100, .damping = dampingValue, .mass = 1}, tiny);
-        CHECK(SHORT);
-        if (SHORT) {
-            CHECK(SHORT(0) == 0 && SHORT(1) == 1);
-            CHECK(std::abs(SHORT(.5) - .25) < 1e-6);
+        CHECK(shortValue);
+        if (shortValue) {
+            CHECK(shortValue(0) == 0 && shortValue(1) == 1);
+            CHECK(std::abs(shortValue(.5) - .25) < 1e-6);
         }
         const auto extended =
             spring_curve({.stiffness = 100, .damping = dampingValue, .mass = 1}, huge);

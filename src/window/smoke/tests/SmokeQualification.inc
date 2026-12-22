@@ -6,7 +6,7 @@ namespace {
         using namespace smoke_package_replay;
         std::filesystem::path package_path, baseline_path, solver_baseline_path, capture, timing_json;
         bool report_only = false, skip_timing = false, es30 = false, nvidia = false;
-        std::optional<unsigned> experimentalPressureIterations, capture_stride, solver_repetitions;
+        std::optional<unsigned> experimental_pressure_iterations, capture_stride, solver_repetitions;
         std::optional<std::string> solver_state;
         for (int i = 2; i < argc; ++i) {
             const std::string_view arg(argv[i]);
@@ -50,8 +50,8 @@ namespace {
                 const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), iterations);
                 require(ec == std::errc{} && end == value.data() + value.size() && iterations > 0 && iterations <= 22,
                     "experimental pressure iterations must be an integer from 1 to 22");
-                require(!experimentalPressureIterations, "experimental pressure iterations specified more than once");
-                experimentalPressureIterations = iterations;
+                require(!experimental_pressure_iterations, "experimental pressure iterations specified more than once");
+                experimental_pressure_iterations = iterations;
             }
             else if (arg == "--report-only") report_only = true;
             else if (arg == "--skip-timing") skip_timing = true;
@@ -64,7 +64,7 @@ namespace {
         require(solver_baseline_path.empty() || solver_baseline_path.is_absolute(), "solver baseline package path must be absolute");
         require(!solver_baseline_path.empty() || (!solver_state && !solver_repetitions),
             "solver state and repetitions require --solver-baseline-package");
-        require(solver_baseline_path.empty() || (baseline_path.empty() && !experimentalPressureIterations &&
+        require(solver_baseline_path.empty() || (baseline_path.empty() && !experimental_pressure_iterations &&
             capture.empty() && !capture_stride), "solver comparison is separate from composite replay, capture and approximate schedules");
         const std::string selectedSolverState = solver_state.value_or("all");
         const std::array<std::string_view, 7> solverStates{"all", "open-early", "open-mid", "open-late",
@@ -76,9 +76,9 @@ namespace {
                 "solver comparison requires HYPRIMATE_RASTER_PASS_PROFILE and HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS unset from process startup");
             std::puts("Solver provenance: HYPRIMATE_RASTER_PASS_PROFILE=unset HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS=unset");
         }
-        require(!experimentalPressureIterations || baseline_path.empty(),
+        require(!experimental_pressure_iterations || baseline_path.empty(),
             "experimental pressure schedules cannot use same-state --baseline-package replay");
-        const unsigned pressureIterations = experimentalPressureIterations.value_or(22);
+        const unsigned pressureIterations = experimental_pressure_iterations.value_or(22);
 #ifndef HYPRIMATE_SMOKE_DIAGNOSTICS
         require(baseline_path.empty() && solver_baseline_path.empty(), "baseline comparison requires HYPRIMATE_SMOKE_DIAGNOSTICS");
 #endif
@@ -402,7 +402,7 @@ namespace {
         bool failed = false;
         std::puts("Cold timings are process-local, not driver-cache cold; shared fixture setup is excluded.");
         std::puts("Offscreen CSmokeMaterial versus package owner render: synthetic opaque source, full-output RGBA8; no compositor clipping, blending, protected content or live capture.");
-        if (experimentalPressureIterations)
+        if (experimental_pressure_iterations)
             std::printf("Experimental approximation: package pressure=%u iterations, native pressure=22; visual and timing gates unchanged.\n",
                 pressureIterations);
         std::printf("Legacy aggregate limits: channel mean<=%.3f, pixel p99.9<=%u, max<=%u (RGBA8 units); per-frame policy: pixel-max mean<=0.25, max<=8, fraction >5<=0.001, native-empty exact. Fractions >2/>8 are informational. Timing: package p50<=native p50+0.10 ms and p95<=native p95; Open samples 8-15, 48-55, 80-87; other events 8-31, after 8 warmup frames.\n",
@@ -552,7 +552,7 @@ namespace {
                         ? ((sample >= 8 && sample < 16) || (sample >= 48 && sample < 56) ||
                            (sample >= 80 && sample < 88))
                         : (sample >= 8 && sample < 32));
-                    const bool traceDraws = !warmSample && (sample >= 32 || (experimentalPressureIterations && sample == 7));
+                    const bool traceDraws = !warmSample && (sample >= 32 || (experimental_pressure_iterations && sample == 7));
                     const auto target = package_target(box, candidate_output);
                     double native_wall = 0, package_wall = 0;
                     unsigned native_solver_draws = 0, package_solver_draws = 0;
@@ -606,7 +606,7 @@ namespace {
                     if (counted_package_draws) {
                         require(native_solver_draws == 27 && package_solver_draws == pressureIterations + 5,
                             "native/package solver draw counts differ from their schedules at tick " + std::to_string(state.tick));
-                        if (sample == 7 && experimentalPressureIterations)
+                        if (sample == 7 && experimental_pressure_iterations)
                             std::printf("%ux%u %s observed solver draws: native=%u package=%u reduction=%u\n",
                                 width, height, name, native_solver_draws, package_solver_draws, native_solver_draws - package_solver_draws);
                     }

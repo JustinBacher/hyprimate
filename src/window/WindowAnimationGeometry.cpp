@@ -127,10 +127,11 @@ namespace hyprimate::animation::detail {
         // origin, rounded up to a 64 px class so small growth keeps one extent.
         // The origin is clamped so the canvas stays inside the output while still
         // covering the visible part.
-        constexpr double CLASS = 64.0;
+        constexpr double classValue = 64.0;
         const auto axis = [](double low, double size, double limit) {
             const double whole = std::floor(limit);
-            const double span = std::min(std::ceil((std::ceil(size) + 1.0) / CLASS) * CLASS, whole);
+            const double span =
+                std::min(std::ceil((std::ceil(size) + 1.0) / classValue) * classValue, whole);
             return std::pair{std::clamp(std::floor(low), 0.0, whole - span), span};
         };
         const auto [x, w] = axis(box.x, box.w, extent.x);

@@ -83,7 +83,7 @@ namespace {
                 .monitor = 1,
                 .workspace = 1,
                 .captured_scale = 1,
-                .identity_handle = handle,
+                .IDENTITY_HANDLE = handle,
                 .phase = WindowAnimationCore::MappedPhase{},
                 .window_lifecycle = lifecycle};
             core.admit(std::move(entry));

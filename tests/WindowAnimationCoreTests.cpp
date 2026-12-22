@@ -91,13 +91,13 @@ int main() {
                 .bounds = {0, 0, 100, 80},
                 .owner_pending = true,
                 .close_bridge_serial = 123},
-            .identity_handle = Handle{},
+            .IDENTITY_HANDLE = Handle{},
             .phase =
                 WindowAnimationCore::DyingOwnedPhase{
                     .state = WindowAnimationCore::DyingState{.FADEOUT = 42, .fadeout_info = frozen},
                     .captured_alpha = 1},
             .window_lifecycle = true};
-        const auto handle = entry.identity_handle;
+        const auto handle = entry.IDENTITY_HANDLE;
         retained.admit(std::move(entry));
         const auto *admitted = retained.record(handle);
         CHECK(admitted != nullptr);

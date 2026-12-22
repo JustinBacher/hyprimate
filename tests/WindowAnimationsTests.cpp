@@ -2446,9 +2446,9 @@ namespace {
         const auto handleValue = fixture.handle();
         fixture.port.windows.at(1).no_screen_share = true;
         FakeCanvas canvas;
-        const FakeCanvas::Image PRIVATE{.id = 81}, PUBLIC{.id = 82};
+        const FakeCanvas::Image privateValue{.id = 81}, publicValue{.id = 82};
         const Draw<FakeCanvas> initial{.canvas = &canvas,
-            .image = &PRIVATE,
+            .image = &privateValue,
             .source = {},
             .output = {},
             .canvas_box = {},
@@ -2489,7 +2489,7 @@ namespace {
         fixture.log().tail = true;
         fixture.frame(1);
         auto fresh = initial;
-        fresh.image = &PUBLIC;
+        fresh.image = &publicValue;
         CHECK(fixture.module.draw(handleValue, fresh));
         canvas.pass_kind = PassKind::WorkspaceSource;
         CHECK(!fixture.module.draw_tail(handleValue, deferred, queued.draw.no_screen_share));
@@ -3748,21 +3748,21 @@ namespace {
             const auto view = fixture.module.dying_view_for(800);
             CHECK(view.has_value());
             if (!view) continue;
-            const auto &viewValue = *view;
-            CHECK(viewValue.no_screen_share);
-            CHECK(viewValue.ownership == mode);
+            const auto &view_value = *view;
+            CHECK(view_value.no_screen_share);
+            CHECK(view_value.ownership == mode);
             CHECK(fixture.module.suppresses(800) == (mode == CloseStart::Owned));
             FakeCanvas canvas;
             const FakeCanvas::Image imageValue{.id = 80};
             const Draw<FakeCanvas> drawValue{.canvas = &canvas,
                 .image = &imageValue,
-                .source = viewValue.render_box,
-                .output = viewValue.bounds_device,
-                .canvas_box = viewValue.bounds_device,
+                .source = view_value.render_box,
+                .output = view_value.bounds_device,
+                .canvas_box = view_value.bounds_device,
                 .image_origin = {},
-                .image_size = viewValue.image_size,
-                .scale = viewValue.scale,
-                .alpha = viewValue.alpha,
+                .image_size = view_value.image_size,
+                .scale = view_value.scale,
+                .alpha = view_value.alpha,
                 .real_pass = true};
             CHECK(fixture.module.draw(handleValue, drawValue));
             CHECK(canvas.draws.size() == 1);

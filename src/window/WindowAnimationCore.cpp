@@ -47,7 +47,7 @@ namespace hyprimate::animation {
         const auto required = m_tombstones.size() + m_entry_order.size() + 1;
         if (required > m_tombstones.capacity())
             m_tombstones.reserve(std::max(required, m_tombstones.capacity() * 2));
-        const auto handle = entry.identity_handle;
+        const auto handle = entry.IDENTITY_HANDLE;
         const auto slot = m_records.emplace(std::move(entry));
         try {
             m_entry_order.push_back({++m_next_record, handle, slot});
@@ -113,7 +113,7 @@ namespace hyprimate::animation {
     bool WindowAnimationCore::has_retained_style(config::Style style) const {
         return std::ranges::any_of(m_entry_order, [&](const OrderedRecord &item) {
             const auto &entry = *m_records.get(item.slot);
-            return !entry.ending && entry.identity_handle.style == style && !entry.is_mapped();
+            return !entry.ending && entry.IDENTITY_HANDLE.style == style && !entry.is_mapped();
         });
     }
     bool WindowAnimationCore::has_pinned_record() const {
@@ -145,7 +145,7 @@ namespace hyprimate::animation {
                         (entry.preserve_on_reload && !entry.mapped().mapped_motion &&
                             !requested.opening))) ||
                 (!entry.is_mapped() && (entry.blank_open() ? stopCapture : stopCloses)))
-                ending.push_back(entry.identity_handle);
+                ending.push_back(entry.IDENTITY_HANDLE);
         }
         return ending;
     }
@@ -188,7 +188,7 @@ namespace hyprimate::animation {
             auto &entry = *m_records.get(item.slot);
             if (!entry.is_mapped() || !entry.mapped().warp_end) continue;
             const DeferredWarpEnd pending{
-                entry.identity_handle, *entry.mapped().warp_end, entry.ORIGIN};
+                entry.IDENTITY_HANDLE, *entry.mapped().warp_end, entry.ORIGIN};
             entry.ending = false;
             entry.mapped().warp_end.reset();
             return pending;
@@ -410,7 +410,7 @@ namespace hyprimate::animation {
             const double bottom = std::max(planned.y + planned.h, committed.y + committed.h);
             planned = {left, top, right - left, bottom - top};
         }
-        return {entry.identity_handle,
+        return {entry.IDENTITY_HANDLE,
             entry.monitor,
             entry.workspace,
             dying.FADEOUT,
@@ -486,7 +486,7 @@ namespace hyprimate::animation {
     WindowAnimationCore::Record *WindowAnimationCore::suppress_for_receipt(
         Record &entry, SuppressNative suppress_native) {
         if (!entry.owned().defer_native_suppression) return &entry;
-        const auto handle = entry.identity_handle;
+        const auto handle = entry.IDENTITY_HANDLE;
         const auto fadeout = entry.fadeout();
         suppress_native(fadeout, true);
         auto *current = record(handle);

@@ -832,10 +832,10 @@ bool CWorkspaceAnimation::Impl::prepare_frame(
     struct PresentationPort : public hyprimate::workspace::IFloatingPresentationPort {
         using Floating = hyprimate::workspace::WorkspaceFloating;
         using Facts = hyprimate::workspace::FloatingFacts;
-        PresentationPort(MonitorState::CaptureBlend *blendValue,
-            hyprimate::workspace::WorkspaceCapture *frameValue,
-            const std::vector<Floating> *liveValue)
-            : blend(blendValue), frame(frameValue), live(liveValue) {
+        PresentationPort(MonitorState::CaptureBlend *blend_value,
+            hyprimate::workspace::WorkspaceCapture *frame_value,
+            const std::vector<Floating> *live_value)
+            : blend(blend_value), frame(frame_value), live(live_value) {
         }
         MonitorState::CaptureBlend *blend;
         hyprimate::workspace::WorkspaceCapture *frame;

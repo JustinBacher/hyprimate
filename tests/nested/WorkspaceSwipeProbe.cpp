@@ -24,7 +24,7 @@ namespace {
     }
 
     void diagnostic(
-        const char *when, const char *phase, double dx, double dy, bool in_progressValue) {
+        const char *when, const char *phase, double dx, double dy, bool in_progress_value) {
         std::fprintf(stderr,
             "workspace-swipe-probe %s ms=%llu phase=%s dx=%.17g dy=%.17g in_progress=%s\n",
             when,
@@ -32,7 +32,7 @@ namespace {
             phase,
             dx,
             dy,
-            in_progressValue ? "true" : "false");
+            in_progress_value ? "true" : "false");
         std::fflush(stderr);
     }
 }  // namespace

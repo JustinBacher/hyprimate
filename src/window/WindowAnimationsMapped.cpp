@@ -465,7 +465,7 @@ namespace hyprimate::animation {
         if (window->handle && (!current || !current->is_mapped())) return;
         if (current) {
             const bool handoffValue = plan.handoff;
-            const auto handle = current->identity_handle;
+            const auto handle = current->IDENTITY_HANDLE;
             if (!reborrow() || window->handle != handle) return;
             current = record(handle);
             if (!current || !current->is_mapped()) return;
@@ -476,18 +476,18 @@ namespace hyprimate::animation {
                         "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u "
                         "reason=protected\n",
                         static_cast<unsigned long long>(window->id),
-                        current->identity_handle.index,
-                        current->identity_handle.generation);
+                        current->IDENTITY_HANDLE.index,
+                        current->IDENTITY_HANDLE.generation);
 #endif
                 const bool reread = window->driven;
-                end(current->identity_handle, End::Interrupted);
+                end(current->IDENTITY_HANDLE, End::Interrupted);
                 if (!reborrow()) return;
                 if (reread) {
                     sample = m_port.observe(window_value);
                     if (!reborrow() || !usable_observation(*window, sample) || !reborrow()) return;
                 }
             } else if (handoffValue) {
-                const auto currentHandle = current->identity_handle;
+                const auto currentHandle = current->IDENTITY_HANDLE;
                 bool accepted = false;
                 std::uint64_t handoff_seed = 0;
                 InFlightDraw flight{*this, currentHandle};
@@ -650,7 +650,7 @@ namespace hyprimate::animation {
     void WindowAnimationRuntime::present_mapped(
         Tracked &window, Record &entry, const Observation &observation) {
         const auto native = m_tracked.borrow(window, callback_ticket());
-        const auto currentHandle = entry.identity_handle;
+        const auto currentHandle = entry.IDENTITY_HANDLE;
         const auto frame = entry.last_frame;
         const auto monitorValue = entry.monitor;
         const bool steppedValue = entry.stepped;
@@ -718,7 +718,7 @@ namespace hyprimate::animation {
         if (window->handle) {
             auto *active = mapped_record(*window->handle);
             if (active && active->window_lifecycle) {
-                const auto activeHandle = active->identity_handle;
+                const auto activeHandle = active->IDENTITY_HANDLE;
                 const auto ref = window->window;
                 const bool dynamicGeometry = supports_output_geometry_changes(activeHandle);
                 if (!(window = native.reborrow_owner(m_tracked, activeHandle)) ||
@@ -744,10 +744,10 @@ namespace hyprimate::animation {
                             "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u "
                             "reason=protected\n",
                             static_cast<unsigned long long>(window->id),
-                            active->identity_handle.index,
-                            active->identity_handle.generation);
+                            active->IDENTITY_HANDLE.index,
+                            active->IDENTITY_HANDLE.generation);
 #endif
-                    const auto interruptedHandle = active->identity_handle;
+                    const auto interruptedHandle = active->IDENTITY_HANDLE;
                     const auto windowValue = window->window;
                     if (active->mapped().mapped_motion)
                         window->admission.rejected_motion = active->mapped().mapped_motion;
@@ -771,7 +771,7 @@ namespace hyprimate::animation {
                     return;
                 }
                 if (decision == MappedLifecycleDecision::Rebind) {
-                    const auto handle = active->identity_handle;
+                    const auto handle = active->IDENTITY_HANDLE;
                     const auto reboundStep =
                         WindowMappedLifecycle::rebind_step(window->id, *observation, stamp.frame);
                     bool rebound = false;
@@ -825,7 +825,7 @@ namespace hyprimate::animation {
                 if (window->handle) {
                     const auto *entry = record(*window->handle);
                     if (entry && entry->window_lifecycle)
-                        end(entry->identity_handle, End::Interrupted);
+                        end(entry->IDENTITY_HANDLE, End::Interrupted);
                 }
                 return;
             }
@@ -881,8 +881,8 @@ namespace hyprimate::animation {
                 entry && entry->window_lifecycle ? entry->mapped().mapped_motion : std::nullopt;
             if (latchedMotion && latchedMotion != MotionKind::Resize) {
                 bool retain = false;
-                visit(entry->identity_handle, [&](IWindowEffectBackend &backend) {
-                    retain = backend.retain_move_during_resize(entry->identity_handle);
+                visit(entry->IDENTITY_HANDLE, [&](IWindowEffectBackend &backend) {
+                    retain = backend.retain_move_during_resize(entry->IDENTITY_HANDLE);
                 });
                 if (retain) active_motion = latchedMotion;
             }
@@ -901,7 +901,7 @@ namespace hyprimate::animation {
                 : std::nullopt;
         if (!entry || !entry->window_lifecycle) window->previous = *observation;
         if (!entry || !entry->is_mapped()) return;
-        const auto currentHandle = entry->identity_handle;
+        const auto currentHandle = entry->IDENTITY_HANDLE;
         const auto ownerOutputAllowed = [&](const Observation &observed) {
             const auto output = m_port.monitor_facts(observed.monitor);
             return output && output->monitor == observed.monitor &&

@@ -51,10 +51,10 @@ namespace {
         WorkspaceView::AfterWindows,
         WorkspaceView::AfterShell};
     bool bench = false;
-    bool quickWide = false;
+    bool quick_wide = false;
     double bench_native_ms = 0, bench_package_ms = 0;
     long bench_native_frames = 0, bench_package_frames = 0;
-    std::string depthPng = "effects/planet-hop/depth.png";
+    std::string depth_image_path = "effects/planet-hop/depth.png";
 
     shader::GlProc resolver(const char *name) {
         return reinterpret_cast<shader::GlProc>(eglGetProcAddress(name));
@@ -375,7 +375,8 @@ namespace {
             return false;
         }
         PlanetTestRenderer renderer;
-        if (!renderer.initialize_raw() || !renderer.prepare_depth(depth_png ? depthPng : "")) {
+        if (!renderer.initialize_raw() ||
+            !renderer.prepare_depth(depth_png ? depth_image_path : "")) {
             std::fprintf(stderr, "native Planet renderer initialization failed\n");
             return false;
         }
@@ -570,7 +571,7 @@ namespace {
         Fixture fixture(hud);
         PlanetTestRenderer renderer;
         if (!fixture.valid() || !renderer.initialize_raw() ||
-            !renderer.prepare_depth(depth_png ? depthPng : ""))
+            !renderer.prepare_depth(depth_png ? depth_image_path : ""))
             return false;
         PlanetRenderSettings settings{};
         if (material) settings = *material;
@@ -607,7 +608,7 @@ namespace {
                     planet::make_journey(from, to, options, double(WIDTH) / HEIGHT);
                 for (bool descending : {false, true}) {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
-                        if (quickWide && (descending || phase_index != 4)) continue;
+                        if (quick_wide && (descending || phase_index != 4)) continue;
                         const float phase =
                             PHASES[descending ? PHASES.size() - 1 - phase_index : phase_index];
                         const auto frame = planet::evaluate(journey, phase, double(WIDTH) / HEIGHT);
@@ -1170,7 +1171,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "Mesa lane requires genuine GLES 3.0\n");
         return 1;
     }
-    depthPng = (std::filesystem::path(argv[1]).parent_path() / "depth.png").string();
+    depth_image_path = (std::filesystem::path(argv[1]).parent_path() / "depth.png").string();
     const auto package = shader::load_package(argv[1]);
     if (!package) {
         std::fprintf(stderr, "Planet package load failed: %s\n", package.error().c_str());
@@ -1197,7 +1198,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && std::string_view(argv[2]) == "--micro") return micro(*package) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[2]) == "--marker") return marker_test() ? 0 : 1;
     if (argc == 3 && std::string_view(argv[2]) == "--wide-depth") {
-        quickWide = true;
+        quick_wide = true;
         const auto wide = shader::load_package(
             (std::filesystem::path(argv[1]).parent_path() / "effect-wide.json").string());
         if (!wide) {

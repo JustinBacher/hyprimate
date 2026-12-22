@@ -218,8 +218,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     struct TurnPort : public hyprimate::workspace::IWorkspaceTurnPort {
         using Workspace = hyprimate::workspace::WorkspaceAssociation;
         using Preview = hyprimate::workspace::WorkspacePreview;
-        TurnPort(Impl *ownerValue, MonitorState *entryValue)
-            : owner(ownerValue), entry(entryValue) {
+        TurnPort(Impl *owner_value, MonitorState *entry_value)
+            : owner(owner_value), entry(entry_value) {
         }
         Impl *owner;
         MonitorState *entry;
@@ -338,20 +338,20 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
                       : SP<Render::IFramebuffer>{};
     }
     struct InventoryPort : public hyprimate::workspace::IWorkspaceInventoryPort {
-        InventoryPort(Impl *ownerValue,
-            MonitorState *entryValue,
-            const PHLMONITOR &monitorValue,
-            hyprimate::workspace::WorkspaceTurn *turn_identityValue,
-            std::uint64_t turn_revisionValue,
-            std::uint64_t inventory_revisionValue,
-            std::int64_t composition_identityValue)
-            : owner(ownerValue),
-              entry(entryValue),
-              monitor(monitorValue),
-              turn_identity(turn_identityValue),
-              turn_revision(turn_revisionValue),
-              inventory_revision(inventory_revisionValue),
-              composition_identity(composition_identityValue) {
+        InventoryPort(Impl *owner_value,
+            MonitorState *entry_value,
+            const PHLMONITOR &monitor_value,
+            hyprimate::workspace::WorkspaceTurn *turn_identity_value,
+            std::uint64_t turn_revision_value,
+            std::uint64_t inventory_revision_value,
+            std::int64_t composition_identity_value)
+            : owner(owner_value),
+              entry(entry_value),
+              monitor(monitor_value),
+              turn_identity(turn_identity_value),
+              turn_revision(turn_revision_value),
+              inventory_revision(inventory_revision_value),
+              composition_identity(composition_identity_value) {
         }
         Impl *owner;
         MonitorState *entry;
@@ -458,8 +458,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         std::optional<Direction> native_direction = std::nullopt;
     };
     struct MutationSession {
-        MutationSession(Impl &ownerValue, std::vector<Snapshot> &&snapshotsValue)
-            : owner(&ownerValue), snapshots(std::move(snapshotsValue)) {
+        MutationSession(Impl &owner_value, std::vector<Snapshot> &&snapshots_value)
+            : owner(&owner_value), snapshots(std::move(snapshots_value)) {
             owner->m_mutation_session = this;
         }
         ~MutationSession() {

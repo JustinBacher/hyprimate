@@ -114,7 +114,7 @@ namespace {
         WindowAnimationCore::Record record{.ORIGIN = K_WINDOW,
             .monitor = K_MONITOR,
             .workspace = K_WORKSPACE,
-            .identity_handle = handle,
+            .IDENTITY_HANDLE = handle,
             .phase = WindowAnimationCore::DyingOwnedPhase{
                 .state = std::move(dying), .captured_alpha = 1, .blank_open = false}};
         record.window_lifecycle = true;

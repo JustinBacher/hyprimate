@@ -48,7 +48,7 @@ namespace {
                 .last_frame = 23,
                 .captured_scale = observation.scale,
                 .current = {.running = true},
-                .identity_handle = HANDLE,
+                .IDENTITY_HANDLE = HANDLE,
                 .phase = WindowAnimationCore::MappedPhase{},
                 .window_lifecycle = true});
         }

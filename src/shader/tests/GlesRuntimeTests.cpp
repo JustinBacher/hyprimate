@@ -122,13 +122,13 @@ extern "C" void GL_APIENTRY glRenderbufferStorage(
 }
 
 extern "C" GLenum GL_APIENTRY glCheckFramebufferStatus(GLenum target) {
-    static const auto check =
+    static const auto CHECK_STATUS =
         driver_probe::resolve<decltype(&glCheckFramebufferStatus)>("glCheckFramebufferStatus");
     if (std::exchange(driver_probe::fail_format_probe, false)) {
         // Exercise the actual GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT path.
         glFramebufferTexture2D(target, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     }
-    return check(target);
+    return CHECK_STATUS(target);
 }
 
 extern "C" void GL_APIENTRY glBeginTransformFeedback(GLenum mode) {

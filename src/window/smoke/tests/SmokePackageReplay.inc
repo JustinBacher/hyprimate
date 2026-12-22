@@ -37,8 +37,8 @@ namespace {
         using hyprimate::SmokeRoute;
         using hyprimate::Vec2;
 
-        unsigned canvasWidth = 1024;
-        unsigned canvasHeight = 512;
+        unsigned canvas_width = 1024;
+        unsigned canvas_height = 512;
         constexpr std::uint64_t ACQUISITION_SEED = 5;
         constexpr double FRAME_SECONDS = 1.0 / 60.0;
         // Match the native Smoke Open fallback duration on both lifecycle routes.
@@ -144,7 +144,7 @@ namespace {
             return result;
         }
 
-        void validate_package_contract(const s::Package &package, unsigned pressureIterations = 22) {
+        void validate_package_contract(const s::Package &package, unsigned pressure_iterations = 22) {
             require(package.window_lifecycle.has_value(),
                 "input contract mismatch: package is not a window-lifecycle effect");
             require(package.supports(s::Event::Open) && package.supports(s::Event::Move) &&
@@ -182,7 +182,7 @@ namespace {
 
             const std::array<std::pair<std::string_view, unsigned>, 6> solverValue{{
                 {"velocity", 1}, {"divergence", 1},
-                {"pressure", pressureIterations},
+                {"pressure", pressure_iterations},
                 {"project", 1}, {"advect", 1}, {"dye", 1}}};
             std::size_t next = 0;
             for (const auto &pass : package.passes) {
@@ -566,23 +566,23 @@ namespace {
 
         ComparedFrame compare_frames(const Image &native, const Image &candidate,
             const Box &source, const Box &native_bounds, const Box &candidate_bounds,
-            std::uint64_t tick, std::string_view label, bool &visual_parity, bool deferVisualFailure,
+            std::uint64_t tick, std::string_view label, bool &visual_parity, bool defer_visual_failure,
             double scale = 1) {
             ComparedFrame result;
-            result.full = frame_errors(native, candidate, canvasWidth, 0, 0, canvasWidth, canvasHeight);
+            result.full = frame_errors(native, candidate, canvas_width, 0, 0, canvas_width, canvas_height);
             const Box active = physical_box(
                 union_box(absolute_box(source, native_bounds), absolute_box(source, candidate_bounds)), scale);
-            const int x0 = std::clamp(static_cast<int>(std::floor(active.x)), 0, static_cast<int>(canvasWidth));
-            const int y0 = std::clamp(static_cast<int>(std::floor(active.y)), 0, static_cast<int>(canvasHeight));
-            const int x1 = std::clamp(static_cast<int>(std::ceil(active.x + active.w)), 0, static_cast<int>(canvasWidth));
-            const int y1 = std::clamp(static_cast<int>(std::ceil(active.y + active.h)), 0, static_cast<int>(canvasHeight));
+            const int x0 = std::clamp(static_cast<int>(std::floor(active.x)), 0, static_cast<int>(canvas_width));
+            const int y0 = std::clamp(static_cast<int>(std::floor(active.y)), 0, static_cast<int>(canvas_height));
+            const int x1 = std::clamp(static_cast<int>(std::ceil(active.x + active.w)), 0, static_cast<int>(canvas_width));
+            const int y1 = std::clamp(static_cast<int>(std::ceil(active.y + active.h)), 0, static_cast<int>(canvas_height));
             require(x1 > x0 && y1 > y0, "input contract mismatch: empty active union at tick " +
                 std::to_string(tick));
             result.active_x0 = static_cast<unsigned>(x0);
             result.active_y0 = static_cast<unsigned>(y0);
             result.active_x1 = static_cast<unsigned>(x1);
             result.active_y1 = static_cast<unsigned>(y1);
-            result.active = frame_errors(native, candidate, canvasWidth,
+            result.active = frame_errors(native, candidate, canvas_width,
                 result.active_x0, result.active_y0, result.active_x1, result.active_y1);
             const auto matches = [](const FrameErrors &e, double mean_tolerance,
                                      unsigned p99_tolerance, unsigned max_tolerance) {
@@ -607,13 +607,13 @@ namespace {
                     });
                     if (maximum != result.full.maximum) continue;
                     std::fprintf(stderr, "max pixel (%zu,%zu) native=(%u,%u,%u,%u) package=(%u,%u,%u,%u)\n",
-                        pixel % canvasWidth, pixel / canvasWidth,
+                        pixel % canvas_width, pixel / canvas_width,
                         unsigned(a[0]), unsigned(a[1]), unsigned(a[2]), unsigned(a[3]),
                         unsigned(b[0]), unsigned(b[1]), unsigned(b[2]), unsigned(b[3]));
                     break;
                 }
                 visual_parity = false;
-                if (!deferVisualFailure)
+                if (!defer_visual_failure)
                     fail("native/candidate RGBA8 error exceeded the reported inequality tolerances");
             }
             return result;
@@ -626,11 +626,11 @@ namespace {
 
         AlphaCoverage outside_source_alpha(const Image &pixels, const Box &source) {
             AlphaCoverage result;
-            for (unsigned y = 0; y < canvasHeight; ++y) {
-                for (unsigned x = 0; x < canvasWidth; ++x) {
+            for (unsigned y = 0; y < canvas_height; ++y) {
+                for (unsigned x = 0; x < canvas_width; ++x) {
                     if (x >= source.x && x < source.x + source.w && y >= source.y && y < source.y + source.h)
                         continue;
-                    const unsigned alpha = pixels[static_cast<std::size_t>(y) * canvasWidth + x][3];
+                    const unsigned alpha = pixels[static_cast<std::size_t>(y) * canvas_width + x][3];
                     result.sum += alpha;
                     result.nonzero += alpha != 0;
                 }
@@ -683,12 +683,12 @@ namespace {
         HyprimateWindowObservationV1 make_observation(std::uint64_t tick, s::Event event,
             std::uint32_t previous_event, std::uint32_t flags, double delta, double elapsed,
             const Box &box, const Box &goal, const Box &screen, const std::optional<std::pair<Box, Box>> &motion,
-            std::uint64_t eventSeed, const std::optional<hyprimate::EdgeFrame> &edge,
+            std::uint64_t event_seed, const std::optional<hyprimate::EdgeFrame> &edge,
             double requested_duration = CLOSE_SECONDS) {
             HyprimateWindowObservationV1 wire{};
             wire.tick = tick;
             wire.acquisition_seed = ACQUISITION_SEED;
-            wire.event_seed = eventSeed;
+            wire.event_seed = event_seed;
             wire.event = static_cast<std::uint32_t>(event);
             wire.previous_event = previous_event;
             wire.phase = HyprimateWindowObserve;
@@ -841,10 +841,10 @@ namespace {
             const PackageRender &candidate, GLint &frozen_grid_width, GLint &frozen_grid_height,
             std::size_t &native_allocations, std::uint64_t &candidate_allocations,
             std::uint64_t &native_update_draws, std::uint64_t &candidate_update_passes,
-            unsigned pressureIterations) {
+            unsigned pressure_iterations) {
             const bool prime = state.native_frame.time == 0 && state.tick == 1;
             const unsigned expectedSolverDraws = prime ? 0U : 27U;
-            const unsigned candidateSolverDraws = prime ? 0U : pressureIterations + 5U;
+            const unsigned candidateSolverDraws = prime ? 0U : pressure_iterations + 5U;
             require(native.solver_draws == expectedSolverDraws,
                 "native GPU update draw count at tick " + std::to_string(state.tick) +
                     " was " + std::to_string(native.solver_draws) + " expected " +
@@ -907,11 +907,11 @@ namespace {
         void compare_and_capture(const TickState &state, std::string_view label,
             const Image &native, const Image &candidate, const std::filesystem::path &capture,
             Worst &full_worst, Worst &active_worst, bool print,
-            bool &visual_parity, bool deferVisualFailure) {
+            bool &visual_parity, bool defer_visual_failure) {
             if (print) save_pair(capture, state.tick, label, native, candidate);
             const ComparedFrame errors = compare_frames(native, candidate, state.source_box,
                 native_capture_bounds(state.native_bounds), read_box(state.staged.pose.bounds), state.tick, label,
-                visual_parity, deferVisualFailure, state.observation.scale);
+                visual_parity, defer_visual_failure, state.observation.scale);
             print_errors(state.tick, label, errors, state.observation.scale);
             update_worst(full_worst, errors.full, state.tick);
             update_worst(active_worst, errors.active, state.tick);
@@ -919,7 +919,7 @@ namespace {
         // Each control receives the same inputs as exactly one owner, but is
         // advanced separately. Comparing against it also catches shared GPU state.
         void run_owner_isolation(s::Program &program, const s::Values &values,
-            const SmokeParams &params, unsigned count, unsigned pressureIterations) {
+            const SmokeParams &params, unsigned count, unsigned pressure_iterations) {
             constexpr unsigned widthValue = 128, heightValue = 96;
             struct Owner {
                 s::Instance instance, control;
@@ -1009,7 +1009,7 @@ namespace {
                     Image pixels;
                     const auto result = draw(owner, owner.instance, owner.committed,
                         s::WindowDrawMode::Owner, pixels);
-                    require(result.update_passes == (sample ? pressureIterations + 5 : 0) &&
+                    require(result.update_passes == (sample ? pressure_iterations + 5 : 0) &&
                             owner.instance.window_pose(s::WindowPoseSelection::Committed) &&
                             owner.instance.window_pose(s::WindowPoseSelection::Committed)->tick == sample + 1,
                         "owner isolation failed to promote a real Owner render");
@@ -1022,7 +1022,7 @@ namespace {
                         owner.control_origin, index, sample);
                     Image pixels;
                     const auto result = draw(owner, owner.control, state, s::WindowDrawMode::Owner, pixels);
-                    require(result.update_passes == (sample ? pressureIterations + 5 : 0) &&
+                    require(result.update_passes == (sample ? pressure_iterations + 5 : 0) &&
                             pixels == owner.pixels,
                         "owner isolation differs from its independent control");
                 }
@@ -1187,11 +1187,11 @@ namespace {
             require(!requested_scale || (!owner_isolation && !workspace_capture),
                 "--scale is only supported for ordinary lifecycle replay");
             const double scale = requested_scale.value_or(1.0);
-            canvasWidth = static_cast<unsigned>(1024 * scale);
-            canvasHeight = static_cast<unsigned>(512 * scale);
+            canvas_width = static_cast<unsigned>(1024 * scale);
+            canvas_height = static_cast<unsigned>(512 * scale);
             if (!owner_isolation && !workspace_capture)
                 std::printf("Lifecycle scale=%.2f physical target=%ux%u initial source=%ux%u resize source=%ux%u\n",
-                    scale, canvasWidth, canvasHeight, unsigned(160 * scale), unsigned(120 * scale),
+                    scale, canvas_width, canvas_height, unsigned(160 * scale), unsigned(120 * scale),
                     unsigned(192 * scale), unsigned(96 * scale));
             require(!(require_es30 && require_nvidia), "choose only one GLES backend requirement");
             const unsigned pressureIterations = experimental_pressure_iterations.value_or(22);
@@ -1253,8 +1253,8 @@ namespace {
             constexpr unsigned initialWidth = 160, initialHeight = 120;
             harness.upload(source_image(unsigned(initialWidth * scale), unsigned(initialHeight * scale)),
                 unsigned(initialWidth * scale), unsigned(initialHeight * scale));
-            OutputTarget native_output(canvasWidth, canvasHeight);
-            OutputTarget candidate_output(canvasWidth, canvasHeight);
+            OutputTarget native_output(canvas_width, canvas_height);
+            OutputTarget candidate_output(canvas_width, canvas_height);
             CSmokeField native_field;
             const hyprimate::ScopeExit releaseField{
                 [&]() noexcept { native_field.release(); }};
@@ -1263,7 +1263,7 @@ namespace {
             native.seed(ACQUISITION_SEED);
             double event_native_origin = 0;
             Box source_box{.x = 260, .y = 196, .w = initialWidth, .h = initialHeight};
-            const Box screen{.x = 0, .y = 0, .w = canvasWidth / scale, .h = canvasHeight / scale};
+            const Box screen{.x = 0, .y = 0, .w = canvas_width / scale, .h = canvas_height / scale};
             std::uint64_t tick = 0;
             double move_elapsed = 0, resize_elapsed = 0, close_elapsed = 0;
             std::optional<TickState> last_owner;
@@ -1310,8 +1310,8 @@ namespace {
                 CSmokeField capture_field;
                 const hyprimate::ScopeExit releaseCapture{
                     [&]() noexcept { capture_field.release(); }};
-                OutputTarget capture_native_output(canvasWidth, canvasHeight);
-                OutputTarget capture_package_output(canvasWidth, canvasHeight);
+                OutputTarget capture_native_output(canvas_width, canvas_height);
+                OutputTarget capture_package_output(canvas_width, canvas_height);
                 Image capture_native, capture_package, previous_native, previous_package;
                 const auto observeMove = [&](bool entry) {
                     const Box previous = source_box;
@@ -1560,7 +1560,7 @@ namespace {
                     write_json_string(out, renderer);
                     out << ",\"gl_version\":";
                     write_json_string(out, version);
-                    out << ",\"canvas\":{\"width\":" << canvasWidth << ",\"height\":" << canvasHeight
+                    out << ",\"canvas\":{\"width\":" << canvas_width << ",\"height\":" << canvas_height
                         << "},\"source\":{\"width\":" << initialWidth << ",\"height\":" << initialHeight
                         << "},\"pressure_iterations\":" << pressureIterations
                         << ",\"private_capture\":" << (captureProjection ? "true" : "false")
@@ -1606,8 +1606,8 @@ namespace {
                 CSmokeField open_field;
                 const hyprimate::ScopeExit releaseOpenField{
                     [&]() noexcept { open_field.release(); }};
-                OutputTarget open_native_output(canvasWidth, canvasHeight);
-                OutputTarget open_candidate_output(canvasWidth, canvasHeight);
+                OutputTarget open_native_output(canvas_width, canvas_height);
+                OutputTarget open_candidate_output(canvas_width, canvas_height);
                 const Box openBox = source_box;
                 double native_open_origin = 0;
                 GLint open_grid_width = 0, open_grid_height = 0;
@@ -1819,7 +1819,7 @@ namespace {
                 const auto otherState = observe_project(other, other_native, params, *values,
                     other_wire, other_origin, error);
                 require(!otherState.terminal, "independent Smoke owner became terminal on entry");
-                OutputTarget other_output(canvasWidth, canvasHeight);
+                OutputTarget other_output(canvas_width, canvas_height);
                 Image other_pixels;
                 const auto otherCounts = render_owner(other, sourceFor(otherBox), other_output,
                     physical_box(otherBox, scale), otherState.tick, other_pixels, error);
@@ -1953,17 +1953,17 @@ namespace {
                 const Box &local_bounds, const char *route) {
                 const Box envelope = physical_box(absolute_box(source_box, local_bounds), scale);
                 const int x0 = std::clamp(static_cast<int>(std::floor(envelope.x)),
-                    0, static_cast<int>(canvasWidth));
+                    0, static_cast<int>(canvas_width));
                 const int y0 = std::clamp(static_cast<int>(std::floor(envelope.y)),
-                    0, static_cast<int>(canvasHeight));
+                    0, static_cast<int>(canvas_height));
                 const int x1 = std::clamp(static_cast<int>(std::ceil(envelope.x + envelope.w)),
-                    0, static_cast<int>(canvasWidth));
+                    0, static_cast<int>(canvas_width));
                 const int y1 = std::clamp(static_cast<int>(std::ceil(envelope.y + envelope.h)),
-                    0, static_cast<int>(canvasHeight));
+                    0, static_cast<int>(canvas_height));
                 unsigned best_before = 0, best_now = 0;
                 for (int y = y0; y < y1; ++y) {
                     for (int x = x0; x < x1; ++x) {
-                        const std::size_t at = static_cast<std::size_t>(y) * canvasWidth +
+                        const std::size_t at = static_cast<std::size_t>(y) * canvas_width +
                             static_cast<unsigned>(x);
                         const unsigned before = rest[at][3], now = image[at][3];
                         if (before >= 64 && now >= 64 && now * 2 >= before && now > best_now) {

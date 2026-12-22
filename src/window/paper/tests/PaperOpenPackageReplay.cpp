@@ -53,8 +53,9 @@ namespace {
     bool long_close() {
         return close_duration > 1;
     }
-    int source_width = W, source_height = H, canvasWidth = W + 2 * PAD, canvasHeight = H + 2 * PAD;
-    Box capturePixels{0, 0, static_cast<double>(W), static_cast<double>(H)};
+    int source_width = W, source_height = H, canvas_width = W + 2 * PAD,
+        canvas_height = H + 2 * PAD;
+    Box capture_pixels{0, 0, static_cast<double>(W), static_cast<double>(H)};
     constexpr std::uint64_t FUEL = w::MAX_WORKER_FUEL_PER_QUANTUM;
     constexpr std::array SPECS{w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 386304, 0},
         w::WorkerOutputSpec{w::WorkerOutputFormat::F32, 96, 0},
@@ -118,8 +119,8 @@ namespace {
         o.scale = replay_scale;
         put(o.body, {100, 100, W, H});
         put(o.goal_body, {100, 100, W, H});
-        put(o.capture, capturePixels);
-        put(o.rest_capture, capturePixels);
+        put(o.capture, capture_pixels);
+        put(o.rest_capture, capture_pixels);
         put(o.screen, {0, 0, 1280, 960});
         put(o.work_area, {0, 0, 1280, 960});
         return o;
@@ -147,8 +148,8 @@ namespace {
     struct Image {
         GLuint texture = 0, fbo = 0;
         int width, height;
-        Image(int widthValue, int heightValue, std::span<const Pixel> data = {})
-            : width(widthValue), height(heightValue) {
+        Image(int width_value, int height_value, std::span<const Pixel> data = {})
+            : width(width_value), height(height_value) {
             glGenTextures(1, &texture);
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
@@ -202,7 +203,7 @@ namespace {
         require(a.size() == b.size(), "pixel dimensions differ");
         std::uint64_t total = 0;
         std::size_t large = 0, alpha_large = 0;
-        std::size_t min_x = canvasWidth, min_y = canvasHeight, max_x = 0, max_y = 0;
+        std::size_t min_x = canvas_width, min_y = canvas_height, max_x = 0, max_y = 0;
         for (std::size_t i = 0; i < a.size(); ++i) {
             unsigned max = 0;
             for (unsigned c = 0; c < 4; ++c) {
@@ -213,7 +214,7 @@ namespace {
             if (max > 16) {
                 ++large;
                 alpha_large += std::abs(int(a[i][3]) - int(b[i][3])) > 16;
-                const auto x = i % canvasWidth, y = i / canvasWidth;
+                const auto x = i % canvas_width, y = i / canvas_width;
                 min_x = std::min(min_x, x);
                 min_y = std::min(min_y, y);
                 max_x = std::max(max_x, x);
@@ -241,7 +242,7 @@ namespace {
         std::size_t large = 0, alpha_large = 0;
         std::uint64_t alpha_total = 0;
         unsigned alpha_max = 0;
-        std::size_t min_x = canvasWidth, min_y = canvasHeight, max_x = 0, max_y = 0;
+        std::size_t min_x = canvas_width, min_y = canvas_height, max_x = 0, max_y = 0;
     };
 
     PixelDiff pixel_diff(const std::vector<Pixel> &a, const std::vector<Pixel> &b) {
@@ -261,7 +262,7 @@ namespace {
             if (max > 16) {
                 ++diff.large;
                 diff.alpha_large += alpha > 16;
-                const auto x = i % canvasWidth, y = canvasHeight - 1 - i / canvasWidth;
+                const auto x = i % canvas_width, y = canvas_height - 1 - i / canvas_width;
                 diff.min_x = std::min(diff.min_x, x);
                 diff.min_y = std::min(diff.min_y, y);
                 diff.max_x = std::max(diff.max_x, x);
@@ -287,14 +288,14 @@ namespace {
                             "-serial-" + std::to_string(serial) + ".ppm");
         std::ofstream out(path, std::ios::binary);
         require(bool(out), "cannot create close evidence image " + path.string());
-        out << "P6\n" << 2 * canvasWidth << " " << canvasHeight << "\n255\n";
+        out << "P6\n" << 2 * canvas_width << " " << canvas_height << "\n255\n";
         // Both renderers receive the same high-contrast neutral/cyan checker
         // backdrop, so transparent and opaque portions remain interpretable.
-        for (int y = canvasHeight - 1; y >= 0; --y)
+        for (int y = canvas_height - 1; y >= 0; --y)
             for (int side = 0; side < 2; ++side) {
                 const auto &pixels = side ? candidate : native;
-                for (int x = 0; x < canvasWidth; ++x) {
-                    const auto index = static_cast<std::size_t>(y) * canvasWidth + x;
+                for (int x = 0; x < canvas_width; ++x) {
+                    const auto index = static_cast<std::size_t>(y) * canvas_width + x;
                     const Pixel &p = pixels[index];
                     const auto background = close_backdrop(index);
                     for (unsigned c = 0; c < 3; ++c)
@@ -333,7 +334,7 @@ namespace {
     };
 
     std::array<unsigned char, 3> close_backdrop(std::size_t index) {
-        const auto x = index % canvasWidth, y = index / canvasWidth;
+        const auto x = index % canvas_width, y = index / canvas_width;
         return ((x / 16 + y / 16) & 1) ? std::array<unsigned char, 3>{224, 224, 224}
                                        : std::array<unsigned char, 3>{24, 112, 136};
     }
@@ -351,8 +352,8 @@ namespace {
             for (int dx = -r; dx <= r; ++dx) {
                 if (double(dx * dx + dy * dy) > radiusSquared) continue;
                 const int xx = x + dx, yy = y + dy;
-                if (xx >= 0 && xx < canvasWidth && yy >= 0 && yy < canvasHeight &&
-                    mask[static_cast<std::size_t>(yy) * canvasWidth + xx])
+                if (xx >= 0 && xx < canvas_width && yy >= 0 && yy < canvas_height &&
+                    mask[static_cast<std::size_t>(yy) * canvas_width + xx])
                     return true;
             }
         return false;
@@ -366,12 +367,12 @@ namespace {
         std::vector<unsigned char> native_mask(native.size()), candidate_mask(candidate.size());
         const auto alphaCutoff = static_cast<unsigned char>(
             std::clamp(std::lround(std::clamp(native_opacity, 0.F, 1.F) * 128.F), 1L, 128L));
-        std::size_t min_x = canvasWidth, min_y = canvasHeight, max_x = 0, max_y = 0;
+        std::size_t min_x = canvas_width, min_y = canvas_height, max_x = 0, max_y = 0;
         double native_x = 0, native_y = 0, candidate_x = 0, candidate_y = 0;
         for (std::size_t i = 0; i < native.size(); ++i) {
             native_mask[i] = native[i][3] >= alphaCutoff;
             candidate_mask[i] = candidate[i][3] >= alphaCutoff;
-            const auto x = i % canvasWidth, y = i / canvasWidth;
+            const auto x = i % canvas_width, y = i / canvas_width;
             metrics.native_coverage += native_mask[i];
             metrics.candidate_coverage += candidate_mask[i];
             if (native_mask[i]) {
@@ -404,8 +405,8 @@ namespace {
             if (native_mask[i] == candidate_mask[i]) continue;
             const auto &other = native_mask[i] ? candidate_mask : native_mask;
             if (!has_nearby_coverage(other,
-                    static_cast<int>(i % canvasWidth),
-                    static_cast<int>(i / canvasWidth),
+                    static_cast<int>(i % canvas_width),
+                    static_cast<int>(i / canvas_width),
                     metrics.silhouette_distance_limit))
                 ++metrics.silhouette_outside_limit;
         }
@@ -419,7 +420,7 @@ namespace {
             unsigned count = 0;
             for (int dy = 0; dy < size; ++dy)
                 for (int dx = 0; dx < size; ++dx) {
-                    const auto i = static_cast<std::size_t>(y + dy) * canvasWidth + x + dx;
+                    const auto i = static_cast<std::size_t>(y + dy) * canvas_width + x + dx;
                     if (!native_mask[i] || !candidate_mask[i]) {
                         if (full_tile) return;
                         continue;
@@ -440,12 +441,12 @@ namespace {
         };
         constexpr int tile = 4;
         // Compare visible color regions, not the exact pixel boundary of a crease.
-        for (int y = 0; y + tile <= canvasHeight; y += tile)
-            for (int x = 0; x + tile <= canvasWidth; x += tile) sampleColor(x, y, tile, true);
+        for (int y = 0; y + tile <= canvas_height; y += tile)
+            for (int x = 0; x + tile <= canvas_width; x += tile) sampleColor(x, y, tile, true);
         // Tiny remnants can contain no shared tile; still compare what overlaps.
         if (!metrics.color_samples)
-            for (int y = 0; y < canvasHeight; ++y)
-                for (int x = 0; x < canvasWidth; ++x) sampleColor(x, y, 1, false);
+            for (int y = 0; y < canvas_height; ++y)
+                for (int x = 0; x < canvas_width; ++x) sampleColor(x, y, 1, false);
         if (metrics.color_samples) {
             metrics.color_mean = double(color_total) / metrics.color_samples;
             const auto p95Target = (metrics.color_samples * 95 + 99) / 100;
@@ -1150,24 +1151,24 @@ namespace {
             }
         }
         const Image sourceImage(source_width, source_height, print),
-            reference(canvasWidth, canvasHeight), candidate(canvasWidth, canvasHeight);
+            reference(canvas_width, canvas_height), candidate(canvas_width, canvas_height);
         const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
         const s::Target target{.framebuffer = candidate.fbo,
             .texture = candidate.texture,
-            .width = static_cast<unsigned>(canvasWidth),
-            .height = static_cast<unsigned>(canvasHeight),
+            .width = static_cast<unsigned>(canvas_width),
+            .height = static_cast<unsigned>(canvas_height),
             .domain = {-float(PAD) / source_width,
                 -float(PAD) / source_height,
-                float(canvasWidth) / source_width,
-                float(canvasHeight) / source_height},
+                float(canvas_width) / source_width,
+                float(canvas_height) / source_height},
             .clear_before_render = true};
         const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
         require(material.initialize(nativeProgram), "close native material");
-        const SPaperTarget placement{.canvas = {double(canvasWidth), double(canvasHeight)},
+        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, capture.w * replay_scale, capture.h * replay_scale},
             .texture_size = {double(source_width), double(source_height)},
@@ -1485,24 +1486,24 @@ namespace {
 
         const auto print = specimen();
         const Image sourceImage(source_width, source_height, print),
-            reference(canvasWidth, canvasHeight), candidate(canvasWidth, canvasHeight);
+            reference(canvas_width, canvas_height), candidate(canvas_width, canvas_height);
         const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
         const s::Target target{.framebuffer = candidate.fbo,
             .texture = candidate.texture,
-            .width = static_cast<unsigned>(canvasWidth),
-            .height = static_cast<unsigned>(canvasHeight),
+            .width = static_cast<unsigned>(canvas_width),
+            .height = static_cast<unsigned>(canvas_height),
             .domain = {-float(PAD) / source_width,
                 -float(PAD) / source_height,
-                float(canvasWidth) / source_width,
-                float(canvasHeight) / source_height},
+                float(canvas_width) / source_width,
+                float(canvas_height) / source_height},
             .clear_before_render = true};
         const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
         require(material.initialize(nativeProgram), "best-effort Close native material");
-        const SPaperTarget placement{.canvas = {double(canvasWidth), double(canvasHeight)},
+        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, W * replay_scale, H * replay_scale},
             .texture_size = {double(source_width), double(source_height)},
@@ -1807,8 +1808,8 @@ namespace {
         }
         const Image sources[2] = {{source_width, source_height, firstPixels},
             {source_width, source_height, second_pixels}};
-        const Image references[2] = {{canvasWidth, canvasHeight}, {canvasWidth, canvasHeight}};
-        const Image candidates[2] = {{canvasWidth, canvasHeight}, {canvasWidth, canvasHeight}};
+        const Image references[2] = {{canvas_width, canvas_height}, {canvas_width, canvas_height}};
+        const Image candidates[2] = {{canvas_width, canvas_height}, {canvas_width, canvas_height}};
         const s::Source source[2] = {{.texture = sources[0].texture,
                                          .width = static_cast<unsigned>(source_width),
                                          .height = static_cast<unsigned>(source_height)},
@@ -1817,27 +1818,27 @@ namespace {
                 .height = static_cast<unsigned>(source_height)}};
         const s::Target target[2] = {{.framebuffer = candidates[0].fbo,
                                          .texture = candidates[0].texture,
-                                         .width = static_cast<unsigned>(canvasWidth),
-                                         .height = static_cast<unsigned>(canvasHeight),
+                                         .width = static_cast<unsigned>(canvas_width),
+                                         .height = static_cast<unsigned>(canvas_height),
                                          .domain = {-float(PAD) / source_width,
                                              -float(PAD) / source_height,
-                                             float(canvasWidth) / source_width,
-                                             float(canvasHeight) / source_height},
+                                             float(canvas_width) / source_width,
+                                             float(canvas_height) / source_height},
                                          .clear_before_render = true},
             {.framebuffer = candidates[1].fbo,
                 .texture = candidates[1].texture,
-                .width = static_cast<unsigned>(canvasWidth),
-                .height = static_cast<unsigned>(canvasHeight),
+                .width = static_cast<unsigned>(canvas_width),
+                .height = static_cast<unsigned>(canvas_height),
                 .domain = {-float(PAD) / source_width,
                     -float(PAD) / source_height,
-                    float(canvasWidth) / source_width,
-                    float(canvasHeight) / source_height},
+                    float(canvas_width) / source_width,
+                    float(canvas_height) / source_height},
                 .clear_before_render = true}};
         const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
         require(material.initialize(nativeProgram), "concurrent Close native material");
-        const SPaperTarget placement{.canvas = {double(canvasWidth), double(canvasHeight)},
+        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, W * replay_scale, H * replay_scale},
             .texture_size = {double(source_width), double(source_height)},
@@ -1954,24 +1955,24 @@ namespace {
         require(bool(pool), "worker pool unavailable");
         const auto print = specimen();
         const Image sourceImage(source_width, source_height, print),
-            reference(canvasWidth, canvasHeight), candidate(canvasWidth, canvasHeight);
+            reference(canvas_width, canvas_height), candidate(canvas_width, canvas_height);
         const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
         const s::Target target{.framebuffer = candidate.fbo,
             .texture = candidate.texture,
-            .width = static_cast<unsigned>(canvasWidth),
-            .height = static_cast<unsigned>(canvasHeight),
+            .width = static_cast<unsigned>(canvas_width),
+            .height = static_cast<unsigned>(canvas_height),
             .domain = {-float(PAD) / source_width,
                 -float(PAD) / source_height,
-                float(canvasWidth) / source_width,
-                float(canvasHeight) / source_height},
+                float(canvas_width) / source_width,
+                float(canvas_height) / source_height},
             .clear_before_render = true};
         const GLuint nativeProgram =
             gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
         CPaperMaterial material;
         require(material.initialize(nativeProgram), "native material initialization failed");
-        const SPaperTarget placement{.canvas = {double(canvasWidth), double(canvasHeight)},
+        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
             .origin = {-PAD, -PAD},
             .source = {0, 0, W * replay_scale, H * replay_scale},
             .texture_size = {double(source_width), double(source_height)},
@@ -2249,8 +2250,8 @@ int main(int argc, char **argv) try {
         constexpr Box capture{-524, -204, 2000, 1100};
         source_width = static_cast<int>(capture.w);
         source_height = static_cast<int>(capture.h);
-        canvasWidth = source_width + 2 * PAD;
-        canvasHeight = source_height + 2 * PAD;
+        canvas_width = source_width + 2 * PAD;
+        canvas_height = source_height + 2 * PAD;
         run_close(argv[1], 1, false, nullptr, false, capture);
         return 0;
     }
@@ -2363,8 +2364,8 @@ int main(int argc, char **argv) try {
         throw std::runtime_error("--long-close replays the fresh and bent Close only");
     source_width = static_cast<int>(std::ceil(W * replay_scale));
     source_height = static_cast<int>(std::ceil(H * replay_scale));
-    canvasWidth = source_width + 2 * PAD;
-    canvasHeight = source_height + 2 * PAD;
+    canvas_width = source_width + 2 * PAD;
+    canvas_height = source_height + 2 * PAD;
     gl_harness::CContext context;
     if (!context.valid()) return 77;
     GLint major = 0, minor = 0;

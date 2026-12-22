@@ -91,13 +91,15 @@ namespace {
         motion.advance(.2);
         motion.retarget(false, .8, motion.motion());
         motion.advance(.08);
-        const auto RETURN = motion.motion();
-        CHECK(RETURN.position > 0 && RETURN.velocity < 0);
-        motion.retarget(true, .8, RETURN);
-        CHECK(motion.motion().position == RETURN.position && motion.velocity() == RETURN.velocity);
+        const auto returnValue = motion.motion();
+        CHECK(returnValue.position > 0 && returnValue.velocity < 0);
+        motion.retarget(true, .8, returnValue);
+        CHECK(motion.motion().position == returnValue.position &&
+              motion.velocity() == returnValue.velocity);
         constexpr double step = 1e-7;
         motion.advance(step);
-        CHECK(std::abs(((motion.progress() - RETURN.position) / step) - RETURN.velocity) < .00001);
+        CHECK(std::abs(((motion.progress() - returnValue.position) / step) - returnValue.velocity) <
+              .00001);
         motion.advance(.2);
         const auto forward = motion.motion();
         CHECK(forward.velocity > 0);

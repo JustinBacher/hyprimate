@@ -823,8 +823,8 @@ namespace {
                     {{first, first + cellsValue + 2, first + cellsValue + 1}, {0, 0, 0}});
             }
         for (std::size_t window = 0; window < materials.size(); ++window) {
-            const auto &poseValue = crumpled ? bank[window].front() : surface;
-            CHECK(materials[window].draw(poseValue, target, texture, output.framebuffer));
+            const auto &pose_value = crumpled ? bank[window].front() : surface;
+            CHECK(materials[window].draw(pose_value, target, texture, output.framebuffer));
         }
         (void)read(output.framebuffer);  // Warmup synchronization is outside the timed interval.
         const auto gen =
@@ -834,7 +834,7 @@ namespace {
         const auto end = reinterpret_cast<PFNGLENDQUERYEXTPROC>(eglGetProcAddress("glEndQueryEXT"));
         const auto result = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(
             eglGetProcAddress("glGetQueryObjectui64vEXT"));
-        const auto DELETE =
+        const auto deleteValue =
             reinterpret_cast<PFNGLDELETEQUERIESEXTPROC>(eglGetProcAddress("glDeleteQueriesEXT"));
         bool timer = false;
         GLint extensions = 0;
@@ -843,7 +843,7 @@ namespace {
             timer = timer ||
                     std::strcmp(reinterpret_cast<const char *>(glGetStringi(GL_EXTENSIONS, index)),
                         "GL_EXT_disjoint_timer_query") == 0;
-        timer = timer && gen && begin && end && result && DELETE;
+        timer = timer && gen && begin && end && result && deleteValue;
         GLuint query = 0;
         if (timer) {
             gen(1, &query);
@@ -890,7 +890,7 @@ namespace {
                 static_cast<double>(elapsed) / 1e6,
                 static_cast<double>(elapsed) / (1e6 * frames * windows),
                 disjoint);
-            DELETE(1, &query);
+            deleteValue(1, &query);
         } else
             std::puts("gpu_timer=unavailable");
         CHECK(success);

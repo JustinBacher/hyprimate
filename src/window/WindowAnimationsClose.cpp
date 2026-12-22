@@ -367,8 +367,8 @@ namespace hyprimate::animation {
                 return false;
             auto *current = record(currentHandle);
             auto *current_window = tracked(window_id);
-            return current && current->is_pending() && current->identity_handle == currentHandle &&
-                   current->identity_handle.generation == bind_facts.handle.generation &&
+            return current && current->is_pending() && current->IDENTITY_HANDLE == currentHandle &&
+                   current->IDENTITY_HANDLE.generation == bind_facts.handle.generation &&
                    current->phase.index() == 1 && current->pending().since == bind_facts.since &&
                    current->ORIGIN == bind_facts.origin && current_window &&
                    current_window->incarnation == incarnationValue &&
@@ -689,7 +689,7 @@ namespace hyprimate::animation {
                         entry, entry.dying().fadeout_info)));
 #endif
             facts.no_screen_share = entry.no_screen_share;
-            const auto handle = entry.identity_handle;
+            const auto handle = entry.IDENTITY_HANDLE;
             const auto ticket = callback_ticket();
             if (const auto available = m_port.fadeout_image_available(handle)) {
                 facts.image_available = *available;
@@ -705,7 +705,7 @@ namespace hyprimate::animation {
         const auto canvas = WindowAnimationCore::lifecycle_close_canvas(entry, view);
         if (!canvas) return false;
         bool allowed = false;
-        visit(entry.identity_handle, [&](const IWindowEffectBackend &backend) {
+        visit(entry.IDENTITY_HANDLE, [&](const IWindowEffectBackend &backend) {
             allowed = backend.accepts_mapped_capture(*canvas, 1.0).value_or(false);
         });
         return allowed;
@@ -737,7 +737,7 @@ namespace hyprimate::animation {
     }
     bool WindowAnimationRuntime::public_close_revoked(Record &entry) {
         return WindowDyingFrame::revoked(m_core,
-            entry.identity_handle,
+            entry.IDENTITY_HANDLE,
             callback_ticket(),
             {[&](WindowId origin) -> std::optional<OwnerPrivacy> {
                  return m_port.owner_privacy(origin);
@@ -749,7 +749,7 @@ namespace hyprimate::animation {
         if (entry.is_mapped() || entry.monitor != stamp.monitor) {
             return;
         }
-        const auto currentHandle = entry.identity_handle;
+        const auto currentHandle = entry.IDENTITY_HANDLE;
         const auto frameTicket = callback_ticket();
         const auto stillCurrent = [&] {
             const auto *current = frameTicket.valid() ? record(currentHandle) : nullptr;
@@ -1166,7 +1166,7 @@ namespace hyprimate::animation {
         const auto *window = tracked(window_id);
         if (window == nullptr || !window->handle) return std::nullopt;
         const auto *entry = m_core.find_pending(window_id);
-        return entry && entry->identity_handle == *window->handle ? window->handle : std::nullopt;
+        return entry && entry->IDENTITY_HANDLE == *window->handle ? window->handle : std::nullopt;
     }
     std::optional<PendingPublicClose> WindowAnimationRuntime::pending_public_close(
         Handle handle) const {
@@ -1271,7 +1271,7 @@ namespace hyprimate::animation {
         m_port.suppress_native(fadeout, false);
         for_each_entry_reverse([&](const Record &entry) {
             if (entry.fadeout() == fadeout && entry.is_native()) {
-                end(entry.identity_handle, End::Completed);
+                end(entry.IDENTITY_HANDLE, End::Completed);
             }
         });
     }

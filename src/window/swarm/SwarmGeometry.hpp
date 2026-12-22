@@ -410,7 +410,7 @@ namespace hyprimate {
                         hyprimate::SpriteFit{creature_agent.fit * unitValue},
                         hyprimate::SpriteCover{creature_agent.reach * std::max(scaleX, scaleY)},
                         hyprimate::SpriteLock{lock});
-                    const auto [facing_cos, facing_sin] =
+                    const auto [cosine, sine] =
                         rotations(creature_agent, RotationKind::Silhouette, forward);
                     // Where a point of the frame lands: the creature's body on the tile's home,
                     // turned about it.
@@ -418,8 +418,8 @@ namespace hyprimate {
                         const double offsetX = (frame_x - frame.centre.x) * side;
                         const double offsetY = (frame_y - frame.centre.y) * side;
                         return SMaskPoint{
-                            .x = homeX + (offsetX * facing_cos) - (offsetY * facing_sin),
-                            .y = homeY + (offsetX * facing_sin) + (offsetY * facing_cos),
+                            .x = homeX + (offsetX * cosine) - (offsetY * sine),
+                            .y = homeY + (offsetX * sine) + (offsetY * cosine),
                             .u = ((frameIndex * CELL_PX) + GUTTER_PX + (frame_x * FRAME_PX)) /
                                  atlasW,
                             .v = (GUTTER_PX + (frame_y * FRAME_PX)) / CELL_PX,
@@ -508,16 +508,14 @@ namespace hyprimate {
                 // Piece: the tile, carried to where its agent is and turned about its home.
                 const double shiftX = (creature_agent.position.x - creature_agent.home.x) * scaleX;
                 const double shiftY = (creature_agent.position.y - creature_agent.home.y) * scaleY;
-                const auto [angle_cos, angle_sin] =
-                    rotations(creature_agent, RotationKind::Piece, forward);
+                const auto [cosine, sine] = rotations(creature_agent, RotationKind::Piece, forward);
                 const auto piece = [&](double pos_x, double pos_y) {
                     return Vertex{
-                        .x = static_cast<float>(
-                            outputX(homeX + shiftX + ((pos_x - homeX) * angle_cos) -
-                                    ((pos_y - homeY) * angle_sin))),
-                        .y = static_cast<float>(
-                            outputY(homeY + shiftY + ((pos_x - homeX) * angle_sin) +
-                                    ((pos_y - homeY) * angle_cos))),
+                        .x =
+                            static_cast<float>(outputX(homeX + shiftX + ((pos_x - homeX) * cosine) -
+                                                       ((pos_y - homeY) * sine))),
+                        .y = static_cast<float>(outputY(homeY + shiftY + ((pos_x - homeX) * sine) +
+                                                        ((pos_y - homeY) * cosine))),
                         .u = static_cast<float>(layerX(pos_x, false)),
                         .v = static_cast<float>(layerY(pos_y)),
                     };

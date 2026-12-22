@@ -193,8 +193,8 @@ int main(int argc, char **argv) {
     void *protected_library = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL);
     CHECK(protected_library != nullptr);
     if (protected_library == nullptr) return 1;
-    const auto PROTECTED = hyprimate::writable_plugin_imports(protected_library, names);
-    CHECK(PROTECTED[0] == nullptr && PROTECTED[1] == nullptr);
+    const auto protectedValue = hyprimate::writable_plugin_imports(protected_library, names);
+    CHECK(protectedValue[0] == nullptr && protectedValue[1] == nullptr);
     const auto consumerValue =
         reinterpret_cast<int (*)()>(dlsym(protected_library, "hyprimate_import_consumer"));
     CHECK(consumerValue != nullptr && consumerValue() == 10);

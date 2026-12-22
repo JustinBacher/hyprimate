@@ -67,10 +67,10 @@ namespace hyprimate::workspace::planet_hop {
 
     PlanetCurves::Selection PlanetCurves::resolve(const std::string &name, double seconds) const {
         constexpr std::string_view prefix = "spring:";
-        const bool EXPLICIT = name.starts_with(prefix);
-        const std::string suffix = EXPLICIT ? name.substr(prefix.size()) : std::string{};
-        const auto &key = EXPLICIT ? suffix : name;
-        if (!EXPLICIT) {
+        const bool explicitValue = name.starts_with(prefix);
+        const std::string suffix = explicitValue ? name.substr(prefix.size()) : std::string{};
+        const auto &key = explicitValue ? suffix : name;
+        if (!explicitValue) {
             if (const auto local = m_springs.find(name); local != m_springs.end()) {
                 auto curve = spring_curve(local->second, seconds);
                 if (curve) {
@@ -86,7 +86,7 @@ namespace hyprimate::workspace::planet_hop {
         if (!manager) {
             return {};
         }
-        if (!EXPLICIT && manager->bezierExists(name)) {
+        if (!explicitValue && manager->bezierExists(name)) {
             return {Selection::Kind::Bezier, {}};
         }
         if (!manager->springExists(key)) {

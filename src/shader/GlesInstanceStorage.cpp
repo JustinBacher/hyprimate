@@ -12,7 +12,7 @@ namespace hyprimate::shader {
     using namespace gles_detail;
 
     namespace {
-        std::array<std::uint8_t, 16384> zerosValue{};
+        std::array<std::uint8_t, 16384> zeros_value{};
 
         bool allocate_depth(GLuint &name, Extent size, std::string &error) {
             const auto previous = integer(GL_RENDERBUFFER_BINDING);
@@ -383,10 +383,10 @@ namespace hyprimate::shader {
         } else {
             // A legal sampled floating-point format need not be color-renderable.
             const auto row = std::size_t{size.width} * format.bytes;
-            if (row > zerosValue.size()) {
+            if (row > zeros_value.size()) {
                 for (unsigned y = 0; y < size.height; ++y) {
                     for (std::size_t x = 0; x < row;) {
-                        const auto bytes = std::min(zerosValue.size(), row - x);
+                        const auto bytes = std::min(zeros_value.size(), row - x);
                         glTexSubImage2D(GL_TEXTURE_2D,
                             0,
                             GLint(x / format.bytes),
@@ -395,13 +395,13 @@ namespace hyprimate::shader {
                             1,
                             format.layout,
                             format.type,
-                            zerosValue.data());
+                            zeros_value.data());
                         stats.upload_bytes += bytes;
                         x += bytes;
                     }
                 }
             } else if (row) {
-                const auto batch = static_cast<unsigned>(zerosValue.size() / row);
+                const auto batch = static_cast<unsigned>(zeros_value.size() / row);
                 for (unsigned y = 0; y < size.height;) {
                     const auto rows = std::min(batch, size.height - y);
                     glTexSubImage2D(GL_TEXTURE_2D,
@@ -412,7 +412,7 @@ namespace hyprimate::shader {
                         rows,
                         format.layout,
                         format.type,
-                        zerosValue.data());
+                        zeros_value.data());
                     stats.upload_bytes += row * rows;
                     y += rows;
                 }
@@ -977,11 +977,11 @@ namespace hyprimate::shader {
                     stats.upload_bytes += desc.initial.size();
                 }
                 for (std::size_t at = desc.initial.size(); at < desc.bytes;) {
-                    const auto bytes = std::min(zerosValue.size(), desc.bytes - at);
+                    const auto bytes = std::min(zeros_value.size(), desc.bytes - at);
                     glBufferSubData(GL_ARRAY_BUFFER,
                         static_cast<GLintptr>(at),
                         static_cast<GLsizeiptr>(bytes),
-                        zerosValue.data());
+                        zeros_value.data());
                     at += bytes;
                     stats.upload_bytes += bytes;
                 }

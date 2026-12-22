@@ -13,8 +13,8 @@ namespace {
     // The old API uses both float presentation radii and integer render radii.
     // The new API has no conversion back to a scalar.
     struct NativeCorners {
-        // NOLINTNEXTLINE(readability-identifier-naming)
         // These fields intentionally mirror Hyprland's external corner-radii API names.
+        // NOLINTNEXTLINE(readability-identifier-naming)
         float topLeft, topRight, bottomRight, bottomLeft;
     };
     static_assert(!std::is_convertible_v<CornerRadii, float>);
@@ -23,9 +23,9 @@ namespace {
     static_assert(corner_radii(NativeCorners{0, 12, 24, 36}) == CornerRadii(0, 12, 24, 36));
     static_assert(native_corner_radii<int>(corner_radii(7)) == 7);
     static_assert(native_corner_radii<float>(corner_radii(7.5F)) == 7.5F);
-    constexpr auto native = native_corner_radii<NativeCorners>(CornerRadii(0, 12, 24, 36));
-    static_assert(native.topLeft == 0 && native.topRight == 12 && native.bottomRight == 24 &&
-                  native.bottomLeft == 36);
+    constexpr auto NATIVE = native_corner_radii<NativeCorners>(CornerRadii(0, 12, 24, 36));
+    static_assert(NATIVE.topLeft == 0 && NATIVE.topRight == 12 && NATIVE.bottomRight == 24 &&
+                  NATIVE.bottomLeft == 36);
 
     int failures = 0;
 #define CHECK(expression)                                                         \

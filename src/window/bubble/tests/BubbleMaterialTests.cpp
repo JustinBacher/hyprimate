@@ -228,10 +228,10 @@ namespace {
         glLinkProgram(program);
         glDeleteShader(vertexValue);
         glDeleteShader(fragment);
-        GLint linkedValue = 0;
-        glGetProgramiv(program, GL_LINK_STATUS, &linkedValue);
-        CHECK(linkedValue != 0);
-        if (linkedValue == 0) {
+        GLint linked_value = 0;
+        glGetProgramiv(program, GL_LINK_STATUS, &linked_value);
+        CHECK(linked_value != 0);
+        if (linked_value == 0) {
             std::array<char, 4096> log{};
             glGetProgramInfoLog(program, log.size(), nullptr, log.data());
             std::fprintf(stderr, "curl transform feedback program: %s\n", log.data());

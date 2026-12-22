@@ -106,6 +106,7 @@ namespace {
         std::size_t add_calls = 0, fail_on_call = 0;
         // mirrors HyprlandAPI::addConfigValueV2.
         template <typename T>
+        // NOLINTNEXTLINE(readability-identifier-naming)
         bool addConfigValueV2(
             HANDLE /*handle*/, const SP<T> & /*value*/) {  // NOLINT(readability-identifier-naming)
             return ++add_calls != fail_on_call;

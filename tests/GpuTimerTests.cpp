@@ -314,19 +314,19 @@ int main() {
         const EGLint lostAttributes[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
         const EGLint pbufferAttributes[]{EGL_WIDTH, 32, EGL_HEIGHT, 32, EGL_NONE};
         std::array<EGLContext, 3> alternates{EGL_NO_CONTEXT, EGL_NO_CONTEXT, EGL_NO_CONTEXT};
-        for (auto &alternateContext : alternates) {
-            alternateContext =
+        for (auto &alternate_context : alternates) {
+            alternate_context =
                 eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lostAttributes);
-            CHECK(alternateContext != EGL_NO_CONTEXT);
-            if (alternateContext == EGL_NO_CONTEXT) continue;
-            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternateContext));
+            CHECK(alternate_context != EGL_NO_CONTEXT);
+            if (alternate_context == EGL_NO_CONTEXT) continue;
+            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate_context));
             draw();
         }
         // Original plus three alternates now occupy all four bounded slots.
         CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
-        for (const auto alternateContext : alternates) {
-            if (alternateContext == EGL_NO_CONTEXT) continue;
-            CHECK(eglDestroyContext(display, alternateContext));
+        for (const auto alternate : alternates) {
+            if (alternate == EGL_NO_CONTEXT) continue;
+            CHECK(eglDestroyContext(display, alternate));
         }
         const EGLContext replacement =
             eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lostAttributes);

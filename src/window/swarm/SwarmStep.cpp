@@ -265,19 +265,19 @@ namespace hyprimate {
         Vec2 centre{};
         int neighbours = 0;
         const auto accumulate =
-            [&](std::uint32_t neighbour_index, Vec2 away, double distanceValue) {
+            [&](std::uint32_t neighbour_index, Vec2 away, double distance_value) {
                 const SwarmAgent &neighbour = m_agents[neighbour_index];
-                if (distanceValue > cell) {
+                if (distance_value > cell) {
                     return;
                 }
                 // Coincident agents part along a direction fixed by their order.
-                const Vec2 normal = distanceValue > 1e-6
-                                        ? away * (1.0 / distanceValue)
+                const Vec2 normal = distance_value > 1e-6
+                                        ? away * (1.0 / distance_value)
                                         : Vec2{.x = index < neighbour_index ? 1.0 : -1.0, .y = 0.0};
                 const double closing = -dot(subject_agent.velocity - neighbour.velocity, normal);
-                const double overlap = body + (K_SWARM_BODY_SHARE * neighbour.fit) - distanceValue;
+                const double overlap = body + (K_SWARM_BODY_SHARE * neighbour.fit) - distance_value;
                 const double ahead = -dot(normal, forward);
-                const bool inWay = distanceValue < look && ahead > 0.0 && closing > 0.0;
+                const bool inWay = distance_value < look && ahead > 0.0 && closing > 0.0;
                 const double solid = (overlap > 0.0 || inWay) && own > 0.0
                                          ? std::min(own, m_transit[neighbour_index])
                                          : 0.0;
@@ -287,12 +287,12 @@ namespace hyprimate {
                         out.check = out.check + normal * (0.5 * closing * solid);
                     }
                 }
-                if (distanceValue < near) {
-                    const double separationWeight = 1.0 - (distanceValue * invNear);
+                if (distance_value < near) {
+                    const double separationWeight = 1.0 - (distance_value * invNear);
                     push = push + normal * (separationWeight * separationWeight);
                 }
                 if (inWay) {
-                    const double dodgeWeight = solid * (1.0 - (distanceValue * invLook)) * ahead *
+                    const double dodgeWeight = solid * (1.0 - (distance_value * invLook)) * ahead *
                                                std::min(1.0, closing * invAvoidSpeed);
                     dodge = dodge + right * (dot(normal, right) > 0.0 ? dodgeWeight : -dodgeWeight);
                 }

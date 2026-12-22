@@ -195,8 +195,8 @@ namespace hyprimate {
         }
     }
 
-    Box bubble_frame_detail::bubble_frame_bounds(const BubbleFrame &frameValue) {
-        const Vec2 size = frameValue.size;
+    Box bubble_frame_detail::bubble_frame_bounds(const BubbleFrame &frame_value) {
+        const Vec2 size = frame_value.size;
         // Each membrane's box around where it is drawn; a carried film is offset from the window.
         const auto extent = [](const BubbleSurface &surface) {
             double reach = std::hypot(surface.motion.drag.x, surface.motion.drag.y);
@@ -233,8 +233,8 @@ namespace hyprimate {
                 carryValue.y + half.y,
             };
         };
-        auto box = extent(frameValue.window);
-        const auto shellValue = extent(frameValue.shell);
+        auto box = extent(frame_value.window);
+        const auto shellValue = extent(frame_value.shell);
         std::get<0>(box) = std::min(std::get<0>(box), std::get<0>(shellValue));
         std::get<2>(box) = std::max(std::get<2>(box), std::get<2>(shellValue));
         std::get<1>(box) = std::min(std::get<1>(box), std::get<1>(shellValue));
@@ -254,10 +254,11 @@ namespace hyprimate {
             };
         };
         for (const auto &satellite :
-            std::span(frameValue.formation).first(frameValue.formation_count)) {
+            std::span(frame_value.formation).first(frame_value.formation_count)) {
             small(satellite);
         }
-        for (const auto &microbubble : std::span(frameValue.micro).first(frameValue.micro_count)) {
+        for (const auto &microbubble :
+            std::span(frame_value.micro).first(frame_value.micro_count)) {
             small(microbubble);
         }
         return {

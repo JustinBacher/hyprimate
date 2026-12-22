@@ -36,8 +36,8 @@ namespace {
         using hyprimate::SmokeRoute;
         using hyprimate::Vec2;
 
-        unsigned canvasWidth = 1024;
-        unsigned canvasHeight = 512;
+        unsigned canvas_width = 1024;
+        unsigned canvas_height = 512;
         constexpr std::uint64_t ACQUISITION_SEED = 5;
         constexpr double FRAME_SECONDS = 1.0 / 60.0;
         // Match the native Smoke Open fallback duration on both lifecycle routes.

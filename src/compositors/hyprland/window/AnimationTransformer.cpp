@@ -826,18 +826,18 @@ class CAnimationTransformer::CPublishController {
 
   private:
     struct Frame {
-        Frame(CRenderContext &ctxValue,
-            const Render::SWindowTransformBuffer &inputValue,
-            const Render::SWindowTransformContext &contextValue,
-            bool shaderValue,
-            const CHyprAnimationCanvas &eligibilityValue,
-            const SourcePose &poseValue)
-            : ctx(ctxValue),
-              input(inputValue),
-              context(contextValue),
-              shader(shaderValue),
-              eligibility(eligibilityValue),
-              pose(poseValue) {
+        Frame(CRenderContext &ctx_value,
+            const Render::SWindowTransformBuffer &input_value,
+            const Render::SWindowTransformContext &context_value,
+            bool shader_value,
+            const CHyprAnimationCanvas &eligibility_value,
+            const SourcePose &pose_value)
+            : ctx(ctx_value),
+              input(input_value),
+              context(context_value),
+              shader(shader_value),
+              eligibility(eligibility_value),
+              pose(pose_value) {
         }
         CRenderContext &ctx;
         const Render::SWindowTransformBuffer &input;

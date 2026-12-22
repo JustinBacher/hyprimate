@@ -461,15 +461,15 @@ namespace {
                                    (std::cos(half) < 0 ? std::numbers::pi : 0);
             }
         }
-        const auto &eventsValue = detail::collapse(surface);
-        CHECK(eventsValue.merge_count == K_BUBBLE_MAX_MERGES);
+        const auto &events_value = detail::collapse(surface);
+        CHECK(events_value.merge_count == K_BUBBLE_MAX_MERGES);
         const std::array<std::uint32_t, K_BUBBLE_MAX_MERGES> expected{
             1005, 1010, 1015, 1030, 1035, 1055};
         for (std::size_t i = 0; i < expected.size(); ++i) {
-            CHECK(eventsValue.merges[i].id == expected[i]);
-            CHECK(eventsValue.merges[i].time > 0 && eventsValue.merges[i].time < 1);
-            CHECK(std::isfinite(eventsValue.merges[i].position.x));
-            CHECK(std::isfinite(eventsValue.merges[i].position.y));
+            CHECK(events_value.merges[i].id == expected[i]);
+            CHECK(events_value.merges[i].time > 0 && events_value.merges[i].time < 1);
+            CHECK(std::isfinite(events_value.merges[i].position.x));
+            CHECK(std::isfinite(events_value.merges[i].position.y));
         }
         surface.closing = true;
         surface.aureole = 1;

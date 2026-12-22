@@ -37,7 +37,7 @@ namespace {
                     .bounds = SOURCE,
                     .owner_pending = bridge,
                     .close_bridge_serial = facts.bridge_serial},
-                .identity_handle = HANDLE,
+                .IDENTITY_HANDLE = HANDLE,
                 .phase =
                     WindowAnimationCore::DyingOwnedPhase{
                         .state = {.close = {.public_close_only = public_only},

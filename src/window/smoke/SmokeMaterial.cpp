@@ -330,9 +330,9 @@ bool CSmokeMaterial::simulate(CSmokeField &field,
     if (field.m_framebuffer == 0) {
         const bool wide = domain.x >= domain.y;
         const double ratio = wide ? domain.y / domain.x : domain.x / domain.y;
-        const auto SHORT = static_cast<GLsizei>(std::max(16.0, std::round(GRID_LONG * ratio)));
-        const GLsizei width = wide ? GRID_LONG : SHORT;
-        const GLsizei height = wide ? SHORT : GRID_LONG;
+        const auto shortValue = static_cast<GLsizei>(std::max(16.0, std::round(GRID_LONG * ratio)));
+        const GLsizei width = wide ? GRID_LONG : shortValue;
+        const GLsizei height = wide ? shortValue : GRID_LONG;
         if (!allocate(field, width, height)) {
             restore();
             return false;

@@ -20,7 +20,7 @@ int main() {
              Reentry::Interrupted}) {
         std::optional<Core::Record> active{Core::Record{.ORIGIN = 1,
             .last_frame = 7,
-            .identity_handle = {},
+            .IDENTITY_HANDLE = {},
             .phase = Core::MappedPhase{.mapped_motion = MotionKind::Resize}}};
         active->current.running = reentry != Reentry::Interrupted;
         active->current.interrupted = reentry == Reentry::Interrupted;

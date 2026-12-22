@@ -84,19 +84,19 @@ namespace {
         return ms;
     }
 
-    std::vector<std::uint8_t> synthetic_pixels(unsigned widthValue, unsigned heightValue) {
-        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(widthValue) * heightValue * 4);
-        for (unsigned y = 0; y < heightValue; ++y) {
-            for (unsigned x = 0; x < widthValue; ++x) {
-                const bool transparent = (x < widthValue / 4 && y < heightValue / 5) ||
-                                         (x > 3 * widthValue / 4 && y > 4 * heightValue / 5);
+    std::vector<std::uint8_t> synthetic_pixels(unsigned width_value, unsigned height_value) {
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width_value) * height_value * 4);
+        for (unsigned y = 0; y < height_value; ++y) {
+            for (unsigned x = 0; x < width_value; ++x) {
+                const bool transparent = (x < width_value / 4 && y < height_value / 5) ||
+                                         (x > 3 * width_value / 4 && y > 4 * height_value / 5);
                 const unsigned alpha =
                     transparent ? 0U
                                 : ((x + 3 * y) % 7 == 0 ? 255U : 64U + ((17 * x + 29 * y) % 191));
                 const std::array channels{31U + ((13 * x + 7 * y) % 224),
                     19U + ((5 * x + 23 * y) % 232),
                     37U + ((19 * x + 11 * y) % 218)};
-                const auto offset = (static_cast<std::size_t>(y) * widthValue + x) * 4;
+                const auto offset = (static_cast<std::size_t>(y) * width_value + x) * 4;
                 for (unsigned c = 0; c < 3; ++c)
                     pixels[offset + c] =
                         static_cast<std::uint8_t>((channels[c] * alpha + 127) / 255);
