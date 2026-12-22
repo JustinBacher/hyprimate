@@ -203,7 +203,7 @@ if(BUILD_TESTING)
         endforeach()
         add_executable(capture-hold-client EXCLUDE_FROM_ALL
             tests/nested/ParkedCaptureClient.cpp ${CAPTURE_PROTOCOL_SOURCES})
-        target_include_directories(capture-hold-client PRIVATE ${CAPTURE_PROTOCOL_DIR})
+        target_include_directories(capture-hold-client SYSTEM PRIVATE ${CAPTURE_PROTOCOL_DIR})
         target_link_libraries(capture-hold-client PRIVATE PkgConfig::CAPTURE_WAYLAND nlohmann_json::nlohmann_json)
         set(SESSION_LOCK_XML ${WAYLAND_PROTOCOLS_DIR}/staging/ext-session-lock/ext-session-lock-v1.xml)
         set(SESSION_LOCK_HEADER ${CAPTURE_PROTOCOL_DIR}/ext-session-lock-v1-client-protocol.h)
@@ -214,8 +214,12 @@ if(BUILD_TESTING)
             DEPENDS ${SESSION_LOCK_XML} VERBATIM)
         add_executable(swarm-session-lock-client EXCLUDE_FROM_ALL
             tests/nested/SessionLockClient.c ${SESSION_LOCK_HEADER} ${SESSION_LOCK_CODE})
-        target_include_directories(swarm-session-lock-client PRIVATE ${CAPTURE_PROTOCOL_DIR})
+        target_include_directories(swarm-session-lock-client SYSTEM PRIVATE ${CAPTURE_PROTOCOL_DIR})
         target_link_libraries(swarm-session-lock-client PRIVATE PkgConfig::CAPTURE_WAYLAND)
+        add_custom_target(generate-capture-protocols DEPENDS
+            ${CAPTURE_PROTOCOL_SOURCES} ${SESSION_LOCK_HEADER} ${SESSION_LOCK_CODE})
+        add_dependencies(capture-hold-client generate-capture-protocols)
+        add_dependencies(swarm-session-lock-client generate-capture-protocols)
     endif()
 
     pkg_check_modules(BUBBLE_TEST_PIXMAN REQUIRED IMPORTED_TARGET pixman-1)
