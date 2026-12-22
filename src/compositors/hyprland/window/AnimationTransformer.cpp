@@ -719,13 +719,6 @@ bool CAnimationTransformer::CSourceController::paired_blur_rejected(CRenderConte
         fail_owned(ctx, context, shader, eligibility);
         return true;
     }
-    const auto frame = m_animations.mapped_view(m_handle);
-    if (frame && frame->owner_pending) {
-        // No worker pose exists to produce a matched color/matte yet.
-        // Keep the compositor's native pair without failing the owner or
-        // staging any receipt; the next physical tick can try again.
-        return true;
-    }
     return false;
 }
 
@@ -1164,7 +1157,11 @@ Render::SWindowTransformBuffer CAnimationTransformer::CPublishController::finish
     auto &worker_raster = frame.worker_raster;
     auto &candidate = frame.candidate;
     if (frame.pose.paired_blur) {
-        if (!TRANSFORMED || !canvas.matte_layer()) {
+        // A worker that has no pose yet hides its window. The cleared layer
+        // then serves as color and matte, so neither body nor blur shows.
+        const auto view = m_animations.mapped_view(m_handle);
+        const bool HIDDEN = !TRANSFORMED && view && view->owner_pending;
+        if (!HIDDEN && (!TRANSFORMED || !canvas.matte_layer())) {
             if (frame.owner_output) m_source.fail_owned(ctx, context, shader, eligibility);
             return rejected(frame);
         }
@@ -1180,12 +1177,12 @@ Render::SWindowTransformBuffer CAnimationTransformer::CPublishController::finish
             .native_color = frame.input.framebuffer,
             .native_shape = canvas.mapped_blur_shape(),
             .color = canvas.layer(),
-            .matte = canvas.matte_layer(),
+            .matte = HIDDEN ? canvas.layer() : canvas.matte_layer(),
             .scale = frame.pose.scale,
             .transform = static_cast<std::uint32_t>(context.monitor->m_transform),
             .candidate = std::move(candidate),
             .drawn_eligible = frame.drawn_eligible,
-            .owner_drew = frame.owner_drew});
+            .owner_drew = frame.owner_drew && !HIDDEN});
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
             LOG(Log::INFO,
