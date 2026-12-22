@@ -65,7 +65,8 @@ int main() {
         const auto drag = observe_motion(left, right, true, true, true);
         CHECK(drag && drag->translated && drag->from_capture == left.capture &&
               drag->capture == right.capture);
-        CHECK(!observe_motion(left, right, true, true));
+        const auto plain = observe_motion(left, right, true, true);
+        CHECK(plain && plain->translated && plain->from_capture == left.capture);
         right.held = false;
         CHECK(!observe_motion(left, right, true, true, true));
         right.resize_held = true;

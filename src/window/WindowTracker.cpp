@@ -10,9 +10,9 @@ namespace hyprimate::animation {
             box.y += offset.y;
             return box;
         }
-        // A drag across a shared edge changes both output and workspace IDs.
-        // Only the wallpaper-sweep backend consumes that global displacement;
-        // ordinary workspace transfers and velocity-based effects rebaseline.
+        // A drag across a shared edge changes both output and workspace IDs but
+        // stays continuous in global coordinates. Ordinary workspace transfers
+        // rebaseline.
         bool dragged_across(const Observation &from, const Observation &to) noexcept {
             const auto &a = from.screen;
             const auto &b = to.screen;
@@ -41,7 +41,7 @@ namespace hyprimate::animation {
         bool sweep_large_moves) noexcept {
         if (previous_workspace_movement != workspace_movement ||
             ((previous.monitor != current.monitor || previous.workspace != current.workspace) &&
-                !(sweep_large_moves && dragged_across(previous, current)))) {
+                !dragged_across(previous, current))) {
             return std::nullopt;
         }
         const auto OLD_OFFSET = workspace_movement ? previous.workspace_offset : Vec2{};
