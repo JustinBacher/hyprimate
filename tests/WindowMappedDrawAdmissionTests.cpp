@@ -167,7 +167,8 @@ int main() {
         scene.observation.screen = {800, 0, 800, 600};
         scene.facts.queued_source = scene.observation;
         scene.facts.mapped_blur_pair = false;
-        CHECK(!scene.query().allowed);
+        const auto opaque = scene.query();
+        CHECK(opaque.allowed && opaque.handoff_replay);
         scene.facts.mapped_blur_pair = true;
         const auto good_facts = scene.facts;
         const auto admitted = scene.query();

@@ -86,12 +86,11 @@ namespace hyprimate::animation {
         // committed pose over its own isolated, freshly queued native
         // source while the new owner gets the next model step.
         if (window_lifecycle && entry->mapped().mapped_motion == MotionKind::Move &&
-            !entry->current.owner_pending && facts.mapped_blur_pair && facts.real_pass &&
-            !facts.includes_desktop_pixels && facts.window == entry_origin &&
-            facts.monitor == entry_monitor && previous && previous->monitor == facts.monitor &&
-            observation->monitor != 0 && observation->monitor != facts.monitor &&
-            captured_scale == facts.scale && facts.scale == observation->scale &&
-            previous->scale == facts.scale &&
+            !entry->current.owner_pending && facts.real_pass && !facts.includes_desktop_pixels &&
+            facts.window == entry_origin && facts.monitor == entry_monitor && previous &&
+            previous->monitor == facts.monitor && observation->monitor != 0 &&
+            observation->monitor != facts.monitor && captured_scale == facts.scale &&
+            facts.scale == observation->scale && previous->scale == facts.scale &&
             previous->output_transform == facts.output_transform &&
             facts.output_transform == observation->output_transform && facts.queued_source &&
             detail::same_observation(*facts.queued_source, *observation) &&
