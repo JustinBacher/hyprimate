@@ -2221,7 +2221,7 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < count; ++i) {
             for (const auto &lane : decl.lanes) {
                 if (lane.offset % 4 || lane.offset > l.stride - 4) return false;
-                std::uint32_t bits;
+                std::uint32_t bits = 0;
                 std::memcpy(&bits, bytes.data() + i * l.stride + lane.offset, sizeof bits);
                 switch (lane.kind) {
                     case animation::RecordLaneKind::F32:

@@ -9619,10 +9619,12 @@ namespace {
         ReservedBlock recycled;
         const auto staged = f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(input), recycled);
+        // NOLINTNEXTLINE(bugprone-use-after-move): success consumes input; asserted here
         CHECK(staged && !input && recycled && recycled.storage_size() == f.limits.packet_bytes);
         if (!staged) return;
         auto reusable = std::move(recycled).release();
         CHECK(reusable.size() == f.limits.packet_bytes && reusable.data() != transferredAddress);
+        // NOLINTNEXTLINE(bugprone-use-after-move): release() must leave recycled empty
         CHECK(!recycled && std::move(recycled).release().empty());
         guest[0] = 9.0F;  // No guest or worker-slot span is retained.
         CHECK(f.broker.acquire_submission(witness, f.PAINT));
@@ -9701,6 +9703,7 @@ namespace {
         const auto *occupied_address = occupied.bytes().data();
         CHECK(!f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(blocked), occupied));
+        // NOLINTNEXTLINE(bugprone-use-after-move): rejection above left blocked intact
         CHECK(blocked && occupied && blocked.bytes().data() == blocked_address &&
               occupied.bytes().data() == occupied_address);
         CHECK(!f.broker.adopt_staged(
@@ -9711,9 +9714,11 @@ namespace {
         ReservedBlock recycled;
         CHECK(!f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(invalid), recycled));
+        // NOLINTNEXTLINE(bugprone-use-after-move): rejection moves invalid into recycled
         CHECK(!invalid && recycled && recycled.bytes().data() == invalid_address);
         auto returned = std::move(recycled).release();
         CHECK(returned.data() == invalid_address);
+        // NOLINTNEXTLINE(bugprone-use-after-move): release() must leave recycled empty
         CHECK(!recycled && std::move(recycled).release().empty());
         std::vector<std::byte> oversized(f.limits.packet_bytes);
         oversized.reserve(f.limits.packet_bytes * 2);
@@ -9724,6 +9729,7 @@ namespace {
         ReservedBlock wrong_capacity{std::move(oversized), oneBytes.size()};
         CHECK(!f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(wrong_capacity), recycled));
+        // NOLINTNEXTLINE(bugprone-use-after-move): rejection moves the block to recycled
         CHECK(!wrong_capacity && recycled && recycled.bytes().data() == oversized_address);
         auto oversized_returned = std::move(recycled).release();
         CHECK(oversized_returned.data() == oversized_address);
@@ -9732,6 +9738,7 @@ namespace {
         const auto *first_address = input.bytes().data();
         const auto staged = f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(input), recycled);
+        // NOLINTNEXTLINE(bugprone-use-after-move): success consumes input; asserted here
         CHECK(staged && !input && recycled);
         if (!staged) return;
         CHECK(f.broker.discard_staged(*staged));
@@ -9744,11 +9751,13 @@ namespace {
         const auto *second_address = second.bytes().data();
         const auto expiring = f.broker.adopt_staged(
             f.producer, 0, {2}, {witness.model_frame}, 1, std::move(second), recycled);
+        // NOLINTNEXTLINE(bugprone-use-after-move): success consumes second; asserted here
         CHECK(expiring && !second && recycled && recycled.bytes().empty());
         CHECK(recycled.storage_size() == f.limits.packet_bytes);
         auto first_returned = std::move(recycled).release();
         CHECK(first_returned.data() ==
               first_address);  // The discarded allocation transferred exactly once.
+        // NOLINTNEXTLINE(bugprone-use-after-move): release() must leave recycled empty
         CHECK(!recycled && std::move(recycled).release().empty());
         f.broker.expire(Clock::now() + std::chrono::seconds(3));
         if (expiring) CHECK(!f.broker.discard_staged(*expiring));
@@ -9764,9 +9773,11 @@ namespace {
         ReservedBlock third{std::move(reusable_after_expiry), validBytes.size()};
         const auto next = f.broker.adopt_staged(
             f.producer, 0, {3}, {witness.model_frame}, 1, std::move(third), recycled);
+        // NOLINTNEXTLINE(bugprone-use-after-move): success consumes third; asserted here
         CHECK(next && !third && recycled);
         auto expired_returned = std::move(recycled).release();
         CHECK(expired_returned.data() == second_address);
+        // NOLINTNEXTLINE(bugprone-use-after-move): release() must leave recycled empty
         CHECK(!recycled && std::move(recycled).release().empty());
         if (next) {
             CHECK(f.broker.discard_staged(*next));

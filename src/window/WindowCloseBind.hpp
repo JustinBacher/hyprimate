@@ -68,7 +68,7 @@ namespace hyprimate::animation {
         static PendingCloseBindPlan validate(
             const PendingCloseBindFacts &facts, const PendingCloseBindHooks &hooks);
         static WindowAnimationCore::DyingState plan_dying(
-            WindowAnimationCore::PendingCapturePhase &&pending,
+            const WindowAnimationCore::PendingCapturePhase &pending,
             const FadeoutFacts &fadeout,
             bool centered_close,
             bool close_interior_only,

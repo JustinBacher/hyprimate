@@ -246,7 +246,7 @@ void main() {
     void retire() {
         GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         if (!fence) throw std::runtime_error("cannot create completion fence");
-        GLenum status;
+        GLenum status = GL_FALSE;
         do {
             status = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL);
         } while (status == GL_TIMEOUT_EXPIRED);

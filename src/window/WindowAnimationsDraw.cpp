@@ -198,7 +198,7 @@ namespace hyprimate::animation {
             draw_info.includes_desktop_pixels};
         using CloseDrawResult = WindowCloseDraw::Result;
         std::optional<WindowCloseDraw> close_draw;
-        bool real_pass_value;
+        bool real_pass_value = false;
         if (mappedValue) {
             if (draw_info.close_bridge_serial) return false;
             real_pass_value = draw_info.real_pass && passKind() == PassKind::Live;

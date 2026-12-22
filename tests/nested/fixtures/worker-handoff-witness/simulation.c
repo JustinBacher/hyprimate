@@ -119,7 +119,7 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
     if (job.op == HyprimateWindowWorkerAdvance) accumulated += job.advance_s;
 
     double bounds[4];
-    float progress;
+    float progress = 0.0f;
     int restored = 0;
 
     if (job.op == HyprimateWindowWorkerBegin) {

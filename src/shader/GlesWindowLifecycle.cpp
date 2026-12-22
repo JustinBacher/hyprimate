@@ -2159,7 +2159,7 @@ namespace hyprimate::shader {
         const auto finite =
             [](void *, std::span<const std::byte> bytes) -> std::expected<void, std::string> {
             for (std::size_t at = 0; at < bytes.size(); at += sizeof(float)) {
-                float value;
+                float value = 0.0F;
                 std::memcpy(&value, bytes.data() + at, sizeof value);
                 if (!std::isfinite(value)) return std::unexpected("nonfinite staged float data");
             }

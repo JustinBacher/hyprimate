@@ -732,7 +732,7 @@ namespace hyprimate::wasm {
         }
 
         std::uint64_t load_le64(const std::uint8_t *p) noexcept {
-            std::uint64_t value;
+            std::uint64_t value = 0;
             std::memcpy(&value, p, sizeof value);
             if constexpr (std::endian::native == std::endian::big) value = std::byteswap(value);
             return value;
@@ -2124,7 +2124,7 @@ namespace hyprimate::wasm {
                     return fault("Invalid worker boolean");
                 if (parameter.type != HyprimateInt && parameter.type != HyprimateBool)
                     for (unsigned i = 0; i < lanes; ++i) {
-                        float value;
+                        float value = 0.0F;
                         std::memcpy(&value, &parameter.words[i], sizeof value);
                         if (!std::isfinite(value)) return fault("Invalid worker parameter");
                     }
@@ -2337,7 +2337,7 @@ namespace hyprimate::wasm {
             const auto width = spec.format == WorkerOutputFormat::U16 ? 2U : 4U;
             for (std::size_t at = 0; at < range.size; at += width) {
                 if (spec.format == WorkerOutputFormat::F32) {
-                    float value;
+                    float value = 0.0F;
                     std::memcpy(&value, source + at, sizeof value);
                     if (!std::isfinite(value)) return fault("Nonfinite worker output");
                 } else {

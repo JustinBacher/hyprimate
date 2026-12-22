@@ -113,7 +113,7 @@ namespace hyprimate::animation {
     }
 
     WindowAnimationCore::DyingState WindowCloseBind::plan_dying(
-        WindowAnimationCore::PendingCapturePhase &&pending,
+        const WindowAnimationCore::PendingCapturePhase &pending,
         const FadeoutFacts &fadeout,
         bool centered_close,
         bool close_interior_only,
@@ -121,7 +121,7 @@ namespace hyprimate::animation {
         const auto posedBlur = lifecycle && !pending.close.native_close_blur && fadeout.pre_blur
                                    ? fadeout.pre_blur_info
                                    : std::nullopt;
-        return {.close = std::move(pending.close),
+        return {.close = pending.close,
             .FADEOUT = fadeout.fadeout,
             .fadeout_info = fadeout,
             .close_blur_source = posedBlur,

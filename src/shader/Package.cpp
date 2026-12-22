@@ -331,8 +331,8 @@ namespace hyprimate::shader {
                 if (count == 0) fail(std::string(length_error));
                 bytes = bytes.subspan(static_cast<std::size_t>(count));
             }
-            std::byte extra;
-            ssize_t count;
+            std::byte extra = {};
+            ssize_t count = 0;
             do {
                 count = ::read(fd, &extra, sizeof extra);
             } while (count < 0 && errno == EINTR);

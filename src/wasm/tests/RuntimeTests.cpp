@@ -209,7 +209,7 @@ namespace {
     }
     void literal(Bytes &out, std::int32_t value) {
         out.push_back(0x41);  // i32.const, signed LEB128
-        bool more;
+        bool more = false;
         do {
             auto byte = static_cast<std::uint8_t>(value & 0x7f);
             value >>= 7;
@@ -1696,6 +1696,7 @@ namespace {
                 expect(false, "worker fixture initializes");
                 return;
             }
+            // NOLINTNEXTLINE(bugprone-use-after-move): asserts moved-from state
             expect(!reservation, "worker takes reservation");
             WorkerPacket packet{};
             std::array<std::byte, 8> storage{};

@@ -86,7 +86,7 @@ namespace hyprimate::workspace {
         const auto position = [spring = response.spring](double elapsed) {
             return static_cast<double>(sample_spring(spring, elapsed).first);
         };
-        double end;
+        double end = 0.0;
         if (response.frequency_squared <= 0) {
             // Stretch the approach, not the stationary tail. Bracket on the spring's
             // timescale even if the configured duration is orders of magnitude longer.

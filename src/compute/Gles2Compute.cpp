@@ -914,7 +914,7 @@ namespace hyprimate::compute {
                 if (desc.type.scalar == Element::Uint) {
                     // Typed uint encoding: the uint32 crosses the RGBA8 texel
                     // as four little-endian bytes; every value is representable.
-                    std::uint32_t value;
+                    std::uint32_t value = 0;
                     std::memcpy(&value, logical.data() + i * lanes * 4 + lane * 4, sizeof(value));
                     auto *texel = texels.data() + texel_offset(i, lane, layout.width, rowStride);
                     texel[0] = static_cast<std::byte>(value & 0xff);
@@ -923,9 +923,9 @@ namespace hyprimate::compute {
                     texel[3] = static_cast<std::byte>((value >> 24) & 0xff);
                     continue;
                 }
-                float value;
+                float value = 0.0F;
                 std::memcpy(&value, logical.data() + i * lanes * 4 + lane * 4, sizeof(value));
-                long long scaled;
+                long long scaled = 0;
                 if (!fixed_from_float(value, scaled))
                     return std::unexpected("sample " + std::to_string(i) + " lane " +
                                            std::to_string(lane) + " = " + std::to_string(value) +
@@ -959,7 +959,7 @@ namespace hyprimate::compute {
                     std::memcpy(logical.data() + i * lanes * 4 + lane * 4, &value, sizeof(value));
                     continue;
                 }
-                long long scaled;
+                long long scaled = 0;
                 if (!fixed_from_texel(texel, scaled))
                     return std::unexpected("output sample " + std::to_string(i) + " lane " +
                                            std::to_string(lane) +

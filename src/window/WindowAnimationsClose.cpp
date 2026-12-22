@@ -547,7 +547,7 @@ namespace hyprimate::animation {
         entry->no_screen_share |= observation->no_screen_share || fadeout.no_screen_share;
         auto pending = std::move(entry->pending());
         auto dying = WindowCloseBind::plan_dying(
-            std::move(pending), fadeout, centeredClose, closeInteriorOnly, entry->window_lifecycle);
+            pending, fadeout, centeredClose, closeInteriorOnly, entry->window_lifecycle);
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (hyprimate::smoke_evidence::enabled())
             std::fprintf(stderr,

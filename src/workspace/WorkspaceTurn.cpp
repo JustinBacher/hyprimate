@@ -351,7 +351,7 @@ namespace hyprimate::workspace {
         if (!turn) {
             return result;
         }
-        bool displayed;
+        bool displayed = false;
         try {
             displayed = draw(turn->presentation_sample(), mayPresent);
         } catch (...) {

@@ -42,7 +42,7 @@ namespace hyprimate::construction::studies {
                 std::max(
                     apron.y + std::min(78.0, apron.h * .5), std::min(floor, bottom(apron) - 10))};
             // Touching spans at track height are one apron. Gaps only matter for the exit ray.
-            bool grew;
+            bool grew = false;
             do {
                 grew = false;
                 for (const Box out : outputs) {

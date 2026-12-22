@@ -393,7 +393,7 @@ namespace hyprimate::shader {
                 }
             }
         } state{*this, program, *facts, result, draws, error};
-        bool updated;
+        bool updated = false;
         if (m_initialized && m_instance.can_update_continuation_buffers() &&
             m_host.supports_buffer_update()) {
             HYPRIMATE_BURN_TAIL_COST(cost, "consumer_buffer_update", w);

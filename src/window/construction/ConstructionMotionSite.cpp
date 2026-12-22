@@ -167,7 +167,7 @@ namespace hyprimate::construction {
         const double measured = step.motion && valid_time(step.motion->sample_seconds)
                                     ? step.motion->sample_seconds
                                     : 0;
-        bool active;
+        bool active = false;
         if (next == Kind::Resize) {
             if (previous != Kind::Resize) {
                 // Seed the previous local rectangle without advancing the roster/clock. EdgeStretch
