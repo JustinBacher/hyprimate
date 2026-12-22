@@ -1,5 +1,5 @@
-# Pull-request and main validation: fast lint/format/Python checks, full build + ctest,
-# production hyprpm-style install smoke test, and combined ASan/UBSan on standalone core tests.
+# Pull-request and main validation: fast lint/format/Python checks, full build + ctest, a
+# diagnostics build, production hyprpm-style install smoke test, and combined ASan/UBSan on standalone core tests.
 # Heavy weekly analysis (clang-tidy/cppcheck/scan-build, valgrind, coverage, build-profile)
 # lives in dev-analysis.yml. Nothing here measures performance: shared runners are too noisy.
 name: dev-check
@@ -65,7 +65,7 @@ jobs:
       - name: Install dependencies
         run: >-
           pacman -Syu --noconfirm git cmake ninja clang llvm ccache python
-          hyprland mesa libglvnd libpng lua nlohmann-json
+          hyprland mesa libglvnd libpng lua nlohmann-json wayland-protocols
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Cache WASM SDKs
@@ -94,6 +94,23 @@ jobs:
           done
       - run: python3 tools/dev.py doctor --for check
       - run: python3 tools/dev.py check --skip-format
+      # The default build compiles none of the diagnostics-only code, so build it with every
+      # diagnostic and witness option on. Runs even when the tests above fail.
+      - name: Diagnostics build
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -S tools/dev -B build/dev/diagnostics -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DHYPRIMATE_DIAGNOSTICS=ON \
+            -DHYPRIMATE_SMOKE_DIAGNOSTICS=ON \
+            -DHYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP=ON \
+            -DHYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER=ON \
+            -DHYPRIMATE_CONTINUATION_WITNESS=ON \
+            -DHYPRIMATE_WORKER_RECEIPT_MARKER=ON \
+            -DHYPRIMATE_CAPTURE_HOLD_CLIENT=ON \
+            -DHYPRIMATE_COMPUTE_BENCH_ADAPTER=ON \
+            -DHYPRIMATE_PAPER_OPEN_REPLAY=ON
+          cmake --build build/dev/diagnostics -- -k 0
       - name: Populate WASM SDK cache
         if: steps.wasm-sdks.outputs.cache-hit != 'true'
         run: |
