@@ -150,16 +150,14 @@ namespace {
             "layout(location=0) out vec4 color; void main() { "
             "color=hypr_sample_source(hypr_uv); }\n";
         constexpr std::string_view kKernel = "void kernel(ivec3 id) { }\n";
-        const std::string_view template_body = kind == 0   ? kVertex
-                                               : kind == 2 ? kKernel
-                                                           : kFragment;
+        const std::string_view templateBody = kind == 0 ? kVertex : kind == 2 ? kKernel : kFragment;
         std::string body;
         switch (reader.below(4)) {
             case 0:
-                body = std::string(template_body);
+                body = std::string(templateBody);
                 break;
             case 1: {  // Canonical template with a fuzz slice inserted.
-                body = std::string(template_body);
+                body = std::string(templateBody);
                 const std::size_t at = reader.below(static_cast<unsigned>(body.size()) + 1U);
                 body.insert(at, reader.take(256));
                 break;
@@ -288,8 +286,8 @@ namespace {
         constexpr std::array kLifetimes{Lifetime::Persistent, Lifetime::Transient};
         Texture texture;
         texture.name = fuzz_name(reader);
-        const unsigned format_index = reader.below(static_cast<unsigned>(kFormats.size()));
-        texture.format = kFormats[format_index];
+        const unsigned formatIndex = reader.below(static_cast<unsigned>(kFormats.size()));
+        texture.format = kFormats[formatIndex];
         texture.size.width = reader.below(8) == 0 ? reader.below(4096) : reader.below(16);
         texture.size.height = reader.below(8) == 0 ? reader.below(4096) : reader.below(16);
         texture.size.scale = {fuzz_float(reader), fuzz_float(reader)};
@@ -306,7 +304,7 @@ namespace {
             texture.image_width = texture.size.width;
             texture.image_height = texture.size.height;
             const std::size_t count = std::size_t{texture.size.width} * texture.size.height *
-                                      texture.image_depth * kBytesPerPixel[format_index];
+                                      texture.image_depth * kBytesPerPixel[formatIndex];
             if (count < K_MAX_PAYLOAD_BYTES) texture.image = reader.take_exact(count);
         } else if (reader.chance(30)) {
             texture.image = reader.take<std::vector<std::uint8_t>>(64);
@@ -453,9 +451,9 @@ namespace {
         constexpr std::array kIterations{0U, 1U, 1U, 1U, 2U, 3U, 32U, 33U};
         constexpr std::array<std::string_view, 6> kBindingNames{
             "source", "destination", "tex", "input", "hypr_source", ""};
-        const unsigned pass_count = reader.below(10) < 7U ? 1 : 1 + reader.below(3);
+        const unsigned passCount = reader.below(10) < 7U ? 1 : 1 + reader.below(3);
         unsigned phase_index = 0;
-        for (unsigned p = 0; p < pass_count; ++p) {
+        for (unsigned p = 0; p < passCount; ++p) {
             Pass pass;
             pass.name = fuzz_name(reader);
             if (reader.chance(40) && phase_index < 2)
