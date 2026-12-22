@@ -196,13 +196,13 @@ namespace hyprimate::workspace::cube::detail {
                 }
                 const Quad side{top[i], top[next], bottom[next], bottom[i]};
                 if (i == 19) {
-                    const auto LIGHT =
+                    const auto light =
                         static_cast<GLfloat>(1.0 - (0.24 * (1.0 - camera.yaw().cosine)));
-                    mesh.quad(side, Chart::Source, {LIGHT, LIGHT, LIGHT});
+                    mesh.quad(side, Chart::Source, {light, light, light});
                 } else if (i == 4) {
-                    const auto LIGHT =
+                    const auto light =
                         static_cast<GLfloat>(1.0 - (0.29 * (1.0 - camera.yaw().sine)));
-                    mesh.quad(side, Chart::Destination, {LIGHT, LIGHT, LIGHT});
+                    mesh.quad(side, Chart::Destination, {light, light, light});
                 } else {
                     mesh.quad(side, Chart::Paint, aluminium.shade(i));
                 }

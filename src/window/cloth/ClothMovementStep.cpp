@@ -59,13 +59,13 @@ namespace hyprimate::cloth_detail {
                                    weft + .42F * bias * (2.F * col / SHEET_CELLS - 1.F);
                 normal.x += ripple * normal.z * seed;
                 normal.y += ripple * normal.z * (.6F * bias - .85F * seed);
-                const float square = cloth::lengthSquared(normal);
+                const float square = cloth::length_squared(normal);
                 if (square < 1e-18F) continue;
                 normal *= 1.F / std::sqrt(square);
                 auto &velocity = velocities[index(col, row)];
                 const float incidence = cloth::dot(velocity + flow, normal);
                 const float drag = response * (3.F + 7.F * std::min(std::abs(incidence), 3.F)) *
-                                   cloth::Solver::kTick;
+                                   cloth::Solver::K_TICK;
                 velocity -= normal * (incidence * drag / (1.F + drag));
             }
         }

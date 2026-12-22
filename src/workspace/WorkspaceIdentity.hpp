@@ -86,26 +86,26 @@ namespace hyprimate::workspace {
             const View key{.normal = normalized(normal, "name:"),
                 .special =
                     special ? std::optional{normalized(*special, "special:")} : std::nullopt};
-            const auto HASH = hash(key);
-            const auto [FIRST, LAST] = m_entries.equal_range(HASH);
-            for (auto entry = FIRST; entry != LAST; ++entry) {
+            const auto hashValue = hash(key);
+            const auto [first, last] = m_entries.equal_range(hashValue);
+            for (auto entry = first; entry != last; ++entry) {
                 if (entry->second.normal == key.normal && entry->second.special == key.special) {
                     return entry->second.placement;
                 }
             }
             // Probe from a small deterministic range so new names never renumber existing slots.
-            auto candidate = HASH % 64;
+            auto candidate = hashValue % 64;
             while (m_occupied.contains(candidate)) {
                 ++candidate;
             }
-            const auto PLACEMENT = (candidate * 2) + 1;
+            const auto placement = (candidate * 2) + 1;
             m_occupied.insert(candidate);
-            m_entries.emplace(HASH,
+            m_entries.emplace(hashValue,
                 Entry{.normal = std::string(key.normal),
                     .special =
                         key.special ? std::optional{std::string(*key.special)} : std::nullopt,
-                    .placement = PLACEMENT});
-            return PLACEMENT;
+                    .placement = placement});
+            return placement;
         }
 
       private:

@@ -64,30 +64,30 @@ namespace hyprimate::compute::detail {
             return std::unexpected(caps.slibs.reason);
         };
         if (caps.major < 3) return fail("SLIBS raster requires OpenGL ES 3.0 or newer");
-        const auto draw_buffers = limit(GL_MAX_DRAW_BUFFERS);
+        const auto drawBuffers = limit(GL_MAX_DRAW_BUFFERS);
         const auto attachments = limit(GL_MAX_COLOR_ATTACHMENTS);
         caps.slibs.inputs = std::min(limit(GL_MAX_TEXTURE_IMAGE_UNITS), caps.combined_samplers);
-        caps.slibs.outputs = std::min(draw_buffers, attachments);
+        caps.slibs.outputs = std::min(drawBuffers, attachments);
         caps.slibs.parameter_components = limit(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS);
         caps.slibs.combined_output_resources = caps.slibs.outputs;
         std::array<GLint, 2> viewport{};
         glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport.data());
-        const auto max_width = std::min({caps.width,
+        const auto maxWidth = std::min({caps.width,
             limit(GL_MAX_TEXTURE_SIZE),
             MAX_EXTENT,
             static_cast<unsigned>(std::max(viewport[0], 0))});
-        const auto max_height = std::min({caps.height,
+        const auto maxHeight = std::min({caps.height,
             limit(GL_MAX_TEXTURE_SIZE),
             MAX_EXTENT,
             static_cast<unsigned>(std::max(viewport[1], 0))});
-        if (!caps.slibs.outputs || !caps.slibs.parameter_components || !max_width || !max_height)
+        if (!caps.slibs.outputs || !caps.slibs.parameter_components || !maxWidth || !maxHeight)
             return fail(
                 "SLIBS raster has no usable fragment, framebuffer, texture or viewport limits");
 
         RasterPointer backend(new RasterBackend);
         backend->max_outputs = caps.slibs.outputs;
-        backend->max_width = max_width;
-        backend->max_height = max_height;
+        backend->max_width = maxWidth;
+        backend->max_height = maxHeight;
         backend->colors.resize(backend->max_outputs);
         backend->draw_buffers.resize(backend->max_outputs);
         for (unsigned i = 0; i < backend->max_outputs; ++i)

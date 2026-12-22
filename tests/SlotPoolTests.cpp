@@ -25,8 +25,8 @@ namespace {
     void construction_reserves_only_its_own_slot() {
         struct Constructed {
             int value;
-            explicit Constructed(int value_, const std::function<void()> &during = {})
-                : value(value_) {
+            explicit Constructed(int valueValue, const std::function<void()> &during = {})
+                : value(valueValue) {
                 if (during) during();
             }
         };
@@ -343,16 +343,16 @@ int main() try {
     CHECK(pool.get(afterFailure)->value == 99);
     pool.clear();
     CHECK(pool.size() == 0);
-    for (const auto HANDLE : handles) {
-        CHECK(pool.get(HANDLE) == nullptr);
+    for (const auto handleValue : handles) {
+        CHECK(pool.get(handleValue) == nullptr);
     }
     visited = 0;
     pool.for_each([&](Pool::SHandle, State &) { ++visited; });
     CHECK(visited == 0);
     const auto afterClear = pool.emplace(42);
-    for (const auto HANDLE : handles) {
-        CHECK(HANDLE != afterClear);
-        CHECK(pool.get(HANDLE) == nullptr);
+    for (const auto handleValue : handles) {
+        CHECK(handleValue != afterClear);
+        CHECK(pool.get(handleValue) == nullptr);
     }
     CHECK(pool.get(afterClear)->value == 42);
     return g_failures == 0 ? 0 : 1;

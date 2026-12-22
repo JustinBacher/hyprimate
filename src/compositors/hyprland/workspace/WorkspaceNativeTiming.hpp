@@ -33,21 +33,22 @@ namespace hyprimate::workspace {
             const std::string &name = values ? values->internalBezier : curve;
             constexpr std::string_view prefix = "spring:";
             const bool isSpring = name.starts_with(prefix);
-            const auto SPRING = isSpring && Animation::mgr()
-                                    ? Animation::mgr()->getSpring(name.substr(prefix.size()))
-                                    : nullptr;
-            const auto BEZIER =
+            const auto springValue = isSpring && Animation::mgr()
+                                         ? Animation::mgr()->getSpring(name.substr(prefix.size()))
+                                         : nullptr;
+            const auto bezierValue =
                 !isSpring && Animation::mgr() ? Animation::mgr()->getBezier(name) : nullptr;
-            const bool replaced = spring != SPRING || bezier != BEZIER;
-            if (spring != SPRING) {
-                spring_duration = SPRING ? spring_travel_seconds(*SPRING) : 0;
-                response = SPRING ? spring_curve(*SPRING, spring_duration) : Transition::Curve{};
+            const bool replaced = spring != springValue || bezier != bezierValue;
+            if (spring != springValue) {
+                spring_duration = springValue ? spring_travel_seconds(*springValue) : 0;
+                response =
+                    springValue ? spring_curve(*springValue, spring_duration) : Transition::Curve{};
             }
-            spring = SPRING;
-            bezier = BEZIER;
+            spring = springValue;
+            bezier = bezierValue;
             double seconds = 0;
             if (*ENABLED != 0 && values && values->internalEnabled > 0) {
-                seconds = SPRING ? spring_duration : values->internalSpeed * .1;
+                seconds = springValue ? spring_duration : values->internalSpeed * .1;
             }
             const bool changed = duration != seconds || curve != name || replaced;
             duration = seconds;

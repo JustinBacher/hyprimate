@@ -42,13 +42,13 @@ namespace {
         int output_calls = 0;
 
         Fixture() {
-            core.admit(WindowAnimationCore::Record{.origin = WINDOW,
+            core.admit(WindowAnimationCore::Record{.ORIGIN = WINDOW,
                 .monitor = MONITOR,
                 .workspace = observation.workspace,
                 .last_frame = 23,
                 .captured_scale = observation.scale,
                 .current = {.running = true},
-                .handle = HANDLE,
+                .identity_handle = HANDLE,
                 .phase = WindowAnimationCore::MappedPhase{},
                 .window_lifecycle = true});
         }

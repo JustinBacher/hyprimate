@@ -120,13 +120,13 @@ namespace {
             const auto frame = evaluate(journey, progress, 1.7);
             CHECK(frame.travel_progress >= previous);
             previous = frame.travel_progress;
-            const auto &PATH = journey.solar_path;
+            const auto &path = journey.solar_path;
             const double normalizedX =
                 frame.world_origin.x /
-                std::lerp(PATH.from_aspect, PATH.to_aspect, frame.travel_progress);
+                std::lerp(path.from_aspect, path.to_aspect, frame.travel_progress);
             const double normalizedY = frame.world_origin.y / (1 + options.solar_vertical_spread);
             CHECK(close(std::hypot(normalizedX, normalizedY),
-                std::lerp(PATH.from_radius, PATH.to_radius, frame.travel_progress)));
+                std::lerp(path.from_radius, path.to_radius, frame.travel_progress)));
             const Vec3 direction{.x = journey.destination_center.x - journey.source_center.x,
                 .y = journey.destination_center.y - journey.source_center.y,
                 .z = 0};
@@ -198,36 +198,36 @@ namespace {
         double previous_altitude = previous_distance;
         double previous_angular_radius = 0;
         for (int step = 32; step <= 100; ++step) {
-            const auto FRAME = evaluate(journey, step / 100., 1.7);
+            const auto frame = evaluate(journey, step / 100., 1.7);
             const double distance =
-                length({.x = FRAME.destination_center.x - FRAME.camera_position.x,
-                    .y = FRAME.destination_center.y - FRAME.camera_position.y,
-                    .z = FRAME.destination_center.z - FRAME.camera_position.z});
-            const double angularRadius = std::asin(FRAME.radius / distance);
+                length({.x = frame.destination_center.x - frame.camera_position.x,
+                    .y = frame.destination_center.y - frame.camera_position.y,
+                    .z = frame.destination_center.z - frame.camera_position.z});
+            const double angularRadius = std::asin(frame.radius / distance);
             CHECK(distance <= previous_distance);
-            CHECK(FRAME.camera_position.z <= previous_altitude);
+            CHECK(frame.camera_position.z <= previous_altitude);
             CHECK(angularRadius >= previous_angular_radius);
             previous_distance = distance;
-            previous_altitude = FRAME.camera_position.z;
+            previous_altitude = frame.camera_position.z;
             previous_angular_radius = angularRadius;
         }
         double previous_source_angle = std::numeric_limits<double>::infinity();
         double previous_destination_angle = 0;
         for (int step = 32; step <= 68; ++step) {
-            const auto FRAME = evaluate(journey, step / 100., 1.7);
+            const auto frame = evaluate(journey, step / 100., 1.7);
             const double sourceDistance =
-                length({.x = FRAME.source_center.x - FRAME.camera_position.x,
-                    .y = FRAME.source_center.y - FRAME.camera_position.y,
-                    .z = FRAME.source_center.z - FRAME.camera_position.z});
+                length({.x = frame.source_center.x - frame.camera_position.x,
+                    .y = frame.source_center.y - frame.camera_position.y,
+                    .z = frame.source_center.z - frame.camera_position.z});
             const double destinationDistance =
-                length({.x = FRAME.destination_center.x - FRAME.camera_position.x,
-                    .y = FRAME.destination_center.y - FRAME.camera_position.y,
-                    .z = FRAME.destination_center.z - FRAME.camera_position.z});
-            const double sourceAngle = std::asin(FRAME.radius / sourceDistance);
-            const double destinationAngle = std::asin(FRAME.radius / destinationDistance);
+                length({.x = frame.destination_center.x - frame.camera_position.x,
+                    .y = frame.destination_center.y - frame.camera_position.y,
+                    .z = frame.destination_center.z - frame.camera_position.z});
+            const double sourceAngle = std::asin(frame.radius / sourceDistance);
+            const double destinationAngle = std::asin(frame.radius / destinationDistance);
             CHECK(sourceAngle <= previous_source_angle);
             CHECK(destinationAngle >= previous_destination_angle);
-            CHECK(close(FRAME.camera_position.z, reveal.camera_position.z));
+            CHECK(close(frame.camera_position.z, reveal.camera_position.z));
             previous_source_angle = sourceAngle;
             previous_destination_angle = destinationAngle;
         }

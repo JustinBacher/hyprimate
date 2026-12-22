@@ -312,20 +312,20 @@ namespace {
                     .capture_changed = true,
                     .sample_seconds = DT};
             }
-            const auto FRAME = native.advance(step);
-            require(!FRAME.interrupted, "native carry interrupted");
-            const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
-                                  : FRAME.native_presentation ? HyprimateWindowNative
+            const auto frame = native.advance(step);
+            require(!frame.interrupted, "native carry interrupted");
+            const auto expected = !frame.running              ? HyprimateWindowComplete
+                                  : frame.native_presentation ? HyprimateWindowNative
                                                               : HyprimateWindowDraw;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "carry observe: " + error);
-            require(result.status == EXPECTED && result.action == HyprimateWindowActionNone,
+            require(result.status == expected && result.action == HyprimateWindowActionNone,
                 "carry lifecycle mismatch at " + std::to_string(tick));
-            if (EXPECTED == HyprimateWindowComplete) {
+            if (expected == HyprimateWindowComplete) {
                 completed = true;
                 break;
             }
-            if (EXPECTED == HyprimateWindowNative) {
+            if (expected == HyprimateWindowNative) {
                 saw_native = true;
                 previous = body;
                 continue;
@@ -359,7 +359,7 @@ namespace {
             const auto poseValue = instance.window_pose(s::WindowPoseSelection::Staged);
             require(poseValue && poseValue->tick == tick, "missing carry staged pose");
             const std::array expectedBounds{
-                FRAME.bounds.x, FRAME.bounds.y, FRAME.bounds.w, FRAME.bounds.h};
+                frame.bounds.x, frame.bounds.y, frame.bounds.w, frame.bounds.h};
             for (unsigned i = 0; i < 4; ++i)
                 require(std::abs(poseValue->pose.bounds[i] - expectedBounds[i]) < .002,
                     "carry bounds mismatch");
@@ -538,16 +538,16 @@ namespace {
                         .capture_changed = true,
                         .sample_seconds = DT};
                 }
-                const auto FRAME = reference.advance(step);
-                require(!FRAME.interrupted && held.observe_window(o, *values, result, error),
+                const auto frameValue = reference.advance(step);
+                require(!frameValue.interrupted && held.observe_window(o, *values, result, error),
                     "held-stationary carry failed after deferral: " + error);
-                const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
-                                      : FRAME.native_presentation ? HyprimateWindowNative
-                                                                  : HyprimateWindowDraw;
-                require(result.status == EXPECTED, "held-stationary carry lifecycle mismatch");
-                saw_draw |= EXPECTED == HyprimateWindowDraw;
+                const auto expectedValue = !frameValue.running ? HyprimateWindowComplete
+                                           : frameValue.native_presentation ? HyprimateWindowNative
+                                                                            : HyprimateWindowDraw;
+                require(result.status == expectedValue, "held-stationary carry lifecycle mismatch");
+                saw_draw |= expectedValue == HyprimateWindowDraw;
                 previous = body;
-                if (!FRAME.running) {
+                if (!frameValue.running) {
                     finished = true;
                     break;
                 }
@@ -628,16 +628,18 @@ namespace {
                         .capture_changed = true,
                         .sample_seconds = DT};
                 }
-                const auto FRAME = reference.advance(step);
-                require(
-                    !FRAME.interrupted && programmatic.observe_window(o, *values, result, error),
+                const auto frameValue2 = reference.advance(step);
+                require(!frameValue2.interrupted &&
+                            programmatic.observe_window(o, *values, result, error),
                     "programmatic carry failed: " + error);
-                const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
-                                      : FRAME.native_presentation ? HyprimateWindowNative
-                                                                  : HyprimateWindowDraw;
-                require(result.status == EXPECTED && result.action == HyprimateWindowActionNone,
+                const auto expectedValue2 = !frameValue2.running ? HyprimateWindowComplete
+                                            : frameValue2.native_presentation
+                                                ? HyprimateWindowNative
+                                                : HyprimateWindowDraw;
+                require(
+                    result.status == expectedValue2 && result.action == HyprimateWindowActionNone,
                     "programmatic carry lifecycle mismatch");
-                if (!FRAME.running) {
+                if (!frameValue2.running) {
                     finished = true;
                     break;
                 }
@@ -707,13 +709,13 @@ namespace {
              replayed = false;
         bool grew = false, shrank = false, reversed = false;
         for (unsigned tick = 1; tick <= 220; ++tick) {
-            const int D = tick <= 20   ? int(2 * tick)
+            const int d = tick <= 20   ? int(2 * tick)
                           : tick <= 50 ? 40 - int(2 * (tick - 20))
                           : tick <= 60 ? -20 + int(2 * (tick - 50))
                                        : 0;
-            Box body{BODY.x - D, BODY.y, BODY.w + D, BODY.h + D / 2};
-            const Box CAPTURE = captureFor(body), OLD_CAPTURE = captureFor(previous);
-            const bool CHANGED =
+            Box body{BODY.x - d, BODY.y, BODY.w + d, BODY.h + d / 2};
+            const Box captureValue = captureFor(body), oldCapture = captureFor(previous);
+            const bool changedValue =
                 body.x != previous.x || body.w != previous.w || body.h != previous.h;
             grew |= body.w > previous.w;
             shrank |= body.w < previous.w;
@@ -724,48 +726,48 @@ namespace {
             if (tick == 1) o.flags |= HyprimateWindowEventEntry;
             if (tick <= 75) o.flags |= HyprimateWindowResizeHeld;
             put(o.body, body);
-            put(o.capture, CAPTURE);
+            put(o.capture, captureValue);
             animation::Step step{};
             step.elapsed = DT;
             step.body = body;
-            step.capture = CAPTURE;
+            step.capture = captureValue;
             step.screen = SCREEN;
             step.work_area = SCREEN;
             step.movement_enabled = true;
             step.resize_held = tick <= 75;
-            if (CHANGED) {
+            if (changedValue) {
                 o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
                                  HyprimateWindowResized | HyprimateWindowCaptureChanged;
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
-                put(o.motion_from_capture, OLD_CAPTURE);
+                put(o.motion_from_capture, oldCapture);
                 put(o.motion_body, body);
-                put(o.motion_capture, CAPTURE);
+                put(o.motion_capture, captureValue);
                 step.motion = animation::Motion{.from_body = previous,
-                    .from_capture = OLD_CAPTURE,
+                    .from_capture = oldCapture,
                     .body = body,
-                    .capture = CAPTURE,
+                    .capture = captureValue,
                     .translated = true,
                     .resized = true,
                     .capture_changed = true,
                     .sample_seconds = DT};
             }
-            const auto FRAME = native.advance(step);
-            require(!FRAME.interrupted, "native resize interrupted");
-            const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
-                                  : FRAME.native_presentation ? HyprimateWindowNative
-                                                              : HyprimateWindowDraw;
+            const auto frameValue3 = native.advance(step);
+            require(!frameValue3.interrupted, "native resize interrupted");
+            const auto expectedValue3 = !frameValue3.running              ? HyprimateWindowComplete
+                                        : frameValue3.native_presentation ? HyprimateWindowNative
+                                                                          : HyprimateWindowDraw;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "resize observe: " + error);
-            require(result.status == EXPECTED && result.action == HyprimateWindowActionNone,
+            require(result.status == expectedValue3 && result.action == HyprimateWindowActionNone,
                 "resize lifecycle mismatch at " + std::to_string(tick));
-            if (EXPECTED == HyprimateWindowComplete) {
+            if (expectedValue3 == HyprimateWindowComplete) {
                 require(!instance.window_pose(s::WindowPoseSelection::Committed),
                     "resize completion retained pose");
                 completed = true;
                 break;
             }
-            if (EXPECTED == HyprimateWindowNative) {
+            if (expectedValue3 == HyprimateWindowNative) {
                 saw_native = true;
                 previous = body;
                 previous_tick = 0;
@@ -773,12 +775,12 @@ namespace {
             }
             saw_draw = true;
             const auto &batch = native.batch();
-            require(
-                batch.count > 1 && batch.quads[0].surface == ConstructionSurface::Client &&
-                    batch.quads[0].origin == std::array{0.F, 0.F, 0.F} &&
-                    batch.quads[0].u == std::array{float(CAPTURE.w), 0.F, 0.F} &&
-                    batch.quads[0].v == std::array{0.F, float(CAPTURE.h), 0.F} &&
-                    batch.quads[0].uv == std::array{0.F, 0.F, float(CAPTURE.w), float(CAPTURE.h)},
+            require(batch.count > 1 && batch.quads[0].surface == ConstructionSurface::Client &&
+                        batch.quads[0].origin == std::array{0.F, 0.F, 0.F} &&
+                        batch.quads[0].u == std::array{float(captureValue.w), 0.F, 0.F} &&
+                        batch.quads[0].v == std::array{0.F, float(captureValue.h), 0.F} &&
+                        batch.quads[0].uv ==
+                            std::array{0.F, 0.F, float(captureValue.w), float(captureValue.h)},
                 "resize did not use current capture as intact source");
             for (std::size_t i = 1; i < batch.count; ++i)
                 saw_crew |= batch.quads[i].surface == ConstructionSurface::Atlas;
@@ -787,22 +789,24 @@ namespace {
             s::Frame project{};
             project.tick = tick;
             project.event = s::Event::Resize;
-            project.width = float(CAPTURE.w);
-            project.height = float(CAPTURE.h);
+            project.width = float(captureValue.w);
+            project.height = float(captureValue.h);
             project.scale = 1;
             project.duration = DURATION;
             project.elapsed = tick * DT;
             project.delta = DT;
             require(instance.project_window(o, project, error), "resize project: " + error);
-            const auto POSE = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(POSE && POSE->tick == tick, "missing resize staged pose");
-            const std::array boundsValue{
-                FRAME.bounds.x, FRAME.bounds.y, FRAME.bounds.w, FRAME.bounds.h};
+            const auto poseValue = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(poseValue && poseValue->tick == tick, "missing resize staged pose");
+            const std::array boundsValue{frameValue3.bounds.x,
+                frameValue3.bounds.y,
+                frameValue3.bounds.w,
+                frameValue3.bounds.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(std::abs(POSE->pose.bounds[i] - boundsValue[i]) < .002,
+                require(std::abs(poseValue->pose.bounds[i] - boundsValue[i]) < .002,
                     "resize bounds mismatch");
 
-            const unsigned wValue = unsigned(CAPTURE.w), hValue = unsigned(CAPTURE.h);
+            const unsigned wValue = unsigned(captureValue.w), hValue = unsigned(captureValue.h);
             std::vector<std::uint8_t> pixels(wValue * hValue * 4);
             for (unsigned y = 0; y < hValue; ++y)
                 for (unsigned x = 0; x < wValue; ++x) {
@@ -830,8 +834,8 @@ namespace {
                 GL_UNSIGNED_BYTE,
                 pixels.data());
             const s::Source sourceValue{texture, wValue, hValue};
-            const float xValue = 200 + float(CAPTURE.x - captureFor(BODY).x);
-            const float yValue = 180 + float(CAPTURE.y - captureFor(BODY).y);
+            const float xValue = 200 + float(captureValue.x - captureFor(BODY).x);
+            const float yValue = 180 + float(captureValue.y - captureFor(BODY).y);
             const s::Target target{.framebuffer = images.framebuffer[1],
                 .texture = images.texture[2],
                 .width = OUT_W,
@@ -841,7 +845,7 @@ namespace {
                     float(OUT_W) / wValue,
                     float(OUT_H) / hValue},
                 .clear_before_render = true};
-            if (previous_tick && !CHANGED) {
+            if (previous_tick && !changedValue) {
                 const auto uploads = instance.statistics().upload_bytes;
                 require(instance.render_window(
                             sourceValue, target, s::WindowDrawMode::Replay, previous_tick, error),
@@ -864,7 +868,7 @@ namespace {
                     CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
                         .source = {xValue, yValue, double(wValue), double(hValue)},
                         .body = body,
-                        .capture = CAPTURE,
+                        .capture = captureValue,
                         .image_origin = {xValue, yValue},
                         .image_size = {double(wValue), double(hValue)},
                         .scale = 1});
@@ -888,7 +892,7 @@ namespace {
                         CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
                             .source = {xValue, yValue, double(wValue), double(hValue)},
                             .body = body,
-                            .capture = CAPTURE,
+                            .capture = captureValue,
                             .image_origin = {xValue, yValue},
                             .image_size = {double(wValue), double(hValue)},
                             .scale = 1,
@@ -974,8 +978,9 @@ namespace {
                     project.delta = DT;
                     require(denied.project_window(o, project, error),
                         "fractional resize project rejected: " + error);
-                    const auto POSE = denied.window_pose(s::WindowPoseSelection::Staged);
-                    require(POSE && POSE->tick == o.tick, "missing fractional resize staged pose");
+                    const auto poseValue2 = denied.window_pose(s::WindowPoseSelection::Staged);
+                    require(poseValue2 && poseValue2->tick == o.tick,
+                        "missing fractional resize staged pose");
                 }
             } else {
                 require(!denied.observe_window(o, *values, result, error),
@@ -1005,55 +1010,57 @@ namespace {
             bool saw_draw = false, finished = false;
             for (unsigned tick = 4; tick <= 223; ++tick) {
                 const unsigned k = tick - 3;
-                const int D = k <= 20   ? int(2 * k)
-                              : k <= 50 ? int(40 - 2 * (k - 20))
-                              : k <= 60 ? int(-20 + 2 * (k - 50))
-                                        : 0;
-                Box body{BODY.x - D, BODY.y, BODY.w + D, BODY.h + D / 2};
-                const Box CAPTURE = captureFor(body), OLD_CAPTURE = captureFor(previous);
-                const bool CHANGED =
+                const int dValue = k <= 20   ? int(2 * k)
+                                   : k <= 50 ? int(40 - 2 * (k - 20))
+                                   : k <= 60 ? int(-20 + 2 * (k - 50))
+                                             : 0;
+                Box body{BODY.x - dValue, BODY.y, BODY.w + dValue, BODY.h + dValue / 2};
+                const Box captureValue2 = captureFor(body), oldCaptureValue = captureFor(previous);
+                const bool changedValue2 =
                     body.x != previous.x || body.w != previous.w || body.h != previous.h;
                 auto o = observation(tick);
                 o.event = HyprimateResize;
                 o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
                           (k <= 75 ? HyprimateWindowResizeHeld : 0);
                 put(o.body, body);
-                put(o.capture, CAPTURE);
+                put(o.capture, captureValue2);
                 animation::Step step{};
                 step.elapsed = DT;
                 step.body = body;
-                step.capture = CAPTURE;
+                step.capture = captureValue2;
                 step.screen = SCREEN;
                 step.work_area = SCREEN;
                 step.movement_enabled = true;
                 step.resize_held = k <= 75;
-                if (CHANGED) {
+                if (changedValue2) {
                     o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
                                      HyprimateWindowResized | HyprimateWindowCaptureChanged;
                     o.sample_s = DT;
                     put(o.motion_from_body, previous);
-                    put(o.motion_from_capture, OLD_CAPTURE);
+                    put(o.motion_from_capture, oldCaptureValue);
                     put(o.motion_body, body);
-                    put(o.motion_capture, CAPTURE);
+                    put(o.motion_capture, captureValue2);
                     step.motion = animation::Motion{.from_body = previous,
-                        .from_capture = OLD_CAPTURE,
+                        .from_capture = oldCaptureValue,
                         .body = body,
-                        .capture = CAPTURE,
+                        .capture = captureValue2,
                         .translated = true,
                         .resized = true,
                         .capture_changed = true,
                         .sample_seconds = DT};
                 }
-                const auto FRAME = reference.advance(step);
-                require(!FRAME.interrupted && held.observe_window(o, *values, result, error),
+                const auto frameValue4 = reference.advance(step);
+                require(!frameValue4.interrupted && held.observe_window(o, *values, result, error),
                     "held-stationary resize failed after deferral: " + error);
-                const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
-                                      : FRAME.native_presentation ? HyprimateWindowNative
-                                                                  : HyprimateWindowDraw;
-                require(result.status == EXPECTED, "held-stationary resize lifecycle mismatch");
-                saw_draw |= EXPECTED == HyprimateWindowDraw;
+                const auto expectedValue4 = !frameValue4.running ? HyprimateWindowComplete
+                                            : frameValue4.native_presentation
+                                                ? HyprimateWindowNative
+                                                : HyprimateWindowDraw;
+                require(
+                    result.status == expectedValue4, "held-stationary resize lifecycle mismatch");
+                saw_draw |= expectedValue4 == HyprimateWindowDraw;
                 previous = body;
-                if (!FRAME.running) {
+                if (!frameValue4.running) {
                     finished = true;
                     break;
                 }
@@ -1132,9 +1139,9 @@ namespace {
                 .resized = true,
                 .capture_changed = true,
                 .sample_seconds = DT};
-            const auto FRAME = reference.advance(step);
+            const auto frameValue5 = reference.advance(step);
             HyprimateWindowStepResultV1 result{};
-            require(FRAME.running && FRAME.native_presentation &&
+            require(frameValue5.running && frameValue5.native_presentation &&
                         hidden.observe_window(o, *hidden_values, result, error) &&
                         result.status == HyprimateWindowNative,
                 "hidden resize crew did not hand off to native presentation");
@@ -1620,14 +1627,14 @@ namespace {
                     "alternate Move bounds mismatch");
             if (tick % 32 != 0 && compared) continue;
             const float xValue = 200 + float(body.x - BODY.x), yValue = 180;
-            const s::Target TARGET{.framebuffer = images.framebuffer[1],
+            const s::Target target{.framebuffer = images.framebuffer[1],
                 .texture = images.texture[2],
                 .width = OUT_W,
                 .height = OUT_H,
                 .domain = {-xValue / W, -yValue / H, float(OUT_W) / W, float(OUT_H) / H},
                 .clear_before_render = true};
             require(
-                instance.render_window(sourceValue, TARGET, s::WindowDrawMode::Owner, tick, error),
+                instance.render_window(sourceValue, target, s::WindowDrawMode::Owner, tick, error),
                 "alternate Move render: " + error);
             const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
                 .source = {xValue, yValue, W, H},
@@ -1648,7 +1655,7 @@ namespace {
             compare_pixels(images, tick, false);
             compared = true;
             if (!matte_compared || tick == 64) {
-                auto mask_target = TARGET;
+                auto mask_target = target;
                 mask_target.blur_mask = true;
                 require(instance.render_window(
                             sourceValue, mask_target, s::WindowDrawMode::Replay, tick, error),
@@ -1709,10 +1716,10 @@ namespace {
             if (invalid == 8) bad.boxes[2][0] = 1;
             if (invalid == 9) put(bad.boxes[0], Box{BODY.x, BODY.y, 4, BODY.h});
             HyprimateWindowStepResultV1 result{};
-            const bool ACCEPTED = invalid == 0 ? denied.observe_window(o, *values, result, error)
+            const bool accepted = invalid == 0 ? denied.observe_window(o, *values, result, error)
                                                : denied.observe_window_with_output_layout(
                                                      o, *values, result, error, bad);
-            require(!ACCEPTED, "alternate Move accepted missing, overlapping or invalid layout");
+            require(!accepted, "alternate Move accepted missing, overlapping or invalid layout");
         }
         for (unsigned invalid = 0; invalid < 3; ++invalid) {
             s::Instance changed;
@@ -1744,10 +1751,11 @@ namespace {
                 changed_layout.boxes[1][0] -= 1;
             }
             if (invalid == 2) o.acquisition_seed++;
-            const bool ACCEPTED = invalid == 0 ? changed.observe_window(o, *values, result, error)
-                                               : changed.observe_window_with_output_layout(
-                                                     o, *values, result, error, changed_layout);
-            require(!ACCEPTED, "alternate Move accepted missing layout or changed scope");
+            const bool acceptedValue = invalid == 0
+                                           ? changed.observe_window(o, *values, result, error)
+                                           : changed.observe_window_with_output_layout(
+                                                 o, *values, result, error, changed_layout);
+            require(!acceptedValue, "alternate Move accepted missing layout or changed scope");
         }
         if (variant == construction::TransportVariant::Crane &&
             std::string_view(manifest) == "effect-unified.json") {
@@ -1790,7 +1798,7 @@ namespace {
                 frame.duration = DURATION;
                 frame.elapsed = tick * DT;
                 frame.delta = DT;
-                const s::Target TARGET{.framebuffer = images.framebuffer[1],
+                const s::Target targetValue{.framebuffer = images.framebuffer[1],
                     .texture = images.texture[2],
                     .width = OUT_W,
                     .height = OUT_H,
@@ -1798,7 +1806,7 @@ namespace {
                     .clear_before_render = true};
                 require(attached.project_window(o, frame, error) &&
                             attached.render_window(
-                                sourceValue, TARGET, s::WindowDrawMode::Owner, tick, error),
+                                sourceValue, targetValue, s::WindowDrawMode::Owner, tick, error),
                     "attached crane promotion: " + error);
                 promoted = true;
                 break;
@@ -2533,13 +2541,13 @@ namespace {
             frame.elapsed = tick * DT;
             frame.delta = DT;
             require(instance.project_window(o, frame, error), "project: " + error);
-            const auto POSE = instance.window_pose(s::WindowPoseSelection::Staged);
-            require(POSE && POSE->tick == tick, "missing staged pose");
+            const auto poseValue3 = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(poseValue3 && poseValue3->tick == tick, "missing staged pose");
             const auto boundsValue = native.bounds();
             const std::array expectedBounds{
                 boundsValue.x, boundsValue.y, boundsValue.w, boundsValue.h};
             for (unsigned i = 0; i < 4; ++i)
-                require(std::abs(POSE->pose.bounds[i] - expectedBounds[i]) < .002,
+                require(std::abs(poseValue3->pose.bounds[i] - expectedBounds[i]) < .002,
                     "native bounds mismatch");
             if (previous_tick != 0) {
                 const auto uploads = instance.statistics().upload_bytes;
@@ -2673,8 +2681,9 @@ namespace {
                     project.delta = DT;
                     require(presented.project_window(o, project, error),
                         "fractional presented open project rejected: " + error);
-                    const auto POSE = presented.window_pose(s::WindowPoseSelection::Staged);
-                    require(POSE && POSE->tick == tick, "missing fractional presented staged pose");
+                    const auto poseValue4 = presented.window_pose(s::WindowPoseSelection::Staged);
+                    require(poseValue4 && poseValue4->tick == tick,
+                        "missing fractional presented staged pose");
                 }
             }
         }
@@ -2743,8 +2752,9 @@ namespace {
                     project.delta = DT;
                     require(fractional.project_window(o, project, error),
                         "fractional move project rejected: " + error);
-                    const auto POSE = fractional.window_pose(s::WindowPoseSelection::Staged);
-                    require(POSE && POSE->tick == tick, "missing fractional move staged pose");
+                    const auto poseValue5 = fractional.window_pose(s::WindowPoseSelection::Staged);
+                    require(poseValue5 && poseValue5->tick == tick,
+                        "missing fractional move staged pose");
                 }
                 previous = body;
             }
@@ -2815,8 +2825,9 @@ namespace {
                     project.delta = DT;
                     require(fractional.project_window(o, project, error),
                         "fractional resize project rejected: " + error);
-                    const auto POSE = fractional.window_pose(s::WindowPoseSelection::Staged);
-                    require(POSE && POSE->tick == tick, "missing fractional resize staged pose");
+                    const auto poseValue6 = fractional.window_pose(s::WindowPoseSelection::Staged);
+                    require(poseValue6 && poseValue6->tick == tick,
+                        "missing fractional resize staged pose");
                 }
                 previous = body;
             }
@@ -2831,19 +2842,19 @@ namespace {
         run_fractional_open(path, material, shadow, 1.25, true);
         run_fractional_open(path, material, shadow, 1.5, false, true);
         for (double scale : {1.25, 1.5})
-            for (const auto VARIANT : {construction::TransportVariant::CrewCarry,
+            for (const auto variantValue : {construction::TransportVariant::CrewCarry,
                      construction::TransportVariant::Crane,
                      construction::TransportVariant::PieceByPiece})
                 for (bool resize : {false, true})
-                    run_fractional_motion(path, material, shadow, scale, VARIANT, resize);
-        for (const auto VARIANT :
+                    run_fractional_motion(path, material, shadow, scale, variantValue, resize);
+        for (const auto variantValue :
             {construction::TransportVariant::CrewCarry, construction::TransportVariant::Crane})
-            run_fractional_motion(path, material, shadow, 1.25, VARIANT, false, true);
+            run_fractional_motion(path, material, shadow, 1.25, variantValue, false, true);
         run_carry(path, images, material, shadow);
-        for (const auto VARIANT :
+        for (const auto variantValue :
             {construction::TransportVariant::Crane, construction::TransportVariant::PieceByPiece})
             for (const auto *manifest : {"effect-crew-carry.json", "effect-unified.json"})
-                run_alternate_move(path, images, material, shadow, VARIANT, manifest);
+                run_alternate_move(path, images, material, shadow, variantValue, manifest);
         run_resize(path, images, material, shadow);
         run_resize(path, images, material, shadow, construction::TransportVariant::Crane);
         run_resize(path, images, material, shadow, construction::TransportVariant::PieceByPiece);

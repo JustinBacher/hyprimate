@@ -40,8 +40,8 @@ namespace hyprimate::shader {
         if (ancillary_bytes > MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes)
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         const auto budget = MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes - ancillary_bytes;
-        const bool needsTargets = prepared.package.passes.size() > 1 ||
-                                  prepared.package.passes.back().depth_test != DepthTest::Disabled;
+        const bool needsTargets = prepared.PACKAGE.passes.size() > 1 ||
+                                  prepared.PACKAGE.passes.back().depth_test != DepthTest::Disabled;
         const bool reuse = m_impl && m_impl->owner == program.m_impl &&
                            !m_impl->transaction.faulted &&
                            (!needsTargets || m_impl->gpu.capture == capture);
@@ -53,9 +53,9 @@ namespace hyprimate::shader {
             instance->owner = program.m_impl;
             if (needsTargets) {
                 const auto &raster = *prepared.gles2_raster;
-                auto targets = Gles2RasterTargets::create(prepared.package,
+                auto targets = Gles2RasterTargets::create(prepared.PACKAGE,
                     raster.capabilities,
-                    std::span{raster.variant_counts}.first(prepared.package.passes.size()),
+                    std::span{raster.variant_counts}.first(prepared.PACKAGE.passes.size()),
                     capture,
                     prepared.limits,
                     budget);
@@ -162,7 +162,7 @@ namespace hyprimate::shader {
                     const auto texture = static_cast<GLuint>(name);
                     bool owned = false;
                     if (texture) {
-                        for (std::size_t i = 0; i < owner->package.textures.size(); ++i)
+                        for (std::size_t i = 0; i < owner->PACKAGE.textures.size(); ++i)
                             if (owner->assets[i] == texture) {
                                 owned = true;
                                 break;
@@ -223,7 +223,7 @@ namespace hyprimate::shader {
                 ++stats.draws;
                 return true;
             };
-            const auto &passes = owner->package.passes;
+            const auto &passes = owner->PACKAGE.passes;
             std::array<std::size_t, MAX_PASSES> variant_base{};
             for (std::size_t i = 0, total = 0; i < passes.size(); ++i) {
                 variant_base[i] = total;

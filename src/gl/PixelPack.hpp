@@ -10,7 +10,7 @@ namespace hyprimate::gl {
     // header — so save it and force scan order for the scope.
     class ClientPixelPack {
       public:
-        explicit ClientPixelPack(bool reverse_rows = false) : m_state(reverse_rows) {
+        explicit ClientPixelPack(bool reverse_rows = false) : M_STATE(reverse_rows) {
         }
         ~ClientPixelPack() = default;
         ClientPixelPack(const ClientPixelPack &) = delete;
@@ -19,6 +19,6 @@ namespace hyprimate::gl {
         ClientPixelPack &operator=(ClientPixelPack &&) = delete;
 
       private:
-        const ClientPixelPackState m_state;
+        const ClientPixelPackState M_STATE;
     };
 }  // namespace hyprimate::gl

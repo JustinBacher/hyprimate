@@ -28,7 +28,7 @@ namespace {
 
         explicit Scenario(bool bridge = true, bool public_only = true) {
             if (!bridge) facts.bridge_serial = 0;
-            core.admit(WindowAnimationCore::Record{.origin = 1,
+            core.admit(WindowAnimationCore::Record{.ORIGIN = 1,
                 .monitor = 1,
                 .workspace = 2,
                 .last_frame = 7,
@@ -37,11 +37,11 @@ namespace {
                     .bounds = SOURCE,
                     .owner_pending = bridge,
                     .close_bridge_serial = facts.bridge_serial},
-                .handle = HANDLE,
+                .identity_handle = HANDLE,
                 .phase =
                     WindowAnimationCore::DyingOwnedPhase{
                         .state = {.close = {.public_close_only = public_only},
-                            .fadeout = 42,
+                            .FADEOUT = 42,
                             .fadeout_info = {.fadeout = 42, .native_box = SOURCE, .scale = 1}},
                         .captured_alpha = 1},
                 .window_lifecycle = true});

@@ -1037,12 +1037,12 @@ namespace {
         if (prepared->backend() == Backend::Native) {
             constexpr std::array<GLenum, 6> properties{
                 0x8F3A, 0x8F3B, 0x8F3C, 0x8F3D, 0x8F3E, 0x906E};
-            const auto get_indexed =
+            const auto getIndexed =
                 reinterpret_cast<GetIntegerIndexed>(eglGetProcAddress("glGetIntegeri_v"));
-            REQUIRE(get_indexed != nullptr, "could not resolve indexed image-state query");
+            REQUIRE(getIndexed != nullptr, "could not resolve indexed image-state query");
             for (std::size_t i = 0; i < properties.size(); ++i) {
-                get_indexed(properties[i], 0, &image0[i]);
-                get_indexed(properties[i], 1, &image1[i]);
+                getIndexed(properties[i], 0, &image0[i]);
+                getIndexed(properties[i], 1, &image1[i]);
             }
         }
         {
@@ -1090,12 +1090,12 @@ namespace {
         if (prepared->backend() == Backend::Native) {
             constexpr std::array<GLenum, 6> properties{
                 0x8F3A, 0x8F3B, 0x8F3C, 0x8F3D, 0x8F3E, 0x906E};
-            const auto get_indexed =
+            const auto getIndexed =
                 reinterpret_cast<GetIntegerIndexed>(eglGetProcAddress("glGetIntegeri_v"));
             for (std::size_t i = 0; i < properties.size(); ++i) {
                 GLint after0 = 0, after1 = 0;
-                get_indexed(properties[i], 0, &after0);
-                get_indexed(properties[i], 1, &after1);
+                getIndexed(properties[i], 0, &after0);
+                getIndexed(properties[i], 1, &after1);
                 REQUIRE(after0 == image0[i], "touched image binding property was not restored");
                 REQUIRE(after1 == image1[i], "untouched higher image unit was modified");
             }

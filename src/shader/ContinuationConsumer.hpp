@@ -128,7 +128,7 @@ namespace hyprimate::shader {
         void retire_now() noexcept;
 
         ContinuationHost &m_host;
-        const animation::ScopedContinuation m_scope;
+        const animation::ScopedContinuation M_SCOPE;
         ContinuationInstance m_instance;
         std::array<Layers, 2> m_layers;
         // Grow-only reusable update scratch; spans into it are lent only

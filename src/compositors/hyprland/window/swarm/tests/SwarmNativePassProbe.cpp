@@ -84,19 +84,19 @@ namespace {
         return ms;
     }
 
-    std::vector<std::uint8_t> synthetic_pixels(unsigned WIDTH, unsigned HEIGHT) {
-        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(WIDTH) * HEIGHT * 4);
-        for (unsigned y = 0; y < HEIGHT; ++y) {
-            for (unsigned x = 0; x < WIDTH; ++x) {
-                const bool transparent =
-                    (x < WIDTH / 4 && y < HEIGHT / 5) || (x > 3 * WIDTH / 4 && y > 4 * HEIGHT / 5);
+    std::vector<std::uint8_t> synthetic_pixels(unsigned widthValue, unsigned heightValue) {
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(widthValue) * heightValue * 4);
+        for (unsigned y = 0; y < heightValue; ++y) {
+            for (unsigned x = 0; x < widthValue; ++x) {
+                const bool transparent = (x < widthValue / 4 && y < heightValue / 5) ||
+                                         (x > 3 * widthValue / 4 && y > 4 * heightValue / 5);
                 const unsigned alpha =
                     transparent ? 0U
                                 : ((x + 3 * y) % 7 == 0 ? 255U : 64U + ((17 * x + 29 * y) % 191));
                 const std::array channels{31U + ((13 * x + 7 * y) % 224),
                     19U + ((5 * x + 23 * y) % 232),
                     37U + ((19 * x + 11 * y) % 218)};
-                const auto offset = (static_cast<std::size_t>(y) * WIDTH + x) * 4;
+                const auto offset = (static_cast<std::size_t>(y) * widthValue + x) * 4;
                 for (unsigned c = 0; c < 3; ++c)
                     pixels[offset + c] =
                         static_cast<std::uint8_t>((channels[c] * alpha + 127) / 255);
@@ -929,21 +929,21 @@ namespace {
     };
 }  // namespace
 
-int arm(lua_State *L) {
-    const char *package = luaL_checkstring(L, 1);
-    const char *output = luaL_checkstring(L, 2);
-    const char *backend = luaL_checkstring(L, 3);
-    if (armed) return luaL_error(L, "probe is already armed");
+int arm(lua_State *l) {
+    const char *package = luaL_checkstring(l, 1);
+    const char *output = luaL_checkstring(l, 2);
+    const char *backend = luaL_checkstring(l, 3);
+    if (armed) return luaL_error(l, "probe is already armed");
     if (std::string_view(backend) != "nvidia" && std::string_view(backend) != "mesa")
-        return luaL_error(L, "backend must be nvidia or mesa");
+        return luaL_error(l, "backend must be nvidia or mesa");
     package_path = package;
     output_path = output;
     requested_backend = backend;
     std::filesystem::create_directories(output_path);
     if (std::filesystem::exists(std::filesystem::path(output_path) / "observations.json"))
-        return luaL_error(L, "acceptance output already exists");
+        return luaL_error(l, "acceptance output already exists");
     armed = true;
-    lua_pushboolean(L, true);
+    lua_pushboolean(l, true);
     return 1;
 }
 

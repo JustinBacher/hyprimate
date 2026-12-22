@@ -75,17 +75,17 @@ namespace {
         double mean_a = 0.0;
         double mean_b = 0.0;
         auto b_it = second.begin();
-        for (const double VALUE : first) {
-            mean_a += VALUE / static_cast<double>(first.size()),
+        for (const double valueValue : first) {
+            mean_a += valueValue / static_cast<double>(first.size()),
                 mean_b += *b_it++ / static_cast<double>(second.size());
         }
         double cross_sum = 0.0;
         double square_sum_a = 0.0;
         double square_sum_b = 0.0;
         b_it = second.begin();
-        for (const double VALUE : first) {
-            cross_sum += (VALUE - mean_a) * (*b_it - mean_b);
-            square_sum_a += (VALUE - mean_a) * (VALUE - mean_a);
+        for (const double valueValue : first) {
+            cross_sum += (valueValue - mean_a) * (*b_it - mean_b);
+            square_sum_a += (valueValue - mean_a) * (valueValue - mean_a);
             square_sum_b += (*b_it - mean_b) * (*b_it - mean_b);
             ++b_it;
         }
@@ -911,9 +911,9 @@ namespace {
 
     void unrepresentable_cells_do_not_alias_neighbours() {
         // The quotient, not the input position, must fit the hash's integer coordinate.
-        for (const double ORIGIN : {1e23, -1e23}) {
+        for (const double origin : {1e23, -1e23}) {
             SwarmPlacement far = placement();
-            far.screen.x = ORIGIN;
+            far.screen.x = origin;
             SwarmParams params;
             params.count = 2;
             params.stagger = 0.0;
@@ -941,11 +941,11 @@ namespace {
         // Exactly -2^63 is representable, but its left neighbour cannot be added in int64_t.
         // Just below +2^63 is valid; +2^63 itself must be rejected before conversion.
         const double end = std::ldexp(192.0, 63);
-        for (const double ORIGIN : {-end, std::nextafter(end, 0.0), end}) {
+        for (const double origin : {-end, std::nextafter(end, 0.0), end}) {
             SwarmPlacement edge{
                 .capture = {.x = 0.0, .y = 0.0, .w = 64.0, .h = 64.0},
                 .body = {.x = 0.0, .y = 0.0, .w = 64.0, .h = 64.0},
-                .screen = {.x = ORIGIN, .y = 0.0, .w = 1.0, .h = 1.0},
+                .screen = {.x = origin, .y = 0.0, .w = 1.0, .h = 1.0},
             };
             SwarmParams params;
             params.count = 1;
@@ -975,9 +975,9 @@ namespace {
             CHECK(swarm.agents().size() == SWARM_MAX_AGENTS);
             CHECK(swarm.agents().front().tile.w == 1.0);
             CHECK(swarm.agents().front().tile.h == height / SWARM_MAX_AGENTS);
-            const Box BOUNDS = swarm.bounds();
-            CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y) && std::isfinite(BOUNDS.w) &&
-                  std::isfinite(BOUNDS.h));
+            const Box boundsValue = swarm.bounds();
+            CHECK(std::isfinite(boundsValue.x) && std::isfinite(boundsValue.y) &&
+                  std::isfinite(boundsValue.w) && std::isfinite(boundsValue.h));
         }
         // Finite inputs can produce infinite screen-relative positions, then NaN motion.
         SwarmPlacement overflow = placement();
@@ -989,9 +989,9 @@ namespace {
         swarm.begin(Transition::Open, params, 1, overflow, sides({Edge::Left}));
         for (int step = 0; step < 4; ++step) {
             swarm.advance(1.0 / 120.0);
-            const Box BOUNDS = swarm.bounds();
-            CHECK(BOUNDS.w == 0.0 && BOUNDS.h == 0.0);
-            CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y));
+            const Box boundsValue = swarm.bounds();
+            CHECK(boundsValue.w == 0.0 && boundsValue.h == 0.0);
+            CHECK(std::isfinite(boundsValue.x) && std::isfinite(boundsValue.y));
         }
         // Overflow in spacing (infinity) or underflow to zero must not produce a cell.
         for (const double sizeValue : {maxValue, std::numeric_limits<double>::denorm_min()}) {
@@ -1004,9 +1004,9 @@ namespace {
             swarm.begin(Transition::Open, params, 1, square, sides({Edge::Left}));
             for (int step = 0; step < 4; ++step) {
                 swarm.advance(1.0 / 120.0);
-                const Box BOUNDS = swarm.bounds();
-                CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y) &&
-                      std::isfinite(BOUNDS.w) && std::isfinite(BOUNDS.h));
+                const Box boundsValue = swarm.bounds();
+                CHECK(std::isfinite(boundsValue.x) && std::isfinite(boundsValue.y) &&
+                      std::isfinite(boundsValue.w) && std::isfinite(boundsValue.h));
             }
         }
     }
@@ -1346,14 +1346,14 @@ namespace {
             CHECK(std::abs(releaseDueDelta - actualTime) < 1e-9);
             CHECK(std::abs(waitingDueDelta - actualTime) < 1e-9);
 
-            const SwarmAgent &RELEASED = swarm.agents()[release_index];
-            const SwarmAgent &WAITING = swarm.agents()[waiting_index];
-            CHECK(RELEASED.delay == 0.0 && RELEASED.visible && !RELEASED.docked);
-            CHECK(WAITING.delay > 0.0);
+            const SwarmAgent &released = swarm.agents()[release_index];
+            const SwarmAgent &waiting = swarm.agents()[waiting_index];
+            CHECK(released.delay == 0.0 && released.visible && !released.docked);
+            CHECK(waiting.delay > 0.0);
             if (kind == Transition::Open) {
-                CHECK(!WAITING.visible && !WAITING.docked);
+                CHECK(!waiting.visible && !waiting.docked);
             } else {
-                CHECK(WAITING.visible && WAITING.docked);
+                CHECK(waiting.visible && waiting.docked);
             }
         };
         checkDelayedReleases(Transition::Open, 43);

@@ -126,8 +126,8 @@ namespace hyprimate {
                 continue;
             }
             auto *amount = contact.data();
-            for (const Edge SIDE : kEdges) {
-                *amount += contact_length(body, SIDE, adjacent);
+            for (const Edge sideValue : kEdges) {
+                *amount += contact_length(body, sideValue, adjacent);
                 ++amount;
             }
         }
@@ -144,10 +144,10 @@ namespace hyprimate {
 
         if (most > 0.0) {
             const auto *amount = contact.data();
-            for (const Edge SIDE : kEdges) {
+            for (const Edge sideValue : kEdges) {
                 // Untouched sides must not pass the tie threshold, as in resolve_edge_frame.
-                if (*amount > 0.0 && *amount >= most - TIE_TOLERANCE && free(opposite(SIDE))) {
-                    sides.add(opposite(SIDE));
+                if (*amount > 0.0 && *amount >= most - TIE_TOLERANCE && free(opposite(sideValue))) {
+                    sides.add(opposite(sideValue));
                 }
                 ++amount;
             }
@@ -311,17 +311,18 @@ namespace hyprimate {
             if (!is_usable(neighbour)) {
                 continue;
             }
-            for (const Edge SIDE : kOrder) {
-                slot(contact, SIDE) += contact_length(body, SIDE, neighbour);
+            for (const Edge sideValue : kOrder) {
+                slot(contact, sideValue) += contact_length(body, sideValue, neighbour);
             }
         }
         const double most = *std::ranges::max_element(contact);
         const bool anyContact = most > 0.0;
         std::array<bool, 4> candidate{};
         if (anyContact) {
-            for (const Edge SIDE : kOrder) {
-                if (slot(contact, SIDE) > 0.0 && slot(contact, SIDE) >= most - TIE_TOLERANCE) {
-                    slot(candidate, opposite(SIDE)) = true;
+            for (const Edge sideValue : kOrder) {
+                if (slot(contact, sideValue) > 0.0 &&
+                    slot(contact, sideValue) >= most - TIE_TOLERANCE) {
+                    slot(candidate, opposite(sideValue)) = true;
                 }
             }
         }

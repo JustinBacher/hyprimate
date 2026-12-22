@@ -122,8 +122,8 @@ namespace hyprimate::shader {
     bool Instance::Impl::WasmExecutionUnit::initialize_cpu(
         const Program::Impl &program, std::optional<unsigned> continuation, std::string &error) {
         auto prepared = std::make_unique<CpuState>();
-        const bool worker = !continuation && program.package.window_lifecycle &&
-                            program.package.window_lifecycle->worker_version;
+        const bool worker = !continuation && program.PACKAGE.window_lifecycle &&
+                            program.PACKAGE.window_lifecycle->worker_version;
         if (!worker) {
             auto ready = continuation
                              ? prepared->instance.initialize_continuation(*program.cpu_module)
@@ -131,7 +131,7 @@ namespace hyprimate::shader {
             if (!ready) return fail(error, "WASM instance: " + ready.error());
         }
         prepared->values = program.values;
-        if (program.package.window_lifecycle && !continuation) {
+        if (program.PACKAGE.window_lifecycle && !continuation) {
             prepared->window = std::make_unique<WindowState>();
             if (worker) prepared->window->worker = std::make_unique<WorkerWindowState>();
             prepared->window->bank = program.values;
@@ -151,7 +151,7 @@ namespace hyprimate::shader {
         unsigned iteration,
         const Timing &time,
         std::string &error) {
-        const auto &pass = program.package.passes[index];
+        const auto &pass = program.PACKAGE.passes[index];
         struct Call {
             const Program::Impl &program;
             Values &values;
@@ -232,7 +232,7 @@ namespace hyprimate::shader {
                     HyprimateParameterV1 wire{};
                     std::memcpy(&wire, data.data(), sizeof wire);
                     const auto i = call.pass.cpu_parameters[slot];
-                    if (!decode(wire, call.program.package.parameters[i], call.values[i]))
+                    if (!decode(wire, call.program.PACKAGE.parameters[i], call.values[i]))
                         return reject("invalid typed parameter value");
                     return 0;
                 }
@@ -249,9 +249,9 @@ namespace hyprimate::shader {
             const bool isIndices = ref.kind == ResourceKind::MeshIndices;
             const auto fieldBytes = [&] { return call.gpu.field(ref).layout().logical_bytes; };
             const auto bytes = isIndices
-                                   ? call.program.package.meshes[ref.index].index_stream->bytes()
+                                   ? call.program.PACKAGE.meshes[ref.index].index_stream->bytes()
                                : isField ? fieldBytes()
-                                         : call.program.package.buffers[ref.index].bytes;
+                                         : call.program.PACKAGE.buffers[ref.index].bytes;
             if (op == wasm::Operation::OutputInfo) {
                 HyprimateOutputV1 wire{isIndices ? HyprimateIndexStream
                                        : isField ? HyprimateField
@@ -269,7 +269,7 @@ namespace hyprimate::shader {
                     wire.type = scalar_code(desc.type.scalar) | (desc.type.lanes << 8);
                 }
                 if (isIndices) {
-                    const auto &mesh = call.program.package.meshes[ref.index];
+                    const auto &mesh = call.program.PACKAGE.meshes[ref.index];
                     wire.x = mesh.count;
                     wire.y = mesh.index_stream->capacity;
                     wire.type = mesh.index_stream->element_bytes();
@@ -282,7 +282,7 @@ namespace hyprimate::shader {
             if (isIndices) {
                 if (op != wasm::Operation::UploadIndices)
                     return reject("mesh indices require upload_indices");
-                const auto &mesh = call.program.package.meshes[ref.index];
+                const auto &mesh = call.program.PACKAGE.meshes[ref.index];
                 const auto width = mesh.index_stream->element_bytes();
                 if (data.size() > bytes || data.size() % width != 0)
                     return reject("invalid mesh index stream byte length");
@@ -319,7 +319,7 @@ namespace hyprimate::shader {
             std::size_t instance_stride = 0;
             bool has_vertex = false, has_instance = false, coherent_instances = true;
             if (!isField && call.continuation_state && call.continuation_state->updating)
-                for (const auto &mesh : call.program.package.meshes)
+                for (const auto &mesh : call.program.PACKAGE.meshes)
                     for (const auto &attribute : mesh.attributes)
                         if (attribute.buffer.kind == ResourceKind::Buffer &&
                             attribute.buffer.index == ref.index) {
@@ -390,7 +390,7 @@ namespace hyprimate::shader {
                                           std::span<std::byte> data) -> std::int32_t {
             auto &call = *static_cast<Call *>(opaque);
             auto &state = *call.continuation_state;
-            const auto &decl = call.program.package.continuations[*call.continuation];
+            const auto &decl = call.program.PACKAGE.continuations[*call.continuation];
             const auto reject = [&](const char *message) {
                 call.error = message;
                 return -1;
@@ -502,10 +502,10 @@ namespace hyprimate::shader {
                         });
                     if (slice != decl.slices.end())
                         for (unsigned p = slice->begin; p < slice->end; ++p) {
-                            const auto &pass = call.program.package.passes[p];
+                            const auto &pass = call.program.PACKAGE.passes[p];
                             if (pass.mesh < 0) continue;
                             const auto &mesh =
-                                call.program.package.meshes[static_cast<unsigned>(pass.mesh)];
+                                call.program.PACKAGE.meshes[static_cast<unsigned>(pass.mesh)];
                             const auto vertices =
                                 mesh_vertex_requirement(mesh, draw.first, draw.count);
                             for (const auto &attribute : mesh.attributes) {
@@ -530,10 +530,10 @@ namespace hyprimate::shader {
         };
         std::expected<void, std::string> executed;
         if (continuation) {
-            const auto stride = program.package.continuations[*continuation].limits.stride;
+            const auto stride = program.PACKAGE.continuations[*continuation].limits.stride;
             const wasm::ContinuationInvocation invocation{wasm::ContinuationPhase::ConsumerUpdate,
                 std::span(&stride, 1),
-                static_cast<std::uint16_t>(program.package.continuations[*continuation].max_draws)};
+                static_cast<std::uint16_t>(program.PACKAGE.continuations[*continuation].max_draws)};
             executed = pass.phase == Phase::Update
                            ? state->instance.run_continuation(program.passes[index].cpu_function,
                                  consumerCallback,

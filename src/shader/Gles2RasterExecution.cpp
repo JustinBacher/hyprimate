@@ -25,16 +25,16 @@ namespace hyprimate::shader {
         // The generated default-quad contract: C2 lowers gl_VertexID to this
         // attribute (Gles2Compiler.hpp). The direct path draws exactly the
         // four-vertex strip the generated vertex stage expects.
-        constexpr std::string_view kVertexIdAttribute = "a_vertex_id";
+        constexpr std::string_view K_VERTEX_ID_ATTRIBUTE = "a_vertex_id";
 
         // The generated default quad: p = ((id << 1) & 2, id & 2) for ids
         // 0..3 as one GL_TRIANGLE_STRIP (Package.hpp default_vertex).
-        constexpr std::array<float, 4> kQuadVertexIds = {0.0F, 1.0F, 2.0F, 3.0F};
-        constexpr GLsizei kQuadVertexCount = 4;
+        constexpr std::array<float, 4> K_QUAD_VERTEX_IDS = {0.0F, 1.0F, 2.0F, 3.0F};
+        constexpr GLsizei K_QUAD_VERTEX_COUNT = 4;
 
         // The borrowed-texture contract: Source carries exactly these two.
-        constexpr std::string_view kSourceSampler = "hypr_source";
-        constexpr std::string_view kDestinationSampler = "hypr_destination";
+        constexpr std::string_view K_SOURCE_SAMPLER = "hypr_source";
+        constexpr std::string_view K_DESTINATION_SAMPLER = "hypr_destination";
 
         [[nodiscard]] std::string pass_prefix(const Pass &pass) {
             return "pass '" + pass.name + "': ";
@@ -196,79 +196,79 @@ namespace hyprimate::shader {
     }  // namespace
 
     Gles2RasterPass::Gles2RasterPass(Gles2RasterPass &&other) noexcept
-        : capabilities_(other.capabilities_),
-          vertex_array_path_(other.vertex_array_path_),
-          program_(other.program_),
-          buffer_(other.buffer_),
-          vertex_array_(other.vertex_array_),
-          vertex_id_location_(other.vertex_id_location_),
-          blend_enabled_(other.blend_enabled_),
-          blend_equation_(other.blend_equation_),
-          blend_source_(other.blend_source_),
-          blend_destination_(other.blend_destination_),
-          primitive_(other.primitive_),
-          vertex_count_(other.vertex_count_),
-          depth_test_(other.depth_test_),
-          depth_clear_(other.depth_clear_),
-          depth_write_(other.depth_write_),
-          uses_environment_(other.uses_environment_),
-          parameter_count_(other.parameter_count_),
-          uniforms_(std::move(other.uniforms_)),
-          samplers_(std::move(other.samplers_)),
-          field_views_(std::move(other.field_views_)) {
+        : m_capabilities(other.m_capabilities),
+          m_vertex_array_path(other.m_vertex_array_path),
+          m_program_value2(other.m_program_value2),
+          m_buffer_value2(other.m_buffer_value2),
+          m_vertex_array_value2(other.m_vertex_array_value2),
+          vertex_id_location(other.vertex_id_location),
+          blend_enabled(other.blend_enabled),
+          blend_equation(other.blend_equation),
+          m_blend_source(other.m_blend_source),
+          m_blend_destination(other.m_blend_destination),
+          m_primitive(other.m_primitive),
+          m_vertex_count_value2(other.m_vertex_count_value2),
+          m_depth_test(other.m_depth_test),
+          m_depth_clear(other.m_depth_clear),
+          m_depth_write(other.m_depth_write),
+          m_uses_environment(other.m_uses_environment),
+          m_parameter_count(other.m_parameter_count),
+          m_uniforms_value2(std::move(other.m_uniforms_value2)),
+          m_samplers_value2(std::move(other.m_samplers_value2)),
+          m_field_views(std::move(other.m_field_views)) {
         // The source must not release the stolen handles on destruction.
-        other.program_ = 0;
-        other.buffer_ = 0;
-        other.vertex_array_ = 0;
+        other.m_program_value2 = 0;
+        other.m_buffer_value2 = 0;
+        other.m_vertex_array_value2 = 0;
     }
 
     Gles2RasterPass &Gles2RasterPass::operator=(Gles2RasterPass &&other) noexcept {
         if (this == &other) return *this;
-        if (program_ != 0) glDeleteProgram(program_);
-        if (buffer_ != 0) {
-            GLuint buffer = buffer_;
+        if (m_program_value2 != 0) glDeleteProgram(m_program_value2);
+        if (m_buffer_value2 != 0) {
+            GLuint buffer = m_buffer_value2;
             glDeleteBuffers(1, &buffer);
         }
-        gl::gles2_delete_vertex_array(capabilities_, vertex_array_);
-        capabilities_ = other.capabilities_;
-        vertex_array_path_ = other.vertex_array_path_;
-        program_ = other.program_;
-        buffer_ = other.buffer_;
-        vertex_array_ = other.vertex_array_;
-        vertex_id_location_ = other.vertex_id_location_;
-        blend_enabled_ = other.blend_enabled_;
-        blend_equation_ = other.blend_equation_;
-        blend_source_ = other.blend_source_;
-        blend_destination_ = other.blend_destination_;
-        primitive_ = other.primitive_;
-        vertex_count_ = other.vertex_count_;
-        depth_test_ = other.depth_test_;
-        depth_clear_ = other.depth_clear_;
-        depth_write_ = other.depth_write_;
-        uses_environment_ = other.uses_environment_;
-        parameter_count_ = other.parameter_count_;
-        uniforms_ = std::move(other.uniforms_);
-        samplers_ = std::move(other.samplers_);
-        field_views_ = std::move(other.field_views_);
-        other.program_ = 0;
-        other.buffer_ = 0;
-        other.vertex_array_ = 0;
+        gl::gles2_delete_vertex_array(m_capabilities, m_vertex_array_value2);
+        m_capabilities = other.m_capabilities;
+        m_vertex_array_path = other.m_vertex_array_path;
+        m_program_value2 = other.m_program_value2;
+        m_buffer_value2 = other.m_buffer_value2;
+        m_vertex_array_value2 = other.m_vertex_array_value2;
+        vertex_id_location = other.vertex_id_location;
+        blend_enabled = other.blend_enabled;
+        blend_equation = other.blend_equation;
+        m_blend_source = other.m_blend_source;
+        m_blend_destination = other.m_blend_destination;
+        m_primitive = other.m_primitive;
+        m_vertex_count_value2 = other.m_vertex_count_value2;
+        m_depth_test = other.m_depth_test;
+        m_depth_clear = other.m_depth_clear;
+        m_depth_write = other.m_depth_write;
+        m_uses_environment = other.m_uses_environment;
+        m_parameter_count = other.m_parameter_count;
+        m_uniforms_value2 = std::move(other.m_uniforms_value2);
+        m_samplers_value2 = std::move(other.m_samplers_value2);
+        m_field_views = std::move(other.m_field_views);
+        other.m_program_value2 = 0;
+        other.m_buffer_value2 = 0;
+        other.m_vertex_array_value2 = 0;
         return *this;
     }
 
     Gles2RasterPass::~Gles2RasterPass() {
-        if (program_ != 0) glDeleteProgram(program_);
-        if (buffer_ != 0) {
-            GLuint buffer = buffer_;
+        if (m_program_value2 != 0) glDeleteProgram(m_program_value2);
+        if (m_buffer_value2 != 0) {
+            GLuint buffer = m_buffer_value2;
             glDeleteBuffers(1, &buffer);
         }
-        gl::gles2_delete_vertex_array(capabilities_, vertex_array_);
+        gl::gles2_delete_vertex_array(m_capabilities, m_vertex_array_value2);
     }
 
     void Gles2RasterPass::abandon() noexcept {
-        program_ = 0;
-        buffer_ = 0;
-        vertex_array_ = 0;
+        m_program_value2 = 0;
+        m_buffer_value2 = 0;
+        m_vertex_array_value2 = 0;
     }
 
     std::expected<Gles2RasterPass, std::string> Gles2RasterPass::prepare(
@@ -302,8 +302,8 @@ namespace hyprimate::shader {
         // its count must be a whole number of primitives. pass.mesh < 0 keeps
         // the generated default-quad contract unchanged.
         GLenum primitive = GL_TRIANGLE_STRIP;
-        GLsizei vertex_count = kQuadVertexCount;
-        std::vector<float> vertex_ids(kQuadVertexIds.begin(), kQuadVertexIds.end());
+        GLsizei vertex_count = K_QUAD_VERTEX_COUNT;
+        std::vector<float> vertex_ids(K_QUAD_VERTEX_IDS.begin(), K_QUAD_VERTEX_IDS.end());
         if (pass.mesh >= 0) {
             const std::size_t meshIndex = static_cast<std::size_t>(pass.mesh);
             if (meshIndex >= package.meshes.size())
@@ -317,7 +317,7 @@ namespace hyprimate::shader {
             if (mesh.instances != 1)
                 return std::unexpected(
                     prefix + "instanced meshes are outside the GLES 2.0 direct raster path");
-            if (mesh.drawCountParameter >= 0 || mesh.drawInstancesParameter >= 0)
+            if (mesh.draw_count_parameter >= 0 || mesh.draw_instances_parameter >= 0)
                 return std::unexpected(
                     prefix + "draw-count meshes are outside the GLES 2.0 direct raster path");
             if (mesh.count == 0) return std::unexpected(prefix + "mesh declares no vertices");
@@ -394,7 +394,8 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if (attribute_bindings.size() != 1 || attribute_bindings[0]->name != kVertexIdAttribute) {
+        if (attribute_bindings.size() != 1 ||
+            attribute_bindings[0]->name != K_VERTEX_ID_ATTRIBUTE) {
             return std::unexpected(attribute_bindings.empty()
                                        ? prefix +
                                              "the vertex stage does not follow the generated "
@@ -411,8 +412,8 @@ namespace hyprimate::shader {
                                    "the generated vertex-id attribute must be one "
                                    "float component");
         const auto samplerSource = [&](std::string_view name) -> std::optional<Ref> {
-            if (name == kSourceSampler) return Ref{ResourceKind::Source};
-            if (name == kDestinationSampler) return Ref{ResourceKind::Destination};
+            if (name == K_SOURCE_SAMPLER) return Ref{ResourceKind::Source};
+            if (name == K_DESTINATION_SAMPLER) return Ref{ResourceKind::Destination};
             const auto input = std::ranges::find(pass.inputs, name, &Binding::name);
             if (input == pass.inputs.end() || (input->resource.kind != ResourceKind::Texture &&
                                                   input->resource.kind != ResourceKind::Source))
@@ -472,24 +473,24 @@ namespace hyprimate::shader {
         // Classify every uniform before touching GL: builtin table, package
         // parameter, derived texture size, lowered uint32.
         Gles2RasterPass prepared;
-        prepared.capabilities_ = capabilities;
-        prepared.parameter_count_ = package.parameters.size();
-        prepared.field_views_.assign(field_views.begin(), field_views.end());
-        prepared.uses_environment_ = package.environment.used();
+        prepared.m_capabilities = capabilities;
+        prepared.m_parameter_count = package.parameters.size();
+        prepared.m_field_views.assign(field_views.begin(), field_views.end());
+        prepared.m_uses_environment = package.environment.used();
         const bool minmax = capabilities.blend_minmax.available;
         const auto blend = blend_setup(pass.blend, minmax);
         if (!blend)
             return std::unexpected(
                 prefix + "blend mode is outside the GLES 2.0 direct raster path");
-        prepared.blend_enabled_ = blend->enabled;
-        prepared.blend_equation_ = blend->equation;
-        prepared.blend_source_ = blend->source;
-        prepared.blend_destination_ = blend->destination;
-        prepared.primitive_ = primitive;
-        prepared.vertex_count_ = vertex_count;
-        prepared.depth_test_ = depth_test;
-        prepared.depth_clear_ = depth_clear;
-        prepared.depth_write_ = depth_write;
+        prepared.blend_enabled = blend->enabled;
+        prepared.blend_equation = blend->equation;
+        prepared.m_blend_source = blend->source;
+        prepared.m_blend_destination = blend->destination;
+        prepared.m_primitive = primitive;
+        prepared.m_vertex_count_value2 = vertex_count;
+        prepared.m_depth_test = depth_test;
+        prepared.m_depth_clear = depth_clear;
+        prepared.m_depth_write = depth_write;
 
         for (const auto *binding : uniform_bindings) {
             const std::string_view name = binding->name;
@@ -511,7 +512,7 @@ namespace hyprimate::shader {
                     UniformSlot slot;
                     slot.name = std::string{name};
                     slot.field_texsize = view->logical;
-                    prepared.uniforms_.push_back(std::move(slot));
+                    prepared.m_uniforms_value2.push_back(std::move(slot));
                     continue;
                 }
                 const Ref sampled = *samplerSource(source->name);
@@ -521,7 +522,7 @@ namespace hyprimate::shader {
                 UniformSlot slot;
                 slot.name = std::string{name};
                 slot.tex_source = sampled;
-                prepared.uniforms_.push_back(std::move(slot));
+                prepared.m_uniforms_value2.push_back(std::move(slot));
                 continue;
             }
             if (role == HYPRIMATE_GLES2_ROLE_LOWERED_UINT32) {
@@ -541,7 +542,7 @@ namespace hyprimate::shader {
                 slot.parameter =
                     static_cast<std::size_t>(parameter - package.parameters.begin()) + 1;
                 slot.lowered_uint = true;
-                prepared.uniforms_.push_back(std::move(slot));
+                prepared.m_uniforms_value2.push_back(std::move(slot));
                 continue;
             }
             // Packed field logical-size uniform: hc_size_<alias> carries the
@@ -568,7 +569,7 @@ namespace hyprimate::shader {
                     UniformSlot slot;
                     slot.name = std::string{name};
                     slot.field_extent = view->logical;
-                    prepared.uniforms_.push_back(std::move(slot));
+                    prepared.m_uniforms_value2.push_back(std::move(slot));
                     continue;
                 }
                 // An hc_size_<alias> uniform with no declared Field input of
@@ -589,7 +590,7 @@ namespace hyprimate::shader {
                 UniformSlot slot;
                 slot.name = std::string{name};
                 slot.builtin = spec->slot + 1;
-                prepared.uniforms_.push_back(std::move(slot));
+                prepared.m_uniforms_value2.push_back(std::move(slot));
                 continue;
             }
             const auto parameter = std::ranges::find(package.parameters, name, &Parameter::name);
@@ -602,7 +603,7 @@ namespace hyprimate::shader {
                 slot.parameter_type = parameter->initial.type;
                 slot.parameter =
                     static_cast<std::size_t>(parameter - package.parameters.begin()) + 1;
-                prepared.uniforms_.push_back(std::move(slot));
+                prepared.m_uniforms_value2.push_back(std::move(slot));
                 continue;
             }
             return std::unexpected(prefix + "uniform " + std::string{name} +
@@ -618,17 +619,17 @@ namespace hyprimate::shader {
 
         GLuint shaders[2] = {0, 0};
         auto cleanup = [&prepared] {
-            if (prepared.program_ != 0) {
-                glDeleteProgram(prepared.program_);
-                prepared.program_ = 0;
+            if (prepared.m_program_value2 != 0) {
+                glDeleteProgram(prepared.m_program_value2);
+                prepared.m_program_value2 = 0;
             }
-            if (prepared.buffer_ != 0) {
-                GLuint buffer = prepared.buffer_;
+            if (prepared.m_buffer_value2 != 0) {
+                GLuint buffer = prepared.m_buffer_value2;
                 glDeleteBuffers(1, &buffer);
-                prepared.buffer_ = 0;
+                prepared.m_buffer_value2 = 0;
             }
-            gl::gles2_delete_vertex_array(prepared.capabilities_, prepared.vertex_array_);
-            prepared.vertex_array_ = 0;
+            gl::gles2_delete_vertex_array(prepared.m_capabilities, prepared.m_vertex_array_value2);
+            prepared.m_vertex_array_value2 = 0;
         };
 
         if (auto shader = compile_shader(GL_VERTEX_SHADER, vertex.source, prefix); !shader) {
@@ -659,22 +660,22 @@ namespace hyprimate::shader {
             shaders[1] = *shader;
         }
 
-        prepared.program_ = glCreateProgram();
-        if (prepared.program_ == 0) {
+        prepared.m_program_value2 = glCreateProgram();
+        if (prepared.m_program_value2 == 0) {
             glDeleteShader(shaders[0]);
             glDeleteShader(shaders[1]);
             return std::unexpected(prefix + "program object creation failed");
         }
-        glAttachShader(prepared.program_, shaders[0]);
-        glAttachShader(prepared.program_, shaders[1]);
-        glBindAttribLocation(prepared.program_, vertex_id.location, vertex_id.name.c_str());
-        glLinkProgram(prepared.program_);
+        glAttachShader(prepared.m_program_value2, shaders[0]);
+        glAttachShader(prepared.m_program_value2, shaders[1]);
+        glBindAttribLocation(prepared.m_program_value2, vertex_id.location, vertex_id.name.c_str());
+        glLinkProgram(prepared.m_program_value2);
         glDeleteShader(shaders[0]);
         glDeleteShader(shaders[1]);
         GLint link_status = GL_FALSE;
-        glGetProgramiv(prepared.program_, GL_LINK_STATUS, &link_status);
+        glGetProgramiv(prepared.m_program_value2, GL_LINK_STATUS, &link_status);
         if (link_status == GL_FALSE) {
-            std::string log = info_log(prepared.program_,
+            std::string log = info_log(prepared.m_program_value2,
                 glGetProgramiv,
                 [](GLenum object, GLsizei max, GLsizei *len, GLchar *text) {
                     glGetProgramInfoLog(object, max, len, text);
@@ -686,15 +687,16 @@ namespace hyprimate::shader {
         // Locations resolve now; the coverage gates below are only decidable
         // against the linked program. A decline here deletes our own objects
         // and never binds anything, so caller state is untouched.
-        const GLint actualVertexId = glGetAttribLocation(prepared.program_, vertex_id.name.c_str());
+        const GLint actualVertexId =
+            glGetAttribLocation(prepared.m_program_value2, vertex_id.name.c_str());
         if (actualVertexId < 0 || actualVertexId != static_cast<GLint>(vertex_id.location)) {
             cleanup();
             return std::unexpected(
                 prefix + "vertex-id attribute location did not bind to reflected slot");
         }
-        prepared.vertex_id_location_ = actualVertexId;
-        for (auto &slot : prepared.uniforms_) {
-            slot.location = glGetUniformLocation(prepared.program_, slot.name.c_str());
+        prepared.vertex_id_location = actualVertexId;
+        for (auto &slot : prepared.m_uniforms_value2) {
+            slot.location = glGetUniformLocation(prepared.m_program_value2, slot.name.c_str());
             if (slot.location < 0) continue;
             if (slot.builtin != 0) {
                 const bool physical =
@@ -709,77 +711,78 @@ namespace hyprimate::shader {
             }
         }
         for (const auto *binding : sampler_bindings) {
-            if (std::ranges::find(prepared.samplers_, binding->name, &SamplerSlot::name) !=
-                prepared.samplers_.end())
+            if (std::ranges::find(prepared.m_samplers_value2, binding->name, &SamplerSlot::name) !=
+                prepared.m_samplers_value2.end())
                 continue;
             const auto ref = samplerSource(binding->name);
-            const GLint native_location = ref && volumeTexture(*ref)
-                                              ? glGetUniformLocation(prepared.program_,
-                                                    ("hypr_volume_native_" + binding->name).c_str())
-                                              : -1;
-            const GLint location = native_location >= 0 ? native_location
-                                                        : glGetUniformLocation(prepared.program_,
-                                                              binding->name.c_str());
+            const GLint nativeLocation = ref && volumeTexture(*ref)
+                                             ? glGetUniformLocation(prepared.m_program_value2,
+                                                   ("hypr_volume_native_" + binding->name).c_str())
+                                             : -1;
+            const GLint location =
+                nativeLocation >= 0
+                    ? nativeLocation
+                    : glGetUniformLocation(prepared.m_program_value2, binding->name.c_str());
             if (location < 0) continue;  // linker-stripped: no unit is assigned
-            if (prepared.samplers_.size() == gles_detail::MAX_SHADER_SAMPLERS) {
+            if (prepared.m_samplers_value2.size() == gles_detail::MAX_SHADER_SAMPLERS) {
                 cleanup();
                 return std::unexpected(prefix + "too many active GLES 2.0 samplers");
             }
             SamplerSlot slot;
             slot.name = binding->name;
             slot.location = location;
-            slot.unit = static_cast<GLuint>(prepared.samplers_.size());
+            slot.unit = static_cast<GLuint>(prepared.m_samplers_value2.size());
             if (findFieldView(binding->name)) {
                 slot.field_view = static_cast<std::size_t>(
                     std::ranges::find(
-                        prepared.field_views_, binding->name, &SampledFieldView::name) -
-                    prepared.field_views_.begin());
+                        prepared.m_field_views, binding->name, &SampledFieldView::name) -
+                    prepared.m_field_views.begin());
             } else {
                 slot.source = *samplerSource(binding->name);
                 slot.volume = volumeTexture(slot.source);
-                slot.native_volume = native_location >= 0;
+                slot.native_volume = nativeLocation >= 0;
                 slot.grid_fetch =
                     grid_defines.contains("#define hypr_grid_bias_" + binding->name + " ");
                 slot.borrows_sampling_scope = slot.source.kind != ResourceKind::Texture;
             }
-            prepared.samplers_.push_back(std::move(slot));
+            prepared.m_samplers_value2.push_back(std::move(slot));
         }
         GLint previous_program = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &previous_program);
         GLint previous_buffer = 0;
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_buffer);
 
-        glUseProgram(prepared.program_);
-        for (const auto &sampler : prepared.samplers_) {
+        glUseProgram(prepared.m_program_value2);
+        for (const auto &sampler : prepared.m_samplers_value2) {
             glUniform1i(sampler.location, static_cast<GLint>(sampler.unit));
         }
 
-        glGenBuffers(1, &prepared.buffer_);
-        if (prepared.buffer_ == 0) {
+        glGenBuffers(1, &prepared.m_buffer_value2);
+        if (prepared.m_buffer_value2 == 0) {
             glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
             glUseProgram(previous_program);
             cleanup();
             return std::unexpected(prefix + "vertex buffer generation failed");
         }
-        glBindBuffer(GL_ARRAY_BUFFER, prepared.buffer_);
+        glBindBuffer(GL_ARRAY_BUFFER, prepared.m_buffer_value2);
         glBufferData(GL_ARRAY_BUFFER,
             static_cast<GLsizeiptr>(vertex_ids.size() * sizeof(float)),
             vertex_ids.data(),
             GL_STATIC_DRAW);
 
-        prepared.vertex_array_path_ = gl::select_gles2_vertex_path(capabilities) ==
-                                      gl::Gles2VertexSourcePath::VertexArrayObject;
-        if (prepared.vertex_array_path_) {
-            prepared.vertex_array_ = gl::gles2_generate_vertex_array(capabilities);
-            if (prepared.vertex_array_ == 0) {
+        prepared.m_vertex_array_path = gl::select_gles2_vertex_path(capabilities) ==
+                                       gl::Gles2VertexSourcePath::VertexArrayObject;
+        if (prepared.m_vertex_array_path) {
+            prepared.m_vertex_array_value2 = gl::gles2_generate_vertex_array(capabilities);
+            if (prepared.m_vertex_array_value2 == 0) {
                 glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
                 glUseProgram(previous_program);
                 cleanup();
                 return std::unexpected(prefix + "vertex array generation failed");
             }
-            gl::Gles2VertexArrayScope scope(capabilities, prepared.vertex_array_);
-            glEnableVertexAttribArray(prepared.vertex_id_location_);
-            glVertexAttribPointer(prepared.vertex_id_location_, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
+            gl::Gles2VertexArrayScope scope(capabilities, prepared.m_vertex_array_value2);
+            glEnableVertexAttribArray(prepared.vertex_id_location);
+            glVertexAttribPointer(prepared.vertex_id_location, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
         }
 
         glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
@@ -788,7 +791,7 @@ namespace hyprimate::shader {
     }
 
     bool Gles2RasterPass::uses_destination() const noexcept {
-        return std::ranges::any_of(samplers_,
+        return std::ranges::any_of(m_samplers_value2,
             [](const auto &sampler) { return sampler.source.kind == ResourceKind::Destination; });
     }
 
@@ -799,7 +802,7 @@ namespace hyprimate::shader {
         const Gles2RasterTargets *resources,
         const Gles2DrawContext &context) const {
         const auto sampledTexture = [&](const SamplerSlot &slot) -> GLuint {
-            if (slot.field_view) return field_views_[*slot.field_view].texture;
+            if (slot.field_view) return m_field_views[*slot.field_view].texture;
             if (slot.volume) return slot.volume;
             if (slot.source.kind == ResourceKind::Source) return source.texture;
             if (slot.source.kind == ResourceKind::Destination) return source.destination_texture;
@@ -811,16 +814,16 @@ namespace hyprimate::shader {
                        : (resources ? resources->texture_extent(ref.index) : gles_detail::Extent{});
         };
         // Every check below runs before the first GL call of the draw.
-        if (values.size() != parameter_count_)
+        if (values.size() != m_parameter_count)
             return std::unexpected(
                 "resolved values must match the package parameters "
                 "positionally: got " +
-                std::to_string(values.size()) + ", expected " + std::to_string(parameter_count_));
+                std::to_string(values.size()) + ", expected " + std::to_string(m_parameter_count));
         if (!target.clips.empty())
             return std::unexpected("clip submissions are outside the direct raster path");
         if (target.private_clip || target.final_viewport)
             return std::unexpected("clipped or mapped targets are outside the direct raster path");
-        for (const auto &slot : uniforms_) {
+        for (const auto &slot : m_uniforms_value2) {
             if (slot.location < 0 || slot.parameter == 0) continue;
             const Value &value = values[slot.parameter - 1];
             const bool matches = slot.lowered_uint ? value.type == ValueType::Int
@@ -829,12 +832,12 @@ namespace hyprimate::shader {
                 return std::unexpected(
                     "uniform " + slot.name + ": value type does not match the package parameter");
         }
-        for (const auto &sampler : samplers_) {
+        for (const auto &sampler : m_samplers_value2) {
             const GLuint texture = sampledTexture(sampler);
             if (!texture || texture == target.texture)
                 return std::unexpected("missing or aliased GLES 2.0 sampler " + sampler.name);
         }
-        for (const auto &slot : uniforms_) {
+        for (const auto &slot : m_uniforms_value2) {
             if (slot.location < 0) continue;
             if (!slot.tex_source) continue;
             const auto extent = sampledExtent(*slot.tex_source);
@@ -846,11 +849,11 @@ namespace hyprimate::shader {
         GLint previous_program = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &previous_program);
         GLint previous_active_texture = 0;
-        if (!samplers_.empty()) glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+        if (!m_samplers_value2.empty()) glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
         GLint previous_buffer = 0;
         const bool culling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
         const bool blending = glIsEnabled(GL_BLEND) == GL_TRUE;
-        const bool blend = blend_enabled_ || target.composite;
+        const bool blend = blend_enabled || target.composite;
         GLint blend_source = 0, blend_destination = 0, blend_source_alpha = 0;
         GLint blend_destination_alpha = 0, blend_equation_rgb = 0, blend_equation_alpha = 0;
         if (blend) {
@@ -865,7 +868,7 @@ namespace hyprimate::shader {
         GLint prior_depth_func = 0;
         GLboolean prior_depth_mask = GL_TRUE;
         GLfloat prior_depth_clear = 0;
-        if (depth_test_ != DepthTest::Disabled) {
+        if (m_depth_test != DepthTest::Disabled) {
             glGetIntegerv(GL_DEPTH_FUNC, &prior_depth_func);
             glGetBooleanv(GL_DEPTH_WRITEMASK, &prior_depth_mask);
             glGetFloatv(GL_DEPTH_CLEAR_VALUE, &prior_depth_clear);
@@ -874,26 +877,25 @@ namespace hyprimate::shader {
         GLint prior_enabled = 0, prior_attrib_buffer = 0;
         GLint prior_size = 0, prior_stride = 0, prior_type = 0, prior_normalized = 0;
         void *prior_pointer = nullptr;
-        if (!vertex_array_path_) {
+        if (!m_vertex_array_path) {
             glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_buffer);
+            glGetVertexAttribiv(vertex_id_location, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &prior_enabled);
             glGetVertexAttribiv(
-                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &prior_enabled);
+                vertex_id_location, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &prior_attrib_buffer);
+            glGetVertexAttribiv(vertex_id_location, GL_VERTEX_ATTRIB_ARRAY_SIZE, &prior_size);
+            glGetVertexAttribiv(vertex_id_location, GL_VERTEX_ATTRIB_ARRAY_TYPE, &prior_type);
+            glGetVertexAttribiv(vertex_id_location, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &prior_stride);
             glGetVertexAttribiv(
-                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &prior_attrib_buffer);
-            glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_SIZE, &prior_size);
-            glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_TYPE, &prior_type);
-            glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &prior_stride);
-            glGetVertexAttribiv(
-                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &prior_normalized);
+                vertex_id_location, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &prior_normalized);
             glGetVertexAttribPointerv(
-                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_POINTER, &prior_pointer);
+                vertex_id_location, GL_VERTEX_ATTRIB_ARRAY_POINTER, &prior_pointer);
         }
 
-        glUseProgram(program_);
+        glUseProgram(m_program_value2);
         const WorkspaceSceneInputs *scene = source.workspace_scene;
         const std::optional<IsolatedSnapshotSampling> &snapshot = source.snapshot_sampling;
         const EnvironmentInputs &environment = source.environment;
-        for (const auto &slot : uniforms_) {
+        for (const auto &slot : m_uniforms_value2) {
             if (slot.location < 0) continue;
             if (slot.field_extent) {
                 glUniform3i(slot.location,
@@ -1093,39 +1095,39 @@ namespace hyprimate::shader {
                     // Environment slots mirror frame_uniforms' uses_environment gate.
                     switch (slot.builtin - 1) {
                         case BuiltinOutputSize:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform2fv(slot.location, 1, environment.output_size.data());
                             break;
                         case BuiltinOutputOrigin:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform2fv(slot.location, 1, environment.output_origin.data());
                             break;
                         case BuiltinOutputRect:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform4fv(slot.location, 1, environment.output_rect.data());
                             break;
                         case BuiltinOriginalUV:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform4fv(slot.location, 1, environment.original_uv.data());
                             break;
                         case BuiltinOriginalAvailable:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform1i(slot.location, environment.original != 0);
                             break;
                         case BuiltinProcessedAvailable:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform1i(slot.location, environment.processed != 0);
                             break;
                         case BuiltinStateAvailable:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform1i(slot.location, environment.state != 0);
                             break;
                         case BuiltinDisturbancesAvailable:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform1i(slot.location, environment.disturbances != 0);
                             break;
                         case BuiltinInteractionCount:
-                            if (uses_environment_)
+                            if (m_uses_environment)
                                 glUniform1i(slot.location,
                                     static_cast<GLint>(environment.interactions.size()));
                             break;
@@ -1152,7 +1154,7 @@ namespace hyprimate::shader {
         std::array<std::optional<gl::Gles2TextureSamplingScope>, gles_detail::MAX_SHADER_SAMPLERS>
             borrowed_sampling;
         std::size_t borrowed_count = 0;
-        for (const auto &sampler : samplers_) {
+        for (const auto &sampler : m_samplers_value2) {
             const GLuint texture = sampledTexture(sampler);
             glActiveTexture(GL_TEXTURE0 + sampler.unit);
             glGetIntegerv(sampler.native_volume ? GL_TEXTURE_BINDING_3D : GL_TEXTURE_BINDING_2D,
@@ -1178,33 +1180,33 @@ namespace hyprimate::shader {
                 glDisable(GL_BLEND);
         }
         if (blend) {
-            glBlendEquation(blend_equation_);
+            glBlendEquation(blend_equation);
             glBlendFunc(
-                blend_source_, target.composite ? GL_ONE_MINUS_SRC_ALPHA : blend_destination_);
+                m_blend_source, target.composite ? GL_ONE_MINUS_SRC_ALPHA : m_blend_destination);
         }
         if (culling) glDisable(GL_CULL_FACE);
         if (target.submitted) *target.submitted = true;
 
-        if (depth_test_ != DepthTest::Disabled) {
+        if (m_depth_test != DepthTest::Disabled) {
             glEnable(GL_DEPTH_TEST);
-            glDepthFunc(depth_test_ == DepthTest::Less ? GL_LESS : GL_LEQUAL);
-            if (depth_clear_) {
+            glDepthFunc(m_depth_test == DepthTest::Less ? GL_LESS : GL_LEQUAL);
+            if (m_depth_clear) {
                 glDepthMask(GL_TRUE);
                 glClearDepthf(1.0F);
                 glClear(GL_DEPTH_BUFFER_BIT);
             }
-            glDepthMask(depth_write_ ? GL_TRUE : GL_FALSE);
+            glDepthMask(m_depth_write ? GL_TRUE : GL_FALSE);
         }
-        if (vertex_array_path_) {
-            gl::Gles2VertexArrayScope scope(capabilities_, vertex_array_);
-            glDrawArrays(primitive_, 0, vertex_count_);
+        if (m_vertex_array_path) {
+            gl::Gles2VertexArrayScope scope(m_capabilities, m_vertex_array_value2);
+            glDrawArrays(m_primitive, 0, m_vertex_count_value2);
         } else {
-            glBindBuffer(GL_ARRAY_BUFFER, buffer_);
-            glEnableVertexAttribArray(vertex_id_location_);
-            glVertexAttribPointer(vertex_id_location_, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
-            glDrawArrays(primitive_, 0, vertex_count_);
+            glBindBuffer(GL_ARRAY_BUFFER, m_buffer_value2);
+            glEnableVertexAttribArray(vertex_id_location);
+            glVertexAttribPointer(vertex_id_location, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
+            glDrawArrays(m_primitive, 0, m_vertex_count_value2);
         }
-        if (depth_test_ != DepthTest::Disabled) {
+        if (m_depth_test != DepthTest::Disabled) {
             glDepthFunc(static_cast<GLenum>(prior_depth_func));
             glDepthMask(prior_depth_mask);
             glClearDepthf(prior_depth_clear);
@@ -1212,7 +1214,8 @@ namespace hyprimate::shader {
         }
 
         // Unwind in reverse in case both uniforms borrow the same texture.
-        for (auto sampler = samplers_.rbegin(); sampler != samplers_.rend(); ++sampler) {
+        for (auto sampler = m_samplers_value2.rbegin(); sampler != m_samplers_value2.rend();
+            ++sampler) {
             glActiveTexture(GL_TEXTURE0 + sampler->unit);
             if (sampler->grid_fetch)
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -1220,7 +1223,7 @@ namespace hyprimate::shader {
             glBindTexture(sampler->native_volume ? GL_TEXTURE_3D : GL_TEXTURE_2D,
                 previous_textures[sampler->unit]);
         }
-        if (!samplers_.empty()) glActiveTexture(previous_active_texture);
+        if (!m_samplers_value2.empty()) glActiveTexture(previous_active_texture);
         if (culling) glEnable(GL_CULL_FACE);
         if (blending != blend) {
             if (blending)
@@ -1233,15 +1236,15 @@ namespace hyprimate::shader {
             glBlendFuncSeparate(
                 blend_source, blend_destination, blend_source_alpha, blend_destination_alpha);
         }
-        if (!vertex_array_path_) {
+        if (!m_vertex_array_path) {
             glBindBuffer(GL_ARRAY_BUFFER, prior_attrib_buffer);
-            glVertexAttribPointer(vertex_id_location_,
+            glVertexAttribPointer(vertex_id_location,
                 prior_size,
                 static_cast<GLenum>(prior_type),
                 prior_normalized != 0,
                 prior_stride,
                 prior_pointer);
-            if (prior_enabled == GL_FALSE) glDisableVertexAttribArray(vertex_id_location_);
+            if (prior_enabled == GL_FALSE) glDisableVertexAttribArray(vertex_id_location);
             glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
         }
         glUseProgram(previous_program);

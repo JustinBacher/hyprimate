@@ -20,8 +20,8 @@ namespace {
     using namespace hyprimate;
     using Pixel = std::array<std::uint8_t, 4>;
     constexpr int W = 512, H = 512, OX = 7, OY = 11;
-    constexpr Pixel sentinel{9, 13, 19, 255};
-    constexpr std::array<Pixel, 4> colors{
+    constexpr Pixel SENTINEL{9, 13, 19, 255};
+    constexpr std::array<Pixel, 4> COLORS{
         {{31, 67, 103, 255}, {61, 97, 139, 255}, {89, 43, 157, 255}, {113, 149, 53, 255}}};
 
     bool current(void *owner) noexcept {
@@ -42,7 +42,7 @@ namespace {
         bool valid = false;
         Images() {
             // Rows here are GL bottom-first. The source default UV must preserve them.
-            const std::array<Pixel, 4> pixels = colors;
+            const std::array<Pixel, 4> pixels = COLORS;
             glGenTextures(1, &source.texture);
             glBindTexture(GL_TEXTURE_2D, source.texture);
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 2, 2);
@@ -113,8 +113,8 @@ namespace {
         const float y = std::clamp(2.F * (pixel_y + .5F) / H - .5F, 0.F, 1.F);
         Pixel result{};
         for (unsigned c = 0; c < 4; ++c) {
-            const float low = colors[0][c] * (1.F - x) + colors[1][c] * x;
-            const float high = colors[2][c] * (1.F - x) + colors[3][c] * x;
+            const float low = COLORS[0][c] * (1.F - x) + COLORS[1][c] * x;
+            const float high = COLORS[2][c] * (1.F - x) + COLORS[3][c] * x;
             result[c] = static_cast<std::uint8_t>(std::lround(low * (1.F - y) + high * y));
         }
         return result;
@@ -203,7 +203,7 @@ namespace {
                           passesAfter.upload_bytes == passesBefore.upload_bytes &&
                           passesAfter.copy_bytes == passesBefore.copy_bytes,
             "no warm simulation transfers");
-        ok &= require(at(final, -1, -1) == sentinel && at(final, W, H) == sentinel,
+        ok &= require(at(final, -1, -1) == SENTINEL && at(final, W, H) == SENTINEL,
             "off-origin target preserves exterior");
         // The marker's exact UNORM encoding, with the two legal representations of the .30 tie.
         const Pixel marker = at(final, 64, 58);
@@ -214,7 +214,7 @@ namespace {
         if (!particle) {
             for (int y = 0; y < 2; ++y)
                 for (int x = 0; x < 2; ++x)
-                    ok &= require(at(final, x ? 480 : 20, y ? 480 : 20) == colors[y * 2 + x],
+                    ok &= require(at(final, x ? 480 : 20, y ? 480 : 20) == COLORS[y * 2 + x],
                         "default source orientation and opaque color");
             const auto oracle = stencil(8 * 33);
             // These pixels address exact texels around each impulse in the 256x256 field.
@@ -246,7 +246,7 @@ namespace {
                     const Pixel &b = at(control, x, y);
                     if (a != b) {
                         ++changed;
-                        const Pixel base = colors[(y >= H / 2) * 2 + (x >= W / 2)];
+                        const Pixel base = COLORS[(y >= H / 2) * 2 + (x >= W / 2)];
                         // Particle fragments are premultiplied blends of their blue/gold palette.
                         if (a[3] == 255 && a[1] > base[1] && (a[0] != base[0] || a[2] != base[2]))
                             ++colored;

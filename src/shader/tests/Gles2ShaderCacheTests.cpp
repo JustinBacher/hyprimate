@@ -74,7 +74,7 @@ namespace {
 
     void sha256_known_answers() {
         const auto empty = hyprimate::shader::gles2_sha256({});
-        static constexpr std::uint8_t k_empty[32] = {0xe3,
+        static constexpr std::uint8_t K_EMPTY[32] = {0xe3,
             0xb0,
             0xc4,
             0x42,
@@ -106,13 +106,13 @@ namespace {
             0x52,
             0xb8,
             0x55};
-        CHECK(std::memcmp(empty.data(), k_empty, 32) == 0);
+        CHECK(std::memcmp(empty.data(), K_EMPTY, 32) == 0);
 
         const std::string abc{"abc"};
         const auto abcDigest =
             hyprimate::shader::gles2_sha256(std::as_bytes(std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t *>(abc.data()), abc.size())));
-        static constexpr std::uint8_t k_abc[32] = {0xba,
+        static constexpr std::uint8_t K_ABC[32] = {0xba,
             0x78,
             0x16,
             0xbf,
@@ -144,14 +144,14 @@ namespace {
             0x00,
             0x15,
             0xad};
-        CHECK(std::memcmp(abcDigest.data(), k_abc, 32) == 0);
+        CHECK(std::memcmp(abcDigest.data(), K_ABC, 32) == 0);
 
         // FIPS 180-4 448-bit message.
         const std::string message{"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"};
         const auto digest =
             hyprimate::shader::gles2_sha256(std::as_bytes(std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t *>(message.data()), message.size())));
-        static constexpr std::uint8_t k_expected[32] = {0x24,
+        static constexpr std::uint8_t K_EXPECTED[32] = {0x24,
             0x8d,
             0x6a,
             0x61,
@@ -183,14 +183,14 @@ namespace {
             0xdb,
             0x06,
             0xc1};
-        CHECK(std::memcmp(digest.data(), k_expected, 32) == 0);
+        CHECK(std::memcmp(digest.data(), K_EXPECTED, 32) == 0);
 
         // Multi-block input crossing the 64-byte block boundary.
         const std::string longMessage(1000, 'a');
         const auto longDigest =
             hyprimate::shader::gles2_sha256(std::as_bytes(std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t *>(longMessage.data()), longMessage.size())));
-        static constexpr std::uint8_t k_long[32] = {0x41,
+        static constexpr std::uint8_t K_LONG[32] = {0x41,
             0xed,
             0xec,
             0xe4,
@@ -222,7 +222,7 @@ namespace {
             0x73,
             0x7e,
             0xa3};
-        CHECK(std::memcmp(longDigest.data(), k_long, 32) == 0);
+        CHECK(std::memcmp(longDigest.data(), K_LONG, 32) == 0);
     }
 
     void round_trip_hit() {
@@ -376,7 +376,7 @@ namespace {
         Gles2ShaderCache cache(dir.path);
         KeyFixture fixture;
         Gles2ShaderCacheEntry oversized =
-            base_entry(std::string(Gles2ShaderCache::max_entry_bytes + 1, 'x'));
+            base_entry(std::string(Gles2ShaderCache::MAX_ENTRY_BYTES + 1, 'x'));
         CHECK(!cache.store(fixture.key, oversized).has_value());
         CHECK(!cache.lookup(fixture.key).has_value());
     }

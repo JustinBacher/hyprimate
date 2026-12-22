@@ -481,19 +481,19 @@ namespace {
             std::numeric_limits<double>::denorm_min(),
             1e-310};
         for (const auto kind : {Transition::Open, Transition::Close}) {
-            for (const double DURATION : invalidDurations) {
+            for (const double durationValue : invalidDurations) {
                 auto material = params();
-                material.duration = DURATION;
+                material.duration = durationValue;
                 CHECK(!ClothFlutter::can_begin(kind, material, WINDOW));
                 ClothFlutter cloth;
                 cloth.begin(kind, material, 1, WINDOW, {});
                 CHECK(!cloth.active());
                 CHECK(!cloth.closed());
             }
-            for (const double DURATION :
+            for (const double durationValue :
                 {std::numeric_limits<double>::min(), std::numeric_limits<double>::max()}) {
                 auto material = params();
-                material.duration = DURATION;
+                material.duration = durationValue;
                 CHECK(ClothFlutter::can_begin(kind, material, WINDOW));
             }
         }
@@ -1598,7 +1598,7 @@ namespace {
 }  // namespace
 int main(int argc, char **argv) {
     if (argc == 2 && std::string_view{argv[1]} == "--be12-close-inherited") {
-        const ClothPhysics PHYSICS;
+        const ClothPhysics physics;
         be12_close_inherited_extreme_duration();
         if (g_failures != 0) {
             (void)std::fprintf(stderr, "%d BE12 inherited close checks failed\n", g_failures);
@@ -1608,7 +1608,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc == 2 && std::string_view{argv[1]} == "--be12-duration") {
-        const ClothPhysics PHYSICS;
+        const ClothPhysics physics;
         be12_duration_admission();
         if (g_failures != 0) {
             (void)std::fprintf(stderr, "%d BE12 cloth duration checks failed\n", g_failures);
@@ -1619,7 +1619,7 @@ int main(int argc, char **argv) {
     }
     needs_physics();
     {
-        const ClothPhysics PHYSICS;
+        const ClothPhysics physics;
         opening_settles_flat();
         for (const auto edge : {Edge::Top, Edge::Right, Edge::Bottom, Edge::Left}) {
             open_enters_off_screen_and_settles_rest(edge);
@@ -1672,7 +1672,7 @@ int main(int argc, char **argv) {
     // Shutdown must join a currently paused worker even with a model reference retained.
     ClothFlutter survivor;
     {
-        const ClothPhysics PHYSICS;
+        const ClothPhysics physics;
         ClothPhysics::pause_workers_for_testing(true);
         survivor.begin(Transition::Open, params(), 1, WINDOW, {});
     }

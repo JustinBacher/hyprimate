@@ -464,15 +464,15 @@ namespace hyprimate::shader {
                 return nullptr;
             }
             const auto token = m_port.identity(PHLWINDOWREF{window});
-            const auto opaque_id = next_opaque_id();
-            if (token == 0 || opaque_id == 0) {
+            const auto opaqueId = next_opaque_id();
+            if (token == 0 || opaqueId == 0) {
                 return nullptr;
             }
             *track = {};
             track->used = true;
             track->window = PHLWINDOWREF{window};
             track->token = token;
-            track->opaque_id = opaque_id;
+            track->opaque_id = opaqueId;
             track->open_pending = opened;
             track->priority = priority || opened;
             track->last_active_sample = m_sample_serial;

@@ -125,11 +125,11 @@ namespace hyprimate::perf {
         thread_local std::uint64_t output_epoch = 0;
         thread_local unsigned outside_depth = 0;
         bool output_timing_enabled() noexcept {
-            static const bool value = [] {
+            static const bool VALUE = [] {
                 const auto *env = std::getenv("HYPRIMATE_OUTPUT_TIMING");
                 return env && std::strcmp(env, "1") == 0;
             }();
-            return value;
+            return VALUE;
         }
         struct State {
             std::array<std::unique_ptr<Row>, ROWS> rows{};

@@ -142,8 +142,8 @@ namespace {
     // A small x-fastest domain: 18 elements, row width 6, all divisors exact in
     // highp float. Every field of a case shares this domain, matching the
     // uniform-domain contract of gles2_compute_plan.
-    constexpr Domain kDomain{6, 3, 1};
-    constexpr std::size_t kElements = 18;
+    constexpr Domain DOMAIN{6, 3, 1};
+    constexpr std::size_t ELEMENTS = 18;
 
     // Device-convention floats on the 2^-16 fixed-point grid, so the GLES 2.0
     // encoding is exact and the CPU expectation matches the decoded bytes.
@@ -248,7 +248,7 @@ namespace {
         const auto cases = build_cases();
 
         // A valid kernel plans to one pass per output with an ESSL 1.00 source.
-        const auto plan = gles2_compute_plan(cases[0].desc, kDomain);
+        const auto plan = gles2_compute_plan(cases[0].desc, DOMAIN);
         check(plan.has_value(), "the identity kernel plans for GLES 2.0");
         check(plan->passes.size() == cases[0].desc.outputs.size(), "one pass per declared output");
         const auto &source = plan->passes[0].source;
@@ -259,11 +259,11 @@ namespace {
         check(source.find("void kernel(highp vec3 id") != std::string::npos,
             "the kernel signature is ESSL 1.00 (highp vec3 id)");
 
-        const auto narrow = gles2_compute_plan(cases[0].desc, kDomain, 16, 8);
+        const auto narrow = gles2_compute_plan(cases[0].desc, DOMAIN, 16, 8);
         check(narrow && narrow->passes.front().texel_width <= 16 &&
                   narrow->passes.front().layout.elements == 18,
             "packed fields wrap rows against the physical texture width");
-        const auto tooNarrow = gles2_compute_plan(cases[0].desc, kDomain, 3, 8);
+        const auto tooNarrow = gles2_compute_plan(cases[0].desc, DOMAIN, 3, 8);
         check(!tooNarrow && tooNarrow.error().find("packed texel width") != std::string::npos,
             "reject when one logical vector cannot fit in a packed row");
 
@@ -273,40 +273,40 @@ namespace {
         {
             auto desc = cases[0].desc;
             desc.inputs[0].type.scalar = Element::Uint;
-            expect_decline(desc, kDomain, "float-family");
+            expect_decline(desc, DOMAIN, "float-family");
         }
         {
             auto desc = cases[0].desc;
             desc.outputs[0].type.scalar = Element::Int;
             desc.source = "void kernel(ivec3 id, inout ivec4 color_out) { color_out = ivec4(0); }";
-            expect_decline(desc, kDomain, "signed integer");
+            expect_decline(desc, DOMAIN, "signed integer");
         }
         {
             auto desc = cases[0].desc;
             desc.parameters.push_back(Slot{"scale", Type{Element::Uint, 1}});
-            expect_decline(desc, kDomain, "uint parameters");
+            expect_decline(desc, DOMAIN, "uint parameters");
         }
 
         // ES 3.0-only body spellings have no ESSL 1.00 equivalent.
         expect_decline(
             float_kernel("uint_body", "acc = hc_read_src(id); uint q = uint(acc); acc = float(q);"),
-            kDomain,
+            DOMAIN,
             "unsigned");
         expect_decline(
-            float_kernel("suffix_body", "acc = hc_read_src(id) + 1u;"), kDomain, "unsigned suffix");
+            float_kernel("suffix_body", "acc = hc_read_src(id) + 1u;"), DOMAIN, "unsigned suffix");
         expect_decline(float_kernel("bitcast_body",
                            "acc = uintBitsToFloat(floatBitsToUint(hc_read_src(id)));"),
-            kDomain,
+            DOMAIN,
             "bit-cast");
         expect_decline(
             float_kernel("switch_body",
                 "acc = hc_read_src(id); switch (int(acc)) { case 0: acc = 1.0; break; }"),
-            kDomain,
+            DOMAIN,
             "ESSL 1.00 statement");
 
         // RGBA8 fixed-point codec round-trips exact grid values and declines the rest.
         {
-            const FieldDesc field{Type{Element::Float, 1}, kDomain};
+            const FieldDesc field{Type{Element::Float, 1}, DOMAIN};
             const auto layout = *field_layout(field);
             const auto logical = bytes_of(grid(18, 1));
             const auto texels = gles2_pack_input(field, layout, logical);
@@ -316,7 +316,7 @@ namespace {
             check(*unpacked == logical, "codec round-trips the grid bytes exactly");
         }
         {
-            const FieldDesc field{Type{Element::Float, 1}, kDomain};
+            const FieldDesc field{Type{Element::Float, 1}, DOMAIN};
             const auto layout = *field_layout(field);
             std::vector<float> off_grid = grid(18, 1);
             off_grid[0] = 0.5F / 3.0F;  // not on the 2^-16 grid
@@ -324,7 +324,7 @@ namespace {
             check(!texels.has_value(), "an off-grid value is declined by the packer");
         }
         {
-            const FieldDesc field{Type{Element::Float, 1}, kDomain};
+            const FieldDesc field{Type{Element::Float, 1}, DOMAIN};
             const auto layout = *field_layout(field);
             const auto logical = bytes_of(grid(18, 1));
             auto texels = gles2_pack_input(field, layout, logical);
@@ -353,7 +353,7 @@ namespace {
                 {{"color", Type{Element::Float, 4}}},
                 {{"out_color", Type{Element::Float, 4}}},
                 {}};
-            copy4.inputs = {bytes_of(grid(kElements, 4))};
+            copy4.inputs = {bytes_of(grid(ELEMENTS, 4))};
             cases.push_back(std::move(copy4));
         }
         {
@@ -364,7 +364,7 @@ namespace {
                 {{"val", Type{Element::Float, 1}}},
                 {{"out_val", Type{Element::Float, 1}}},
                 {}};
-            copy1.inputs = {bytes_of(grid(kElements, 1))};
+            copy1.inputs = {bytes_of(grid(ELEMENTS, 1))};
             cases.push_back(std::move(copy1));
         }
         {
@@ -379,7 +379,7 @@ namespace {
                 {{"gain", Type{Element::Float, 1}}},
                 {{"pos", Type{Element::Float, 2}}, {"val", Type{Element::Float, 1}}},
                 {}};
-            multi.inputs = {bytes_of(grid(kElements, 1))};
+            multi.inputs = {bytes_of(grid(ELEMENTS, 1))};
             cases.push_back(std::move(multi));
         }
         return cases;
@@ -394,8 +394,8 @@ namespace {
 
     [[nodiscard]] std::vector<std::uint32_t> uint_inputs(unsigned lanes) {
         std::vector<std::uint32_t> values;
-        values.reserve(kElements * lanes);
-        for (std::size_t i = 0; i < kElements; ++i)
+        values.reserve(ELEMENTS * lanes);
+        for (std::size_t i = 0; i < ELEMENTS; ++i)
             for (unsigned lane = 0; lane < lanes; ++lane)
                 values.push_back(uint_boundary(i * lanes + lane));
         return values;
@@ -438,7 +438,7 @@ namespace {
             carry.name = "parity-uint-carry";
             carry.desc =
                 uint_kernel("parity-uint-carry", "out_val = hc_read_val(id) + uvec4(1u);", 4);
-            carry.inputs = {bytes_of(std::vector<std::uint32_t>(kElements * 4, 0x0000FFFFU))};
+            carry.inputs = {bytes_of(std::vector<std::uint32_t>(ELEMENTS * 4, 0x0000FFFFU))};
             cases.push_back(std::move(carry));
         }
         {
@@ -489,7 +489,7 @@ namespace {
     // and the typed plan itself (sidecar-present converts; absent declines cleanly).
     void uint_plans() {
         {
-            const FieldDesc field{Type{Element::Uint, 4}, kDomain};
+            const FieldDesc field{Type{Element::Uint, 4}, DOMAIN};
             const auto layout = *field_layout(field);
             const auto logical = bytes_of(uint_inputs(4));
             const auto texels = gles2_pack_input(field, layout, logical);
@@ -501,9 +501,9 @@ namespace {
         {
             // A texel whose alpha byte is 3 would be a float-path sentinel; the
             // uint decode accepts it as data.
-            const FieldDesc field{Type{Element::Uint, 1}, kDomain};
+            const FieldDesc field{Type{Element::Uint, 1}, DOMAIN};
             const auto layout = *field_layout(field);
-            const std::vector<std::uint32_t> values(kElements, 0x03FFFFFFU);
+            const std::vector<std::uint32_t> values(ELEMENTS, 0x03FFFFFFU);
             const auto texels = gles2_pack_input(field, layout, bytes_of(values));
             check(texels.has_value(), "alpha-3 uint values pack");
             check((*texels)[3] == std::byte{3}, "the alpha byte carries the high bits");
@@ -513,33 +513,33 @@ namespace {
         }
         expect_decline(
             uint_kernel("uint-bitcast", "out_val = floatBitsToUint(hc_read_val(id.x));", 1),
-            kDomain,
+            DOMAIN,
             "bit-cast");
         expect_decline(uint_kernel("uint-ivec",
                            "out_val = hc_read_val(id); ivec2 q = ivec2(1, 2); "
                            "out_val = uvec4(uint(q.x), uint(q.y), 0u, 0u);",
                            4),
-            kDomain,
+            DOMAIN,
             "signed integer vector");
         expect_decline(uint_kernel("uint-switch",
                            "out_val = hc_read_val(id); switch (int(out_val.x)) { "
                            "case 0: out_val = uvec4(0u); break; }",
                            4),
-            kDomain,
+            DOMAIN,
             "ESSL 1.00 statement");
         {
             auto desc = uint_kernel("uint-param", "out_val = hc_read_val(id);", 4);
             desc.parameters.push_back(Slot{"seed", Type{Element::Uint, 1}});
-            expect_decline(desc, kDomain, "uint parameters");
+            expect_decline(desc, DOMAIN, "uint parameters");
         }
         {
             auto desc = uint_kernel("uint-mixed", "out_val = hc_read_val(id);", 4);
             desc.inputs[0].type.scalar = Element::Float;
-            expect_decline(desc, kDomain, "float-family");
+            expect_decline(desc, DOMAIN, "float-family");
         }
         {
             const auto desc = uint_kernel("uint-copy", "out_val = hc_read_val(id);", 4);
-            auto plan = gles2_compute_plan(desc, kDomain);
+            auto plan = gles2_compute_plan(desc, DOMAIN);
             if (plan.has_value()) {
                 check(plan->passes.size() == 1, "the typed kernel plans one pass");
                 const auto &source = plan->passes[0].source;
@@ -556,7 +556,7 @@ namespace {
 
     [[nodiscard]] std::size_t output_bytes(const ParityCase &test) {
         std::size_t total = 0;
-        for (const auto &output : test.desc.outputs) total += kElements * output.type.lanes * 4;
+        for (const auto &output : test.desc.outputs) total += ELEMENTS * output.type.lanes * 4;
         return total;
     }
 
@@ -568,7 +568,7 @@ namespace {
         std::vector<Field> inputs;
         inputs.reserve(test.desc.inputs.size());
         for (std::size_t i = 0; i < test.desc.inputs.size(); ++i) {
-            const FieldDesc field{test.desc.inputs[i].type, kDomain};
+            const FieldDesc field{test.desc.inputs[i].type, DOMAIN};
             auto input = device.allocate(field);
             check(input.has_value(),
                 test.name + " allocates input " + std::to_string(i) + ": " +
@@ -582,7 +582,7 @@ namespace {
         std::vector<Field> outputs;
         outputs.reserve(test.desc.outputs.size());
         for (std::size_t p = 0; p < test.desc.outputs.size(); ++p) {
-            const FieldDesc field{test.desc.outputs[p].type, kDomain};
+            const FieldDesc field{test.desc.outputs[p].type, DOMAIN};
             auto output = device.allocate(field);
             check(output.has_value(),
                 test.name + " allocates output " + std::to_string(p) + ": " +
@@ -615,7 +615,7 @@ namespace {
         std::vector<std::byte> values;
         for (std::size_t p = 0; p < outputs.size(); ++p) {
             const auto lanes = test.desc.outputs[p].type.lanes;
-            std::vector<std::byte> raw(kElements * lanes * 4);
+            std::vector<std::byte> raw(ELEMENTS * lanes * 4);
             const auto read = device.readback(outputs[p], std::as_writable_bytes(std::span(raw)));
             check(read.has_value(),
                 test.name + " reads back output " + std::to_string(p) + ": " +
@@ -679,12 +679,12 @@ namespace {
     // against the CPU expectation.
     void run_cpu_cases() {
         for (const auto &test : build_cases()) {
-            auto plan = gles2_compute_plan(test.desc, kDomain);
+            auto plan = gles2_compute_plan(test.desc, DOMAIN);
             check(plan.has_value(),
                 test.name + " plans: " + (plan.has_value() ? std::string{} : plan.error()));
             std::vector<Gles2ComputeBinding> bindings;
             for (std::size_t i = 0; i < test.desc.inputs.size(); ++i) {
-                const FieldDesc field{test.desc.inputs[i].type, kDomain};
+                const FieldDesc field{test.desc.inputs[i].type, DOMAIN};
                 const auto &layout = plan->input_layouts[i];
                 auto texels = gles2_pack_input(field, layout, bytes_of(test.inputs[i]));
                 check(texels.has_value(),
@@ -728,12 +728,12 @@ namespace {
     // Runs one parity case through the GLES 2.0 lowering and returns the decoded
     // output bytes for every output, concatenated in order.
     [[nodiscard]] std::vector<std::byte> gles2_parity_output(const ParityCase &test) {
-        auto plan = gles2_compute_plan(test.desc, kDomain);
+        auto plan = gles2_compute_plan(test.desc, DOMAIN);
         check(plan.has_value(),
             test.name + " plans: " + (plan.has_value() ? std::string{} : plan.error()));
         std::vector<Gles2ComputeBinding> bindings;
         for (std::size_t i = 0; i < test.desc.inputs.size(); ++i) {
-            const FieldDesc field{test.desc.inputs[i].type, kDomain};
+            const FieldDesc field{test.desc.inputs[i].type, DOMAIN};
             const auto &layout = plan->input_layouts[i];
             auto texels = gles2_pack_input(field, layout, test.inputs[i]);
             check(texels.has_value(),
@@ -882,8 +882,8 @@ namespace {
         const auto firstKernel = uint_kernel("gpu-chain-first", "out_val = hc_read_val(id);", 4);
         const auto secondKernel =
             uint_kernel("gpu-chain-second", "out_val = hc_read_val(id) + uvec4(1u);", 4);
-        auto plan_first = gles2_compute_plan(firstKernel, kDomain);
-        auto plan_second = gles2_compute_plan(secondKernel, kDomain);
+        auto plan_first = gles2_compute_plan(firstKernel, DOMAIN);
+        auto plan_second = gles2_compute_plan(secondKernel, DOMAIN);
         if (!plan_first.has_value() || !plan_second.has_value()) {
             const std::string reason =
                 plan_first.has_value() ? plan_second.error() : plan_first.error();
@@ -922,13 +922,13 @@ namespace {
         // Byte-boundary values with +1 never wrapping, so the oracle is the
         // exact CPU expectation and the edge tests the chain, not add semantics.
         std::vector<std::uint32_t> chain_inputs;
-        chain_inputs.reserve(kElements * 4);
-        for (std::size_t i = 0; i < kElements; ++i)
+        chain_inputs.reserve(ELEMENTS * 4);
+        for (std::size_t i = 0; i < ELEMENTS; ++i)
             for (unsigned lane = 0; lane < 4; ++lane) {
                 const auto value = uint_boundary(i * 4 + lane);
                 chain_inputs.push_back(value == 0xFFFFFFFFU ? 0x7FFFFFFFU : value);
             }
-        const FieldDesc field{Type{Element::Uint, 4}, kDomain};
+        const FieldDesc field{Type{Element::Uint, 4}, DOMAIN};
         const auto &layout = plan_first->input_layouts[0];
         auto texels = gles2_pack_input(field, layout, bytes_of(chain_inputs));
         check(texels.has_value(), "the chain input packs");
@@ -992,7 +992,7 @@ namespace {
             {{"val", Type{Element::Uint, 4}}, {"other", Type{Element::Uint, 4}}},
             {{"out_val", Type{Element::Uint, 4}}},
             {}};
-        auto plan_alias = gles2_compute_plan(aliasKernel, kDomain);
+        auto plan_alias = gles2_compute_plan(aliasKernel, DOMAIN);
         check(plan_alias.has_value() || plan_alias.error().find("sidecar") != std::string::npos,
             "the alias kernel plans or declines on the sidecar");
         if (plan_alias.has_value()) {
@@ -1008,7 +1008,7 @@ namespace {
             check(issued.has_value(), "the repeated-input GPU kernel issues");
             auto decoded = alias_executor.readback_output(0);
             check(decoded.has_value(), "the repeated-input GPU output reads back");
-            const std::vector<std::uint32_t> zeros(kElements * 4, 0);
+            const std::vector<std::uint32_t> zeros(ELEMENTS * 4, 0);
             check(decoded.has_value() && *decoded == bytes_of(zeros),
                 "XOR of a repeated input differs from the exact zero oracle");
         }
@@ -1044,7 +1044,7 @@ namespace {
     // caller's nondefault state is fully restored.
     void gpu_dispatch_parity() {
         const auto desc = uint_kernel("gpu-dispatch", "out_val = hc_read_val(id) + uvec4(1u);", 4);
-        auto plan = gles2_compute_plan(desc, kDomain);
+        auto plan = gles2_compute_plan(desc, DOMAIN);
         check(plan.has_value() || plan.error().find("sidecar") != std::string::npos,
             "the dispatch kernel plans or declines on the sidecar");
         if (!plan.has_value()) return;
@@ -1056,13 +1056,13 @@ namespace {
         // exact CPU expectation. The producer texture is caller-owned and
         // follows the FieldStorage contract; dispatch never deletes it.
         std::vector<std::uint32_t> values;
-        values.reserve(kElements * 4);
-        for (std::size_t i = 0; i < kElements; ++i)
+        values.reserve(ELEMENTS * 4);
+        for (std::size_t i = 0; i < ELEMENTS; ++i)
             for (unsigned lane = 0; lane < 4; ++lane) {
                 const auto value = uint_boundary(i * 4 + lane);
                 values.push_back(value == 0xFFFFFFFFU ? 0x7FFFFFFFU : value);
             }
-        const FieldDesc field{Type{Element::Uint, 4}, kDomain};
+        const FieldDesc field{Type{Element::Uint, 4}, DOMAIN};
         const auto &layout = plan->input_layouts[0];
         auto texels = gles2_pack_input(field, layout, bytes_of(values));
         check(texels.has_value(), "the dispatch input packs");
@@ -1109,12 +1109,12 @@ namespace {
         const Gles2ComputeGpuBinding input{.texture = producer,
             .width = layout.width * 4,
             .height = layout.height,
-            .domain = kDomain};
+            .domain = DOMAIN};
         const std::array<std::uint32_t, 1> output{target};
         auto dispatched = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{input},
             output,
             std::span<const ParameterValue>{},
-            kDomain,
+            DOMAIN,
             layout.width,
             layout.height);
         check(dispatched.has_value(),
@@ -1150,7 +1150,7 @@ namespace {
         auto rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{zero},
             output,
             std::span<const ParameterValue>{},
-            kDomain,
+            DOMAIN,
             layout.width,
             layout.height);
         check(!rejected.has_value() &&
@@ -1161,7 +1161,7 @@ namespace {
         rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{aliased},
             output,
             std::span<const ParameterValue>{},
-            kDomain,
+            DOMAIN,
             layout.width,
             layout.height);
         check(!rejected.has_value() && rejected.error().find("alias") != std::string::npos,
@@ -1171,7 +1171,7 @@ namespace {
         rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{wrong_domain},
             output,
             std::span<const ParameterValue>{},
-            kDomain,
+            DOMAIN,
             layout.width,
             layout.height);
         check(!rejected.has_value() &&
@@ -1182,7 +1182,7 @@ namespace {
         rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{wrong_width},
             output,
             std::span<const ParameterValue>{},
-            kDomain,
+            DOMAIN,
             layout.width,
             layout.height);
         check(!rejected.has_value(), "a mismatched input width is refused");
@@ -1190,7 +1190,7 @@ namespace {
         rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{input},
             zeroOutput,
             std::span<const ParameterValue>{},
-            kDomain,
+            DOMAIN,
             layout.width,
             layout.height);
         check(!rejected.has_value(), "a zero output name is refused");
@@ -1200,7 +1200,7 @@ namespace {
         rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{input},
             output,
             std::span<const ParameterValue>{},
-            kDomain,
+            DOMAIN,
             layout.width,
             layout.height);
         check(!rejected.has_value(), "an abandoned executor refuses dispatch");
@@ -1219,14 +1219,14 @@ namespace {
     //    unchanged, and leaves clean GL error state.
     void executor_lifecycle_tests() {
         const auto kernel = uint_kernel("lifecycle-inc", "out_val = hc_read_val(id) + 1u;", 1);
-        auto plan = gles2_compute_plan(kernel, kDomain);
+        auto plan = gles2_compute_plan(kernel, DOMAIN);
         if (!plan.has_value()) {
             check(plan.error().find("sidecar") != std::string::npos,
                 "lifecycle decline names sidecar: " + plan.error());
             return;
         }
-        const FieldDesc field{kernel.inputs[0].type, kDomain};
-        std::vector<std::uint32_t> vals(std::size_t{kDomain.x} * kDomain.y * kDomain.z);
+        const FieldDesc field{kernel.inputs[0].type, DOMAIN};
+        std::vector<std::uint32_t> vals(std::size_t{DOMAIN.x} * DOMAIN.y * DOMAIN.z);
         for (std::size_t i = 0; i < vals.size(); ++i) vals[i] = static_cast<std::uint32_t>(i + 1U);
         const auto inputBytes = bytes_of(vals);
         auto texels = gles2_pack_input(field, plan->input_layouts[0], inputBytes);

@@ -74,9 +74,9 @@ SBubbleModule::Prepared SBubbleModule::prepare_settings(const Settings &settings
             .shape_speed = movement.shapeSpeed,
             .transparency = movement.transparency},
         .formation = {.count = open.count,
-            .birthRate = open.birthRate,
-            .sizeVariation = open.sizeVariation,
-            .growthVariation = open.growthVariation,
+            .birth_rate = open.birthRate,
+            .size_variation = open.sizeVariation,
+            .growth_variation = open.growthVariation,
             .interaction = open.interaction,
             .damping = open.damping,
             .buoyancy = open.buoyancy,
@@ -198,12 +198,12 @@ bool SBubbleModule::draw(State &state,
         return false;
     }
     const hyprimate::Vec2 size{.x = draw.source.w / draw.scale, .y = draw.source.h / draw.scale};
-    const auto &FRAME = state.bubble.frame(size);
+    const auto &frame_value = state.bubble.frame(size);
     const auto &renderer = draw.canvas->pass() == hyprimate::animation::PassKind::Live
                                ? resources.renderer
                                : resources.scratch_renderer;
     draw.canvas->layer() = renderer->render(draw.canvas->context(),
-        FRAME,
+        frame_value,
         SBubbleDraw{
             .window = (*draw.image)->getTexture(),
             .wallpaper = draw.backdrop != nullptr ? *draw.backdrop : SP<SStockLowerScene>{},
@@ -221,7 +221,7 @@ bool SBubbleModule::draw(State &state,
     if (draw.real_pass && draw.canvas->pass() == hyprimate::animation::PassKind::Live) {
         const hyprimate::Vec2 centre{.x = (draw.source.x + (draw.source.w * .5)) / draw.scale,
             .y = (draw.source.y + (draw.source.h * .5)) / draw.scale};
-        deposit_bubble_impacts(state, resources.vestige, FRAME, draw.monitor, centre);
+        deposit_bubble_impacts(state, resources.vestige, frame_value, draw.monitor, centre);
         const auto &motion = state.bubble.motion();
         if (!motion.trail().empty() || !motion.releases().empty()) {
             state.wake = resources.vestige.trail(

@@ -215,14 +215,14 @@ namespace {
         constexpr Box body{525.25, 256.5, 638 + 1.0 / 3, 364 + 2.0 / 3};
         constexpr Box capture{body.x - 6, body.y - 4, body.w + 15, body.h + 12};
         constexpr Box from{body.x - 205, body.y - 46, body.w, body.h};
-        constexpr Box from_capture{capture.x - 205, capture.y - 46, capture.w, capture.h};
+        constexpr Box fromCapture{capture.x - 205, capture.y - 46, capture.w, capture.h};
         const auto motion = std::make_unique<MotionSite>(42, TransportVariant::PieceByPiece);
         Step step{.body = body,
             .capture = capture,
             .screen = SCREEN,
             .work_area = SCREEN,
             .motion = Motion{.from_body = from,
-                .from_capture = from_capture,
+                .from_capture = fromCapture,
                 .body = body,
                 .capture = capture,
                 .translated = true,

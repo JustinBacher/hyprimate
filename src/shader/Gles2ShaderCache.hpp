@@ -60,8 +60,8 @@ namespace hyprimate::shader {
       public:
         // Entry files above this serialized size are refused on write and
         // treated as a miss on read.
-        static constexpr std::size_t max_entry_bytes = 4U * 1024U * 1024U;
-        static constexpr std::uint32_t schema_version = 1U;
+        static constexpr std::size_t MAX_ENTRY_BYTES = 4U * 1024U * 1024U;
+        static constexpr std::uint32_t SCHEMA_VERSION = 1U;
 
         // `<base>` is the cache base directory ($XDG_CACHE_HOME or
         // $HOME/.cache in production; a temporary directory in tests).
@@ -110,7 +110,7 @@ namespace hyprimate::shader {
     // problem (missing, truncated, corrupt, wrong magic/schema/key,
     // unreadable, oversized, incompatible record) is a miss that the
     // caller regenerates, never an error; write problems are reported,
-    // never fatal. Entries above max_entry_bytes are refused on write and
+    // never fatal. Entries above MAX_ENTRY_BYTES are refused on write and
     // treated as a miss on read, and parsing is bounds-checked end to
     // end, so a crafted file cannot drive unbounded work.
     // One volume-atlas association inside a pair-cache key: the sampler
@@ -186,8 +186,8 @@ namespace hyprimate::shader {
 
     class Gles2PairSourceCache {
       public:
-        static constexpr std::size_t max_entry_bytes = 4U * 1024U * 1024U;
-        static constexpr std::uint32_t schema_version = 2U;
+        static constexpr std::size_t MAX_ENTRY_BYTES = 4U * 1024U * 1024U;
+        static constexpr std::uint32_t SCHEMA_VERSION = 2U;
 
         // `<base>` follows Gles2ShaderCache's resolution rule.
         explicit Gles2PairSourceCache(std::string base_dir);
@@ -229,8 +229,8 @@ namespace hyprimate::shader {
 
     class Gles2MrtSourceCache {
       public:
-        static constexpr std::size_t max_entry_bytes = 4U * 1024U * 1024U;
-        static constexpr std::uint32_t schema_version = 1U;
+        static constexpr std::size_t MAX_ENTRY_BYTES = 4U * 1024U * 1024U;
+        static constexpr std::uint32_t SCHEMA_VERSION = 1U;
 
         explicit Gles2MrtSourceCache(std::string base_dir);
 

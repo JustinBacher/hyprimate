@@ -20,8 +20,8 @@ CHyprColor::CHyprColor(float red, float green, float blue, float alpha)
 
 namespace NColorManagement {
     const SPCPRimaries &getPrimaries(ePrimaries /*name*/) {
-        static const SPCPRimaries empty;
-        return empty;
+        static const SPCPRimaries EMPTY;
+        return EMPTY;
     }
 
     WP<const CImageDescription> CImageDescription::from(const SImageDescription & /*description*/) {

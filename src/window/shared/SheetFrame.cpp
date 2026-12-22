@@ -120,12 +120,12 @@ namespace hyprimate {
         // Sample the local horizon along the warp and weft, in sheet units. The
         // crease term stays valid if a resize packet is drawn at a new aspect ratio.
         FoldShadow fold_shadow(
-            const SheetGrid &world, std::size_t i, Vec3 normal, Vec3 inverseScale) noexcept {
+            const SheetGrid &world, std::size_t i, Vec3 normal, Vec3 inverse_scale) noexcept {
             const auto horizon = [&](std::size_t j) {
                 auto delta = world[j] - world[i];
-                delta.x *= inverseScale.x;
-                delta.y *= inverseScale.y;
-                delta.z *= inverseScale.z;
+                delta.x *= inverse_scale.x;
+                delta.y *= inverse_scale.y;
+                delta.z *= inverse_scale.z;
                 return static_cast<float>(dot(normal, delta)) /
                        std::sqrt(static_cast<float>(dot(delta, delta)) + 1e-10F);
             };

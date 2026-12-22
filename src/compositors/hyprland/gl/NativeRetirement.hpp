@@ -40,7 +40,7 @@ namespace hyprimate::gl {
             const SP<T> &resource, const Context &current, Disarm disarm) noexcept {
             const auto it = m_entries.find(resource.get());
             if (it == m_entries.end() || it->second.disarmed ||
-                it->second.owner.classify_current(current) != ContextOwnerState::replaced)
+                it->second.owner.classify_current(current) != ContextOwnerState::Replaced)
                 return false;
             disarm(*it->second.resource);
             it->second.disarmed = true;

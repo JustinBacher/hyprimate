@@ -50,9 +50,9 @@ bool CHyprAnimationCanvas::workspace_switch() const {
         WorkspaceCaptureScope::is_destination_live(ctx)) {
         return WorkspaceCaptureScope::is_workspace_switch(ctx);
     }
-    const auto MONITOR = ctx.m_data.pMonitor.lock();
+    const auto monitorValue = ctx.m_data.pMonitor.lock();
     for (const auto &state : m_resources->workspace_switches) {
-        if (MONITOR && state.monitor.lock() == MONITOR) {
+        if (monitorValue && state.monitor.lock() == monitorValue) {
             return state.active;
         }
     }

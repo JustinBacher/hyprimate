@@ -84,10 +84,10 @@ namespace {
                     break;
                 default:
                     if (static_cast<unsigned char>(c) < 0x20) {
-                        static constexpr char hex[] = "0123456789abcdef";
+                        static constexpr char HEX[] = "0123456789abcdef";
                         out += "\\u00";
-                        out += hex[static_cast<unsigned char>(c) >> 4];
-                        out += hex[static_cast<unsigned char>(c) & 0xF];
+                        out += HEX[static_cast<unsigned char>(c) >> 4];
+                        out += HEX[static_cast<unsigned char>(c) & 0xF];
                     } else {
                         out += c;
                     }

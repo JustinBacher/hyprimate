@@ -506,7 +506,7 @@ namespace {
 
         const std::array<std::array<GLboolean, 4>, 2> masks{
             {{GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE}, {GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE}}};
-        const std::array<std::array<GLenum, 4>, 2> FACTORS{
+        const std::array<std::array<GLenum, 4>, 2> factorsValue{
             {{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ZERO},
                 {GL_ONE, GL_ZERO, GL_ONE_MINUS_DST_ALPHA, GL_SRC_ALPHA}}};
         const std::array<std::array<GLenum, 2>, 2> equations{
@@ -520,7 +520,8 @@ namespace {
             } else {
                 disable(GL_BLEND, i);
             }
-            factors(i, FACTORS[i][0], FACTORS[i][1], FACTORS[i][2], FACTORS[i][3]);
+            factors(
+                i, factorsValue[i][0], factorsValue[i][1], factorsValue[i][2], factorsValue[i][3]);
             equation(i, equations[i][0], equations[i][1]);
         }
         const auto maskIs = [](GLuint index, const auto &expected) {
@@ -572,13 +573,13 @@ namespace {
             CHECK((isEnabled(GL_BLEND, i) == GL_TRUE) == (blend[i] == GL_TRUE));
             GLint factor = 0;
             glGetIntegeri_v(GL_BLEND_SRC_RGB, i, &factor);
-            CHECK(static_cast<GLenum>(factor) == FACTORS[i][0]);
+            CHECK(static_cast<GLenum>(factor) == factorsValue[i][0]);
             glGetIntegeri_v(GL_BLEND_DST_RGB, i, &factor);
-            CHECK(static_cast<GLenum>(factor) == FACTORS[i][1]);
+            CHECK(static_cast<GLenum>(factor) == factorsValue[i][1]);
             glGetIntegeri_v(GL_BLEND_SRC_ALPHA, i, &factor);
-            CHECK(static_cast<GLenum>(factor) == FACTORS[i][2]);
+            CHECK(static_cast<GLenum>(factor) == factorsValue[i][2]);
             glGetIntegeri_v(GL_BLEND_DST_ALPHA, i, &factor);
-            CHECK(static_cast<GLenum>(factor) == FACTORS[i][3]);
+            CHECK(static_cast<GLenum>(factor) == factorsValue[i][3]);
             glGetIntegeri_v(GL_BLEND_EQUATION_RGB, i, &factor);
             CHECK(static_cast<GLenum>(factor) == equations[i][0]);
             glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA, i, &factor);

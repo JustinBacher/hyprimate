@@ -35,7 +35,7 @@ namespace hyprimate::animation {
         bool valid_owner(const WindowAnimationCore::Record &record,
             Handle handle,
             const ContinuationCloseIdentity &owner) {
-            if (!owner.unambiguous || owner.window != record.origin ||
+            if (!owner.unambiguous || owner.window != record.ORIGIN ||
                 (!owner.producer.incarnation) != (!owner.producer.prepared_generation) ||
                 owner.producer.handle_index != handle.index ||
                 owner.producer.handle_generation != handle.generation)
@@ -59,7 +59,7 @@ namespace hyprimate::animation {
         auto *entry = current();
         if (!entry) return true;
         if (entry->dying().continuation_close_owner) {
-            const auto privacy = hooks.owner_privacy(entry->origin);
+            const auto privacy = hooks.owner_privacy(entry->ORIGIN);
             entry = current();
             if (!entry) return true;
             if (privacy &&
@@ -122,7 +122,7 @@ namespace hyprimate::animation {
         Handle handle,
         const DyingPostAdvanceFacts &facts,
         const DyingPostAdvanceHooks &hooks) {
-        const auto advance_current = [&]() -> WindowAnimationCore::Record * {
+        const auto advanceCurrent = [&]() -> WindowAnimationCore::Record * {
             auto *entry = current_record(core, handle, facts.generation);
             if (!entry || !entry->is_dying() ||
                 !hooks.advance_current(
@@ -130,7 +130,7 @@ namespace hyprimate::animation {
                 return nullptr;
             return entry;
         };
-        auto *entry = advance_current();
+        auto *entry = advanceCurrent();
         if (!entry) return {};
         entry->current = facts.next;
         const auto view = WindowAnimationCore::dying_view(*entry);
@@ -138,22 +138,22 @@ namespace hyprimate::animation {
         const auto expectedFrame = entry->last_frame;
         const bool lifecycle = entry->window_lifecycle;
         const bool running = entry->current.running;
-        const bool owner_pending = entry->current.owner_pending;
-        if (lifecycle && running && owner_pending && view.bridge) {
+        const bool ownerPending = entry->current.owner_pending;
+        if (lifecycle && running && ownerPending && view.bridge) {
             const bool allowed = hooks.geometry_allowed(*entry, view);
-            entry = advance_current();
+            entry = advanceCurrent();
             if (!entry || entry->dying().close_revision != expected_revision ||
                 entry->last_frame != expectedFrame)
                 return {};
             if (!allowed) return {.kind = DyingPostAdvanceResult::Kind::PendingGeometryRejected};
         }
-        entry = advance_current();
+        entry = advanceCurrent();
         if (!entry || entry->dying().close_revision != expected_revision ||
             entry->last_frame != expectedFrame)
             return {};
-        if (lifecycle && running && !owner_pending) {
+        if (lifecycle && running && !ownerPending) {
             const bool allowed = hooks.geometry_allowed(*entry, view);
-            entry = advance_current();
+            entry = advanceCurrent();
             if (!entry || entry->dying().close_revision != expected_revision ||
                 entry->last_frame != expectedFrame)
                 return {};
@@ -167,7 +167,7 @@ namespace hyprimate::animation {
         }
         if (entry->current.running && (!entry->current.owner_pending || view.bridge)) {
             hooks.damage_dying(*entry, view);
-            entry = advance_current();
+            entry = advanceCurrent();
             if (!entry || entry->dying().close_revision != expected_revision ||
                 entry->last_frame != expectedFrame)
                 return {};
@@ -205,39 +205,37 @@ namespace hyprimate::animation {
             auto *fresh = core.record(handle);
             return fresh && fresh->is_owned() ? fresh : nullptr;
         };
-        const auto close_facts = hooks.close_facts(facts.fadeout);
+        const auto closeFacts = hooks.close_facts(facts.fadeout);
         entry = isCurrent();
         if (!entry) return {};
         const bool requested = entry->current.publish_continuation_observation;
         const bool basic =
-            requested && close_facts && close_facts->alive && close_facts->image_available &&
-            !close_facts->no_screen_share && entry->dying().continuation_close_owner &&
-            close_facts->continuation_owner == entry->dying().continuation_close_owner &&
-            close_facts->monitor == entry->monitor && close_facts->scale == entry->captured_scale &&
-            close_facts->workspace_bound == entry->dying().fadeout_info.workspace_bound &&
-            (!close_facts->workspace_bound || close_facts->workspace == entry->workspace) &&
-            detail::same_box(close_facts->native_box, entry->dying().fadeout_info.native_box) &&
-            close_facts->image_size.x == entry->dying().fadeout_info.image_size.x &&
-            close_facts->image_size.y == entry->dying().fadeout_info.image_size.y;
+            requested && closeFacts && closeFacts->alive && closeFacts->image_available &&
+            !closeFacts->no_screen_share && entry->dying().continuation_close_owner &&
+            closeFacts->continuation_owner == entry->dying().continuation_close_owner &&
+            closeFacts->monitor == entry->monitor && closeFacts->scale == entry->captured_scale &&
+            closeFacts->workspace_bound == entry->dying().fadeout_info.workspace_bound &&
+            (!closeFacts->workspace_bound || closeFacts->workspace == entry->workspace) &&
+            detail::same_box(closeFacts->native_box, entry->dying().fadeout_info.native_box) &&
+            closeFacts->image_size.x == entry->dying().fadeout_info.image_size.x &&
+            closeFacts->image_size.y == entry->dying().fadeout_info.image_size.y;
         if (!basic) {
             DyingFirstCloseReason reason = DyingFirstCloseReason::None;
             if (facts.diagnostics && requested) {
                 const bool hasOwner = entry->dying().continuation_close_owner.has_value();
-                const bool ownerMatches =
-                    close_facts &&
-                    close_facts->continuation_owner == entry->dying().continuation_close_owner;
-                const bool monitorMatches = close_facts && close_facts->monitor == entry->monitor;
-                const bool scaleMatches =
-                    close_facts && close_facts->scale == entry->captured_scale;
-                const bool boxMatches = close_facts && detail::same_box(close_facts->native_box,
-                                                           entry->dying().fadeout_info.native_box);
-                if (!close_facts)
+                const bool ownerMatches = closeFacts && closeFacts->continuation_owner ==
+                                                            entry->dying().continuation_close_owner;
+                const bool monitorMatches = closeFacts && closeFacts->monitor == entry->monitor;
+                const bool scaleMatches = closeFacts && closeFacts->scale == entry->captured_scale;
+                const bool boxMatches = closeFacts && detail::same_box(closeFacts->native_box,
+                                                          entry->dying().fadeout_info.native_box);
+                if (!closeFacts)
                     reason = DyingFirstCloseReason::NoFacts;
-                else if (!close_facts->alive)
+                else if (!closeFacts->alive)
                     reason = DyingFirstCloseReason::Dead;
-                else if (!close_facts->image_available)
+                else if (!closeFacts->image_available)
                     reason = DyingFirstCloseReason::NoImage;
-                else if (close_facts->no_screen_share)
+                else if (closeFacts->no_screen_share)
                     reason = DyingFirstCloseReason::Protected;
                 else if (!hasOwner)
                     reason = DyingFirstCloseReason::NoCloseOwner;
@@ -291,7 +289,7 @@ namespace hyprimate::animation {
         if (!finiteStep)
             return {DyingFirstCloseOutcome::Passed, DyingFirstCloseReason::None, requested};
         hooks.approve(handle,
-            *close_facts,
+            *closeFacts,
             facts.stamp,
             {.footprint = step.capture,
                 .body = step.body,
@@ -312,7 +310,7 @@ namespace hyprimate::animation {
             auto *fresh = core.record(handle);
             return fresh && fresh->is_owned() ? fresh : nullptr;
         };
-        const auto close_facts = hooks.close_facts(facts.fadeout);
+        const auto closeFacts = hooks.close_facts(facts.fadeout);
         auto *entry = stillCurrent();
         if (!entry) return {};
         const auto fail = [&](DyingTerminalApprovalReason reason) {
@@ -328,17 +326,17 @@ namespace hyprimate::animation {
         if (!entry->current.running && !facts.terminal_observation)
             return fail(DyingTerminalApprovalReason::NotRunning);
         if (entry->current.owner_pending) return fail(DyingTerminalApprovalReason::OwnerPending);
-        if (!close_facts) return fail(DyingTerminalApprovalReason::NoFacts);
-        if (!close_facts->alive) return fail(DyingTerminalApprovalReason::Dead);
-        if (!close_facts->image_available) return fail(DyingTerminalApprovalReason::NoImage);
-        if (close_facts->no_screen_share) return fail(DyingTerminalApprovalReason::Protected);
+        if (!closeFacts) return fail(DyingTerminalApprovalReason::NoFacts);
+        if (!closeFacts->alive) return fail(DyingTerminalApprovalReason::Dead);
+        if (!closeFacts->image_available) return fail(DyingTerminalApprovalReason::NoImage);
+        if (closeFacts->no_screen_share) return fail(DyingTerminalApprovalReason::Protected);
         if (!entry->dying().continuation_close_owner)
             return fail(DyingTerminalApprovalReason::NoCloseOwner);
-        if (!close_facts->continuation_owner)
+        if (!closeFacts->continuation_owner)
             return fail(DyingTerminalApprovalReason::NoFadeoutOwner);
-        if (*entry->dying().continuation_close_owner != *close_facts->continuation_owner)
+        if (*entry->dying().continuation_close_owner != *closeFacts->continuation_owner)
             return fail(DyingTerminalApprovalReason::OwnerMismatch);
-        if (!valid_owner(*entry, handle, *close_facts->continuation_owner))
+        if (!valid_owner(*entry, handle, *closeFacts->continuation_owner))
             return fail(DyingTerminalApprovalReason::InvalidOwner);
         const auto expectedFadeout = entry->fadeout();
         const auto expectedFrame = entry->last_frame;
@@ -357,17 +355,17 @@ namespace hyprimate::animation {
                        : fail(DyingTerminalApprovalReason::Locked);
         entry = same_publication();
         if (!entry) return {};
-        if (close_facts->monitor != entry->monitor)
+        if (closeFacts->monitor != entry->monitor)
             return fail(DyingTerminalApprovalReason::Monitor);
-        if (close_facts->scale != entry->captured_scale)
+        if (closeFacts->scale != entry->captured_scale)
             return fail(DyingTerminalApprovalReason::Scale);
-        if (close_facts->workspace_bound != entry->dying().fadeout_info.workspace_bound ||
-            (close_facts->workspace_bound && close_facts->workspace != entry->workspace) ||
-            !detail::same_box(close_facts->native_box, entry->dying().fadeout_info.native_box) ||
-            close_facts->image_size.x != entry->dying().fadeout_info.image_size.x ||
-            close_facts->image_size.y != entry->dying().fadeout_info.image_size.y)
+        if (closeFacts->workspace_bound != entry->dying().fadeout_info.workspace_bound ||
+            (closeFacts->workspace_bound && closeFacts->workspace != entry->workspace) ||
+            !detail::same_box(closeFacts->native_box, entry->dying().fadeout_info.native_box) ||
+            closeFacts->image_size.x != entry->dying().fadeout_info.image_size.x ||
+            closeFacts->image_size.y != entry->dying().fadeout_info.image_size.y)
             return fail(DyingTerminalApprovalReason::Geometry);
-        if (!WindowAnimationCore::close_blur_allowed(*entry, *close_facts))
+        if (!WindowAnimationCore::close_blur_allowed(*entry, *closeFacts))
             return fail(DyingTerminalApprovalReason::Blur);
         const bool switched =
             !facts.during_workspace_switch && hooks.workspace_switch(facts.stamp.monitor);
@@ -382,7 +380,7 @@ namespace hyprimate::animation {
             return fail(DyingTerminalApprovalReason::Geometry);
         if (!finite_publication_geometry(facts)) return fail(DyingTerminalApprovalReason::Geometry);
         hooks.approve(handle,
-            *close_facts,
+            *closeFacts,
             facts.stamp,
             {.footprint = facts.step_capture,
                 .body = facts.step_body,

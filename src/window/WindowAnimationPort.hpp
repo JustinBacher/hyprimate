@@ -93,16 +93,19 @@ namespace hyprimate::animation {
         const auto up = [](float value) {
             return std::nextafter(value, std::numeric_limits<float>::infinity());
         };
-        const float X = static_cast<float>(presentation.x), Y = static_cast<float>(presentation.y);
-        const float W = static_cast<float>(presentation.w), H = static_cast<float>(presentation.h);
-        if (!std::isfinite(X) || !std::isfinite(Y) || !std::isfinite(W) || !std::isfinite(H)) {
+        const float xValue = static_cast<float>(presentation.x),
+                    yValue = static_cast<float>(presentation.y);
+        const float wValue = static_cast<float>(presentation.w),
+                    hValue = static_cast<float>(presentation.h);
+        if (!std::isfinite(xValue) || !std::isfinite(yValue) || !std::isfinite(wValue) ||
+            !std::isfinite(hValue)) {
             return false;
         }
         // The shader receives floats and computes x + uv*w - 0.5. Outward
         // rounding at each operation also covers the endpoints and fused math.
-        const float minX = down(down(X) - 0.5F), minY = down(down(Y) - 0.5F);
-        const float maxX = up(up(up(X) + up(W)) - 0.5F);
-        const float maxY = up(up(up(Y) + up(H)) - 0.5F);
+        const float minX = down(down(xValue) - 0.5F), minY = down(down(yValue) - 0.5F);
+        const float maxX = up(up(up(xValue) + up(wValue)) - 0.5F);
+        const float maxY = up(up(up(yValue) + up(hValue)) - 0.5F);
         return std::floor(minX) >= left && std::floor(minY) >= top &&
                std::floor(maxX) + 1 < right && std::floor(maxY) + 1 < bottom;
     }

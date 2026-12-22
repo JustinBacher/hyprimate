@@ -25,9 +25,9 @@ namespace hyprimate::compute {
         // executor's clear sentinel for texels the kernel discarded.
 
         [[nodiscard]] bool fixed_from_float(float value, long long &scaled) noexcept {
-            const double exact = static_cast<double>(value) * kGles2FixedScale;
+            const double exact = static_cast<double>(value) * GLES2_FIXED_SCALE;
             if (!std::isfinite(exact) || exact != std::floor(exact) ||
-                std::fabs(exact) >= kGles2FixedLimit)
+                std::fabs(exact) >= GLES2_FIXED_LIMIT)
                 return false;
             scaled = static_cast<long long>(exact);
             return true;
@@ -55,7 +55,7 @@ namespace hyprimate::compute {
         }
 
         [[nodiscard]] float fixed_to_float(long long scaled) noexcept {
-            return static_cast<float>(static_cast<double>(scaled) / kGles2FixedScale);
+            return static_cast<float>(static_cast<double>(scaled) / GLES2_FIXED_SCALE);
         }
 
         // Texel offset of element `index`, lane `lane`, in a grid that is
@@ -72,7 +72,7 @@ namespace hyprimate::compute {
         // a / d is below 1/d; for d of 2 or 3 the quotient must stay small.
         [[nodiscard]] bool exact_divisor(unsigned divisor, std::uint64_t elements) noexcept {
             if (divisor == 1) return true;
-            if (divisor >= 4) return elements <= static_cast<std::uint64_t>(kGles2FixedLimit);
+            if (divisor >= 4) return elements <= static_cast<std::uint64_t>(GLES2_FIXED_LIMIT);
             return elements / divisor < 65536;
         }
 
@@ -796,7 +796,7 @@ namespace hyprimate::compute {
                 return fail("field '" + slot.name + "': packed texel width cannot fit one element");
             auto layout = field_layout(field, width / slot.type.lanes, height);
             if (!layout) return std::unexpected(layout.error());
-            if (layout->elements > static_cast<std::uint64_t>(kGles2FixedLimit))
+            if (layout->elements > static_cast<std::uint64_t>(GLES2_FIXED_LIMIT))
                 return fail("field '" + slot.name + "': " + std::to_string(layout->elements) +
                             " elements exceeds the GLES 2.0 fixed-point index limit of 2^23");
             if (!exact_divisor(layout->width, layout->elements))
@@ -813,7 +813,7 @@ namespace hyprimate::compute {
                 return fail("field '" + slot.name + "': packed texel width cannot fit one element");
             auto layout = field_layout(field, width / slot.type.lanes, height);
             if (!layout) return std::unexpected(layout.error());
-            if (layout->elements > static_cast<std::uint64_t>(kGles2FixedLimit))
+            if (layout->elements > static_cast<std::uint64_t>(GLES2_FIXED_LIMIT))
                 return fail("field '" + slot.name + "': " + std::to_string(layout->elements) +
                             " elements exceeds the GLES 2.0 fixed-point index limit of 2^23");
             for (const auto &[axis, value] : {std::pair{"row width", layout->width},
@@ -843,16 +843,15 @@ namespace hyprimate::compute {
             if (typed_uint) {
                 // The generated ESSL 300 es pair is lowered through the sidecar;
                 // its uint32 pair emulation is the proven ESSL 1.00 arithmetic.
-                const std::string vertex_label = desc.name + ".vert";
-                const std::string fragment_label =
-                    desc.name + ".pass" + std::to_string(p) + ".frag";
+                const std::string vertexLabel = desc.name + ".vert";
+                const std::string fragmentLabel = desc.name + ".pass" + std::to_string(p) + ".frag";
                 shader::Gles2SidecarSourceRequest request;
                 const std::string fragment = uint_pass_source(desc, *body, p);
                 request.vertex_source = typedVertex;
                 request.fragment_source = fragment;
                 request.pass = desc.name;
-                request.vertex_label = vertex_label;
-                request.fragment_label = fragment_label;
+                request.vertex_label = vertexLabel;
+                request.fragment_label = fragmentLabel;
                 request.is_es = true;
                 request.major_version = 2;
                 request.minor_version = 0;
@@ -977,7 +976,7 @@ namespace hyprimate::compute {
     }
 
     void Gles2ComputeExecutor::release() noexcept {
-        auto &state = state_;
+        auto &state = m_state;
         if (!state) return;
         // GPU-resident inputs are borrowed names; only the CPU route owns them.
         if (!state->gpu_inputs)
@@ -989,12 +988,12 @@ namespace hyprimate::compute {
         for (const auto program : state->programs) glDeleteProgram(program);
         if (state->framebuffer) glDeleteFramebuffers(1, &state->framebuffer);
         if (state->vertex_buffer) glDeleteBuffers(1, &state->vertex_buffer);
-        state_.reset();
+        m_state.reset();
     }
 
     Result<void> Gles2ComputeExecutor::initialize(
         const Gles2ComputePlan &plan, std::span<const Gles2ComputeBinding> bindings) {
-        if (state_) return std::unexpected("executor is already initialized");
+        if (m_state) return std::unexpected("executor is already initialized");
         // highp is optional in ES 2.0 fragments and its minimum float precision
         // cannot represent all of the fixed-point codec's intermediates.
         auto profile = require_precision_profile(plan);
@@ -1011,8 +1010,8 @@ namespace hyprimate::compute {
                                        " does not match the planned input texel grid");
         }
         if (auto units = check_texture_units(plan); !units) return std::unexpected(units.error());
-        state_ = std::make_shared<State>();
-        auto &state = *state_;
+        m_state = std::make_shared<State>();
+        auto &state = *m_state;
         state.typed_uint = *profile;
         state.input_textures.resize(plan.inputs.size());
         {
@@ -1047,7 +1046,7 @@ namespace hyprimate::compute {
 
     Result<void> Gles2ComputeExecutor::initialize_gpu(
         const Gles2ComputePlan &plan, std::span<const Gles2ComputeGpuBinding> bindings) {
-        if (state_) return std::unexpected("executor is already initialized");
+        if (m_state) return std::unexpected("executor is already initialized");
         auto profile = require_precision_profile(plan);
         if (!profile) return std::unexpected(profile.error());
         if (bindings.size() != plan.inputs.size())
@@ -1078,8 +1077,8 @@ namespace hyprimate::compute {
                     ", the planned input grid is " + std::to_string(expectedWidth) + "x" +
                     std::to_string(expectedHeight));
         }
-        state_ = std::make_shared<State>();
-        auto &state = *state_;
+        m_state = std::make_shared<State>();
+        auto &state = *m_state;
         state.typed_uint = *profile;
         state.gpu_inputs = true;
         state.input_textures.resize(bindings.size());
@@ -1094,7 +1093,7 @@ namespace hyprimate::compute {
 
     Result<void> Gles2ComputeExecutor::build_targets(
         const Gles2ComputePlan &plan, bool own_outputs) {
-        auto &state = *state_;
+        auto &state = *m_state;
         state.own_outputs = own_outputs;
         state.input_domains.resize(plan.inputs.size());
         state.input_heights.resize(plan.inputs.size());
@@ -1231,7 +1230,7 @@ namespace hyprimate::compute {
 
     Result<void> Gles2ComputeExecutor::issue_pass(
         std::size_t pass_index, std::span<const ParameterValue> parameters) {
-        auto &state = *state_;
+        auto &state = *m_state;
         const auto &pass = state.passes[pass_index];
         // Every piece of caller state the pass borrows is saved here and
         // restored on exit.
@@ -1321,17 +1320,17 @@ namespace hyprimate::compute {
 
     Result<void> Gles2ComputeExecutor::prepare_gpu(
         const Gles2ComputePlan &plan, unsigned max_width, unsigned max_height) {
-        if (state_) return std::unexpected("executor is already initialized");
+        if (m_state) return std::unexpected("executor is already initialized");
         if (!max_width || !max_height) return std::unexpected("invalid GLES 2.0 extent limit");
         auto profile = require_precision_profile(plan);
         if (!profile) return std::unexpected(profile.error());
         if (auto units = check_texture_units(plan); !units) return std::unexpected(units.error());
-        state_ = std::make_shared<State>();
-        state_->typed_uint = *profile;
-        state_->gpu_inputs = true;
-        state_->max_width = max_width;
-        state_->max_height = max_height;
-        state_->input_textures.resize(plan.inputs.size());
+        m_state = std::make_shared<State>();
+        m_state->typed_uint = *profile;
+        m_state->gpu_inputs = true;
+        m_state->max_width = max_width;
+        m_state->max_height = max_height;
+        m_state->input_textures.resize(plan.inputs.size());
         if (auto built = build_targets(plan, false); !built) {
             release();
             return built;
@@ -1345,16 +1344,16 @@ namespace hyprimate::compute {
         Domain domain,
         unsigned width,
         unsigned height) {
-        if (!state_ || state_->own_outputs)
+        if (!m_state || m_state->own_outputs)
             return std::unexpected("executor was not prepared for borrowed Device outputs");
-        auto &state = *state_;
+        auto &state = *m_state;
         if (inputs.size() != state.input_textures.size() || outputs.size() != state.passes.size() ||
             parameters.size() != state.parameter_count)
             return std::unexpected("wrong GPU-resident dispatch arity");
         if (!domain.x || !domain.y || !domain.z || !width || !height)
             return std::unexpected("invalid GPU-resident dispatch domain or physical extent");
         const std::uint64_t elements = static_cast<std::uint64_t>(domain.x) * domain.y * domain.z;
-        if (elements > static_cast<std::uint64_t>(kGles2FixedLimit))
+        if (elements > static_cast<std::uint64_t>(GLES2_FIXED_LIMIT))
             return std::unexpected("dispatch exceeds the exact highp-float index limit");
         for (const auto &[axis, divisor] : {std::pair{"row width", width},
                  std::pair{"domain.x", domain.x},
@@ -1416,12 +1415,12 @@ namespace hyprimate::compute {
     }
 
     void Gles2ComputeExecutor::abandon() noexcept {
-        state_.reset();
+        m_state.reset();
     }
 
     Result<void> Gles2ComputeExecutor::run_gpu(std::span<const ParameterValue> parameters) {
-        if (!state_) return std::unexpected("executor is not initialized");
-        auto &state = *state_;
+        if (!m_state) return std::unexpected("executor is not initialized");
+        auto &state = *m_state;
         if (!state.own_outputs)
             return std::unexpected("prepared borrowed-output executor requires dispatch_gpu");
         if (parameters.size() != state.parameter_count)
@@ -1446,7 +1445,7 @@ namespace hyprimate::compute {
     }
 
     Result<std::vector<std::byte>> Gles2ComputeExecutor::readback_texels(std::size_t pass_index) {
-        auto &state = *state_;
+        auto &state = *m_state;
         const auto &pass = state.passes[pass_index];
         const auto framebuffer = restore_framebuffer();
         const auto alignment = pixel_alignment(GL_PACK_ALIGNMENT, 4);
@@ -1472,8 +1471,8 @@ namespace hyprimate::compute {
     }
 
     Result<std::vector<std::byte>> Gles2ComputeExecutor::readback_output(std::size_t pass_index) {
-        if (!state_) return std::unexpected("executor is not initialized");
-        auto &state = *state_;
+        if (!m_state) return std::unexpected("executor is not initialized");
+        auto &state = *m_state;
         if (pass_index >= state.passes.size())
             return std::unexpected("pass index " + std::to_string(pass_index) + " is out of range");
         const auto &pass = state.passes[pass_index];
@@ -1483,14 +1482,14 @@ namespace hyprimate::compute {
     }
 
     std::uint32_t Gles2ComputeExecutor::output_texture(std::size_t pass) const {
-        if (!state_ || pass >= state_->passes.size()) return 0;
-        return static_cast<std::uint32_t>(state_->output_textures[pass]);
+        if (!m_state || pass >= m_state->passes.size()) return 0;
+        return static_cast<std::uint32_t>(m_state->output_textures[pass]);
     }
 
     Result<std::vector<std::vector<std::byte>>> Gles2ComputeExecutor::run(
         std::span<const ParameterValue> parameters) {
-        if (!state_) return std::unexpected("executor is not initialized");
-        auto &state = *state_;
+        if (!m_state) return std::unexpected("executor is not initialized");
+        auto &state = *m_state;
         if (parameters.size() != state.parameter_count)
             return std::unexpected("wrong parameter arity for the planned kernel");
         std::vector<std::vector<std::byte>> results;

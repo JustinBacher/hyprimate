@@ -1380,9 +1380,9 @@ namespace {
     }
 
     void explicit_motion_displaces_builtin_when_shader_cannot_admit() {
-        for (const auto KIND : {MotionKind::Move, MotionKind::Resize}) {
+        for (const auto kind : {MotionKind::Move, MotionKind::Resize}) {
             Fixture f;
-            if (KIND == MotionKind::Move) {
+            if (kind == MotionKind::Move) {
                 f.policy.move_style = Effect::KIND;
             } else {
                 f.policy.resize_style = Effect::KIND;
@@ -1396,7 +1396,7 @@ namespace {
             auto &effect = f.resources.get<Effect>().log;
             effect.accept_motion = false;
             window.animating_in = false;
-            if (KIND == MotionKind::Move) {
+            if (kind == MotionKind::Move) {
                 window.held = true;
                 window.body.x += 10;
                 window.capture.x += 10;
@@ -2116,46 +2116,46 @@ namespace {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            const auto HANDLE = fixture.handle();
+            const auto handleValue2 = fixture.handle();
             fixture.frame(1, 0.25);
             CHECK(!fixture.log().steps.back().stalled);
             fixture.frame(1, 0.251);
             CHECK(fixture.log().steps.back().stalled);
             fixture.frame(1, 0.1);
             fixture.frame(1, 0.251);
-            CHECK(fixture.module.active(HANDLE));
+            CHECK(fixture.module.active(handleValue2));
             fixture.frame(1, 0.251);
-            CHECK(!fixture.module.active(HANDLE));
+            CHECK(!fixture.module.active(handleValue2));
             CHECK(fixture.log().last_end == End::Interrupted);
         }
         {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            auto const HANDLE = fixture.handle();
+            auto const handleValue2 = fixture.handle();
             fixture.frame(1, 2.0);
-            CHECK(fixture.module.active(HANDLE));
+            CHECK(fixture.module.active(handleValue2));
         }
         {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            auto const HANDLE = fixture.handle();
+            auto const handleValue2 = fixture.handle();
             fixture.frame(1, 2.001);
-            CHECK(!fixture.module.active(HANDLE));
+            CHECK(!fixture.module.active(handleValue2));
         }
         {
             Fixture fixture;
             fixture.window(1);
             fixture.frame(1);
-            auto const HANDLE = fixture.handle();
+            auto const handleValue2 = fixture.handle();
             fixture.frame(1, 0.3);
             for (int i = 0; i < 10; ++i) {
                 fixture.frame(1, 0.2);
             }
             fixture.frame(1, 0.3);
             fixture.frame(1, 0.3);
-            CHECK(fixture.module.active(HANDLE));
+            CHECK(fixture.module.active(handleValue2));
         }
     }
     void effects_and_stale_draw() {
@@ -2203,35 +2203,35 @@ namespace {
             fixture.log().close_result = mode;
             fixture.window(1);
             fixture.frame(1);
-            auto const HANDLE = fixture.handle();
+            auto const handleValue2 = fixture.handle();
             fixture.module.close(1, fixture.port.now);
             if (mode == CloseStart::Declined) {
-                CHECK(!fixture.module.active(HANDLE));
+                CHECK(!fixture.module.active(handleValue2));
                 CHECK(!fixture.module.pending_for(1));
             } else {
-                auto const FADE = fixture.fade(40);
-                fixture.module.bind_fadeout(1, FADE, {.id = 40});
-                CHECK(fixture.module.active(HANDLE));
+                auto const fadeValue2 = fixture.fade(40);
+                fixture.module.bind_fadeout(1, fadeValue2, {.id = 40});
+                CHECK(fixture.module.active(handleValue2));
                 CHECK(!fixture.module.suppresses(40));
                 fixture.module.native_finished(40);
-                CHECK(!fixture.module.active(HANDLE));
+                CHECK(!fixture.module.active(handleValue2));
                 CHECK(fixture.log().last_end == End::Completed);
             }
         }
         Fixture fixture;
         fixture.window(1);
         fixture.frame(1);
-        auto const HANDLE = fixture.handle();
+        auto const handleValue2 = fixture.handle();
         fixture.module.close(1, fixture.port.now);
-        auto const FADE = fixture.fade(41);
-        fixture.module.bind_fadeout(1, FADE, {.id = 41});
+        auto const fadeValue2 = fixture.fade(41);
+        fixture.module.bind_fadeout(1, fadeValue2, {.id = 41});
         fixture.window(2);
         fixture.frame(1);
         auto const mapped = fixture.handle(2);
         fixture.module.close(2, fixture.port.now);
         fixture.policy.closing = false;
         fixture.module.configure(fixture.policy);
-        CHECK(!fixture.module.active(HANDLE));
+        CHECK(!fixture.module.active(handleValue2));
         CHECK(!fixture.module.active(mapped));
         CHECK(!fixture.module.suppresses(41));
     }
@@ -3464,20 +3464,20 @@ namespace {
             auto &log = f.resources.get<Other>().log;
             f.window(1);
             f.frame(1);
-            const auto HANDLE = f.handle();
+            const auto handleValue2 = f.handle();
             if (source == Source::BadPlacement) {
                 f.port.windows.at(1).workspace_offset.x = std::nan("");
             }
-            f.module.interrupt_public_close(HANDLE);  // A mapped generation isn't a close.
-            CHECK(f.module.active(HANDLE));
+            f.module.interrupt_public_close(handleValue2);  // A mapped generation isn't a close.
+            CHECK(f.module.active(handleValue2));
             f.module.close(1, f.port.now);
-            auto stale = HANDLE;
+            auto stale = handleValue2;
             ++stale.generation;
             CHECK(!f.module.pending_public_close(stale));
             f.module.interrupt_public_close(stale);
-            CHECK(f.module.pending_public_close(HANDLE));
+            CHECK(f.module.pending_public_close(handleValue2));
             if (source == Source::ProducerMismatch) {
-                f.module.interrupt_public_close(HANDLE);
+                f.module.interrupt_public_close(handleValue2);
             }
             if (source == Source::TooLate) {
                 f.port.advance(1.1);
@@ -3490,9 +3490,9 @@ namespace {
             f.port.refuse_retention = source == Source::RefusedRetention;
             f.module.bind_fadeout(1, fade, {.id = 17});
             CHECK(log.close_initializations == 0 && log.last_end == End::Interrupted);
-            CHECK(!f.module.active(HANDLE) && !f.module.pending_for(1) &&
+            CHECK(!f.module.active(handleValue2) && !f.module.pending_for(1) &&
                   !f.module.dying_view_for(817));
-            CHECK(f.port.find_visuals(HANDLE) == nullptr);
+            CHECK(f.port.find_visuals(handleValue2) == nullptr);
             CHECK(f.port.suppress_requests == 0 && !f.module.suppresses(817));
             f.port.refuse_retention = false;
             f.module.bind_fadeout(1, f.fade(817), {.id = 17});
@@ -3501,14 +3501,14 @@ namespace {
         Fixture other_style;
         other_style.window(1);
         other_style.frame(1);
-        const auto HANDLE = other_style.handle();
+        const auto handleValue2 = other_style.handle();
         other_style.module.close(1, other_style.port.now);
-        CHECK(!other_style.module.pending_public_close(HANDLE));
-        other_style.module.interrupt_public_close(HANDLE);
-        CHECK(other_style.module.pending_for(1) == HANDLE);
+        CHECK(!other_style.module.pending_public_close(handleValue2));
+        other_style.module.interrupt_public_close(handleValue2);
+        CHECK(other_style.module.pending_for(1) == handleValue2);
         other_style.module.bind_fadeout(1, other_style.fade(817), {.id = 17});
-        other_style.module.interrupt_public_close(HANDLE);
-        CHECK(other_style.module.active(HANDLE) && other_style.module.suppresses(817));
+        other_style.module.interrupt_public_close(handleValue2);
+        CHECK(other_style.module.active(handleValue2) && other_style.module.suppresses(817));
     }
 
     void public_close_interrupts_only_on_physical_draw_failure_or_revocation() {
@@ -3748,21 +3748,21 @@ namespace {
             const auto view = fixture.module.dying_view_for(800);
             CHECK(view.has_value());
             if (!view) continue;
-            const auto &VIEW = *view;
-            CHECK(VIEW.no_screen_share);
-            CHECK(VIEW.ownership == mode);
+            const auto &viewValue = *view;
+            CHECK(viewValue.no_screen_share);
+            CHECK(viewValue.ownership == mode);
             CHECK(fixture.module.suppresses(800) == (mode == CloseStart::Owned));
             FakeCanvas canvas;
             const FakeCanvas::Image imageValue{.id = 80};
             const Draw<FakeCanvas> drawValue{.canvas = &canvas,
                 .image = &imageValue,
-                .source = VIEW.render_box,
-                .output = VIEW.bounds_device,
-                .canvas_box = VIEW.bounds_device,
+                .source = viewValue.render_box,
+                .output = viewValue.bounds_device,
+                .canvas_box = viewValue.bounds_device,
                 .image_origin = {},
-                .image_size = VIEW.image_size,
-                .scale = VIEW.scale,
-                .alpha = VIEW.alpha,
+                .image_size = viewValue.image_size,
+                .scale = viewValue.scale,
+                .alpha = viewValue.alpha,
                 .real_pass = true};
             CHECK(fixture.module.draw(handleValue, drawValue));
             CHECK(canvas.draws.size() == 1);
@@ -5683,10 +5683,10 @@ namespace {
     }
 
     void mapped_worker_pending_owner_cancels_to_blank_close() {
-        for (const auto &[BEST_EFFORT, ACCEPT_CAPTURE] :
+        for (const auto &[bestEffort, acceptCapture] :
             {std::pair{false, false}, {false, true}, {true, false}, {true, true}}) {
             LifecycleFixture fixture;
-            fixture.port.allow_drawn_worker_close = BEST_EFFORT;
+            fixture.port.allow_drawn_worker_close = bestEffort;
             // Blank-close ownership requires the host's snapshot hook even
             // when the ordinary closing animation is disabled.
             fixture.policy.close_available = true;
@@ -5746,21 +5746,21 @@ namespace {
                 .alpha = 1,
                 .alive = true,
                 .image_available = true};
-            fade.no_screen_share = !ACCEPT_CAPTURE;
+            fade.no_screen_share = !acceptCapture;
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, image);
             CHECK(!fixture.module.active(handle));
-            CHECK(fixture.module.suppresses(fade.fadeout) == ACCEPT_CAPTURE);
-            CHECK(fixture.port.suppressed.contains(fade.fadeout) == ACCEPT_CAPTURE);
+            CHECK(fixture.module.suppresses(fade.fadeout) == acceptCapture);
+            CHECK(fixture.port.suppressed.contains(fade.fadeout) == acceptCapture);
             CHECK(fixture.log().close_initializations == 0);
             CHECK(fixture.probe().authorizations == 1);
             fixture.module.configure(fixture.policy);
-            CHECK(fixture.module.suppresses(fade.fadeout) == ACCEPT_CAPTURE);
-            CHECK(fixture.port.suppressed.contains(fade.fadeout) == ACCEPT_CAPTURE);
+            CHECK(fixture.module.suppresses(fade.fadeout) == acceptCapture);
+            CHECK(fixture.port.suppressed.contains(fade.fadeout) == acceptCapture);
             fixture.module.reload();
             fixture.module.configure(fixture.policy);
-            CHECK(fixture.module.suppresses(fade.fadeout) == ACCEPT_CAPTURE);
-            CHECK(fixture.port.suppressed.contains(fade.fadeout) == ACCEPT_CAPTURE);
+            CHECK(fixture.module.suppresses(fade.fadeout) == acceptCapture);
+            CHECK(fixture.port.suppressed.contains(fade.fadeout) == acceptCapture);
             fixture.module.native_finished(fade.fadeout);
             CHECK(!fixture.module.suppresses(fade.fadeout));
             CHECK(!fixture.port.suppressed.contains(fade.fadeout));
@@ -6090,10 +6090,10 @@ namespace {
             CHECK(damaged(fixture, initialPreBlur.box) == nativeBlur);
             if (!view || !view->staged) continue;
             const auto handle = view->handle;
-            const Box source_device = view->source_device;
+            const Box sourceDevice = view->source_device;
             const auto firstPose = *view->staged;
             CHECK(firstPose.pre_blur == std::optional{initialPreBlur});
-            CHECK(detail::same_box(firstPose.presentation, source_device));
+            CHECK(detail::same_box(firstPose.presentation, sourceDevice));
             CHECK(fixture.module.lifecycle_close_receipt_valid(
                 handle, fade.fadeout, firstPose, true));
             CHECK(fixture.module.confirm_lifecycle_close_presented(
@@ -6107,8 +6107,8 @@ namespace {
             const auto committedBeforeChange = *view->committed;
             CHECK(stagedBeforeChange.pre_blur == std::optional{initialPreBlur});
             CHECK(committedBeforeChange.pre_blur == std::optional{initialPreBlur});
-            CHECK(detail::same_box(view->source_device, source_device));
-            CHECK(detail::same_box(stagedBeforeChange.presentation, source_device));
+            CHECK(detail::same_box(view->source_device, sourceDevice));
+            CHECK(detail::same_box(stagedBeforeChange.presentation, sourceDevice));
             CHECK(fixture.module.lifecycle_close_receipt_valid(
                 handle, fade.fadeout, stagedBeforeChange, true));
             CHECK(fixture.module.lifecycle_close_receipt_valid(
@@ -6151,8 +6151,8 @@ namespace {
                 CHECK(view->staged->pre_blur ==
                       (nativeBlur ? std::optional{movedPreBlur} : std::optional{posedPreBlur}));
                 CHECK(view->committed->pre_blur == std::optional{initialPreBlur});
-                CHECK(detail::same_box(view->source_device, source_device));
-                CHECK(detail::same_box(view->staged->presentation, source_device));
+                CHECK(detail::same_box(view->source_device, sourceDevice));
+                CHECK(detail::same_box(view->staged->presentation, sourceDevice));
                 CHECK(!fixture.module.lifecycle_close_receipt_valid(
                     handle, fade.fadeout, stagedBeforeChange, true));
                 CHECK(!fixture.module.lifecycle_close_receipt_valid(
@@ -6240,16 +6240,16 @@ namespace {
     }
 
     void lifecycle_native_close_blur_tracks_live_metadata_before_first_presentation() {
-        for (const bool native_blur : {false, true}) {
+        for (const bool nativeBlurValue : {false, true}) {
             LifecycleFixture fixture;
             fixture.policy.closing = true;
             fixture.policy.close_available = true;
             fixture.module.configure(fixture.policy);
             fixture.log().blur_safe = true;
-            fixture.probe().native_close_blur = native_blur;
+            fixture.probe().native_close_blur = nativeBlurValue;
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
-            const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
+            const ClosePreBlur initialPreBlur{.box = {500, 400, 40, 30},
                 .round = 8,
                 .rounding_power = 2.25F,
                 .xray = false,
@@ -6267,16 +6267,16 @@ namespace {
                 .alive = true,
                 .image_available = true,
                 .pre_blur = true,
-                .pre_blur_info = initial_pre_blur};
+                .pre_blur_info = initialPreBlur};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 86});
             CHECK(fixture.module.suppresses(fade.fadeout));
             auto view = fixture.module.dying_view_for(fade.fadeout);
-            CHECK(view && view->native_close_blur == native_blur && view->staged);
+            CHECK(view && view->native_close_blur == nativeBlurValue && view->staged);
             if (!view || !view->staged) continue;
             const auto handle = view->handle;
             const auto prepared = *view->staged;
-            CHECK(prepared.pre_blur == std::optional{initial_pre_blur});
+            CHECK(prepared.pre_blur == std::optional{initialPreBlur});
 
             // The host pre-blur moves before any presentation is confirmed: the
             // prepared receipt is stale, but a freshly prepared staged pose must
@@ -6296,12 +6296,12 @@ namespace {
             CHECK(view && view->staged);
             if (!view || !view->staged) continue;
             const ClosePreBlur expectedPreBlur =
-                native_blur ? movedPreBlur
-                            : ClosePreBlur{.box = initial_pre_blur.box,
-                                  .round = initial_pre_blur.round,
-                                  .rounding_power = initial_pre_blur.rounding_power,
-                                  .xray = movedPreBlur.xray,
-                                  .alpha = initial_pre_blur.alpha};
+                nativeBlurValue ? movedPreBlur
+                                : ClosePreBlur{.box = initialPreBlur.box,
+                                      .round = initialPreBlur.round,
+                                      .rounding_power = initialPreBlur.rounding_power,
+                                      .xray = movedPreBlur.xray,
+                                      .alpha = initialPreBlur.alpha};
             CHECK(view->staged->pre_blur == std::optional{expectedPreBlur});
             CHECK(fixture.module.lifecycle_close_receipt_valid(
                 handle, fade.fadeout, *view->staged, true));
@@ -6314,16 +6314,16 @@ namespace {
         // A pre-blur disable before the first presentation is likewise not frozen
         // into the first receipt, for either policy: the prepared receipt rejects,
         // the freshly prepared staged pose has no blur mask, and it can confirm.
-        for (const bool native_blur : {false, true}) {
+        for (const bool nativeBlurValue : {false, true}) {
             LifecycleFixture fixture;
             fixture.policy.closing = true;
             fixture.policy.close_available = true;
             fixture.module.configure(fixture.policy);
             fixture.log().blur_safe = true;
-            fixture.probe().native_close_blur = native_blur;
+            fixture.probe().native_close_blur = nativeBlurValue;
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
-            const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
+            const ClosePreBlur initialPreBlurValue{.box = {500, 400, 40, 30},
                 .round = 8,
                 .rounding_power = 2.25F,
                 .xray = false,
@@ -6341,7 +6341,7 @@ namespace {
                 .alive = true,
                 .image_available = true,
                 .pre_blur = true,
-                .pre_blur_info = initial_pre_blur};
+                .pre_blur_info = initialPreBlurValue};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 86});
             CHECK(fixture.module.suppresses(fade.fadeout));
@@ -6350,7 +6350,7 @@ namespace {
             if (!view || !view->staged) continue;
             const auto handle = view->handle;
             const auto prepared = *view->staged;
-            CHECK(prepared.pre_blur == std::optional{initial_pre_blur});
+            CHECK(prepared.pre_blur == std::optional{initialPreBlurValue});
 
             auto &live_fadeout = fixture.port.fadeouts.at(fade.fadeout);
             live_fadeout.pre_blur = false;
@@ -6372,14 +6372,14 @@ namespace {
     }
 
     void lifecycle_close_blur_obeys_declared_capability() {
-        for (const bool native_blur : {false, true}) {
+        for (const bool nativeBlurValue : {false, true}) {
             for (const bool supportsBlur : {false, true}) {
                 LifecycleFixture fixture;
                 fixture.policy.closing = true;
                 fixture.policy.close_available = true;
                 fixture.module.configure(fixture.policy);
                 fixture.log().blur_safe = supportsBlur;
-                fixture.probe().native_close_blur = native_blur;
+                fixture.probe().native_close_blur = nativeBlurValue;
                 fixture.window(1, 1, false);
                 fixture.module.close(1, fixture.port.now);
                 const ClosePreBlur info{.box = {500, 400, 40, 30},
@@ -6422,7 +6422,7 @@ namespace {
             missing.policy.close_available = true;
             missing.module.configure(missing.policy);
             missing.log().blur_safe = true;
-            missing.probe().native_close_blur = native_blur;
+            missing.probe().native_close_blur = nativeBlurValue;
             missing.window(1, 1, false);
             missing.module.close(1, missing.port.now);
             FadeoutFacts fade{.now = missing.port.now,
@@ -6445,7 +6445,7 @@ namespace {
             malformed.policy.close_available = true;
             malformed.module.configure(malformed.policy);
             malformed.log().blur_safe = true;
-            malformed.probe().native_close_blur = native_blur;
+            malformed.probe().native_close_blur = nativeBlurValue;
             malformed.window(1, 1, false);
             malformed.module.close(1, malformed.port.now);
             FadeoutFacts invalid{.now = malformed.port.now,
@@ -6473,7 +6473,7 @@ namespace {
             no_mask.policy.close_available = true;
             no_mask.module.configure(no_mask.policy);
             no_mask.log().blur_safe = false;
-            no_mask.probe().native_close_blur = native_blur;
+            no_mask.probe().native_close_blur = nativeBlurValue;
             no_mask.window(1, 1, false);
             no_mask.module.close(1, no_mask.port.now);
             FadeoutFacts unmasked{.now = no_mask.port.now,
@@ -6543,13 +6543,13 @@ namespace {
                       handle) != protected_owner.port.continuation_revocations.end());
             CHECK(!protected_owner.module.suppresses(owned.fadeout));
         }
-        for (const bool native_blur : {false, true}) {
+        for (const bool nativeBlurValue : {false, true}) {
             LifecycleFixture fixture;
             fixture.policy.closing = true;
             fixture.policy.close_available = true;
             fixture.module.configure(fixture.policy);
             fixture.log().blur_safe = true;
-            fixture.probe().native_close_blur = native_blur;
+            fixture.probe().native_close_blur = nativeBlurValue;
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
             FadeoutFacts unblurred{.now = fixture.port.now,
@@ -6586,7 +6586,7 @@ namespace {
             CHECK(!fixture.module.lifecycle_close_receipt_valid(
                 handle, unblurred.fadeout, unblurredPose, true));
             fixture.frame();
-            if (native_blur) {
+            if (nativeBlurValue) {
                 CHECK(fixture.module.suppresses(unblurred.fadeout));
                 view = fixture.module.dying_view_for(unblurred.fadeout);
                 CHECK(view && view->staged);
@@ -8061,7 +8061,7 @@ namespace {
     }
 
     void continuation_sealed_scope_revocation_and_incarnation() {
-        for (const bool revoke_output : {false, true}) {
+        for (const bool revokeOutput : {false, true}) {
             ContinuationFixture f;
             auto w = f.submission(1, 1);
             CHECK(f.broker.acquire_submission(w, f.PAINT));
@@ -8085,12 +8085,12 @@ namespace {
             CHECK(f.paint(*tick, w));
             CHECK(f.complete(w));
             CHECK(f.broker.needs_frame(w.output));
-            if (revoke_output)
+            if (revokeOutput)
                 f.broker.revoke_output(w.output);
             else
                 f.broker.revoke_producer(f.producer);
             CHECK(!f.broker.retained_work(f.aggregate));
-            if (!revoke_output) {
+            if (!revokeOutput) {
                 CHECK(!f.broker.seal_observation(f.producer, 0));
                 auto replacement = f.producer;
                 ++replacement.incarnation;

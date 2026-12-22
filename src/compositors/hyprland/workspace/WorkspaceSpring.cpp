@@ -21,10 +21,10 @@ namespace hyprimate::workspace {
                 spring.mass = std::max(spring.mass, .0001F);
                 spring.stiffness = std::max(spring.stiffness, .0001F);
                 spring.damping = std::max(spring.damping, 0.F);
-                const double MASS = spring.mass;
-                const double omegaSquared = spring.stiffness / MASS;
+                const double massValue = spring.mass;
+                const double omegaSquared = spring.stiffness / massValue;
                 omega = std::sqrt(omegaSquared);
-                decay = spring.damping / (2.0 * MASS);
+                decay = spring.damping / (2.0 * massValue);
                 frequency_squared = omegaSquared - decay * decay;
             }
 

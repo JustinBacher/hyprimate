@@ -39,8 +39,8 @@ namespace {
     const std::string STOCK_LOWER_SCENE_PASS = "hyprimate-bubble-wallpaper";
 
     bool trace_stock_scene() {
-        static const bool enabled = std::getenv("HYPRIMATE_STOCK_BACKDROP_TRACE") != nullptr;
-        return enabled;
+        static const bool ENABLED = std::getenv("HYPRIMATE_STOCK_BACKDROP_TRACE") != nullptr;
+        return ENABLED;
     }
     bool stock_scene_allowed(const Render::CRenderContext &ctx, bool producer) {
         const auto monitor = ctx.m_data.pMonitor.lock();

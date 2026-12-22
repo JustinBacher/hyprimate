@@ -1947,12 +1947,13 @@ namespace {
                   typed_edge->window_lifecycle->open_edge->fallback_parameter &&
                   typed_edge->window_lifecycle->close_edge->side_parameter,
             "parameterized edge rules load");
-        for (const auto &[NAME, MAXIMUM] : {std::pair{"bounds", 2}, {"fallback", 4}, {"side", 7}}) {
+        for (const auto &[nameValue, maximumValue] :
+            {std::pair{"bounds", 2}, {"fallback", 4}, {"side", 7}}) {
             auto invalid = parameterized;
-            invalid["parameters"][NAME]["max"] = MAXIMUM;
+            invalid["parameters"][nameValue]["max"] = maximumValue;
             check(!f.load(invalid), "edge policy rejects out-of-range parameter");
             invalid = parameterized;
-            invalid["parameters"][NAME]["type"] = "float";
+            invalid["parameters"][nameValue]["type"] = "float";
             check(!f.load(invalid), "edge policy rejects non-integer parameter");
         }
         auto invalid_typed = parameterized;
@@ -2725,7 +2726,7 @@ namespace {
         mesh.name = "dynamic";
         mesh.primitive = Primitive::Triangles;
         mesh.count = 6;
-        mesh.drawCountParameter = 0;
+        mesh.draw_count_parameter = 0;
         package.meshes.push_back(mesh);
         package.passes[3].mesh = 0;
         check(bool(validate_package(package)), "profile permits triangle-prefix dynamic draw mesh");
@@ -2788,9 +2789,9 @@ namespace {
         check(loaded && gpu_update_descriptor(*loaded),
             "first_owner extent and GPU update descriptors are exposed to package consumers");
         const auto &gpu = *loaded->window_lifecycle->gpu_update;
-        const auto [WIDTH, HEIGHT] = *gpu.extent_parameters;
-        check(loaded->parameters.at(WIDTH).name == "grid_width" &&
-                  loaded->parameters.at(HEIGHT).name == "grid_height" &&
+        const auto [widthValue, heightValue] = *gpu.extent_parameters;
+        check(loaded->parameters.at(widthValue).name == "grid_width" &&
+                  loaded->parameters.at(heightValue).name == "grid_height" &&
                   loaded->parameters.at(*gpu.run_parameter).name == "advance",
             "extent axes and run gate resolve by declared name");
 
@@ -2836,10 +2837,10 @@ namespace {
 
         auto package = *loaded;
         package.window_lifecycle->gpu_update->extent_parameters =
-            std::array<unsigned, 2>{WIDTH, WIDTH};
+            std::array<unsigned, 2>{widthValue, widthValue};
         check(!validate_package(package), "programmatic duplicate extent indices rejected");
         package = *loaded;
-        package.parameters.at(WIDTH).maximum = 9000;
+        package.parameters.at(widthValue).maximum = 9000;
         check(!validate_package(package), "programmatic extent cap enforced");
         package = *loaded;
         package.textures[0].lifetime = Lifetime::Transient;

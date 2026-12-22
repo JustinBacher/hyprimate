@@ -77,12 +77,12 @@ int main() {
     using hyprimate::gl::detail::classify_context_owner;
     const EglContextId callerId{display, caller};
     CHECK(callerId.current());
-    CHECK(classify_context_owner({}, callerId, false) == ContextOwnerState::current);
-    CHECK(classify_context_owner(callerId, callerId, true) == ContextOwnerState::current);
-    CHECK(classify_context_owner(callerId, callerId, false) == ContextOwnerState::replaced);
-    CHECK(classify_context_owner(callerId, {}, true) == ContextOwnerState::unavailable);
+    CHECK(classify_context_owner({}, callerId, false) == ContextOwnerState::Current);
+    CHECK(classify_context_owner(callerId, callerId, true) == ContextOwnerState::Current);
+    CHECK(classify_context_owner(callerId, callerId, false) == ContextOwnerState::Replaced);
+    CHECK(classify_context_owner(callerId, {}, true) == ContextOwnerState::Unavailable);
     const EglContextId differentDisplay{reinterpret_cast<EGLDisplay>(&config), caller};
-    CHECK(classify_context_owner(callerId, differentDisplay, true) == ContextOwnerState::replaced);
+    CHECK(classify_context_owner(callerId, differentDisplay, true) == ContextOwnerState::Replaced);
     EGLContext cached_destroyed = EGL_NO_CONTEXT, borrowed_destroyed = EGL_NO_CONTEXT;
     SP<NativeBuffer> cached, borrowed;
     {
@@ -90,9 +90,9 @@ int main() {
         if (!enter || eglGetCurrentContext() != owner) return 1;
         CHECK(target.current());
         CHECK(!callerId.current());
-        CHECK(classify_context_owner(callerId, target, true) == ContextOwnerState::replaced);
-        CHECK(classify_context_owner(target, target, true) == ContextOwnerState::current);
-        CHECK(classify_context_owner(target, target, false) == ContextOwnerState::replaced);
+        CHECK(classify_context_owner(callerId, target, true) == ContextOwnerState::Replaced);
+        CHECK(classify_context_owner(target, target, true) == ContextOwnerState::Current);
+        CHECK(classify_context_owner(target, target, false) == ContextOwnerState::Replaced);
         owner_buffer = newBuffer();
         cached = makeShared<NativeBuffer>(newBuffer(), cached_destroyed);
         borrowed = makeShared<NativeBuffer>(newBuffer(), borrowed_destroyed);
@@ -167,8 +167,8 @@ int main() {
 
     if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) return 1;
     CHECK(!callerId.current() && !target.current());
-    CHECK(classify_context_owner(callerId, {}, false) == ContextOwnerState::unavailable);
-    CHECK(classify_context_owner({}, {}, false) == ContextOwnerState::unavailable);
+    CHECK(classify_context_owner(callerId, {}, false) == ContextOwnerState::Unavailable);
+    CHECK(classify_context_owner({}, {}, false) == ContextOwnerState::Unavailable);
     {
         const hyprimate::gl::ScopedEglContext retry(target);
         if (!retry) return 1;
@@ -195,8 +195,8 @@ int main() {
         unsigned uploads = 0, stale_deletes = 0;
         auto create = [&](std::uint8_t *pixels, int width) {
             auto texture = makeShared<Texture>();
-            glGenTextures(1, &texture->m_texID);
-            glBindTexture(GL_TEXTURE_2D, texture->m_texID);
+            glGenTextures(1, &texture->m_tex_id);
+            glBindTexture(GL_TEXTURE_2D, texture->m_tex_id);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
             ++uploads;
             return texture;
@@ -209,14 +209,14 @@ int main() {
         };
         auto retire = [&](const SP<Texture> &texture, const Current &current) {
             return anchors.disarm_replaced(
-                texture, current, [](Texture &stale) { stale.m_texID = 0; });
+                texture, current, [](Texture &stale) { stale.m_tex_id = 0; });
         };
         if (!eglMakeCurrent(display, draw, draw, oldContext)) return 1;
         backend = {display, oldContext};
         auto old = cache.texture(create, retain, retire);
         if (!old) return 1;
         old->delete_calls = &stale_deletes;
-        const GLuint oldName = old->m_texID;
+        const GLuint oldName = old->m_tex_id;
         CHECK(oldName != 0 && uploads == 1);
         if (!eglMakeCurrent(display, draw, draw, replacement)) return 1;
         CHECK(eglDestroyContext(display, oldContext));
@@ -228,9 +228,10 @@ int main() {
         glTexImage2D(
             GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, expected.data());
         auto fresh = cache.texture(create, retain, retire);
-        CHECK(fresh && fresh != old && old->m_texID == 0 && uploads == 2);
+        CHECK(fresh && fresh != old && old->m_tex_id == 0 && uploads == 2);
         if (fresh) {
-            CHECK((pixel(fresh->m_texID, 255) == std::array<unsigned char, 4>{115, 115, 115, 115}));
+            CHECK(
+                (pixel(fresh->m_tex_id, 255) == std::array<unsigned char, 4>{115, 115, 115, 115}));
             CHECK(cache.texture(create, retain, retire) == fresh && uploads == 2);
         }
         old.reset();

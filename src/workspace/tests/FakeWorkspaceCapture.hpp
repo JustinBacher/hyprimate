@@ -46,18 +46,21 @@ namespace hyprimate::workspace::test {
                 target = {};
             }
             if (plan.allocate) {
-                const auto BYTES = static_cast<std::uint64_t>(crop.width) *
-                                   static_cast<std::uint64_t>(crop.height) * (wide_color ? 8 : 4);
-                if (!capture_allocation_allowed({.bytes = BYTES,
+                const auto bytesValue = static_cast<std::uint64_t>(crop.width) *
+                                        static_cast<std::uint64_t>(crop.height) *
+                                        (wide_color ? 8 : 4);
+                if (!capture_allocation_allowed({.bytes = bytesValue,
                         .monitor_bytes = retained_bytes,
                         .total_bytes = retained_bytes + other_bytes,
                         .wide_color = wide_color}) ||
                     !allocation_succeeds) {
                     return false;
                 }
-                retained_bytes += BYTES;
-                target = {
-                    .present = true, .width = crop.width, .height = crop.height, .bytes = BYTES};
+                retained_bytes += bytesValue;
+                target = {.present = true,
+                    .width = crop.width,
+                    .height = crop.height,
+                    .bytes = bytesValue};
             }
             return true;
         }
@@ -92,15 +95,15 @@ namespace hyprimate::workspace::test {
             for (const auto &event : events) {
                 if (const auto *boundary = std::get_if<CaptureBoundary>(&event);
                     boundary != nullptr) {
-                    const auto PLAN = session.boundary(*boundary);
-                    for (std::size_t index = 0; index < PLAN.count; ++index) {
-                        boundaries.push_back(PLAN.planes[index]);
+                    const auto planValue = session.boundary(*boundary);
+                    for (std::size_t index = 0; index < planValue.count; ++index) {
+                        boundaries.push_back(planValue.planes[index]);
                     }
                     if (features.verify_boundary_copies) session.copied(*boundary, true);
                 } else if (const auto *window = std::get_if<CaptureWindowFacts>(&event);
                     window != nullptr) {
-                    const auto PLAN = failed ? CaptureWindowPlan{} : session.window(*window);
-                    failed = !execute_window_plan(PLAN, used) || failed;
+                    const auto planValue = failed ? CaptureWindowPlan{} : session.window(*window);
+                    failed = !execute_window_plan(planValue, used) || failed;
                     ++native_window_draws;
                 } else if (const auto *layer = std::get_if<CaptureLayerFacts>(&event);
                     layer != nullptr) {

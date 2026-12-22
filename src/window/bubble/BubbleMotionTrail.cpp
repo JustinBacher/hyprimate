@@ -48,26 +48,28 @@ namespace hyprimate {
             const bool sheet = std::ranges::any_of(
                 m_strands, [](const Strand &strand) { return strand.live && !strand.thread; });
             if (!sheet && density > .04 && draw01() < 12 * elapsed) {
-                const Vec2 DIRECTION = vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
+                const Vec2 directionValue =
+                    vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
                 const Vec2 extent =
                     bubble_round_half({.x = m_size.x * .5, .y = m_size.y * .5}, m_shape);
                 const double across =
-                    std::abs(extent.x * DIRECTION.y) + std::abs(extent.y * DIRECTION.x);
+                    std::abs(extent.x * directionValue.y) + std::abs(extent.y * directionValue.x);
                 // Sequence draws explicitly in the shipping (WASI) order, half-width before
                 // reach: unsequenced argument draws can swap fields between compilers.
-                const double HALF_WIDTH_DRAW = draw01();
-                const double REACH_DRAW = draw01();
+                const double halfWidthDraw = draw01();
+                const double reachDraw = draw01();
                 start_strand(trailing_angle(),
-                    std::max(6.0, across * (.03 + (.07 * density)) * (.7 + (.6 * HALF_WIDTH_DRAW))),
+                    std::max(6.0, across * (.03 + (.07 * density)) * (.7 + (.6 * halfWidthDraw))),
                     480 + (380 * density),
-                    (260 + (420 * REACH_DRAW)) * (.6 + (.8 * density)));
+                    (260 + (420 * reachDraw)) * (.6 + (.8 * density)));
             }
             m_thread_hazard += m_params.trail * 2.4 * travelValue * (1 + turn) * elapsed;
             if (draw01() < m_thread_hazard * elapsed * 8) {
                 m_thread_hazard = 0;
-                const Vec2 DIRECTION = vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
-                const Vec2 unit{.x = DIRECTION.x / std::max(m_body.w, 1.0),
-                    .y = DIRECTION.y / std::max(m_body.h, 1.0)};
+                const Vec2 directionValue =
+                    vec_length(m_behind) > .5 ? m_behind : Vec2{.x = 1, .y = 0};
+                const Vec2 unit{.x = directionValue.x / std::max(m_body.w, 1.0),
+                    .y = directionValue.y / std::max(m_body.h, 1.0)};
                 const double signX = unit.x >= 0 ? 1 : -1;
                 const double signY = unit.y >= 0 ? 1 : -1;
                 const bool flip = std::abs(unit.x) > std::abs(unit.y);
@@ -76,13 +78,13 @@ namespace hyprimate {
                 const double cornerY = flip ? pick : signY;
                 // Sequence draws explicitly in the shipping (WASI) order: half-width, thickness,
                 // then reach.
-                const double HALF_WIDTH_DRAW = draw01();
+                const double halfWidthDraw = draw01();
                 const double thicknessDraw = draw01();
-                const double REACH_DRAW = draw01();
+                const double reachDraw = draw01();
                 start_strand(std::atan2(cornerY, cornerX),
-                    1.2 + (2.5 * HALF_WIDTH_DRAW),
+                    1.2 + (2.5 * halfWidthDraw),
                     350 + (400 * thicknessDraw),
-                    50 + (200 * REACH_DRAW));
+                    50 + (200 * reachDraw));
             }
         }
         const double trailing = trailing_angle();

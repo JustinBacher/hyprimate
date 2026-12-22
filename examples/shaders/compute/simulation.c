@@ -64,9 +64,9 @@ HYPRIMATE_ENTRY("update") int32_t update(void) {
         return -1;
 
     const float step = frame.delta > 0.0F ? frame.delta * 10.0F : 0.0F;
-    const float next_gain = gain + step * 0.125F;
+    const float nextGain = gain + step * 0.125F;
     parameter.type = HyprimateFloat;
-    parameter.words[0] = to_bits(next_gain < 1.0F ? next_gain : 1.0F);
+    parameter.words[0] = to_bits(nextGain < 1.0F ? nextGain : 1.0F);
     if (hyprimate_set_parameter(0, &parameter) != 0)
         return -1;
     state += step;

@@ -141,16 +141,16 @@ void CBubbleMaterial::draw_wake(
         const auto nodeCount = std::min(wake.node_count, wake.nodes.size());
         for (const auto &segment :
             std::span(wake.segments).first(std::min(wake.segment_count, wake.segments.size()))) {
-            const auto COUNT = segment.count;
-            if (COUNT < 2 || COUNT > maxNodes || segment.first > nodeCount ||
-                COUNT > nodeCount - segment.first) {
+            const auto countValue = segment.count;
+            if (countValue < 2 || countValue > maxNodes || segment.first > nodeCount ||
+                countValue > nodeCount - segment.first) {
                 continue;
             }
             using PackedNodes = std::mdspan<float, std::extents<std::size_t, maxNodes, 4>>;
             const PackedNodes nodeData{nodes.data()};
             const PackedNodes stateData{state.data()};
             std::size_t node_index = 0;
-            for (const auto &node : std::span(wake.nodes).subspan(segment.first, COUNT)) {
+            for (const auto &node : std::span(wake.nodes).subspan(segment.first, countValue)) {
                 nodeData[node_index, 0] = static_cast<float>(node.position.x);
                 nodeData[node_index, 1] = static_cast<float>(node.position.y);
                 nodeData[node_index, 2] = static_cast<float>(node.half_width);
@@ -161,12 +161,12 @@ void CBubbleMaterial::draw_wake(
                 stateData[node_index, 3] = static_cast<float>(node.evaporated);
                 ++node_index;
             }
-            glUniform4fv(std::get<5>(uniforms), static_cast<GLsizei>(COUNT), nodes.data());
-            glUniform4fv(std::get<6>(uniforms), static_cast<GLsizei>(COUNT), state.data());
+            glUniform4fv(std::get<5>(uniforms), static_cast<GLsizei>(countValue), nodes.data());
+            glUniform4fv(std::get<6>(uniforms), static_cast<GLsizei>(countValue), state.data());
             glUniform2f(std::get<9>(uniforms),
                 static_cast<float>(segment.from),
                 static_cast<float>(segment.to));
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(2 * COUNT));
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(2 * countValue));
         }
     }
     draw_microbubbles(

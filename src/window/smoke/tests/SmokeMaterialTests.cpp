@@ -436,12 +436,12 @@ namespace {
         incomplete.ids[SSmokePrograms::Pressure] = 0;
         CHECK(!material.initialize(incomplete));
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::texture_3d);
+            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture3d);
             CHECK(!material.initialize(programs));
             CHECK(!material.initialize(incomplete));
         }
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d);
+            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             CHECK(!material.initialize(programs));
             CSmokeField field;
             CHECK(!material.simulate(field, {}, {}, {}));
@@ -474,7 +474,7 @@ namespace {
             CSmokeField pending;
             Image before;
             {
-                gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d, occurrence);
+                gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d, occurrence);
                 harness.frame.size.x += 32;
                 harness.frame.time += 1.0 / 60;
                 before = harness.render(survivor);
@@ -907,15 +907,15 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    const bool qualification_mode = argc > 1 && std::strcmp(argv[1], "--qualify") == 0;
-    const bool package_mode =
-        argc > 1 && (std::strcmp(argv[1], "--package") == 0 || qualification_mode);
-    const bool qualification_timing =
-        qualification_mode && std::none_of(argv + 2, argv + argc, [](const char *arg) {
+    const bool qualificationMode = argc > 1 && std::strcmp(argv[1], "--qualify") == 0;
+    const bool packageMode =
+        argc > 1 && (std::strcmp(argv[1], "--package") == 0 || qualificationMode);
+    const bool qualificationTiming =
+        qualificationMode && std::none_of(argv + 2, argv + argc, [](const char *arg) {
             return std::strcmp(arg, "--skip-timing") == 0;
         });
 #else
-    constexpr bool package_mode = false;
+    constexpr bool packageMode = false;
 #endif
     const char *capture = std::getenv("SMOKE_CAPTURE_DIR");
     for (int i = 1; i + 1 < argc; ++i) {
@@ -972,11 +972,11 @@ int main(int argc, char **argv) {
         const char *vendor = std::getenv("__EGL_VENDOR_LIBRARY_FILENAMES");
         const char *software = std::getenv("LIBGL_ALWAYS_SOFTWARE");
         const char *driver = std::getenv("GALLIUM_DRIVER");
-        const std::string_view vendor_file = vendor ? std::string_view(vendor) : std::string_view{};
+        const std::string_view vendorFile = vendor ? std::string_view(vendor) : std::string_view{};
         if (!require_es30_device || require_nvidia_device ||
-            vendor_file.find(':') != std::string_view::npos ||
-            !vendor_file.ends_with("mesa.json") || !software || std::strcmp(software, "1") != 0 ||
-            !driver || std::strcmp(driver, "llvmpipe") != 0) {
+            vendorFile.find(':') != std::string_view::npos || !vendorFile.ends_with("mesa.json") ||
+            !software || std::strcmp(software, "1") != 0 || !driver ||
+            std::strcmp(driver, "llvmpipe") != 0) {
             std::fprintf(stderr,
                 "software solver comparison requires --require-es30, a single Mesa EGL vendor "
                 "file, LIBGL_ALWAYS_SOFTWARE=1 and GALLIUM_DRIVER=llvmpipe\n");
@@ -1008,24 +1008,23 @@ int main(int argc, char **argv) {
             "selected EGL render node=%s PCI=%s\n",
             selected_node.c_str(),
             required_pci.c_str());
-        device_context.emplace(
-            selected_node, package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
+        device_context.emplace(selected_node, packageMode ? 1024 : 1920, packageMode ? 512 : 1080);
     } else {
-        default_context.emplace(package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
+        default_context.emplace(packageMode ? 1024 : 1920, packageMode ? 512 : 1080);
     }
-    const bool context_valid = device_context ? device_context->valid() : default_context->valid();
+    const bool contextValid = device_context ? device_context->valid() : default_context->valid();
 #else
-    const gl_harness::CContext context(package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
-    const bool context_valid = context.valid();
+    const gl_harness::CContext context(packageMode ? 1024 : 1920, packageMode ? 512 : 1080);
+    const bool contextValid = context.valid();
 #endif
-    if (!context_valid) {
+    if (!contextValid) {
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
         if (device_context) {
             std::fprintf(stderr, "requested EGL device context unavailable\n");
             return 1;
         }
 #endif
-        if (package_mode) {
+        if (packageMode) {
             std::fprintf(stderr, "SKIP: no GLES context\n");
             return 77;
         }
@@ -1101,41 +1100,41 @@ int main(int argc, char **argv) {
             smoke_shader::DYE.data(),
             smoke_shader::COMPOSITE.data()};
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
-        if (qualification_timing) glFinish();
-        const auto native_program_start = qualification_timing
-                                              ? std::chrono::steady_clock::now()
-                                              : std::chrono::steady_clock::time_point{};
+        if (qualificationTiming) glFinish();
+        const auto nativeProgramStart = qualificationTiming
+                                            ? std::chrono::steady_clock::now()
+                                            : std::chrono::steady_clock::time_point{};
 #endif
         for (std::size_t i = 0; i < sources.size(); ++i) {
             programs.ids[i] = gl_harness::build_program(smoke_shader::VERTEX.data(), sources[i]);
             require(programs.ids[i] != 0);
         }
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
-        if (qualification_timing) glFinish();
-        const double native_program_ms =
-            qualification_timing ? std::chrono::duration<double, std::milli>(
-                                       std::chrono::steady_clock::now() - native_program_start)
-                                       .count()
-                                 : 0;
-        if (package_mode) {
-            const auto native_material_start = qualification_timing
-                                                   ? std::chrono::steady_clock::now()
-                                                   : std::chrono::steady_clock::time_point{};
+        if (qualificationTiming) glFinish();
+        const double nativeProgramMs =
+            qualificationTiming ? std::chrono::duration<double, std::milli>(
+                                      std::chrono::steady_clock::now() - nativeProgramStart)
+                                      .count()
+                                : 0;
+        if (packageMode) {
+            const auto nativeMaterialStart = qualificationTiming
+                                                 ? std::chrono::steady_clock::now()
+                                                 : std::chrono::steady_clock::time_point{};
             require(h.material.initialize(programs));
-            if (qualification_timing) glFinish();
-            const double native_material_ms =
-                qualification_timing ? std::chrono::duration<double, std::milli>(
-                                           std::chrono::steady_clock::now() - native_material_start)
-                                           .count()
-                                     : 0;
+            if (qualificationTiming) glFinish();
+            const double nativeMaterialMs =
+                qualificationTiming ? std::chrono::duration<double, std::milli>(
+                                          std::chrono::steady_clock::now() - nativeMaterialStart)
+                                          .count()
+                                    : 0;
             create_source_texture(h, GL_LINEAR);
             h.upload(pixels);
             const int result =
-                qualification_mode
-                    ? run_smoke_qualification(argc, argv, h, native_program_ms, native_material_ms)
+                qualificationMode
+                    ? run_smoke_qualification(argc, argv, h, nativeProgramMs, nativeMaterialMs)
                     : run_smoke_package_replay(argc, argv, h, programs);
             h.material.release();
-            for (const GLuint PROGRAM : programs.ids) glDeleteProgram(PROGRAM);
+            for (const GLuint program : programs.ids) glDeleteProgram(program);
             glDeleteTextures(1, &h.texture);
             return result;
         }
@@ -1278,8 +1277,8 @@ int main(int argc, char **argv) {
         CHECK(glGetError() == GL_NO_ERROR);
         field.release();
         h.material.release();
-        for (const GLuint PROGRAM : programs.ids) {
-            glDeleteProgram(PROGRAM);
+        for (const GLuint program : programs.ids) {
+            glDeleteProgram(program);
         }
         glDeleteTextures(1, &h.texture);
     }

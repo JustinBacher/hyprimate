@@ -29,9 +29,9 @@ namespace hyprimate {
 
     struct BubbleFormationParams {
         int count = 140;
-        double birthRate = 1;
-        double sizeVariation = .75;
-        double growthVariation = .6;
+        double birth_rate = 1;
+        double size_variation = .75;
+        double growth_variation = .6;
         double interaction = 1;
         double damping = 1;
         double buoyancy = 1;
@@ -48,7 +48,7 @@ namespace hyprimate {
         void reset() noexcept;
         void begin(Vec2 size, std::uint64_t seed, const BubbleFormationParams &params = {});
         void advance(double progress, Vec2 size);
-        void writeFrame(BubbleFrame &frame) const;
+        void write_frame(BubbleFrame &frame) const;
         [[nodiscard]] bool landed() const;
         [[nodiscard]] BubbleFormationSample sample() const noexcept {
             return {.seed = m_seed, .size = m_size, .step = m_ticks};

@@ -21,19 +21,19 @@ namespace hyprimate::shader {
         // safe and keeps the sidecar free of global compiler lifetime.
         class GlslangProcess {
           public:
-            GlslangProcess() : ok_(glslang::InitializeProcess()) {
+            GlslangProcess() : m_ok(glslang::InitializeProcess()) {
             }
             ~GlslangProcess() {
-                if (ok_) glslang::FinalizeProcess();
+                if (m_ok) glslang::FinalizeProcess();
             }
             GlslangProcess(const GlslangProcess &) = delete;
             GlslangProcess &operator=(const GlslangProcess &) = delete;
             bool ready() const noexcept {
-                return ok_;
+                return m_ok;
             }
 
           private:
-            bool ok_;
+            bool m_ok;
         };
 
         std::string trimmed(const char *log) {

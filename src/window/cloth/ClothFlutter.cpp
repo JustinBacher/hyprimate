@@ -176,8 +176,8 @@ namespace hyprimate {
         auto movement = params;
         // Superseding this cloth's own exclusively leased run stops and releases it with the
         // replacement below; a retained copy keeps the lease alive and still consumes a slot.
-        const Run *REPLACED = m_run && m_run.use_count() == 1 ? m_run.get() : nullptr;
-        if (!admission.available(REPLACED) || !valid_movement(movement, capture)) {
+        const Run *replaced = m_run && m_run.use_count() == 1 ? m_run.get() : nullptr;
+        if (!admission.available(replaced) || !valid_movement(movement, capture)) {
             reset();
             return;
         }
@@ -269,8 +269,8 @@ namespace hyprimate {
         const WorkerAdmission admission;
         // Superseding this cloth's own exclusively leased run stops and releases it with the
         // replacement below; a retained copy keeps the lease alive and still consumes a slot.
-        const Run *REPLACED = m_run && m_run.use_count() == 1 ? m_run.get() : nullptr;
-        if (!admission.available(REPLACED)) {
+        const Run *replaced = m_run && m_run.use_count() == 1 ? m_run.get() : nullptr;
+        if (!admission.available(replaced)) {
             reset();
             return;
         }
@@ -439,15 +439,15 @@ namespace hyprimate {
             }
             // Consume snapshots only until the pair brackets the displayed time; later ones stay
             // queued for later frames.
-            const double WANTED = wanted_movement_time(m_t);
-            const bool progressed = cloth_detail::consume_movement(*m_run, playback, WANTED);
+            const double wanted = wanted_movement_time(m_t);
+            const bool progressed = cloth_detail::consume_movement(*m_run, playback, wanted);
             if (m_run->recorded.load(std::memory_order_acquire) < 2) {
                 m_startup_wait += elapsed_seconds;
                 if (m_startup_wait >= STALL_SECONDS || m_run->finished()) {
                     start_fallback();
                 }
             } else {
-                m_startup_wait = progressed || WANTED <= playback.b().time + 1e-8
+                m_startup_wait = progressed || wanted <= playback.b().time + 1e-8
                                      ? 0
                                      : m_startup_wait + elapsed_seconds;
                 playback.settling = movement_settled(m_t, playback.last_motion);
@@ -475,11 +475,11 @@ namespace hyprimate {
             }
             m_startup_wait += elapsed_seconds;
             if (m_startup_wait >= STALL_SECONDS) {
-                const bool FINISHED_NOW = m_run->finished();
-                const int RECORDED_NOW = m_run->recorded.load(std::memory_order_acquire);
-                if ((!FINISHED_NOW || RECORDED_NOW >= m_run->frames) &&
-                    RECORDED_NOW > m_startup_recorded) {
-                    m_startup_recorded = RECORDED_NOW;
+                const bool finishedNow = m_run->finished();
+                const int recordedNow = m_run->recorded.load(std::memory_order_acquire);
+                if ((!finishedNow || recordedNow >= m_run->frames) &&
+                    recordedNow > m_startup_recorded) {
+                    m_startup_recorded = recordedNow;
                     m_startup_wait = 0;
                 } else {
                     start_fallback();
@@ -488,12 +488,12 @@ namespace hyprimate {
             return active();
         }
         const double oldTime = m_t;
-        const double WANTED = std::min(oldTime + (elapsed_seconds * m_rate), m_run->length);
+        const double wanted = std::min(oldTime + (elapsed_seconds * m_rate), m_run->length);
         const double frontier =
             std::min(m_run->length, ((recordedValue - 1) * STEP_SECONDS) + STEP_SECONDS);
-        m_t = std::min(WANTED, frontier);
+        m_t = std::min(wanted, frontier);
         const bool waiting =
-            !complete && (WANTED > frontier + 1e-10 || WANTED >= m_run->length - 1e-10);
+            !complete && (wanted > frontier + 1e-10 || wanted >= m_run->length - 1e-10);
         if (elapsed_seconds > 0) {
             m_transition_held = m_t <= oldTime + 1e-10;
         }
@@ -506,9 +506,9 @@ namespace hyprimate {
             m_startup_wait += elapsed_seconds;
         }
         if (waiting && m_startup_wait >= STALL_SECONDS) {
-            const bool FINISHED_NOW = m_run->finished();
-            const int RECORDED_NOW = m_run->recorded.load(std::memory_order_acquire);
-            if ((!FINISHED_NOW || RECORDED_NOW >= m_run->frames) && RECORDED_NOW > recordedValue) {
+            const bool finishedNow = m_run->finished();
+            const int recordedNow = m_run->recorded.load(std::memory_order_acquire);
+            if ((!finishedNow || recordedNow >= m_run->frames) && recordedNow > recordedValue) {
                 m_startup_wait = 0;
             } else {
                 start_fallback();

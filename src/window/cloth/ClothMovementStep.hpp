@@ -156,12 +156,12 @@ namespace hyprimate::cloth_detail {
         Vec3 rigid_velocity,
         bool apply_rigid_velocity) noexcept {
         const double progress = fallback_progress(fallback_time);
-        const SheetGrid &REST = rest_grid();
+        const SheetGrid &rest = rest_grid();
         std::size_t vertex_index = 0;
         for (std::size_t i = 0; i < positions.size(); ++i) {
             const auto sample = fallback_movement_vertex(start[i],
                 speed[i],
-                REST[i],
+                rest[i],
                 progress,
                 vertex_index < static_cast<std::size_t>(GRID));
             positions[i] = sample.position;
@@ -386,7 +386,7 @@ namespace hyprimate::cloth_detail {
                         if (pinned_row(j)) {
                             const float posX = m_pocket ? m_pocket->position(i) : desired.x;
                             velocity = (cloth::Point{posX, 0, 0} + shift - position) /
-                                       cloth::Solver::kTick;
+                                       cloth::Solver::K_TICK;
                         } else {
                             velocity -= resistance;
                             velocity += (desired + shift - position) *
@@ -398,7 +398,7 @@ namespace hyprimate::cloth_detail {
                 for (auto &p : positions) p -= shift;
                 // Publication adds the full rigid velocity to pins, not the free panel's
                 // partial velocity. Remove the component already integrated above.
-                const auto rodSpeed = shift / cloth::Solver::kTick;
+                const auto rodSpeed = shift / cloth::Solver::K_TICK;
                 for (auto &v : velocities.first(GRID)) v -= rodSpeed;
                 m_box = next;
                 m_time = nextTime;
@@ -423,7 +423,7 @@ namespace hyprimate::cloth_detail {
         const SheetGrid &m_start;
         SheetGrid m_rest;
         cloth::Solver m_solver;
-        cloth::StepSettings m_settings{.speedCap = 20};
+        cloth::StepSettings m_settings{.speed_cap = 20};
         std::array<float, GRID> m_pleats, m_weft, m_bias;
         std::optional<ClothPocket> m_pocket;
         MovementTarget m_previous;

@@ -27,8 +27,8 @@ namespace hyprimate::shader {
         using spirv_cross::variant_set;
         using spv::Op;
 
-        constexpr std::string_view scalar_pair_marker = "hyprimate_gles2_uint32_scalar_pair";
-        constexpr std::array<std::string_view, 5> vector_pair_markers = {"",
+        constexpr std::string_view SCALAR_PAIR_MARKER = "hyprimate_gles2_uint32_scalar_pair";
+        constexpr std::array<std::string_view, 5> VECTOR_PAIR_MARKERS = {"",
             "",
             "hyprimate_gles2_uint32_vector_pair_2",
             "hyprimate_gles2_uint32_vector_pair_3",
@@ -42,9 +42,9 @@ namespace hyprimate::shader {
         [[nodiscard]] std::string_view synthetic_pair_marker(
             const ParsedIR &ir, const SPIRType &type) {
             const auto name = ir.get_name(type.self);
-            if (name == scalar_pair_marker) return scalar_pair_marker;
-            for (std::size_t lanes = 2; lanes < vector_pair_markers.size(); ++lanes)
-                if (name == vector_pair_markers[lanes]) return vector_pair_markers[lanes];
+            if (name == SCALAR_PAIR_MARKER) return SCALAR_PAIR_MARKER;
+            for (std::size_t lanes = 2; lanes < VECTOR_PAIR_MARKERS.size(); ++lanes)
+                if (name == VECTOR_PAIR_MARKERS[lanes]) return VECTOR_PAIR_MARKERS[lanes];
             return {};
         }
 
@@ -56,7 +56,7 @@ namespace hyprimate::shader {
             const ParsedIR &ir, const SPIRType &type) {
             if (is_uint32_type(type)) return type.vecsize;
             const auto marker = synthetic_pair_marker(ir, type);
-            if (marker == scalar_pair_marker && type.columns == 1 && type.vecsize == 2) return 1;
+            if (marker == SCALAR_PAIR_MARKER && type.columns == 1 && type.vecsize == 2) return 1;
             if (!marker.empty() && type.columns >= 2 && type.columns <= 4 &&
                 type.columns == type.vecsize && type.vecsize >= 2)
                 return type.columns;
@@ -274,7 +274,7 @@ namespace hyprimate::shader {
 
         [[nodiscard]] std::uint32_t ensure_scalar_pair_type(ParsedIR &ir) {
             return add_synthetic_type(
-                ir, Op::OpTypeVector, 2, ensure_float_scalar(ir), scalar_pair_marker);
+                ir, Op::OpTypeVector, 2, ensure_float_scalar(ir), SCALAR_PAIR_MARKER);
         }
 
         [[nodiscard]] std::uint32_t ensure_vector_pair_type(ParsedIR &ir, std::uint32_t lanes) {
@@ -282,7 +282,7 @@ namespace hyprimate::shader {
                 Op::OpTypeMatrix,
                 lanes,
                 ensure_float_vector(ir, lanes),
-                vector_pair_markers[lanes]);
+                VECTOR_PAIR_MARKERS[lanes]);
         }
 
         [[nodiscard]] std::expected<std::uint32_t, std::string> constant_u32(
@@ -520,7 +520,7 @@ namespace hyprimate::shader {
 
     std::expected<void, std::string> configure_gles2_uint32(
         Gles2CompilerGLSL &compiler, bool emulate) {
-        compiler.emulate_uint32_ = emulate;
+        compiler.m_emulate_uint32 = emulate;
         bool has_uint = false;
         bool has_unsupported_width = false;
         for (const auto id : compiler.ir.ids_for_type[spirv_cross::TypeType]) {
@@ -550,14 +550,14 @@ namespace hyprimate::shader {
     }
 
     namespace {
-        constexpr auto uint_precision_decline =
+        constexpr auto UINT_PRECISION_DECLINE =
             "uint32 emulation is disabled: uint use requires a qualified highp precision profile";
     }
 
     std::expected<bool, std::string> lower_gles2_uint_type(
         Gles2CompilerGLSL &compiler, const SPIRType &type, std::uint32_t, std::string &emitted) {
         if (type.basetype != SPIRType::UInt) return false;
-        if (!compiler.emulate_uint32_) return std::unexpected(uint_precision_decline);
+        if (!compiler.m_emulate_uint32) return std::unexpected(UINT_PRECISION_DECLINE);
         if (type.width != 32)
             return std::unexpected(
                 "GLES2 uint lowering only supports 32-bit unsigned integer types");
@@ -972,7 +972,7 @@ namespace hyprimate::shader {
             if (needed) break;
         }
         if (!needed) return {};
-        if (!compiler.emulate_uint32_) return std::unexpected(uint_precision_decline);
+        if (!compiler.m_emulate_uint32) return std::unexpected(UINT_PRECISION_DECLINE);
 
         const std::string helpers = R"GLSL(precision highp float;
 

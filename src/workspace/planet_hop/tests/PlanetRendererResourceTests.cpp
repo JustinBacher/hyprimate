@@ -136,7 +136,7 @@ namespace planet_renderer_tests {
         for (unsigned occurrence : {1U, 2U}) {
             settings.quality = static_cast<int>(occurrence);
             {
-                gl_harness::FailAllocation fail(gl_harness::Allocation::buffer, occurrence);
+                gl_harness::FailAllocation fail(gl_harness::Allocation::Buffer, occurrence);
                 CHECK(!draw());
             }
             settings.quality = 0;
@@ -164,7 +164,7 @@ namespace planet_renderer_tests {
         const GLuint large = textures.output;
         require(large != 0);
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::renderbuffer);
+            gl_harness::FailAllocation fail(gl_harness::Allocation::Renderbuffer);
             CHECK(!draw(0));
         }
         textures.width = WIDTH;
@@ -223,7 +223,7 @@ namespace planet_renderer_tests {
             return custom;
         };
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d);
+            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             require(draw());
             CHECK(depthSource() == 0);
             CHECK(read() == baseline);
@@ -241,7 +241,7 @@ namespace planet_renderer_tests {
         require(renderer.prepare_depth(replacementValue));
         std::filesystem::remove(replacementValue);
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d);
+            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             require(draw());
             CHECK(depthSource() == 0);
             CHECK(read() == baseline);  // Never sample the retained previous PNG.
@@ -268,7 +268,7 @@ namespace planet_renderer_tests {
         const std::array<PlanetNeighborTextures, 1> unknown{
             {{.endpoint = {.identity = 3, .placement = 3}, .center = {}}}};
         {
-            gl_harness::FailAllocation fail(gl_harness::Allocation::texture_2d);
+            gl_harness::FailAllocation fail(gl_harness::Allocation::Texture2d);
             CHECK(!draw(.5, unknown));
         }
         require(draw(.5, unknown));

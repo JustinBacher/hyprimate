@@ -83,10 +83,10 @@ namespace hyprimate::workspace::test {
             facts.active = active;
             facts.scene_safe = scene_safe();
             facts.hud_safe = hud_safe();
-            const auto FEATURES = capture_scene.enabled ? capture_scene.features
-                                                        : CaptureFeatures{.layered = layered(),
-                                                              .native_hud = native_hud()};
-            buffer_action = capture_buffer_plan(facts, FEATURES);
+            const auto featuresValue = capture_scene.enabled ? capture_scene.features
+                                                             : CaptureFeatures{.layered = layered(),
+                                                                   .native_hud = native_hud()};
+            buffer_action = capture_buffer_plan(facts, featuresValue);
             if (buffer_action == CaptureBufferAction::Allocate && buffer_allocation_succeeds) {
                 ++buffer_allocations;
                 capture_buffer_facts.base.fill(true);
@@ -94,7 +94,7 @@ namespace hyprimate::workspace::test {
                 facts.base = capture_buffer_facts.base;
                 facts.planes = capture_buffer_facts.planes;
             }
-            return capture_buffer_plan(facts, FEATURES) == CaptureBufferAction::Reuse;
+            return capture_buffer_plan(facts, featuresValue) == CaptureBufferAction::Reuse;
         }
         double duration(
             const JourneyEndpoint &from, const JourneyEndpoint &destination, double base) {

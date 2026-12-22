@@ -31,7 +31,7 @@ namespace hyprimate::wasm {
         constexpr auto MAX_QUEUED_TIME =
             static_cast<std::uint64_t>(MAX_QUEUED_SECONDS * TIME_UNITS_PER_SECOND);
         constexpr auto START_SPACING = std::chrono::nanoseconds{2'083'334};
-        std::atomic<unsigned> stagingReservations{};
+        std::atomic<unsigned> staging_reservations{};
 
 #ifdef HYPRIMATE_WORKER_WITNESS_HOLD
         // Private integration witness: never compiled into ordinary builds.
@@ -132,9 +132,9 @@ namespace hyprimate::wasm {
 #endif
 
         bool reserve_staging() noexcept {
-            auto count = stagingReservations.load(std::memory_order_relaxed);
+            auto count = staging_reservations.load(std::memory_order_relaxed);
             while (count < MAX_RUNS) {
-                if (stagingReservations.compare_exchange_weak(
+                if (staging_reservations.compare_exchange_weak(
                         count, count + 1, std::memory_order_relaxed, std::memory_order_relaxed))
                     return true;
             }
@@ -167,9 +167,9 @@ namespace hyprimate::wasm {
             T *allocate(std::size_t n) {
                 // allocate_shared rebinds T to its combined Run and control block.
                 // Leave room for the shared wake and allocation overhead as well.
-                constexpr auto metadataBudget = WindowWorkerStagingBytes - sizeof(OutputStorage) -
-                                                WindowWorkerFiberStackBytes -
-                                                WindowWorkerAdapterBytes - 1024;
+                constexpr auto metadataBudget =
+                    WINDOW_WORKER_STAGING_BYTES - sizeof(OutputStorage) -
+                    WINDOW_WORKER_FIBER_STACK_BYTES - WINDOW_WORKER_ADAPTER_BYTES - 1024;
                 static_assert(sizeof(T) <= metadataBudget,
                     "worker mailbox exceeds its reserved staging envelope");
                 if (n > metadataBudget / sizeof(T)) throw std::bad_alloc{};
@@ -177,13 +177,13 @@ namespace hyprimate::wasm {
                 try {
                     return std::allocator<T>{}.allocate(n);
                 } catch (...) {
-                    stagingReservations.fetch_sub(1, std::memory_order_relaxed);
+                    staging_reservations.fetch_sub(1, std::memory_order_relaxed);
                     throw;
                 }
             }
             void deallocate(T *ptr, std::size_t n) noexcept {
                 std::allocator<T>{}.deallocate(ptr, n);
-                stagingReservations.fetch_sub(1, std::memory_order_relaxed);
+                staging_reservations.fetch_sub(1, std::memory_order_relaxed);
             }
         };
 
@@ -252,7 +252,7 @@ namespace hyprimate::wasm {
         std::shared_ptr<Wake> wake;
         std::unique_ptr<Instance> instance;  // Constructed and destroyed only on the lane.
         std::unique_ptr<OutputStorage> storage;  // Allocated once on the lane; retained by pins.
-        std::array<HyprimateParameterV1, WindowWorkerMaxParameters> parameters{};
+        std::array<HyprimateParameterV1, WINDOW_WORKER_MAX_PARAMETERS> parameters{};
         std::array<WorkerOutputSpec, WORKER_MAX_OUTPUTS> specs{};
         std::unique_ptr<Sidebands> sidebands;
         std::array<WorkerContinuationSpec, WORKER_MAX_CONTINUATIONS> continuation_specs{};
@@ -273,7 +273,7 @@ namespace hyprimate::wasm {
         std::uint32_t handoff_bytes{};
         bool continuation{};
         Input close_input{};
-        std::array<HyprimateParameterV1, WindowWorkerMaxParameters> close_parameters{};
+        std::array<HyprimateParameterV1, WINDOW_WORKER_MAX_PARAMETERS> close_parameters{};
         std::size_t close_parameter_count{};
         HyprimateWindowWorkerObstaclesV3 obstacles{}, close_obstacles{};
         std::atomic<bool> close_pending{};
@@ -746,14 +746,14 @@ namespace hyprimate::wasm {
     }
 
     WindowWorkerPool::WindowWorkerPool(unsigned lanes, TestHooks hooks)
-        : state_(std::make_unique<State>()) {
-        state_->count = std::clamp(lanes, 1U, 4U);
-        state_->test_hooks = hooks;
+        : m_state_value2(std::make_unique<State>()) {
+        m_state_value2->count = std::clamp(lanes, 1U, 4U);
+        m_state_value2->test_hooks = hooks;
         try {
-            for (unsigned i = 0; i < state_->count; ++i) {
-                auto *lane = &state_->lanes[i];
+            for (unsigned i = 0; i < m_state_value2->count; ++i) {
+                auto *lane = &m_state_value2->lanes[i];
                 lane->thread =
-                    std::thread([lane, hooks = &state_->test_hooks] { lane->run(*hooks); });
+                    std::thread([lane, hooks = &m_state_value2->test_hooks] { lane->run(*hooks); });
             }
         } catch (...) {
             stop();
@@ -765,15 +765,15 @@ namespace hyprimate::wasm {
     }
 
     void WindowWorkerPool::stop() noexcept {
-        if (!state_ || state_->stopped) return;
-        state_->stopped = true;
-        for (unsigned i = 0; i < state_->count; ++i) {
-            auto &lane = state_->lanes[i];
+        if (!m_state_value2 || m_state_value2->stopped) return;
+        m_state_value2->stopped = true;
+        for (unsigned i = 0; i < m_state_value2->count; ++i) {
+            auto &lane = m_state_value2->lanes[i];
             lane.stopping.store(true, std::memory_order_release);
             lane.wake->notify();
         }
-        for (unsigned i = 0; i < state_->count; ++i)
-            if (state_->lanes[i].thread.joinable()) state_->lanes[i].thread.join();
+        for (unsigned i = 0; i < m_state_value2->count; ++i)
+            if (m_state_value2->lanes[i].thread.joinable()) m_state_value2->lanes[i].thread.join();
     }
 
     std::expected<WindowWorkerPool::Lease, std::string_view> WindowWorkerPool::admit(
@@ -788,8 +788,8 @@ namespace hyprimate::wasm {
         bool produces_handoff,
         const HyprimateWindowWorkerObstaclesV3 *obstacles,
         std::span<const WorkerContinuationSpec> continuations) {
-        if (!state_ || state_->stopped || !module ||
-            parameters.size() > WindowWorkerMaxParameters ||
+        if (!m_state_value2 || m_state_value2->stopped || !module ||
+            parameters.size() > WINDOW_WORKER_MAX_PARAMETERS ||
             !valid_worker_output_specs(output_specs) || fuel_per_quantum == 0 ||
             fuel_per_quantum > MAX_WORKER_FUEL_PER_QUANTUM ||
             handoff_bytes > WORKER_MAX_HANDOFF_BYTES ||
@@ -816,10 +816,10 @@ namespace hyprimate::wasm {
         if (!reservation) return std::unexpected("worker store limit reached");
         unsigned best = 0;
         std::size_t best_count = MAX_RUNS + 1, empty = MAX_RUNS;
-        for (unsigned i = 0; i < state_->count; ++i) {
+        for (unsigned i = 0; i < m_state_value2->count; ++i) {
             std::size_t count = 0, available = MAX_RUNS;
             for (std::size_t j = 0; j < MAX_RUNS; ++j) {
-                if (state_->lanes[i].runs[j].ready.load(std::memory_order_acquire))
+                if (m_state_value2->lanes[i].runs[j].ready.load(std::memory_order_acquire))
                     ++count;
                 else if (available == MAX_RUNS)
                     available = j;
@@ -832,7 +832,7 @@ namespace hyprimate::wasm {
         }
         if (empty == MAX_RUNS) return std::unexpected("worker lane registration full");
         try {
-            auto &lane = state_->lanes[best];
+            auto &lane = m_state_value2->lanes[best];
             auto run = std::allocate_shared<Run>(
                 StagingAllocator<Run>{}, std::move(module), std::move(reservation), lane.wake);
             std::copy(parameters.begin(), parameters.end(), run->parameters.begin());
@@ -873,54 +873,54 @@ namespace hyprimate::wasm {
         }
     }
 
-    WindowWorkerPool::Lease::Lease(std::shared_ptr<Run> run) noexcept : run_(std::move(run)) {
+    WindowWorkerPool::Lease::Lease(std::shared_ptr<Run> run) noexcept : m_run(std::move(run)) {
     }
     WindowWorkerPool::Lease::~Lease() {
         cancel();
     }
-    WindowWorkerPool::Lease::Lease(Lease &&other) noexcept : run_(std::move(other.run_)) {
+    WindowWorkerPool::Lease::Lease(Lease &&other) noexcept : m_run(std::move(other.m_run)) {
     }
     WindowWorkerPool::Lease &WindowWorkerPool::Lease::operator=(Lease &&other) noexcept {
         if (this != &other) {
             cancel();
-            run_ = std::move(other.run_);
+            m_run = std::move(other.m_run);
         }
         return *this;
     }
     void WindowWorkerPool::Lease::cancel() noexcept {
-        if (!run_) return;
-        run_->revoked.store(true, std::memory_order_release);
-        run_->revoke_publications();
-        run_->wake->notify();
-        run_.reset();
+        if (!m_run) return;
+        m_run->revoked.store(true, std::memory_order_release);
+        m_run->revoke_publications();
+        m_run->wake->notify();
+        m_run.reset();
     }
     bool WindowWorkerPool::Lease::live() const noexcept {
-        return run_ && !run_->revoked.load(std::memory_order_acquire);
+        return m_run && !m_run->revoked.load(std::memory_order_acquire);
     }
 
     bool WindowWorkerPool::Lease::failed() const noexcept {
-        return run_ && run_->status.load(std::memory_order_acquire) == Run::Status::Fault;
+        return m_run && m_run->status.load(std::memory_order_acquire) == Run::Status::Fault;
     }
     std::shared_ptr<animation::PublicationReceipt> WindowWorkerPool::Lease::publication_receipt(
         std::size_t declaration) const noexcept {
-        return run_ && declaration < run_->continuation_count
-                   ? run_->publication_receipts[declaration]
+        return m_run && declaration < m_run->continuation_count
+                   ? m_run->publication_receipts[declaration]
                    : nullptr;
     }
     bool WindowWorkerPool::Lease::exchange_continuation(
         Pin &pin, std::size_t declaration, Adopt adopt, void *context) noexcept {
-        if (!run_ || pin.run_ != run_ || !adopt || !live() || failed() ||
-            pin.slot_ != run_->selected || declaration >= run_->continuation_count)
+        if (!m_run || pin.m_run != m_run || !adopt || !live() || failed() ||
+            pin.m_slot_value2 != m_run->selected || declaration >= m_run->continuation_count)
             return false;
-        const auto retained = run_;
-        auto &slot = retained->slots[pin.slot_];
+        const auto retained = m_run;
+        auto &slot = retained->slots[pin.m_slot_value2];
         auto &record = slot.packet.continuations[declaration];
-        auto &storage = retained->sidebands->buffers[pin.slot_][declaration];
+        auto &storage = retained->sidebands->buffers[pin.m_slot_value2][declaration];
         const auto &spec = retained->continuation_specs[declaration];
         if (slot.state.load(std::memory_order_acquire) != Run::SlotState::Ready || !record.bytes ||
             !record.records || storage.size() != spec.bytes || record.bytes > storage.size())
             return false;
-        const auto index = pin.slot_;
+        const auto index = pin.m_slot_value2;
         ++slot.pins;
         ++retained->pin_count;
         const hyprimate::ScopeExit held{[&] noexcept {
@@ -959,79 +959,79 @@ namespace hyprimate::wasm {
         return true;
     }
     void WindowWorkerPool::Lease::acknowledge(std::uint64_t serial) noexcept {
-        if (!run_ || !live() || failed() || !serial || run_->selected >= OUTPUT_COUNT ||
-            serial < run_->fence_ack.load(std::memory_order_acquire) ||
-            run_->slots[run_->selected].state.load(std::memory_order_acquire) !=
+        if (!m_run || !live() || failed() || !serial || m_run->selected >= OUTPUT_COUNT ||
+            serial < m_run->fence_ack.load(std::memory_order_acquire) ||
+            m_run->slots[m_run->selected].state.load(std::memory_order_acquire) !=
                 Run::SlotState::Ready ||
-            run_->slots[run_->selected].serial != serial)
+            m_run->slots[m_run->selected].serial != serial)
             return;
-        run_->drawn_serial.store(serial, std::memory_order_release);
-        run_->fence_ack.store(serial, std::memory_order_release);
-        run_->wake->notify();
+        m_run->drawn_serial.store(serial, std::memory_order_release);
+        m_run->fence_ack.store(serial, std::memory_order_release);
+        m_run->wake->notify();
     }
     void WindowWorkerPool::Lease::acknowledge_scene(std::uint64_t serial) noexcept {
-        if (!run_ || !live() || failed() || !serial ||
-            serial > run_->drawn_serial.load(std::memory_order_acquire) ||
-            serial <= run_->scene_serial.load(std::memory_order_acquire))
+        if (!m_run || !live() || failed() || !serial ||
+            serial > m_run->drawn_serial.load(std::memory_order_acquire) ||
+            serial <= m_run->scene_serial.load(std::memory_order_acquire))
             return;
-        run_->scene_serial.store(serial, std::memory_order_release);
-        run_->wake->notify();
+        m_run->scene_serial.store(serial, std::memory_order_release);
+        m_run->wake->notify();
     }
     void WindowWorkerPool::Lease::set_presentation_serials(std::uint64_t confirmed_serial,
         std::uint64_t rollback_serial,
         std::uint64_t retain_from_serial) noexcept {
-        if (!run_) return;
-        run_->confirmed_serial.store(confirmed_serial, std::memory_order_release);
-        run_->rollback_serial.store(rollback_serial, std::memory_order_release);
-        run_->retain_from_serial.store(retain_from_serial, std::memory_order_release);
-        run_->presentation_checkpoints.store(true, std::memory_order_release);
+        if (!m_run) return;
+        m_run->confirmed_serial.store(confirmed_serial, std::memory_order_release);
+        m_run->rollback_serial.store(rollback_serial, std::memory_order_release);
+        m_run->retain_from_serial.store(retain_from_serial, std::memory_order_release);
+        m_run->presentation_checkpoints.store(true, std::memory_order_release);
     }
     void WindowWorkerPool::Lease::suspend_for_close() noexcept {
-        if (!run_ || !run_->continuation) return;
-        run_->suspended.store(true, std::memory_order_release);
-        auto status = run_->status.load(std::memory_order_acquire);
+        if (!m_run || !m_run->continuation) return;
+        m_run->suspended.store(true, std::memory_order_release);
+        auto status = m_run->status.load(std::memory_order_acquire);
         while ((status == Run::Status::Active || status == Run::Status::Complete) &&
-               !run_->status.compare_exchange_weak(status,
+               !m_run->status.compare_exchange_weak(status,
                    Run::Status::Paused,
                    std::memory_order_acq_rel,
                    std::memory_order_acquire)) {
         }
-        run_->wake->notify();
+        m_run->wake->notify();
     }
     bool WindowWorkerPool::Lease::continue_close(const HyprimateWindowWorkerJobV1 &job,
         std::span<const HyprimateParameterV1> parameters,
         std::uint64_t scene_serial,
         const HyprimateWindowWorkerObstaclesV3 *obstacles) noexcept {
-        if (!run_ || !run_->continuation || !live() || failed() || !scene_serial ||
-            (run_->presentation_checkpoints.load(std::memory_order_acquire)
-                    ? scene_serial != run_->rollback_serial.load(std::memory_order_acquire)
-                    : scene_serial != run_->scene_serial.load(std::memory_order_acquire)) ||
-            run_->close_serial || job.serial <= run_->last_serial || job.reserved ||
+        if (!m_run || !m_run->continuation || !live() || failed() || !scene_serial ||
+            (m_run->presentation_checkpoints.load(std::memory_order_acquire)
+                    ? scene_serial != m_run->rollback_serial.load(std::memory_order_acquire)
+                    : scene_serial != m_run->scene_serial.load(std::memory_order_acquire)) ||
+            m_run->close_serial || job.serial <= m_run->last_serial || job.reserved ||
             job.op != HyprimateWindowWorkerAdvance || job.advance_s != 0 ||
             job.observation.event != HyprimateClose ||
-            parameters.size() > WindowWorkerMaxParameters ||
+            parameters.size() > WINDOW_WORKER_MAX_PARAMETERS ||
             (obstacles && !valid_worker_obstacles(*obstacles)))
             return false;
-        run_->close_input = {job, run_->offered_advance, {}, true};
-        std::copy(parameters.begin(), parameters.end(), run_->close_parameters.begin());
-        run_->close_parameter_count = parameters.size();
-        run_->close_obstacles = obstacles ? *obstacles : HyprimateWindowWorkerObstaclesV3{};
-        run_->close_serial = run_->last_serial = job.serial;
-        run_->revoke_publications();
-        run_->selected = OUTPUT_COUNT;
-        for (auto &slot : run_->slots) {
+        m_run->close_input = {job, m_run->offered_advance, {}, true};
+        std::copy(parameters.begin(), parameters.end(), m_run->close_parameters.begin());
+        m_run->close_parameter_count = parameters.size();
+        m_run->close_obstacles = obstacles ? *obstacles : HyprimateWindowWorkerObstaclesV3{};
+        m_run->close_serial = m_run->last_serial = job.serial;
+        m_run->revoke_publications();
+        m_run->selected = OUTPUT_COUNT;
+        for (auto &slot : m_run->slots) {
             if (slot.state.load(std::memory_order_acquire) != Run::SlotState::Ready) continue;
-            run_->discard(slot, animation::PublicationResult::Revoked);
+            m_run->discard(slot, animation::PublicationResult::Revoked);
             if (!slot.pins) slot.state.store(Run::SlotState::Free, std::memory_order_release);
         }
-        run_->close_pending.store(true, std::memory_order_release);
-        run_->suspended.store(false, std::memory_order_release);
-        run_->wake->notify();
+        m_run->close_pending.store(true, std::memory_order_release);
+        m_run->suspended.store(false, std::memory_order_release);
+        m_run->wake->notify();
         return true;
     }
     std::uint64_t WindowWorkerPool::Lease::sample_ready() const noexcept {
-        return run_ && !run_->revoked.load(std::memory_order_acquire)
-                   ? run_->frontier.load(std::memory_order_acquire)
+        return m_run && !m_run->revoked.load(std::memory_order_acquire)
+                   ? m_run->frontier.load(std::memory_order_acquire)
                    : 0;
     }
     WindowWorkerPool::Offer WindowWorkerPool::Lease::offer(const HyprimateWindowWorkerJobV1 &job,
@@ -1050,22 +1050,22 @@ namespace hyprimate::wasm {
         bool publish,
         WorkerSourceReservation source) noexcept {
         if (jobs.empty()) return {Offer::Accepted, 0};
-        if (!run_ || run_->revoked.load(std::memory_order_acquire) ||
-            run_->status.load(std::memory_order_acquire) != Run::Status::Active)
+        if (!m_run || m_run->revoked.load(std::memory_order_acquire) ||
+            m_run->status.load(std::memory_order_acquire) != Run::Status::Active)
             return {Offer::Retired, 0};
-        if (run_->close_pending.load(std::memory_order_acquire)) return {Offer::Full, 0};
+        if (m_run->close_pending.load(std::memory_order_acquire)) return {Offer::Full, 0};
         if (bool(source.token) != bool(source.declarations) ||
-            (std::uint32_t{source.declarations} >> run_->continuation_count))
+            (std::uint32_t{source.declarations} >> m_run->continuation_count))
             return {Offer::Invalid, 0};
 
-        const auto write = run_->input_write.load(std::memory_order_relaxed);
-        const auto read = run_->input_read.load(std::memory_order_acquire);
+        const auto write = m_run->input_write.load(std::memory_order_relaxed);
+        const auto read = m_run->input_read.load(std::memory_order_acquire);
         // Snapshot the retirement credit before writing: the final available
         // input slot may overwrite the preceding consumed record.
-        const auto consumedAdvance = run_->inputs[(read - 1) % INPUT_COUNT].advance_total;
-        auto offered_advance = run_->offered_advance;
-        auto last_serial = run_->last_serial;
-        auto began = run_->began;
+        const auto consumedAdvance = m_run->inputs[(read - 1) % INPUT_COUNT].advance_total;
+        auto offered_advance = m_run->offered_advance;
+        auto last_serial = m_run->last_serial;
+        auto began = m_run->began;
         std::size_t accepted = 0;
         auto result = Offer::Accepted;
         for (const auto &job : jobs) {
@@ -1091,127 +1091,128 @@ namespace hyprimate::wasm {
                 break;
             }
             offered_advance += advanceTime;
-            run_->inputs[(write + accepted) % INPUT_COUNT] = {job, offered_advance, {}, false};
+            m_run->inputs[(write + accepted) % INPUT_COUNT] = {job, offered_advance, {}, false};
             last_serial = job.serial;
             began = true;
             ++accepted;
         }
         if (accepted) {
-            run_->inputs[(write + accepted - 1) % INPUT_COUNT].source = source;
-            run_->inputs[(write + accepted - 1) % INPUT_COUNT].publish = publish;
-            run_->offered_advance = offered_advance;
-            run_->last_serial = last_serial;
-            run_->began = began;
+            m_run->inputs[(write + accepted - 1) % INPUT_COUNT].source = source;
+            m_run->inputs[(write + accepted - 1) % INPUT_COUNT].publish = publish;
+            m_run->offered_advance = offered_advance;
+            m_run->last_serial = last_serial;
+            m_run->began = began;
             // The lane cannot see any member until the final publication flag
             // and the whole accepted prefix have been written.
-            run_->input_write.store(write + accepted, std::memory_order_release);
-            run_->wake->notify();
+            m_run->input_write.store(write + accepted, std::memory_order_release);
+            m_run->wake->notify();
         }
         return {result, accepted};
     }
 
     WindowWorkerPool::Pin WindowWorkerPool::Lease::pin_serial(std::uint64_t serial) noexcept {
-        if (!run_ || !serial || run_->revoked.load(std::memory_order_acquire) ||
-            run_->pin_count >= 3)
+        if (!m_run || !serial || m_run->revoked.load(std::memory_order_acquire) ||
+            m_run->pin_count >= 3)
             return {};
         for (std::size_t i = 0; i < OUTPUT_COUNT; ++i) {
-            const auto &slot = run_->slots[i];
+            const auto &slot = m_run->slots[i];
             if (slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready &&
                 slot.serial == serial)
-                return Pin(run_, i);
+                return Pin(m_run, i);
         }
         return {};
     }
 
     WindowWorkerPool::Pin WindowWorkerPool::Lease::select(std::uint64_t cutoff) noexcept {
-        if (!run_ || !cutoff || run_->revoked.load(std::memory_order_acquire) ||
-            run_->pin_count >= 3)
+        if (!m_run || !cutoff || m_run->revoked.load(std::memory_order_acquire) ||
+            m_run->pin_count >= 3)
             return {};
         std::size_t best = OUTPUT_COUNT;
         std::uint64_t sequence = 0;
         for (std::size_t i = 0; i < OUTPUT_COUNT; ++i) {
-            const auto &slot = run_->slots[i];
+            const auto &slot = m_run->slots[i];
             if (slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready &&
                 slot.sequence <= cutoff && slot.sequence > sequence &&
-                (!run_->close_serial || slot.serial >= run_->close_serial)) {
+                (!m_run->close_serial || slot.serial >= m_run->close_serial)) {
                 sequence = slot.sequence;
                 best = i;
             }
         }
         if (best == OUTPUT_COUNT) return {};
-        run_->selected = best;
+        m_run->selected = best;
         bool freed = false;
         for (std::size_t i = 0; i < OUTPUT_COUNT; ++i) {
-            auto &slot = run_->slots[i];
+            auto &slot = m_run->slots[i];
             if (i != best && slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready &&
                 slot.sequence < sequence && slot.pins == 0) {
-                run_->discard(slot, animation::PublicationResult::Rejected);
+                m_run->discard(slot, animation::PublicationResult::Rejected);
                 slot.state.store(Run::SlotState::Free, std::memory_order_release);
                 freed = true;
             }
         }
-        if (freed) run_->wake->notify();
-        return Pin(run_, best);
+        if (freed) m_run->wake->notify();
+        return Pin(m_run, best);
     }
 
     WindowWorkerPool::Pin::Pin(const std::shared_ptr<Run> &run, std::size_t slot) noexcept
-        : run_(run), slot_(slot) {
-        ++run_->slots[slot_].pins;
-        ++run_->pin_count;
+        : m_run(run), m_slot_value2(slot) {
+        ++m_run->slots[m_slot_value2].pins;
+        ++m_run->pin_count;
     }
     WindowWorkerPool::Pin::~Pin() {
         release();
     }
     WindowWorkerPool::Pin::Pin(Pin &&other) noexcept
-        : run_(std::move(other.run_)), slot_(other.slot_) {
+        : m_run(std::move(other.m_run)), m_slot_value2(other.m_slot_value2) {
     }
     WindowWorkerPool::Pin &WindowWorkerPool::Pin::operator=(Pin &&other) noexcept {
         if (this != &other) {
             release();
-            run_ = std::move(other.run_);
-            slot_ = other.slot_;
+            m_run = std::move(other.m_run);
+            m_slot_value2 = other.m_slot_value2;
         }
         return *this;
     }
     void WindowWorkerPool::Pin::release() noexcept {
-        if (!run_) return;
-        auto &slot = run_->slots[slot_];
+        if (!m_run) return;
+        auto &slot = m_run->slots[m_slot_value2];
         --slot.pins;
-        --run_->pin_count;
+        --m_run->pin_count;
         if (slot.pins == 0 &&
-            (run_->selected != slot_ || run_->revoked.load(std::memory_order_acquire))) {
-            run_->discard(slot,
-                run_->revoked.load(std::memory_order_acquire)
+            (m_run->selected != m_slot_value2 || m_run->revoked.load(std::memory_order_acquire))) {
+            m_run->discard(slot,
+                m_run->revoked.load(std::memory_order_acquire)
                     ? animation::PublicationResult::Revoked
                     : animation::PublicationResult::Rejected);
             slot.state.store(Run::SlotState::Free, std::memory_order_release);
-            run_->wake->notify();
+            m_run->wake->notify();
         }
-        run_.reset();
+        m_run.reset();
     }
     std::uint64_t WindowWorkerPool::Pin::serial() const noexcept {
-        return run_->slots[slot_].serial;
+        return m_run->slots[m_slot_value2].serial;
     }
     WorkerStatus WindowWorkerPool::Pin::status() const noexcept {
-        return run_->slots[slot_].status;
+        return m_run->slots[m_slot_value2].status;
     }
     const WorkerPacket &WindowWorkerPool::Pin::packet() const noexcept {
-        return run_->slots[slot_].packet;
+        return m_run->slots[m_slot_value2].packet;
     }
     std::span<const std::byte> WindowWorkerPool::Pin::output(std::size_t index) const noexcept {
-        const auto &slot = run_->slots[slot_];
+        const auto &slot = m_run->slots[m_slot_value2];
         if (index >= slot.packet.output_count) return {};
         const auto start = index ? slot.packet.outputs[index - 1].end : 0;
-        return std::span(run_->storage->payloads[slot_])
+        return std::span(m_run->storage->payloads[m_slot_value2])
             .subspan(start, slot.packet.outputs[index].end - start);
     }
     std::span<const std::byte> WindowWorkerPool::Pin::handoff() const noexcept {
-        const auto &packet = run_->slots[slot_].packet;
-        if (run_->revoked.load(std::memory_order_acquire) ||
-            run_->status.load(std::memory_order_acquire) == Run::Status::Fault)
+        const auto &packet = m_run->slots[m_slot_value2].packet;
+        if (m_run->revoked.load(std::memory_order_acquire) ||
+            m_run->status.load(std::memory_order_acquire) == Run::Status::Fault)
             return {};
         const auto start = packet.output_count ? packet.outputs[packet.output_count - 1].end : 0;
         if (packet.handoff_end < start) return {};
-        return std::span(run_->storage->payloads[slot_]).subspan(start, packet.handoff_end - start);
+        return std::span(m_run->storage->payloads[m_slot_value2])
+            .subspan(start, packet.handoff_end - start);
     }
 }  // namespace hyprimate::wasm

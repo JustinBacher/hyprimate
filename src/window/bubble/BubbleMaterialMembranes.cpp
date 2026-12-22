@@ -116,7 +116,7 @@ void CBubbleMaterial::draw_membranes(
     // Draw companions behind the parent using destination alpha.
     if (frame.formation_count > 0) {
         GLint src_rgb = 0, dst_rgb = 0, src_alpha = 0, dst_alpha = 0;
-        const GLboolean BLENDING = glIsEnabled(GL_BLEND);
+        const GLboolean blending = glIsEnabled(GL_BLEND);
         glGetIntegerv(GL_BLEND_SRC_RGB, &src_rgb);
         glGetIntegerv(GL_BLEND_DST_RGB, &dst_rgb);
         glGetIntegerv(GL_BLEND_SRC_ALPHA, &src_alpha);
@@ -128,7 +128,7 @@ void CBubbleMaterial::draw_membranes(
             frame.size,
             target);
         glBlendFuncSeparate(src_rgb, dst_rgb, src_alpha, dst_alpha);
-        if (BLENDING == 0U) {
+        if (blending == 0U) {
             glDisable(GL_BLEND);
         }
         glUseProgram(m_membrane);
@@ -171,7 +171,7 @@ void CBubbleMaterial::draw_membranes(
     glGetIntegerv(GL_BLEND_DST_RGB, &dst_rgb);
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &src_alpha);
     glGetIntegerv(GL_BLEND_DST_ALPHA, &dst_alpha);
-    const GLboolean BLENDING = glIsEnabled(GL_BLEND);
+    const GLboolean blending = glIsEnabled(GL_BLEND);
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(m_curl);
@@ -285,7 +285,7 @@ void CBubbleMaterial::draw_membranes(
         }
     }
     glBlendFuncSeparate(src_rgb, dst_rgb, src_alpha, dst_alpha);
-    if (BLENDING == 0U) {
+    if (blending == 0U) {
         glDisable(GL_BLEND);
     }
 }

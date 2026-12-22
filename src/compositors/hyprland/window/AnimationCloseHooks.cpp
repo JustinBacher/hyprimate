@@ -87,7 +87,7 @@ namespace {
             return nullptr;
         }
         const auto callback = self->callback_ticket();
-        const auto PENDING = self->pending_for(window);
+        const auto pending = self->pending_for(window);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hook SDK stores the original
         // function as void*.
         auto *original = reinterpret_cast<CreateFn>(self->create_original());
@@ -105,12 +105,12 @@ namespace {
 #else
         auto created = original(window, snapshot, source_alpha, workspace_snapshot);
 #endif
-        if (callback.valid() && PENDING && self == active_renderer()) {
+        if (callback.valid() && pending && self == active_renderer()) {
             try {
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
-                self->on_fadeout_created(window, created, *PENDING, geometry);
+                self->on_fadeout_created(window, created, *pending, geometry);
 #else
-                self->on_fadeout_created(window, created, *PENDING);
+                self->on_fadeout_created(window, created, *pending);
 #endif
             } catch (...) {
                 // Association is best effort; return the already-created native fadeout intact.

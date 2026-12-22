@@ -372,12 +372,12 @@ namespace hyprimate::shader {
         std::vector<std::uint32_t> read_mesh_indices(
             const std::filesystem::path &base, const std::string &name, std::size_t maximum) {
             return with_open_asset(base, name, "mesh index", [&](int fd, auto size) {
-                constexpr auto WORD = sizeof(std::uint32_t);
+                constexpr auto wordValue = sizeof(std::uint32_t);
                 constexpr auto lengthError = "invalid little-endian uint32 index asset length";
-                require(size > 0 && static_cast<std::uint64_t>(size) % WORD == 0 &&
-                            static_cast<std::uint64_t>(size) / WORD <= maximum,
+                require(size > 0 && static_cast<std::uint64_t>(size) % wordValue == 0 &&
+                            static_cast<std::uint64_t>(size) / wordValue <= maximum,
                     lengthError);
-                std::vector<std::uint32_t> indices(static_cast<std::size_t>(size) / WORD);
+                std::vector<std::uint32_t> indices(static_cast<std::size_t>(size) / wordValue);
                 read_asset_contents(
                     fd, std::as_writable_bytes(std::span{indices}), lengthError, name);
                 if constexpr (std::endian::native == std::endian::big)
@@ -510,7 +510,7 @@ namespace hyprimate::shader {
                                 "RGBA16F raw texture asset has incorrect byte length";
                             const auto expected =
                                 static_cast<std::size_t>(t.image_width) * t.image_height * 8;
-                            require(expected <= 64 * MiB - decoded,
+                            require(expected <= 64 * MIB - decoded,
                                 "decoded texture assets exceed 64 MiB");
                             t.image = read_raw_texture_asset(
                                 base, text(json.at("path")), expected, lengthError);
@@ -520,7 +520,7 @@ namespace hyprimate::shader {
                         } else if (hasVolume) {
                             const auto expected = static_cast<std::size_t>(t.image_width) *
                                                   t.image_height * t.image_depth;
-                            require(expected <= 64 * MiB - decoded,
+                            require(expected <= 64 * MIB - decoded,
                                 "decoded texture assets exceed 64 MiB");
                             t.image = read_raw_texture_asset(base,
                                 text(json.at("path")),
@@ -533,8 +533,8 @@ namespace hyprimate::shader {
                                         !json.contains("format"),
                                 "PNG asset cannot declare mutable storage properties");
                             image(t,
-                                read_asset_text(base, text(json.at("path")), "texture", 16 * MiB),
-                                64 * MiB - decoded);
+                                read_asset_text(base, text(json.at("path")), "texture", 16 * MIB),
+                                64 * MIB - decoded);
                         }
                         decoded += t.image.size();
                     }
@@ -586,7 +586,7 @@ namespace hyprimate::shader {
                             auto raw = read_asset_text(base,
                                 text(json.at("path")),
                                 "field",
-                                std::min<std::size_t>(layout->logical_bytes, 32 * MiB));
+                                std::min<std::size_t>(layout->logical_bytes, 32 * MIB));
                             require(
                                 raw.size() == layout->logical_bytes, "field asset size mismatch");
                             parsed_field.initial.resize(raw.size());
@@ -609,7 +609,7 @@ namespace hyprimate::shader {
                     Buffer b;
                     b.name = name;
                     b.bytes =
-                        field(json, "bytes", [](const Json &v) { return natural(v, 1, 32 * MiB); });
+                        field(json, "bytes", [](const Json &v) { return natural(v, 1, 32 * MIB); });
                     if (json.contains("ping_pong")) b.ping_pong = boolean(json.at("ping_pong"));
                     if (json.contains("lifetime")) b.lifetime = lifetime(json.at("lifetime"));
                     storage += b.bytes * (b.ping_pong ? 2 : 1);
@@ -627,7 +627,7 @@ namespace hyprimate::shader {
                     }
                     if (json.contains("path")) {
                         auto raw = read_asset_text(
-                            base, text(json.at("path")), "buffer", std::min(b.bytes, 32 * MiB));
+                            base, text(json.at("path")), "buffer", std::min(b.bytes, 32 * MIB));
                         b.initial.assign(raw.begin(), raw.end());
                     }
                     package.buffers.push_back(std::move(b));
@@ -638,7 +638,7 @@ namespace hyprimate::shader {
             if (!root.contains("meshes")) return;
             const auto &meshes = root.at("meshes");
             require(meshes.is_object() && meshes.size() <= MAX_MESHES, "invalid meshes");
-            auto remaining_indices = MaxInvocations;
+            auto remaining_indices = MAX_INVOCATIONS;
             for (const auto &[name, json] : meshes.items()) {
                 PathGuard mesh_guard("meshes", name);
                 fields(json,
@@ -653,12 +653,12 @@ namespace hyprimate::shader {
                 Mesh mesh;
                 mesh.name = name;
                 mesh.count = field(
-                    json, "count", [](const Json &v) { return natural(v, 1, MaxInvocations); });
+                    json, "count", [](const Json &v) { return natural(v, 1, MAX_INVOCATIONS); });
                 if (json.contains("instances"))
-                    mesh.instances = natural(json.at("instances"), 1, MaxInvocations);
+                    mesh.instances = natural(json.at("instances"), 1, MAX_INVOCATIONS);
                 for (const auto &[key, destination] :
-                    {std::pair{"draw_count", &Mesh::drawCountParameter},
-                        {"draw_instances", &Mesh::drawInstancesParameter}}) {
+                    {std::pair{"draw_count", &Mesh::draw_count_parameter},
+                        {"draw_instances", &Mesh::draw_instances_parameter}}) {
                     if (!json.contains(key)) continue;
                     require(package.version == 2, "dynamic mesh counts require manifest version 2");
                     const auto parameter = text(json.at(key));
@@ -677,7 +677,8 @@ namespace hyprimate::shader {
                             {"triangle_strip", Primitive::TriangleStrip}});
                 if (json.contains("indices")) {
                     const auto &indices = json.at("indices");
-                    const auto limit = std::min(remaining_indices, MaxInvocations / mesh.instances);
+                    const auto limit =
+                        std::min(remaining_indices, MAX_INVOCATIONS / mesh.instances);
                     if (indices.is_object()) {
                         require(
                             package.version == 2, "mesh index assets require manifest version 2");
@@ -704,7 +705,7 @@ namespace hyprimate::shader {
                     mesh.index_stream = IndexStream{
                         choice<IndexFormat>(stream.at("format"),
                             {{"u16", IndexFormat::U16}, {"u32", IndexFormat::U32}}),
-                        static_cast<unsigned>(natural(stream.at("capacity"), 1, MaxInvocations))};
+                        static_cast<unsigned>(natural(stream.at("capacity"), 1, MAX_INVOCATIONS))};
                 }
                 if (json.contains("attributes")) {
                     PathGuard attr_guard("attributes");
@@ -723,7 +724,7 @@ namespace hyprimate::shader {
                             attribute.stride =
                                 natural(a.at("stride"), 1, std::numeric_limits<int>::max());
                         if (a.contains("offset"))
-                            attribute.offset = natural(a.at("offset"), 0, 32 * MiB);
+                            attribute.offset = natural(a.at("offset"), 0, 32 * MIB);
                         if (a.contains("divisor"))
                             attribute.divisor =
                                 natural(a.at("divisor"), 0, std::numeric_limits<unsigned>::max());
@@ -735,7 +736,7 @@ namespace hyprimate::shader {
         }
         std::string stage(
             const Json &path, const std::filesystem::path &base, const std::string &helpers) {
-            auto body = read_asset_text(base, text(path), "shader", MiB);
+            auto body = read_asset_text(base, text(path), "shader", MIB);
             require(body.find('\0') == body.npos, "NUL in shader source");
             return helpers + "\n" + body;
         }
@@ -749,9 +750,9 @@ namespace hyprimate::shader {
                     ++helper_index) {
                     IndexGuard helper_guard(helper_index);
                     auto helper = read_asset_text(
-                        base, text(root.at("helpers")[helper_index]), "shader helper", MiB);
+                        base, text(root.at("helpers")[helper_index]), "shader helper", MIB);
                     require(helper.find('\0') == helper.npos, "NUL in shader helper");
-                    require(helper.size() + helpers.size() + 1 <= MaxSource,
+                    require(helper.size() + helpers.size() + 1 <= MAX_SOURCE_BYTES,
                         "helpers exceed source budget");
                     helpers += helper;
                     helpers += '\n';
@@ -818,7 +819,7 @@ namespace hyprimate::shader {
                     "CPU pass cannot declare raster or compute state");
                 if (computePass) pass.clear = false;
                 if (computePass)
-                    pass.kernel = read_asset_text(base, text(json.at("kernel")), "kernel", MiB);
+                    pass.kernel = read_asset_text(base, text(json.at("kernel")), "kernel", MIB);
                 pass.cpu = cpuPass ? text(json.at("cpu")) : std::string{};
                 if (cpuPass) pass.clear = false;
                 if (!computePass && !cpuPass && json.contains("vertex"))
@@ -925,7 +926,7 @@ namespace hyprimate::shader {
                         "feedback pass requires vertex only and no raster outputs/state");
                 }
                 source_bytes += pass.vertex.size() + pass.fragment.size() + pass.kernel.size();
-                require(source_bytes <= MaxSource, "shader source exceeds 4 MiB");
+                require(source_bytes <= MAX_SOURCE_BYTES, "shader source exceeds 4 MiB");
                 package.passes.push_back(std::move(pass));
             }
         }

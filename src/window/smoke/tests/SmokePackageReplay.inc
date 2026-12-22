@@ -37,8 +37,8 @@ namespace {
         using hyprimate::SmokeRoute;
         using hyprimate::Vec2;
 
-        unsigned CANVAS_WIDTH = 1024;
-        unsigned CANVAS_HEIGHT = 512;
+        unsigned canvasWidth = 1024;
+        unsigned canvasHeight = 512;
         constexpr std::uint64_t ACQUISITION_SEED = 5;
         constexpr double FRAME_SECONDS = 1.0 / 60.0;
         // Match the native Smoke Open fallback duration on both lifecycle routes.
@@ -123,8 +123,8 @@ namespace {
             result.turbulence = scalar(package, values, "cfg_turbulence");
             result.trail = scalar(package, values, "cfg_trail");
             result.trail_length = scalar(package, values, "cfg_trail_length");
-            const double lifetime_ms = scalar(package, values, "cfg_trail_lifetime");
-            result.trail_lifetime = lifetime_ms > 0 ? std::max(0.1, lifetime_ms / 1000.0) : 0;
+            const double lifetimeMs = scalar(package, values, "cfg_trail_lifetime");
+            result.trail_lifetime = lifetimeMs > 0 ? std::max(0.1, lifetimeMs / 1000.0) : 0;
             result.trail_thickness = scalar(package, values, "cfg_trail_thickness");
             result.reform = scalar(package, values, "cfg_reform");
             result.settle_speed = scalar(package, values, "cfg_settle_speed");
@@ -144,7 +144,7 @@ namespace {
             return result;
         }
 
-        void validate_package_contract(const s::Package &package, unsigned pressure_iterations = 22) {
+        void validate_package_contract(const s::Package &package, unsigned pressureIterations = 22) {
             require(package.window_lifecycle.has_value(),
                 "input contract mismatch: package is not a window-lifecycle effect");
             require(package.supports(s::Event::Open) && package.supports(s::Event::Move) &&
@@ -168,33 +168,33 @@ namespace {
                     package.parameters[*lifecycle.open_edge->preferred_parameter].initial.type == s::ValueType::Int &&
                     package.parameters[*lifecycle.open_edge->preferred_parameter].initial.integer == -1,
                 "input contract mismatch: package Open policy is not screen-relative with default Inside direction");
-            for (const auto &[pass_name, sampler_name] :
+            for (const auto &[passName, samplerName] :
                 std::array<std::pair<std::string_view, std::string_view>, 2>{{
                     {"dye", "u_window"}, {"composite", "u_window"}}}) {
-                const auto pass = std::ranges::find(package.passes, pass_name, &s::Pass::name);
+                const auto pass = std::ranges::find(package.passes, passName, &s::Pass::name);
                 require(pass != package.passes.end(),
-                    "input contract mismatch: missing package pass " + std::string(pass_name));
-                const auto binding = std::ranges::find(pass->inputs, sampler_name, &s::Binding::name);
+                    "input contract mismatch: missing package pass " + std::string(passName));
+                const auto binding = std::ranges::find(pass->inputs, samplerName, &s::Binding::name);
                 require(binding != pass->inputs.end() && binding->resource.kind == s::ResourceKind::Source,
-                    "input contract mismatch: " + std::string(pass_name) +
+                    "input contract mismatch: " + std::string(passName) +
                         " must bind u_window to the named source");
             }
 
-            const std::array<std::pair<std::string_view, unsigned>, 6> SOLVER{{
+            const std::array<std::pair<std::string_view, unsigned>, 6> solverValue{{
                 {"velocity", 1}, {"divergence", 1},
-                {"pressure", pressure_iterations},
+                {"pressure", pressureIterations},
                 {"project", 1}, {"advect", 1}, {"dye", 1}}};
             std::size_t next = 0;
             for (const auto &pass : package.passes) {
                 if (pass.phase != s::Phase::Update || !pass.cpu.empty() || !pass.kernel.empty())
                     continue;
-                require(next < SOLVER.size() && pass.name == SOLVER[next].first &&
-                        pass.iterations == SOLVER[next].second && !pass.compute,
+                require(next < solverValue.size() && pass.name == solverValue[next].first &&
+                        pass.iterations == solverValue[next].second && !pass.compute,
                     "input contract mismatch: package GPU solver order/iteration schedule differs at pass " +
                         pass.name);
                 ++next;
             }
-            require(next == SOLVER.size(),
+            require(next == solverValue.size(),
                 "input contract mismatch: package is missing a native Smoke solver pass");
         }
 
@@ -265,9 +265,9 @@ namespace {
                 cpu = clock_ms(CLOCK_THREAD_CPUTIME_ID);
             }
             CaptureTiming finish(bool synchronize) const {
-                const double elapsed_cpu = clock_ms(CLOCK_THREAD_CPUTIME_ID) - cpu;
+                const double elapsedCpu = clock_ms(CLOCK_THREAD_CPUTIME_ID) - cpu;
                 if (synchronize) glFinish();
-                return {elapsed_cpu, clock_ms(CLOCK_MONOTONIC) - wall};
+                return {elapsedCpu, clock_ms(CLOCK_MONOTONIC) - wall};
             }
         };
 
@@ -476,14 +476,14 @@ namespace {
                 equal.visual_policy_pass(true), "visual metrics self-test: zero");
             Image empty(100), leak(100);
             leak[0][0] = 1;
-            const auto empty_leak = frame_errors(empty, leak, 100, 0, 0, 100, 1);
-            require(empty_leak.mean() < .25 && empty_leak.pixel_max_mean() < .25 &&
-                !empty_leak.visual_policy_pass(true) && empty_leak.visual_policy_pass(false),
+            const auto emptyLeak = frame_errors(empty, leak, 100, 0, 0, 100, 1);
+            require(emptyLeak.mean() < .25 && emptyLeak.pixel_max_mean() < .25 &&
+                !emptyLeak.visual_policy_pass(true) && emptyLeak.visual_policy_pass(false),
                 "visual metrics self-test: empty native leak");
             empty[1][3] = 1;
             const auto nonempty = frame_errors(empty, leak, 100, 0, 0, 100, 1);
             require(nonempty.reference_nonzero_pixels == 1 && nonempty.visual_policy_pass(true) &&
-                empty_leak.reference_nonzero_pixels == 0 && !empty_leak.visual_policy_pass(true),
+                emptyLeak.reference_nonzero_pixels == 0 && !emptyLeak.visual_policy_pass(true),
                 "visual metrics self-test: per-frame native empty association");
 
             Image reference(8), candidate(8);
@@ -566,23 +566,23 @@ namespace {
 
         ComparedFrame compare_frames(const Image &native, const Image &candidate,
             const Box &source, const Box &native_bounds, const Box &candidate_bounds,
-            std::uint64_t tick, std::string_view label, bool &visual_parity, bool defer_visual_failure,
+            std::uint64_t tick, std::string_view label, bool &visual_parity, bool deferVisualFailure,
             double scale = 1) {
             ComparedFrame result;
-            result.full = frame_errors(native, candidate, CANVAS_WIDTH, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            result.full = frame_errors(native, candidate, canvasWidth, 0, 0, canvasWidth, canvasHeight);
             const Box active = physical_box(
                 union_box(absolute_box(source, native_bounds), absolute_box(source, candidate_bounds)), scale);
-            const int x0 = std::clamp(static_cast<int>(std::floor(active.x)), 0, static_cast<int>(CANVAS_WIDTH));
-            const int y0 = std::clamp(static_cast<int>(std::floor(active.y)), 0, static_cast<int>(CANVAS_HEIGHT));
-            const int x1 = std::clamp(static_cast<int>(std::ceil(active.x + active.w)), 0, static_cast<int>(CANVAS_WIDTH));
-            const int y1 = std::clamp(static_cast<int>(std::ceil(active.y + active.h)), 0, static_cast<int>(CANVAS_HEIGHT));
+            const int x0 = std::clamp(static_cast<int>(std::floor(active.x)), 0, static_cast<int>(canvasWidth));
+            const int y0 = std::clamp(static_cast<int>(std::floor(active.y)), 0, static_cast<int>(canvasHeight));
+            const int x1 = std::clamp(static_cast<int>(std::ceil(active.x + active.w)), 0, static_cast<int>(canvasWidth));
+            const int y1 = std::clamp(static_cast<int>(std::ceil(active.y + active.h)), 0, static_cast<int>(canvasHeight));
             require(x1 > x0 && y1 > y0, "input contract mismatch: empty active union at tick " +
                 std::to_string(tick));
             result.active_x0 = static_cast<unsigned>(x0);
             result.active_y0 = static_cast<unsigned>(y0);
             result.active_x1 = static_cast<unsigned>(x1);
             result.active_y1 = static_cast<unsigned>(y1);
-            result.active = frame_errors(native, candidate, CANVAS_WIDTH,
+            result.active = frame_errors(native, candidate, canvasWidth,
                 result.active_x0, result.active_y0, result.active_x1, result.active_y1);
             const auto matches = [](const FrameErrors &e, double mean_tolerance,
                                      unsigned p99_tolerance, unsigned max_tolerance) {
@@ -607,13 +607,13 @@ namespace {
                     });
                     if (maximum != result.full.maximum) continue;
                     std::fprintf(stderr, "max pixel (%zu,%zu) native=(%u,%u,%u,%u) package=(%u,%u,%u,%u)\n",
-                        pixel % CANVAS_WIDTH, pixel / CANVAS_WIDTH,
+                        pixel % canvasWidth, pixel / canvasWidth,
                         unsigned(a[0]), unsigned(a[1]), unsigned(a[2]), unsigned(a[3]),
                         unsigned(b[0]), unsigned(b[1]), unsigned(b[2]), unsigned(b[3]));
                     break;
                 }
                 visual_parity = false;
-                if (!defer_visual_failure)
+                if (!deferVisualFailure)
                     fail("native/candidate RGBA8 error exceeded the reported inequality tolerances");
             }
             return result;
@@ -626,11 +626,11 @@ namespace {
 
         AlphaCoverage outside_source_alpha(const Image &pixels, const Box &source) {
             AlphaCoverage result;
-            for (unsigned y = 0; y < CANVAS_HEIGHT; ++y) {
-                for (unsigned x = 0; x < CANVAS_WIDTH; ++x) {
+            for (unsigned y = 0; y < canvasHeight; ++y) {
+                for (unsigned x = 0; x < canvasWidth; ++x) {
                     if (x >= source.x && x < source.x + source.w && y >= source.y && y < source.y + source.h)
                         continue;
-                    const unsigned alpha = pixels[static_cast<std::size_t>(y) * CANVAS_WIDTH + x][3];
+                    const unsigned alpha = pixels[static_cast<std::size_t>(y) * canvasWidth + x][3];
                     result.sum += alpha;
                     result.nonzero += alpha != 0;
                 }
@@ -683,12 +683,12 @@ namespace {
         HyprimateWindowObservationV1 make_observation(std::uint64_t tick, s::Event event,
             std::uint32_t previous_event, std::uint32_t flags, double delta, double elapsed,
             const Box &box, const Box &goal, const Box &screen, const std::optional<std::pair<Box, Box>> &motion,
-            std::uint64_t event_seed, const std::optional<hyprimate::EdgeFrame> &edge,
+            std::uint64_t eventSeed, const std::optional<hyprimate::EdgeFrame> &edge,
             double requested_duration = CLOSE_SECONDS) {
             HyprimateWindowObservationV1 wire{};
             wire.tick = tick;
             wire.acquisition_seed = ACQUISITION_SEED;
-            wire.event_seed = event_seed;
+            wire.event_seed = eventSeed;
             wire.event = static_cast<std::uint32_t>(event);
             wire.previous_event = previous_event;
             wire.phase = HyprimateWindowObserve;
@@ -763,26 +763,26 @@ namespace {
                     {to.w - from.w, to.h - from.h});
             }
             // The draw source is in physical pixels; the native model frame uses logical pixels.
-            const Box draw_source = physical_box(read_box(wire.capture), wire.scale);
-            const Vec2 size{draw_source.w / wire.scale, draw_source.h / wire.scale};
-            const bool pointer_drag = !(wire.flags & HyprimateWindowDying) &&
+            const Box drawSource = physical_box(read_box(wire.capture), wire.scale);
+            const Vec2 size{drawSource.w / wire.scale, drawSource.h / wire.scale};
+            const bool pointerDrag = !(wire.flags & HyprimateWindowDying) &&
                 (wire.flags & HyprimateWindowMovementEnabled) &&
                 (wire.flags & HyprimateWindowMoveHeld);
             std::optional<Vec2> cursor_from_centre;
-            if (pointer_drag && (wire.flags & HyprimateWindowPointerValid) &&
+            if (pointerDrag && (wire.flags & HyprimateWindowPointerValid) &&
                 !(wire.flags & HyprimateWindowResizeHeld))
                 cursor_from_centre = Vec2{wire.pointer[0] - wire.capture[0] - wire.capture[2] * .5,
                     wire.pointer[1] - wire.capture[1] - wire.capture[3] * .5};
             native.advance(std::min(wire.delta_s, hyprimate::STALL_SECONDS), size, params,
-                pointer_drag, cursor_from_centre);
+                pointerDrag, cursor_from_centre);
             const SmokeFrame frame = native.frame(size);
             const bool active = native.active();
-            const auto expected_status = active ? HyprimateWindowDraw : HyprimateWindowComplete;
-            const auto expected_action = (entry && wire.event == static_cast<std::uint32_t>(s::Event::Open))
+            const auto expectedStatus = active ? HyprimateWindowDraw : HyprimateWindowComplete;
+            const auto expectedAction = (entry && wire.event == static_cast<std::uint32_t>(s::Event::Open))
                 ? HyprimateWindowDrive : HyprimateWindowActionNone;
-            if (result.status != expected_status || result.action != expected_action)
+            if (result.status != expectedStatus || result.action != expectedAction)
                 fail("input contract mismatch at " + context + " Observe: native status/action=" +
-                    std::to_string(expected_status) + "/" + std::to_string(expected_action) +
+                    std::to_string(expectedStatus) + "/" + std::to_string(expectedAction) +
                     " candidate=" + std::to_string(result.status) + "/" + std::to_string(result.action));
 
             TickState state{.tick = wire.tick, .terminal = !active,
@@ -790,21 +790,21 @@ namespace {
                 .native_bounds = native.bounds(size), .native_local_elapsed = frame.time - event_native_origin,
                 .observation = wire};
             if (state.terminal) {
-                const double interval_start = wire.event_elapsed_s - wire.delta_s;
-                const double interval_end = wire.event_elapsed_s;
-                if (!(state.native_local_elapsed > interval_start - TIME_TOLERANCE &&
-                        state.native_local_elapsed <= interval_end + TIME_TOLERANCE))
+                const double intervalStart = wire.event_elapsed_s - wire.delta_s;
+                const double intervalEnd = wire.event_elapsed_s;
+                if (!(state.native_local_elapsed > intervalStart - TIME_TOLERANCE &&
+                        state.native_local_elapsed <= intervalEnd + TIME_TOLERANCE))
                     fail("input contract mismatch at " + context +
                         " terminal native time is outside host observation interval: native=" +
                         std::to_string(state.native_local_elapsed) + " host-interval=(" +
-                        std::to_string(interval_start) + ", " + std::to_string(interval_end) + "]");
+                        std::to_string(intervalStart) + ", " + std::to_string(intervalEnd) + "]");
                 return state;
             }
 
             auto project = wire;
             project.phase = HyprimateWindowProject;
             project.delta_s = 0;
-            const s::Frame shader_frame{.tick = wire.tick,
+            const s::Frame shaderFrame{.tick = wire.tick,
                 .seed = wire.acquisition_seed,
                 .event = static_cast<s::Event>(wire.event),
                 .elapsed = static_cast<float>(wire.event_elapsed_s),
@@ -815,7 +815,7 @@ namespace {
                 .geometry = {static_cast<float>(wire.capture[0]), static_cast<float>(wire.capture[1]),
                     static_cast<float>(wire.capture[2]), static_cast<float>(wire.capture[3])}};
             error.clear();
-            if (!instance.project_window(project, shader_frame, error))
+            if (!instance.project_window(project, shaderFrame, error))
                 fail("input contract mismatch at " + context + " Project: " +
                     (error.empty() ? "runtime returned no diagnostic" : error));
             const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -841,22 +841,22 @@ namespace {
             const PackageRender &candidate, GLint &frozen_grid_width, GLint &frozen_grid_height,
             std::size_t &native_allocations, std::uint64_t &candidate_allocations,
             std::uint64_t &native_update_draws, std::uint64_t &candidate_update_passes,
-            unsigned pressure_iterations) {
+            unsigned pressureIterations) {
             const bool prime = state.native_frame.time == 0 && state.tick == 1;
-            const unsigned expected_solver_draws = prime ? 0U : 27U;
-            const unsigned candidate_solver_draws = prime ? 0U : pressure_iterations + 5U;
-            require(native.solver_draws == expected_solver_draws,
+            const unsigned expectedSolverDraws = prime ? 0U : 27U;
+            const unsigned candidateSolverDraws = prime ? 0U : pressureIterations + 5U;
+            require(native.solver_draws == expectedSolverDraws,
                 "native GPU update draw count at tick " + std::to_string(state.tick) +
                     " was " + std::to_string(native.solver_draws) + " expected " +
-                    std::to_string(expected_solver_draws));
-            require(candidate.solver_draws == candidate_solver_draws,
+                    std::to_string(expectedSolverDraws));
+            require(candidate.solver_draws == candidateSolverDraws,
                 "candidate GPU update draw count at tick " + std::to_string(state.tick) +
                     " was " + std::to_string(candidate.solver_draws) + " expected " +
-                    std::to_string(candidate_solver_draws));
-            require(candidate.update_passes == candidate_solver_draws,
+                    std::to_string(candidateSolverDraws));
+            require(candidate.update_passes == candidateSolverDraws,
                 "candidate GPU update-pass counter at tick " + std::to_string(state.tick) +
                     " was " + std::to_string(candidate.update_passes) + " expected " +
-                    std::to_string(candidate_solver_draws));
+                    std::to_string(candidateSolverDraws));
             if (!prime && frozen_grid_width == 0) {
                 require(native.grid_width > 0 && native.grid_height > 0,
                     "native first positive Project did not expose its frozen grid");
@@ -907,11 +907,11 @@ namespace {
         void compare_and_capture(const TickState &state, std::string_view label,
             const Image &native, const Image &candidate, const std::filesystem::path &capture,
             Worst &full_worst, Worst &active_worst, bool print,
-            bool &visual_parity, bool defer_visual_failure) {
+            bool &visual_parity, bool deferVisualFailure) {
             if (print) save_pair(capture, state.tick, label, native, candidate);
             const ComparedFrame errors = compare_frames(native, candidate, state.source_box,
                 native_capture_bounds(state.native_bounds), read_box(state.staged.pose.bounds), state.tick, label,
-                visual_parity, defer_visual_failure, state.observation.scale);
+                visual_parity, deferVisualFailure, state.observation.scale);
             print_errors(state.tick, label, errors, state.observation.scale);
             update_worst(full_worst, errors.full, state.tick);
             update_worst(active_worst, errors.active, state.tick);
@@ -919,8 +919,8 @@ namespace {
         // Each control receives the same inputs as exactly one owner, but is
         // advanced separately. Comparing against it also catches shared GPU state.
         void run_owner_isolation(s::Program &program, const s::Values &values,
-            const SmokeParams &params, unsigned count, unsigned pressure_iterations) {
-            constexpr unsigned WIDTH = 128, HEIGHT = 96;
+            const SmokeParams &params, unsigned count, unsigned pressureIterations) {
+            constexpr unsigned widthValue = 128, heightValue = 96;
             struct Owner {
                 s::Instance instance, control;
                 Smoke native, control_native;
@@ -936,9 +936,9 @@ namespace {
                 }
             };
             std::vector<std::unique_ptr<Owner>> owners;
-            OutputTarget output(WIDTH, HEIGHT);
+            OutputTarget output(widthValue, heightValue);
             std::string error;
-            const Box screen{.x = 0, .y = 0, .w = WIDTH, .h = HEIGHT};
+            const Box screen{.x = 0, .y = 0, .w = widthValue, .h = heightValue};
             const auto source = [](const Owner &owner) {
                 return s::Source{.texture = owner.texture, .width = unsigned(owner.box.w),
                     .height = unsigned(owner.box.h), .uv = {0.F, 0.F, 1.F, 1.F}};
@@ -970,7 +970,7 @@ namespace {
                 return render_package(instance, source(owner), package_target(state.source_box, output),
                     output, pixels, mode, state.tick, error);
             };
-            const auto check_receipts = [](const Owner &owner) {
+            const auto checkReceipts = [](const Owner &owner) {
                 const auto *committed = owner.instance.window_pose(s::WindowPoseSelection::Committed);
                 const auto *staged = owner.instance.window_pose(s::WindowPoseSelection::Staged);
                 require(committed && committed->tick == owner.committed.tick &&
@@ -1009,7 +1009,7 @@ namespace {
                     Image pixels;
                     const auto result = draw(owner, owner.instance, owner.committed,
                         s::WindowDrawMode::Owner, pixels);
-                    require(result.update_passes == (sample ? pressure_iterations + 5 : 0) &&
+                    require(result.update_passes == (sample ? pressureIterations + 5 : 0) &&
                             owner.instance.window_pose(s::WindowPoseSelection::Committed) &&
                             owner.instance.window_pose(s::WindowPoseSelection::Committed)->tick == sample + 1,
                         "owner isolation failed to promote a real Owner render");
@@ -1022,7 +1022,7 @@ namespace {
                         owner.control_origin, index, sample);
                     Image pixels;
                     const auto result = draw(owner, owner.control, state, s::WindowDrawMode::Owner, pixels);
-                    require(result.update_passes == (sample ? pressure_iterations + 5 : 0) &&
+                    require(result.update_passes == (sample ? pressureIterations + 5 : 0) &&
                             pixels == owner.pixels,
                         "owner isolation differs from its independent control");
                 }
@@ -1030,10 +1030,10 @@ namespace {
             for (unsigned id = count; id-- > 0;) {
                 auto &owner = *owners[id];
                 owner.staged = observe(owner, owner.instance, owner.native, owner.origin, id, 2);
-                check_receipts(owner);
+                checkReceipts(owner);
             }
             const auto replay = [&](Owner &owner) {
-                check_receipts(owner);
+                checkReceipts(owner);
                 const auto before = owner.instance.statistics();
                 Image pixels;
                 const auto result = draw(owner, owner.instance, owner.committed,
@@ -1047,7 +1047,7 @@ namespace {
                         result.statistics.upload_bytes == before.upload_bytes &&
                         result.statistics.copy_bytes == before.copy_bytes,
                     "owner isolation Replay changed pixels or accounting");
-                check_receipts(owner);
+                checkReceipts(owner);
             };
             for (unsigned id = count; id-- > 0;) replay(*owners[id]);
             std::vector<s::Statistics> before_release;
@@ -1087,13 +1087,13 @@ namespace {
             fresh_native.seed(100);
             control_native.seed(100);
             double fresh_origin = 0, control_origin = 0;
-            const auto fresh_state = observe(first, fresh, fresh_native, fresh_origin, 0, 0);
-            const auto control_state = observe(first, fresh_control, control_native, control_origin, 0, 0);
+            const auto freshState = observe(first, fresh, fresh_native, fresh_origin, 0, 0);
+            const auto controlState = observe(first, fresh_control, control_native, control_origin, 0, 0);
             Image fresh_pixels, control_pixels;
-            const auto fresh_counts = draw(first, fresh, fresh_state, s::WindowDrawMode::Owner, fresh_pixels);
-            const auto control_counts = draw(first, fresh_control, control_state,
+            const auto freshCounts = draw(first, fresh, freshState, s::WindowDrawMode::Owner, fresh_pixels);
+            const auto controlCounts = draw(first, fresh_control, controlState,
                 s::WindowDrawMode::Owner, control_pixels);
-            require(fresh_counts.update_passes == 0 && control_counts.update_passes == 0 &&
+            require(freshCounts.update_passes == 0 && controlCounts.update_passes == 0 &&
                     fresh_pixels == control_pixels && fresh_pixels == first.prime_pixels,
                 "fresh owner inherited a ghost field");
             fresh.release();
@@ -1187,17 +1187,17 @@ namespace {
             require(!requested_scale || (!owner_isolation && !workspace_capture),
                 "--scale is only supported for ordinary lifecycle replay");
             const double scale = requested_scale.value_or(1.0);
-            CANVAS_WIDTH = static_cast<unsigned>(1024 * scale);
-            CANVAS_HEIGHT = static_cast<unsigned>(512 * scale);
+            canvasWidth = static_cast<unsigned>(1024 * scale);
+            canvasHeight = static_cast<unsigned>(512 * scale);
             if (!owner_isolation && !workspace_capture)
                 std::printf("Lifecycle scale=%.2f physical target=%ux%u initial source=%ux%u resize source=%ux%u\n",
-                    scale, CANVAS_WIDTH, CANVAS_HEIGHT, unsigned(160 * scale), unsigned(120 * scale),
+                    scale, canvasWidth, canvasHeight, unsigned(160 * scale), unsigned(120 * scale),
                     unsigned(192 * scale), unsigned(96 * scale));
             require(!(require_es30 && require_nvidia), "choose only one GLES backend requirement");
-            const unsigned pressure_iterations = experimental_pressure_iterations.value_or(22);
+            const unsigned pressureIterations = experimental_pressure_iterations.value_or(22);
             // Fractional runs report every lifecycle phase even when a visual limit is exceeded;
             // the existing limits still determine the final result.
-            const bool defer_visual_failure = experimental_pressure_iterations.has_value() || scale != 1;
+            const bool deferVisualFailure = experimental_pressure_iterations.has_value() || scale != 1;
             bool visual_parity = true;
             require(std::ranges::all_of(programs.ids, [](GLuint id) { return id != 0; }),
                 "native Smoke fixture programs are incomplete");
@@ -1223,11 +1223,11 @@ namespace {
 
             auto loaded = s::load_package(package_path.string());
             if (!loaded) fail("cannot load staged Smoke package: " + loaded.error());
-            validate_package_contract(*loaded, pressure_iterations);
+            validate_package_contract(*loaded, pressureIterations);
             auto values = s::parameter_values(*loaded);
             if (!values) fail("cannot read Smoke package defaults: " + values.error());
-            const bool capture_projection = loaded->window_lifecycle->capture_projection.has_value();
-            require(timing_path.empty() || skip_timing || capture_projection,
+            const bool captureProjection = loaded->window_lifecycle->capture_projection.has_value();
+            require(timing_path.empty() || skip_timing || captureProjection,
                 "--timing-json requires private capture projection; Replay is not private capture");
             const SmokeParams params = movement_parameters(*loaded, *values);
             s::Program program;
@@ -1237,7 +1237,7 @@ namespace {
                 fail("cannot initialize raw GLES Smoke package: " +
                     (error.empty() ? "runtime returned no diagnostic" : error));
             if (owner_isolation) {
-                run_owner_isolation(program, *values, params, *owner_count, pressure_iterations);
+                run_owner_isolation(program, *values, params, *owner_count, pressureIterations);
                 program.release();
                 return 0;
             }
@@ -1250,20 +1250,20 @@ namespace {
             glBindTexture(GL_TEXTURE_2D, harness.texture);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            constexpr unsigned INITIAL_WIDTH = 160, INITIAL_HEIGHT = 120;
-            harness.upload(source_image(unsigned(INITIAL_WIDTH * scale), unsigned(INITIAL_HEIGHT * scale)),
-                unsigned(INITIAL_WIDTH * scale), unsigned(INITIAL_HEIGHT * scale));
-            OutputTarget native_output(CANVAS_WIDTH, CANVAS_HEIGHT);
-            OutputTarget candidate_output(CANVAS_WIDTH, CANVAS_HEIGHT);
+            constexpr unsigned initialWidth = 160, initialHeight = 120;
+            harness.upload(source_image(unsigned(initialWidth * scale), unsigned(initialHeight * scale)),
+                unsigned(initialWidth * scale), unsigned(initialHeight * scale));
+            OutputTarget native_output(canvasWidth, canvasHeight);
+            OutputTarget candidate_output(canvasWidth, canvasHeight);
             CSmokeField native_field;
-            const hyprimate::ScopeExit release_field{
+            const hyprimate::ScopeExit releaseField{
                 [&]() noexcept { native_field.release(); }};
 
             Smoke native;
             native.seed(ACQUISITION_SEED);
             double event_native_origin = 0;
-            Box source_box{.x = 260, .y = 196, .w = INITIAL_WIDTH, .h = INITIAL_HEIGHT};
-            const Box screen{.x = 0, .y = 0, .w = CANVAS_WIDTH / scale, .h = CANVAS_HEIGHT / scale};
+            Box source_box{.x = 260, .y = 196, .w = initialWidth, .h = initialHeight};
+            const Box screen{.x = 0, .y = 0, .w = canvasWidth / scale, .h = canvasHeight / scale};
             std::uint64_t tick = 0;
             double move_elapsed = 0, resize_elapsed = 0, close_elapsed = 0;
             std::optional<TickState> last_owner;
@@ -1275,29 +1275,29 @@ namespace {
             std::uint64_t native_update_draws = 0, candidate_update_passes = 0;
             unsigned observed_updates = 0;
 
-            const auto source_for = [&](const Box &box) {
+            const auto sourceFor = [&](const Box &box) {
                 return s::Source{.texture = harness.texture,
                     .width = static_cast<unsigned>(box.w * scale), .height = static_cast<unsigned>(box.h * scale),
                     .uv = {0.F, 0.F, 1.F, 1.F}};
             };
-            const auto target_for = [&](const Box &box) {
+            const auto targetFor = [&](const Box &box) {
                 return SSmokeTarget{.origin = {0, 0}, .source_pos = {box.x * scale, box.y * scale},
                     .source_size = {box.w * scale, box.h * scale}};
             };
             std::vector<CaptureRecord> capture_records;
-            const bool timing_enabled = !timing_path.empty() && !skip_timing;
-            const unsigned trajectories = timing_enabled ? 8 : 1;
+            const bool timingEnabled = !timing_path.empty() && !skip_timing;
+            const unsigned trajectories = timingEnabled ? 8 : 1;
             for (unsigned pair = 0; pair < (workspace_capture ? trajectories : 0); ++pair) {
                 if (pair) {
                     instance.release();
                     error.clear();
-                    if (!instance.initialize(program, INITIAL_WIDTH, INITIAL_HEIGHT, error))
+                    if (!instance.initialize(program, initialWidth, initialHeight, error))
                         fail("cannot initialize independent timing instance: " + error);
                     native_field.release();
                     native = Smoke{};
                     native.seed(ACQUISITION_SEED);
                     event_native_origin = 0;
-                    source_box = {.x = 260, .y = 196, .w = INITIAL_WIDTH, .h = INITIAL_HEIGHT};
+                    source_box = {.x = 260, .y = 196, .w = initialWidth, .h = initialHeight};
                     tick = 0;
                     move_elapsed = 0;
                     grid_width = grid_height = 0;
@@ -1308,12 +1308,12 @@ namespace {
                 std::printf("Workspace capture material/runtime diagnostic only: no compositor eligibility, "
                             "protected-content, or wall-clock synchronization claim.\n");
                 CSmokeField capture_field;
-                const hyprimate::ScopeExit release_capture{
+                const hyprimate::ScopeExit releaseCapture{
                     [&]() noexcept { capture_field.release(); }};
-                OutputTarget capture_native_output(CANVAS_WIDTH, CANVAS_HEIGHT);
-                OutputTarget capture_package_output(CANVAS_WIDTH, CANVAS_HEIGHT);
+                OutputTarget capture_native_output(canvasWidth, canvasHeight);
+                OutputTarget capture_package_output(canvasWidth, canvasHeight);
                 Image capture_native, capture_package, previous_native, previous_package;
-                const auto observe_move = [&](bool entry) {
+                const auto observeMove = [&](bool entry) {
                     const Box previous = source_box;
                     source_box.x += 12;
                     const double delta = entry ? 0 : FRAME_SECONDS;
@@ -1329,22 +1329,22 @@ namespace {
                 const auto own = [&](const TickState &state) {
                     require(!state.terminal, "workspace Move became terminal");
                     const auto n = render_native(harness, native_field, state.native_frame,
-                        target_for(state.source_box), native_output, native_pixels, true);
-                    const auto p = render_owner(instance, source_for(state.source_box), candidate_output,
+                        targetFor(state.source_box), native_output, native_pixels, true);
+                    const auto p = render_owner(instance, sourceFor(state.source_box), candidate_output,
                         state.source_box, state.tick, candidate_pixels, error);
                     check_render_counts(state, n, p, grid_width, grid_height, native_allocations,
-                        candidate_allocations, native_update_draws, candidate_update_passes, pressure_iterations);
+                        candidate_allocations, native_update_draws, candidate_update_passes, pressureIterations);
                 };
                 TickState owner;
                 for (unsigned sample = 0; sample < 30; ++sample) {
-                    owner = observe_move(sample == 0);
+                    owner = observeMove(sample == 0);
                     own(owner);
                 }
-                const auto live_native_alpha = outside_source_alpha(native_pixels, owner.source_box);
-                const auto live_package_alpha = outside_source_alpha(candidate_pixels, owner.source_box);
-                require(live_native_alpha.sum > 1000 && live_package_alpha.sum > 1000,
+                const auto liveNativeAlpha = outside_source_alpha(native_pixels, owner.source_box);
+                const auto livePackageAlpha = outside_source_alpha(candidate_pixels, owner.source_box);
+                require(liveNativeAlpha.sum > 1000 && livePackageAlpha.sum > 1000,
                     "workspace diagnostic requires a visible mature Move wake");
-                const auto project_capture = [&](const TickState &current, CaptureTiming *timing = nullptr) {
+                const auto projectCapture = [&](const TickState &current, CaptureTiming *timing = nullptr) {
                     const auto *model = instance.capture_model_observation();
                     require(model && model->tick == current.tick,
                         "workspace capture did not retain the current observed model");
@@ -1376,7 +1376,7 @@ namespace {
                         "workspace capture projected the wrong model time");
                     return *pose;
                 };
-                const auto draw_capture = [&](const TickState &current, Image &pixels,
+                const auto drawCapture = [&](const TickState &current, Image &pixels,
                                               CaptureTiming *timing = nullptr) {
                     std::optional<CaptureClock> clock;
                     if (timing) clock.emplace(true);
@@ -1387,7 +1387,7 @@ namespace {
                         DrawTrace draws(static_cast<GLint>(capture_package_output.width),
                             static_cast<GLint>(capture_package_output.height));
                         error.clear();
-                        if (!instance.render_capture(source_for(current.source_box),
+                        if (!instance.render_capture(sourceFor(current.source_box),
                                 package_target(current.source_box, capture_package_output), error))
                             fail("workspace capture render failed: " + error);
                         counters.textures = allocations.textures.size();
@@ -1402,12 +1402,12 @@ namespace {
                 const auto capture = [&](const TickState &current, const TickState &committed,
                                          std::string_view label, unsigned expected_native_steps) {
                     Image before_native, before_package, after_native, after_package;
-                    const auto live_n = render_native(harness, native_field, committed.native_frame,
-                        target_for(committed.source_box), native_output, before_native, false);
-                    const auto live_p = render_package(instance, source_for(committed.source_box),
+                    const auto liveN = render_native(harness, native_field, committed.native_frame,
+                        targetFor(committed.source_box), native_output, before_native, false);
+                    const auto liveP = render_package(instance, sourceFor(committed.source_box),
                         package_target(committed.source_box, candidate_output), candidate_output, before_package,
                         s::WindowDrawMode::Replay, committed.tick, error);
-                    require(live_n.solver_draws == 0 && live_p.solver_draws == 0 && live_p.update_passes == 0,
+                    require(liveN.solver_draws == 0 && liveP.solver_draws == 0 && liveP.update_passes == 0,
                         "live snapshot unexpectedly advanced a solver");
                     const auto stats = instance.statistics();
                     const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -1420,48 +1420,48 @@ namespace {
                     NativeRender n;
                     PackageRender p;
                     auto capture_bounds = read_box(committed.staged.pose.bounds);
-                    const auto native_capture = [&] {
+                    const auto nativeCapture = [&] {
                         n = render_native(harness, capture_field, current.native_frame,
-                            target_for(current.source_box), capture_native_output, capture_native, true,
-                            timing_enabled ? &record.native : nullptr);
+                            targetFor(current.source_box), capture_native_output, capture_native, true,
+                            timingEnabled ? &record.native : nullptr);
                     };
-                    const auto private_capture = [&] {
-                        const auto pose = project_capture(current, timing_enabled ? &record.project : nullptr);
+                    const auto privateCapture = [&] {
+                        const auto pose = projectCapture(current, timingEnabled ? &record.project : nullptr);
                         capture_bounds = read_box(pose.pose.bounds);
-                        p = draw_capture(current, capture_package, timing_enabled ? &record.package : nullptr);
+                        p = drawCapture(current, capture_package, timingEnabled ? &record.package : nullptr);
                     };
-                    if (capture_projection && timing_enabled && pair % 2) {
-                        private_capture();
-                        native_capture();
+                    if (captureProjection && timingEnabled && pair % 2) {
+                        privateCapture();
+                        nativeCapture();
                     } else {
-                        native_capture();
-                        if (capture_projection) private_capture();
+                        nativeCapture();
+                        if (captureProjection) privateCapture();
                     }
-                    if (capture_projection) {
-                        const unsigned expected_steps = expected_native_steps ? pressure_iterations + 5 : 0;
-                        require(n.solver_draws == expected_native_steps && p.solver_draws == expected_steps,
+                    if (captureProjection) {
+                        const unsigned expectedSteps = expected_native_steps ? pressureIterations + 5 : 0;
+                        require(n.solver_draws == expected_native_steps && p.solver_draws == expectedSteps,
                             "workspace private capture used an unexpected solver schedule");
-                        const auto after_capture = instance.statistics();
-                        require(after_capture.draws == stats.draws &&
-                                after_capture.update_passes == stats.update_passes &&
-                                after_capture.allocations == stats.allocations &&
-                                after_capture.allocated_bytes == stats.allocated_bytes &&
-                                after_capture.upload_bytes == stats.upload_bytes &&
-                                after_capture.copy_bytes == stats.copy_bytes,
+                        const auto afterCapture = instance.statistics();
+                        require(afterCapture.draws == stats.draws &&
+                                afterCapture.update_passes == stats.update_passes &&
+                                afterCapture.allocations == stats.allocations &&
+                                afterCapture.allocated_bytes == stats.allocated_bytes &&
+                                afterCapture.upload_bytes == stats.upload_bytes &&
+                                afterCapture.copy_bytes == stats.copy_bytes,
                             "workspace private capture changed live runtime counters");
                     } else {
-                        const auto p = render_package(instance, source_for(current.source_box),
+                        const auto p = render_package(instance, sourceFor(current.source_box),
                             package_target(current.source_box, capture_package_output), capture_package_output,
                             capture_package, s::WindowDrawMode::Replay, committed.tick, error);
-                        const auto after_capture = instance.statistics();
+                        const auto afterCapture = instance.statistics();
                         require(n.solver_draws == expected_native_steps && p.solver_draws == 0 &&
                                 p.update_passes == 0 && p.draws == 1 && p.textures == 0 && p.framebuffers == 0 &&
-                                after_capture.draws == stats.draws + 1 &&
-                                after_capture.update_passes == stats.update_passes &&
-                                after_capture.allocations == stats.allocations &&
-                                after_capture.allocated_bytes == stats.allocated_bytes &&
-                                after_capture.upload_bytes == stats.upload_bytes &&
-                                after_capture.copy_bytes == stats.copy_bytes,
+                                afterCapture.draws == stats.draws + 1 &&
+                                afterCapture.update_passes == stats.update_passes &&
+                                afterCapture.allocations == stats.allocations &&
+                                afterCapture.allocated_bytes == stats.allocated_bytes &&
+                                afterCapture.upload_bytes == stats.upload_bytes &&
+                                afterCapture.copy_bytes == stats.copy_bytes,
                             "workspace replay changed package state counters or used an unexpected solver schedule");
                     }
                     const auto *after_staged = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -1470,13 +1470,13 @@ namespace {
                             instance.window_pose(s::WindowPoseSelection::Committed) &&
                             instance.window_pose(s::WindowPoseSelection::Committed)->tick == committed.tick,
                         "workspace capture changed staged or committed receipt");
-                    const auto after_n = render_native(harness, native_field, committed.native_frame,
-                        target_for(committed.source_box), native_output, after_native, false);
-                    const auto after_p = render_package(instance, source_for(committed.source_box),
+                    const auto afterN = render_native(harness, native_field, committed.native_frame,
+                        targetFor(committed.source_box), native_output, after_native, false);
+                    const auto afterP = render_package(instance, sourceFor(committed.source_box),
                         package_target(committed.source_box, candidate_output), candidate_output, after_package,
                         s::WindowDrawMode::Replay, committed.tick, error);
-                    require(after_n.solver_draws == 0 && after_p.solver_draws == 0 &&
-                            after_p.update_passes == 0 && before_native == after_native &&
+                    require(afterN.solver_draws == 0 && afterP.solver_draws == 0 &&
+                            afterP.update_passes == 0 && before_native == after_native &&
                             before_package == after_package,
                         "workspace capture changed the live owner pixels or solver state");
                     const auto errors = compare_frames(capture_native, capture_package, current.source_box,
@@ -1496,7 +1496,7 @@ namespace {
                         static_cast<unsigned long long>(a.sum), static_cast<unsigned long long>(a.nonzero),
                         static_cast<unsigned long long>(b.sum), static_cast<unsigned long long>(b.nonzero));
                     save_pair(capture_dir, current.tick, label, capture_native, capture_package);
-                    if (timing_enabled) capture_records.push_back(std::move(record));
+                    if (timingEnabled) capture_records.push_back(std::move(record));
                 };
                 capture(owner, owner, "workspace-first", 0);
                 previous_native = capture_native;
@@ -1504,20 +1504,20 @@ namespace {
                 capture(owner, owner, "workspace-repeat", 0);
                 require(capture_native == previous_native && capture_package == previous_package,
                     "same-frame workspace capture was not repeatable");
-                owner = observe_move(false);
+                owner = observeMove(false);
                 own(owner);
                 capture(owner, owner, "workspace-next", 27);
-                const auto staged = observe_move(false);
+                const auto staged = observeMove(false);
                 require(!staged.terminal, "workspace staged Move became terminal");
                 capture(staged, owner, "workspace-staged", 27);
-                if (capture_projection) {
+                if (captureProjection) {
                     Image before_failure, after_failure;
-                    (void)render_package(instance, source_for(owner.source_box),
+                    (void)render_package(instance, sourceFor(owner.source_box),
                         package_target(owner.source_box, candidate_output), candidate_output, before_failure,
                         s::WindowDrawMode::Replay, owner.tick, error);
                     // A rejected raster must discard even a successfully projected private lane.
-                    (void)project_capture(staged);
-                    auto invalid_source = source_for(staged.source_box);
+                    (void)projectCapture(staged);
+                    auto invalid_source = sourceFor(staged.source_box);
                     invalid_source.texture = 0;
                     error.clear();
                     require(!instance.render_capture(invalid_source,
@@ -1530,7 +1530,7 @@ namespace {
                             instance.capture_model_observation() &&
                             instance.capture_model_observation()->tick == staged.tick,
                         "failed workspace capture changed live receipts or observed model");
-                    (void)render_package(instance, source_for(owner.source_box),
+                    (void)render_package(instance, sourceFor(owner.source_box),
                         package_target(owner.source_box, candidate_output), candidate_output, after_failure,
                         s::WindowDrawMode::Replay, owner.tick, error);
                     require(before_failure == after_failure,
@@ -1560,11 +1560,11 @@ namespace {
                     write_json_string(out, renderer);
                     out << ",\"gl_version\":";
                     write_json_string(out, version);
-                    out << ",\"canvas\":{\"width\":" << CANVAS_WIDTH << ",\"height\":" << CANVAS_HEIGHT
-                        << "},\"source\":{\"width\":" << INITIAL_WIDTH << ",\"height\":" << INITIAL_HEIGHT
-                        << "},\"pressure_iterations\":" << pressure_iterations
-                        << ",\"private_capture\":" << (capture_projection ? "true" : "false")
-                        << ",\"order\":" << (timing_enabled ? "\"even native-first, odd package-first\"" : "null")
+                    out << ",\"canvas\":{\"width\":" << canvasWidth << ",\"height\":" << canvasHeight
+                        << "},\"source\":{\"width\":" << initialWidth << ",\"height\":" << initialHeight
+                        << "},\"pressure_iterations\":" << pressureIterations
+                        << ",\"private_capture\":" << (captureProjection ? "true" : "false")
+                        << ",\"order\":" << (timingEnabled ? "\"even native-first, odd package-first\"" : "null")
                         << ",\"units\":\"milliseconds\",\"cpu\":\"calling-thread submission\","
                            "\"wall\":\"monotonic; raster includes terminal glFinish, not pure GPU time\","
                            "\"project\":\"CPU projection without glFinish\","
@@ -1591,7 +1591,7 @@ namespace {
                 program.release();
                 return visual_parity ? 0 : 1;
             }
-            const auto compare_open = [&](std::string_view route_name, const s::Values &open_values,
+            const auto compareOpen = [&](std::string_view route_name, const s::Values &open_values,
                 const std::optional<hyprimate::EdgeFrame> &edge) {
                 s::Instance open_instance;
                 error.clear();
@@ -1604,11 +1604,11 @@ namespace {
                 Smoke open_native;
                 open_native.seed(ACQUISITION_SEED);
                 CSmokeField open_field;
-                const hyprimate::ScopeExit release_open_field{
+                const hyprimate::ScopeExit releaseOpenField{
                     [&]() noexcept { open_field.release(); }};
-                OutputTarget open_native_output(CANVAS_WIDTH, CANVAS_HEIGHT);
-                OutputTarget open_candidate_output(CANVAS_WIDTH, CANVAS_HEIGHT);
-                const Box open_box = source_box;
+                OutputTarget open_native_output(canvasWidth, canvasHeight);
+                OutputTarget open_candidate_output(canvasWidth, canvasHeight);
+                const Box openBox = source_box;
                 double native_open_origin = 0;
                 GLint open_grid_width = 0, open_grid_height = 0;
                 std::size_t open_native_allocations = 0;
@@ -1627,7 +1627,7 @@ namespace {
                         HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
                         HyprimateWindowOpenEnabled | HyprimateWindowWorkspaceVisible |
                             (sample == 0 ? HyprimateWindowEventEntry : 0),
-                        delta, elapsed, open_box, open_box, screen, std::nullopt,
+                        delta, elapsed, openBox, openBox, screen, std::nullopt,
                         ACQUISITION_SEED + 3, edge, OPEN_SECONDS);
                     wire.scale = scale;
                     const auto state = observe_project(open_instance, open_native, open_params,
@@ -1644,30 +1644,30 @@ namespace {
                         break;
                     }
 
-                    const auto native_target = target_for(open_box);
-                    const auto source = source_for(open_box);
-                    const auto native_counts = render_native(harness, open_field, state.native_frame,
-                        native_target, open_native_output, open_native_pixels, true);
-                    const auto candidate_counts = render_owner(open_instance, source,
-                        open_candidate_output, physical_box(open_box, scale), state.tick, open_candidate_pixels, error);
-                    check_render_counts(state, native_counts, candidate_counts,
+                    const auto nativeTarget = targetFor(openBox);
+                    const auto source = sourceFor(openBox);
+                    const auto nativeCounts = render_native(harness, open_field, state.native_frame,
+                        nativeTarget, open_native_output, open_native_pixels, true);
+                    const auto candidateCounts = render_owner(open_instance, source,
+                        open_candidate_output, physical_box(openBox, scale), state.tick, open_candidate_pixels, error);
+                    check_render_counts(state, nativeCounts, candidateCounts,
                         open_grid_width, open_grid_height, open_native_allocations,
-                        open_candidate_allocations, open_native_draws, open_candidate_passes, pressure_iterations);
+                        open_candidate_allocations, open_native_draws, open_candidate_passes, pressureIterations);
                     if (sample != 0) ++positive_open_ticks;
                     last_rendered_tick = state.tick;
 
-                    const double native_phase = state.native_local_elapsed / OPEN_SECONDS;
-                    const double candidate_phase = state.staged.frame.elapsed /
+                    const double nativePhase = state.native_local_elapsed / OPEN_SECONDS;
+                    const double candidatePhase = state.staged.frame.elapsed /
                         state.staged.frame.duration;
-                    require(close(native_phase, candidate_phase, TIME_TOLERANCE),
+                    require(close(nativePhase, candidatePhase, TIME_TOLERANCE),
                         "Open native/package normalized phases differ at tick " +
-                            std::to_string(state.tick) + ": native=" + std::to_string(native_phase) +
-                            " candidate=" + std::to_string(candidate_phase));
+                            std::to_string(state.tick) + ": native=" + std::to_string(nativePhase) +
+                            " candidate=" + std::to_string(candidatePhase));
                     const std::string label = std::string(route_name) +
                         (sample == 0 ? "-open-prime" : sample == 1 ? "-open-first-step" : "-open");
                     compare_and_capture(state, label, open_native_pixels, open_candidate_pixels,
                         capture_dir, open_full_worst, open_active_worst,
-                        sample == 0 || sample == 1 || sample == 83, visual_parity, defer_visual_failure);
+                        sample == 0 || sample == 1 || sample == 83, visual_parity, deferVisualFailure);
                 }
                 require(terminal_tick.has_value(), "Smoke Open did not terminate within 600 ticks");
                 std::printf("%.*s Open: %u positive ticks; natural terminal tick=%llu elapsed=%.3f; "
@@ -1680,32 +1680,32 @@ namespace {
                 open_instance.release();
             };
 
-            compare_open("inside", *values, std::nullopt);
+            compareOpen("inside", *values, std::nullopt);
             auto bottom_open_values = *values;
-            const auto direction_parameter = std::ranges::find(
+            const auto directionParameter = std::ranges::find(
                 program.package().parameters, std::string_view{"direction"}, &s::Parameter::name);
-            require(direction_parameter != program.package().parameters.end(),
+            require(directionParameter != program.package().parameters.end(),
                 "input contract mismatch: configured Bottom Open requires direction parameter");
-            const auto direction_index = static_cast<std::size_t>(
-                direction_parameter - program.package().parameters.begin());
-            require(bottom_open_values[direction_index].type == s::ValueType::Int,
+            const auto directionIndex = static_cast<std::size_t>(
+                directionParameter - program.package().parameters.begin());
+            require(bottom_open_values[directionIndex].type == s::ValueType::Int,
                 "input contract mismatch: configured Bottom Open direction is not an integer");
-            bottom_open_values[direction_index].integer = 2;
-            const auto bottom_open_edge = hyprimate::resolve_edge_frame(source_box, source_box, screen, {},
+            bottom_open_values[directionIndex].integer = 2;
+            const auto bottomOpenEdge = hyprimate::resolve_edge_frame(source_box, source_box, screen, {},
                 hyprimate::Edge::Bottom, true);
-            require(bottom_open_edge && bottom_open_edge->edge == hyprimate::Edge::Bottom,
+            require(bottomOpenEdge && bottomOpenEdge->edge == hyprimate::Edge::Bottom,
                 "input contract mismatch: synthetic capture cannot resolve configured Bottom Open");
-            compare_open("bottom", bottom_open_values, bottom_open_edge);
+            compareOpen("bottom", bottom_open_values, bottomOpenEdge);
 
-            const auto run_observation = [&](s::Event event, std::uint32_t prior_event,
+            const auto runObservation = [&](s::Event event, std::uint32_t prior_event,
                 std::uint32_t flags, double delta, double elapsed, const Box &now, const Box &goal,
                 const std::optional<std::pair<Box, Box>> &motion,
                 const std::optional<hyprimate::EdgeFrame> &edge,
                 std::optional<Vec2> grab_uv = std::nullopt) {
-                const std::uint64_t event_seed = ACQUISITION_SEED +
+                const std::uint64_t eventSeed = ACQUISITION_SEED +
                     (event == s::Event::Move ? 1U : event == s::Event::Close ? 2U : 3U);
                 auto wire = make_observation(++tick, event, prior_event, flags, delta, elapsed,
-                    now, goal, screen, motion, event_seed, edge);
+                    now, goal, screen, motion, eventSeed, edge);
                 wire.scale = scale;
                 if (grab_uv) {
                     wire.flags |= HyprimateWindowMoveHeld | HyprimateWindowPointerValid;
@@ -1728,33 +1728,33 @@ namespace {
                 source_box.x += 12;
                 const double delta = sample == 0 ? 0 : FRAME_SECONDS;
                 move_elapsed += delta;
-                const auto state = run_observation(s::Event::Move,
+                const auto state = runObservation(s::Event::Move,
                     HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
                     HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
                         HyprimateWindowWorkspaceVisible | (sample == 0 ? HyprimateWindowEventEntry : 0),
                     delta, move_elapsed, source_box, source_box,
                     std::pair{previous, source_box}, std::nullopt, Vec2{.x = 0.23, .y = 0.2});
                 require(!state.terminal, "Smoke Move became terminal before Prime/positive replay");
-                const auto native_target = target_for(source_box);
-                const auto source = source_for(source_box);
-                const auto native_counts = render_native(harness, native_field, state.native_frame,
-                    native_target, native_output, native_pixels, true);
-                const auto candidate_counts = render_owner(instance, source, candidate_output,
+                const auto nativeTarget = targetFor(source_box);
+                const auto source = sourceFor(source_box);
+                const auto nativeCounts = render_native(harness, native_field, state.native_frame,
+                    nativeTarget, native_output, native_pixels, true);
+                const auto candidateCounts = render_owner(instance, source, candidate_output,
                     physical_box(source_box, scale), state.tick, candidate_pixels, error);
-                check_render_counts(state, native_counts, candidate_counts,
+                check_render_counts(state, nativeCounts, candidateCounts,
                     grid_width, grid_height, native_allocations, candidate_allocations,
-                    native_update_draws, candidate_update_passes, pressure_iterations);
+                    native_update_draws, candidate_update_passes, pressureIterations);
                 const auto label = sample == 0 ? std::string_view("move-prime") :
                     sample == 1 ? std::string_view("move-first-step") :
                     sample == 29 ? std::string_view("move-wake") : std::string_view("move");
                 compare_and_capture(state, label, native_pixels, candidate_pixels, capture_dir,
                     full_worst, active_worst, sample == 0 || sample == 1 || sample == 29,
-                    visual_parity, defer_visual_failure);
+                    visual_parity, deferVisualFailure);
                 if (sample == 29) {
-                    const auto native_alpha = outside_source_alpha(native_pixels, physical_box(source_box, scale));
-                    const auto candidate_alpha = outside_source_alpha(candidate_pixels, physical_box(source_box, scale));
-                    require(native_alpha.nonzero > 0 && native_alpha.sum > 1000 &&
-                            candidate_alpha.nonzero > 0 && candidate_alpha.sum > 1000,
+                    const auto nativeAlpha = outside_source_alpha(native_pixels, physical_box(source_box, scale));
+                    const auto candidateAlpha = outside_source_alpha(candidate_pixels, physical_box(source_box, scale));
+                    require(nativeAlpha.nonzero > 0 && nativeAlpha.sum > 1000 &&
+                            candidateAlpha.nonzero > 0 && candidateAlpha.sum > 1000,
                         "Move wake did not produce visible alpha outside the synthetic source");
                 }
                 if (sample != 0) ++observed_updates;
@@ -1763,34 +1763,34 @@ namespace {
                 last_candidate_pixels = candidate_pixels;
                 if (sample == 0) {
                     // Prime is storage publication only; neither route may run solver passes.
-                    require(native_counts.draws == 1 && candidate_counts.draws == 1,
+                    require(nativeCounts.draws == 1 && candidateCounts.draws == 1,
                         "Prime must composite once without solver draws");
-                    require(native_counts.grid_width == 0 && candidate_counts.grid_width == 0,
+                    require(nativeCounts.grid_width == 0 && candidateCounts.grid_width == 0,
                         "Prime unexpectedly submitted a solver draw");
-                    const auto native_alpha = outside_source_alpha(native_pixels, physical_box(source_box, scale));
-                    const auto candidate_alpha = outside_source_alpha(candidate_pixels, physical_box(source_box, scale));
-                    require(native_alpha.sum == 0 && candidate_alpha.sum == 0,
+                    const auto nativeAlpha = outside_source_alpha(native_pixels, physical_box(source_box, scale));
+                    const auto candidateAlpha = outside_source_alpha(candidate_pixels, physical_box(source_box, scale));
+                    require(nativeAlpha.sum == 0 && candidateAlpha.sum == 0,
                         "Prime should leave all wake/outside-source alpha transparent");
                 }
             }
 
             // Positive tick 31 is observed/projected but deliberately not owned. Replay tick 30's
             // committed receipt with its old frame and source placement on both routes.
-            const auto package_stats_before_missed = instance.statistics();
-            const Box before_missed = source_box;
+            const auto packageStatsBeforeMissed = instance.statistics();
+            const Box beforeMissed = source_box;
             source_box.x += 12;
             move_elapsed += FRAME_SECONDS;
-            const auto missed = run_observation(s::Event::Move, HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
+            const auto missed = runObservation(s::Event::Move, HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
                 HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
                     HyprimateWindowWorkspaceVisible,
                 FRAME_SECONDS, move_elapsed, source_box, source_box,
-                std::pair{before_missed, source_box}, std::nullopt);
-            const auto package_stats_after_missed = instance.statistics();
+                std::pair{beforeMissed, source_box}, std::nullopt);
+            const auto packageStatsAfterMissed = instance.statistics();
             // Observe and Project are counted as update passes even when no GPU work is owned.
-            require(package_stats_after_missed.update_passes == package_stats_before_missed.update_passes + 2 &&
-                    package_stats_after_missed.draws == package_stats_before_missed.draws &&
-                    package_stats_after_missed.allocations == package_stats_before_missed.allocations &&
-                    package_stats_after_missed.upload_bytes == package_stats_before_missed.upload_bytes,
+            require(packageStatsAfterMissed.update_passes == packageStatsBeforeMissed.update_passes + 2 &&
+                    packageStatsAfterMissed.draws == packageStatsBeforeMissed.draws &&
+                    packageStatsAfterMissed.allocations == packageStatsBeforeMissed.allocations &&
+                    packageStatsAfterMissed.upload_bytes == packageStatsBeforeMissed.upload_bytes,
                 "missed positive Project did not stay CPU-only");
             require(!missed.terminal && last_owner && last_owner->tick + 1 == missed.tick,
                 "missed positive Project fixture is not consecutive to its pinned owner");
@@ -1806,32 +1806,32 @@ namespace {
                 Smoke other_native;
                 other_native.seed(ACQUISITION_SEED);
                 double other_origin = 0;
-                const Box other_box = last_owner->source_box;
-                Box other_previous = other_box;
+                const Box otherBox = last_owner->source_box;
+                Box other_previous = otherBox;
                 other_previous.x -= 12;
                 auto other_wire = make_observation(1, s::Event::Move,
                     HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
                     HyprimateWindowEventEntry | HyprimateWindowOpenEnabled |
                         HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible,
-                    0, 0, other_box, other_box, screen, std::pair{other_previous, other_box},
+                    0, 0, otherBox, otherBox, screen, std::pair{other_previous, otherBox},
                     ACQUISITION_SEED + 1, std::nullopt);
                 other_wire.scale = scale;
-                const auto other_state = observe_project(other, other_native, params, *values,
+                const auto otherState = observe_project(other, other_native, params, *values,
                     other_wire, other_origin, error);
-                require(!other_state.terminal, "independent Smoke owner became terminal on entry");
-                OutputTarget other_output(CANVAS_WIDTH, CANVAS_HEIGHT);
+                require(!otherState.terminal, "independent Smoke owner became terminal on entry");
+                OutputTarget other_output(canvasWidth, canvasHeight);
                 Image other_pixels;
-                const auto other_counts = render_owner(other, source_for(other_box), other_output,
-                    physical_box(other_box, scale), other_state.tick, other_pixels, error);
-                require(other_counts.solver_draws == 0 && other_counts.update_passes == 0 &&
-                        other_counts.draws == 1 && other.window_pose(s::WindowPoseSelection::Committed) &&
-                        other.window_pose(s::WindowPoseSelection::Committed)->tick == other_state.tick,
+                const auto otherCounts = render_owner(other, sourceFor(otherBox), other_output,
+                    physical_box(otherBox, scale), otherState.tick, other_pixels, error);
+                require(otherCounts.solver_draws == 0 && otherCounts.update_passes == 0 &&
+                        otherCounts.draws == 1 && other.window_pose(s::WindowPoseSelection::Committed) &&
+                        other.window_pose(s::WindowPoseSelection::Committed)->tick == otherState.tick,
                     "independent Smoke owner did not commit its own Prime");
-                const auto after_other = instance.statistics();
-                require(after_other.update_passes == package_stats_after_missed.update_passes &&
-                        after_other.draws == package_stats_after_missed.draws &&
-                        after_other.allocations == package_stats_after_missed.allocations &&
-                        after_other.upload_bytes == package_stats_after_missed.upload_bytes &&
+                const auto afterOther = instance.statistics();
+                require(afterOther.update_passes == packageStatsAfterMissed.update_passes &&
+                        afterOther.draws == packageStatsAfterMissed.draws &&
+                        afterOther.allocations == packageStatsAfterMissed.allocations &&
+                        afterOther.upload_bytes == packageStatsAfterMissed.upload_bytes &&
                         instance.window_pose(s::WindowPoseSelection::Committed) &&
                         instance.window_pose(s::WindowPoseSelection::Committed)->tick == last_owner->tick &&
                         instance.window_pose(s::WindowPoseSelection::Staged) &&
@@ -1839,7 +1839,7 @@ namespace {
                     "independent owner mutated the first owner's state");
                 other.release();
             }
-            auto unauthorized_source = source_for(last_owner->source_box);
+            auto unauthorized_source = sourceFor(last_owner->source_box);
             unauthorized_source.texture = 0;
             error.clear();
             require(!instance.render_window(unauthorized_source,
@@ -1848,44 +1848,44 @@ namespace {
                 "Replay accepted an unauthorized source");
             Image rejected_pixels;
             read_frame(candidate_output, rejected_pixels);
-            const auto after_rejection = instance.statistics();
+            const auto afterRejection = instance.statistics();
             require(rejected_pixels == last_candidate_pixels &&
-                    after_rejection.draws == package_stats_after_missed.draws &&
-                    after_rejection.update_passes == package_stats_after_missed.update_passes &&
-                    after_rejection.allocations == package_stats_after_missed.allocations &&
-                    after_rejection.upload_bytes == package_stats_after_missed.upload_bytes,
+                    afterRejection.draws == packageStatsAfterMissed.draws &&
+                    afterRejection.update_passes == packageStatsAfterMissed.update_passes &&
+                    afterRejection.allocations == packageStatsAfterMissed.allocations &&
+                    afterRejection.upload_bytes == packageStatsAfterMissed.upload_bytes,
                 "rejected Replay mutated its target or owner state");
-            const auto replay_native_counts = render_native(harness, native_field,
-                last_owner->native_frame, target_for(last_owner->source_box), native_output, native_pixels, false);
-            const auto package_stats_before_replay = instance.statistics();
-            const auto replay_candidate_counts = render_package(instance, source_for(last_owner->source_box),
+            const auto replayNativeCounts = render_native(harness, native_field,
+                last_owner->native_frame, targetFor(last_owner->source_box), native_output, native_pixels, false);
+            const auto packageStatsBeforeReplay = instance.statistics();
+            const auto replayCandidateCounts = render_package(instance, sourceFor(last_owner->source_box),
                 package_target(physical_box(last_owner->source_box, scale), candidate_output), candidate_output,
                 candidate_pixels, s::WindowDrawMode::Replay, last_owner->tick, error);
-            require(replay_native_counts.solver_draws == 0 && replay_candidate_counts.solver_draws == 0 &&
-                    replay_native_counts.draws == 1 && replay_candidate_counts.draws == 1,
+            require(replayNativeCounts.solver_draws == 0 && replayCandidateCounts.solver_draws == 0 &&
+                    replayNativeCounts.draws == 1 && replayCandidateCounts.draws == 1,
                 "Replay must composite the pinned state without running either fluid solver");
-            const auto replay_errors = compare_frames(native_pixels, candidate_pixels,
+            const auto replayErrors = compare_frames(native_pixels, candidate_pixels,
                 last_owner->source_box, native_capture_bounds(last_owner->native_bounds),
                 read_box(last_owner->staged.pose.bounds), missed.tick, "missed-project-replay",
-                visual_parity, defer_visual_failure, scale);
-            print_errors(missed.tick, "missed-replay", replay_errors, scale);
-            update_worst(full_worst, replay_errors.full, missed.tick);
-            update_worst(active_worst, replay_errors.active, missed.tick);
+                visual_parity, deferVisualFailure, scale);
+            print_errors(missed.tick, "missed-replay", replayErrors, scale);
+            update_worst(full_worst, replayErrors.full, missed.tick);
+            update_worst(active_worst, replayErrors.active, missed.tick);
             save_pair(capture_dir, missed.tick, "missed-project-replay", native_pixels, candidate_pixels);
             require(native_pixels.size() == last_native_pixels.size() &&
                     std::equal(native_pixels.begin(), native_pixels.end(), last_native_pixels.begin()) &&
                     candidate_pixels.size() == last_candidate_pixels.size() &&
                     std::equal(candidate_pixels.begin(), candidate_pixels.end(), last_candidate_pixels.begin()),
                 "same-driver Replay changed its pinned RGBA8 frame");
-            require(replay_candidate_counts.update_passes == 0 &&
-                    replay_candidate_counts.statistics.update_passes == package_stats_before_replay.update_passes &&
-                    replay_candidate_counts.statistics.draws == package_stats_before_replay.draws + 1 &&
-                    replay_candidate_counts.statistics.allocations == package_stats_before_replay.allocations &&
-                    replay_candidate_counts.statistics.allocated_bytes == package_stats_before_replay.allocated_bytes &&
-                    replay_candidate_counts.statistics.upload_bytes == package_stats_before_replay.upload_bytes &&
-                    replay_candidate_counts.statistics.copy_bytes == package_stats_before_replay.copy_bytes &&
-                    replay_candidate_counts.textures == 0 && replay_candidate_counts.framebuffers == 0 &&
-                    replay_native_counts.textures == 0 && replay_native_counts.framebuffers == 0,
+            require(replayCandidateCounts.update_passes == 0 &&
+                    replayCandidateCounts.statistics.update_passes == packageStatsBeforeReplay.update_passes &&
+                    replayCandidateCounts.statistics.draws == packageStatsBeforeReplay.draws + 1 &&
+                    replayCandidateCounts.statistics.allocations == packageStatsBeforeReplay.allocations &&
+                    replayCandidateCounts.statistics.allocated_bytes == packageStatsBeforeReplay.allocated_bytes &&
+                    replayCandidateCounts.statistics.upload_bytes == packageStatsBeforeReplay.upload_bytes &&
+                    replayCandidateCounts.statistics.copy_bytes == packageStatsBeforeReplay.copy_bytes &&
+                    replayCandidateCounts.textures == 0 && replayCandidateCounts.framebuffers == 0 &&
+                    replayNativeCounts.textures == 0 && replayNativeCounts.framebuffers == 0,
                 "Replay advanced package update/transfer/allocation counters or failed to issue one composite draw");
             const auto *committed_after_replay = instance.window_pose(s::WindowPoseSelection::Committed);
             const auto *staged_after_replay = instance.window_pose(s::WindowPoseSelection::Staged);
@@ -1894,36 +1894,36 @@ namespace {
                 "Replay did not retain the old committed receipt and newer staged receipt");
 
             // Retained resize near pixel-center boundaries, without reallocating the first-owner grid.
-            const Box before_resize = source_box;
-            const double centre_x = source_box.x + source_box.w * 0.5;
-            const double centre_y = source_box.y + source_box.h * 0.5;
-            source_box = {.x = centre_x - 95.49999, .y = centre_y - 47.50001, .w = 192, .h = 96};
+            const Box beforeResize = source_box;
+            const double centreX = source_box.x + source_box.w * 0.5;
+            const double centreY = source_box.y + source_box.h * 0.5;
+            source_box = {.x = centreX - 95.49999, .y = centreY - 47.50001, .w = 192, .h = 96};
             resize_elapsed = FRAME_SECONDS;
-            const auto resized_pixels = source_image(unsigned(192 * scale), unsigned(96 * scale));
-            harness.upload(resized_pixels, unsigned(192 * scale), unsigned(96 * scale));
-            const auto resized = run_observation(s::Event::Resize,
+            const auto resizedPixels = source_image(unsigned(192 * scale), unsigned(96 * scale));
+            harness.upload(resizedPixels, unsigned(192 * scale), unsigned(96 * scale));
+            const auto resized = runObservation(s::Event::Resize,
                 static_cast<std::uint32_t>(s::Event::Move),
                 HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry |
                     HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
                     HyprimateWindowWorkspaceVisible,
                 FRAME_SECONDS, resize_elapsed, source_box, source_box,
-                std::pair{before_resize, source_box}, std::nullopt);
+                std::pair{beforeResize, source_box}, std::nullopt);
             require(!resized.terminal, "retained Resize became terminal");
-            const auto native_resize_counts = render_native(harness, native_field, resized.native_frame,
-                target_for(source_box), native_output, native_pixels, true);
-            const auto candidate_resize_counts = render_owner(instance, source_for(source_box),
+            const auto nativeResizeCounts = render_native(harness, native_field, resized.native_frame,
+                targetFor(source_box), native_output, native_pixels, true);
+            const auto candidateResizeCounts = render_owner(instance, sourceFor(source_box),
                 candidate_output, physical_box(source_box, scale), resized.tick, candidate_pixels, error);
-            check_render_counts(resized, native_resize_counts, candidate_resize_counts,
+            check_render_counts(resized, nativeResizeCounts, candidateResizeCounts,
                 grid_width, grid_height, native_allocations, candidate_allocations,
-                native_update_draws, candidate_update_passes, pressure_iterations);
+                native_update_draws, candidate_update_passes, pressureIterations);
             ++observed_updates;
             compare_and_capture(resized, "retained-resize", native_pixels, candidate_pixels,
-                capture_dir, full_worst, active_worst, true, visual_parity, defer_visual_failure);
-            require(native_resize_counts.textures == 0 && native_resize_counts.framebuffers == 0 &&
-                    candidate_resize_counts.textures == 0 && candidate_resize_counts.framebuffers == 0,
+                capture_dir, full_worst, active_worst, true, visual_parity, deferVisualFailure);
+            require(nativeResizeCounts.textures == 0 && nativeResizeCounts.framebuffers == 0 &&
+                    candidateResizeCounts.textures == 0 && candidateResizeCounts.framebuffers == 0,
                 "centered Resize reallocated a first-owner GPU grid");
-            const Image resize_native_rest = native_pixels;
-            const Image resize_candidate_rest = candidate_pixels;
+            const Image resizeNativeRest = native_pixels;
+            const Image resizeCandidateRest = candidate_pixels;
             last_owner = resized;
 
             // Fixed Bottom Close starts on the retained capture and keeps the source crop pinned.
@@ -1931,39 +1931,39 @@ namespace {
                 hyprimate::Edge::Bottom, true);
             require(edge && edge->edge == hyprimate::Edge::Bottom,
                 "input contract mismatch: synthetic capture cannot resolve fixed Bottom close");
-            const std::uint32_t close_flags = HyprimateWindowEventEntry |
+            const std::uint32_t closeFlags = HyprimateWindowEventEntry |
                 HyprimateWindowRetainedEventEntry | HyprimateWindowDying |
                 HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
                 HyprimateWindowWorkspaceVisible;
-            const auto closing = run_observation(s::Event::Close,
-                static_cast<std::uint32_t>(s::Event::Resize), close_flags, 0, 0,
+            const auto closing = runObservation(s::Event::Close,
+                static_cast<std::uint32_t>(s::Event::Resize), closeFlags, 0, 0,
                 source_box, source_box, std::nullopt, edge);
             require(!closing.terminal, "fixed Bottom Close completed on entry");
-            const auto close_native_counts = render_native(harness, native_field, closing.native_frame,
-                target_for(source_box), native_output, native_pixels, true);
-            const auto close_candidate_counts = render_owner(instance, source_for(source_box),
+            const auto closeNativeCounts = render_native(harness, native_field, closing.native_frame,
+                targetFor(source_box), native_output, native_pixels, true);
+            const auto closeCandidateCounts = render_owner(instance, sourceFor(source_box),
                 candidate_output, physical_box(source_box, scale), closing.tick, candidate_pixels, error);
-            require(close_native_counts.solver_draws == 0 && close_candidate_counts.solver_draws == 0,
+            require(closeNativeCounts.solver_draws == 0 && closeCandidateCounts.solver_draws == 0,
                 "zero-delta Close entry unexpectedly advanced the fluid solver");
-            require(close_candidate_counts.update_passes == 0,
+            require(closeCandidateCounts.update_passes == 0,
                 "zero-delta Close entry incremented candidate update-pass counters");
             compare_and_capture(closing, "bottom-close-entry", native_pixels, candidate_pixels,
-                capture_dir, full_worst, active_worst, true, visual_parity, defer_visual_failure);
-            const auto check_solid = [&](const Image &image, const Image &rest,
+                capture_dir, full_worst, active_worst, true, visual_parity, deferVisualFailure);
+            const auto checkSolid = [&](const Image &image, const Image &rest,
                 const Box &local_bounds, const char *route) {
                 const Box envelope = physical_box(absolute_box(source_box, local_bounds), scale);
                 const int x0 = std::clamp(static_cast<int>(std::floor(envelope.x)),
-                    0, static_cast<int>(CANVAS_WIDTH));
+                    0, static_cast<int>(canvasWidth));
                 const int y0 = std::clamp(static_cast<int>(std::floor(envelope.y)),
-                    0, static_cast<int>(CANVAS_HEIGHT));
+                    0, static_cast<int>(canvasHeight));
                 const int x1 = std::clamp(static_cast<int>(std::ceil(envelope.x + envelope.w)),
-                    0, static_cast<int>(CANVAS_WIDTH));
+                    0, static_cast<int>(canvasWidth));
                 const int y1 = std::clamp(static_cast<int>(std::ceil(envelope.y + envelope.h)),
-                    0, static_cast<int>(CANVAS_HEIGHT));
+                    0, static_cast<int>(canvasHeight));
                 unsigned best_before = 0, best_now = 0;
                 for (int y = y0; y < y1; ++y) {
                     for (int x = x0; x < x1; ++x) {
-                        const std::size_t at = static_cast<std::size_t>(y) * CANVAS_WIDTH +
+                        const std::size_t at = static_cast<std::size_t>(y) * canvasWidth +
                             static_cast<unsigned>(x);
                         const unsigned before = rest[at][3], now = image[at][3];
                         if (before >= 64 && now >= 64 && now * 2 >= before && now > best_now) {
@@ -1978,15 +1978,15 @@ namespace {
                 std::printf("%s Bottom Close alpha probe: pre-close=%u current=%u (>=64, >=50%% retained)\n",
                     route, best_before, best_now);
             };
-            check_solid(native_pixels, resize_native_rest,
+            checkSolid(native_pixels, resizeNativeRest,
                 native_capture_bounds(closing.native_bounds), "native");
-            check_solid(candidate_pixels, resize_candidate_rest,
+            checkSolid(candidate_pixels, resizeCandidateRest,
                 read_box(closing.staged.pose.bounds), "candidate");
             last_owner = closing;
 
             for (unsigned close_tick = 1; ; ++close_tick) {
                 close_elapsed += FRAME_SECONDS;
-                const auto state = run_observation(s::Event::Close,
+                const auto state = runObservation(s::Event::Close,
                     static_cast<std::uint32_t>(s::Event::Resize),
                     HyprimateWindowDying | HyprimateWindowOpenEnabled |
                         HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible,
@@ -2005,29 +2005,29 @@ namespace {
                         instance.window_pose(s::WindowPoseSelection::Committed) ? "active" : "closed");
                     break;
                 }
-                const auto native_counts = render_native(harness, native_field, state.native_frame,
-                    target_for(source_box), native_output, native_pixels, true);
-                const auto candidate_counts = render_owner(instance, source_for(source_box),
+                const auto nativeCounts = render_native(harness, native_field, state.native_frame,
+                    targetFor(source_box), native_output, native_pixels, true);
+                const auto candidateCounts = render_owner(instance, sourceFor(source_box),
                     candidate_output, physical_box(source_box, scale), state.tick, candidate_pixels, error);
-                require(native_counts.solver_draws == 27 &&
-                        candidate_counts.solver_draws == pressure_iterations + 5 &&
-                        candidate_counts.update_passes == pressure_iterations + 5,
+                require(nativeCounts.solver_draws == 27 &&
+                        candidateCounts.solver_draws == pressureIterations + 5 &&
+                        candidateCounts.update_passes == pressureIterations + 5,
                     "positive fixed Bottom Close tick did not run the expected native/candidate solver schedule");
-                native_update_draws += native_counts.solver_draws;
-                candidate_update_passes += candidate_counts.update_passes;
-                require(native_counts.textures == 0 && native_counts.framebuffers == 0 &&
-                        candidate_counts.textures == 0 && candidate_counts.framebuffers == 0,
+                native_update_draws += nativeCounts.solver_draws;
+                candidate_update_passes += candidateCounts.update_passes;
+                require(nativeCounts.textures == 0 && nativeCounts.framebuffers == 0 &&
+                        candidateCounts.textures == 0 && candidateCounts.framebuffers == 0,
                     "fixed Bottom Close reallocated the retained first-owner grid");
                 const auto label = close_tick <= 8 ? std::string_view("bottom-close-early") :
                     close_tick % 30 == 0 ? std::string_view("bottom-close-dispersal") :
                     std::string_view("bottom-close");
                 compare_and_capture(state, label, native_pixels, candidate_pixels, capture_dir,
                     full_worst, active_worst, close_tick <= 8 || close_tick % 30 == 0,
-                    visual_parity, defer_visual_failure);
+                    visual_parity, deferVisualFailure);
                 if (close_tick <= 8) {
-                    check_solid(native_pixels, resize_native_rest,
+                    checkSolid(native_pixels, resizeNativeRest,
                         native_capture_bounds(state.native_bounds), "native");
-                    check_solid(candidate_pixels, resize_candidate_rest,
+                    checkSolid(candidate_pixels, resizeCandidateRest,
                         read_box(state.staged.pose.bounds), "candidate");
                 }
                 if (close_tick == 30) {
@@ -2058,7 +2058,7 @@ namespace {
             if (experimental_pressure_iterations)
                 std::printf("Experimental pressure schedule=%u: replay state gates PASS; "
                             "native visual parity %s (not a qualification).\n",
-                    pressure_iterations, visual_parity ? "PASS" : "FAIL");
+                    pressureIterations, visual_parity ? "PASS" : "FAIL");
             instance.release();
             program.release();
             return visual_parity ? 0 : 1;

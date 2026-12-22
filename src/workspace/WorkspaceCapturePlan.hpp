@@ -117,8 +117,8 @@ namespace hyprimate::workspace {
     };
 
     inline bool capture_base_ready(const CaptureBufferFacts &facts, CaptureFeatures features) {
-        const auto BASE = std::span{facts.base}.first(features.wallpaper ? 6U : 3U);
-        return std::ranges::all_of(BASE, [](bool usable) { return usable; });
+        const auto baseValue = std::span{facts.base}.first(features.wallpaper ? 6U : 3U);
+        return std::ranges::all_of(baseValue, [](bool usable) { return usable; });
     }
 
     inline CaptureBufferAction capture_buffer_plan(
@@ -323,21 +323,25 @@ namespace hyprimate::workspace {
             if (bounds.right == bounds.left || bounds.bottom == bounds.top) {
                 return result;
             }
-            const double LEFT = std::clamp(std::floor(facts.bounds.left), 0.0, facts.output_width);
-            const double TOP = std::clamp(std::floor(facts.bounds.top), 0.0, facts.output_height);
-            const double RIGHT = std::clamp(std::ceil(facts.bounds.right), 0.0, facts.output_width);
-            const double BOTTOM =
+            const double leftValue =
+                std::clamp(std::floor(facts.bounds.left), 0.0, facts.output_width);
+            const double topValue =
+                std::clamp(std::floor(facts.bounds.top), 0.0, facts.output_height);
+            const double rightValue =
+                std::clamp(std::ceil(facts.bounds.right), 0.0, facts.output_width);
+            const double bottomValue =
                 std::clamp(std::ceil(facts.bounds.bottom), 0.0, facts.output_height);
-            if (RIGHT <= LEFT || BOTTOM <= TOP) {
+            if (rightValue <= leftValue || bottomValue <= topValue) {
                 return result;
             }
-            const double WIDTH = RIGHT - LEFT;
-            const double HEIGHT = BOTTOM - TOP;
-            if (!capture_extent_bytes(WIDTH, HEIGHT, true)) {
+            const double widthValue = rightValue - leftValue;
+            const double heightValue = bottomValue - topValue;
+            if (!capture_extent_bytes(widthValue, heightValue, true)) {
                 m_failed = true;
                 return result;
             }
-            result.crop = CaptureRect{.x = LEFT, .y = TOP, .width = WIDTH, .height = HEIGHT};
+            result.crop = CaptureRect{
+                .x = leftValue, .y = topValue, .width = widthValue, .height = heightValue};
             return result;
         }
         [[nodiscard]] bool complete(CaptureCompletionFacts facts) const {

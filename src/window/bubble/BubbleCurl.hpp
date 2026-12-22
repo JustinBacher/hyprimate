@@ -75,10 +75,10 @@ namespace hyprimate {
         Vec3 normal{.x = 0, .y = 0, .z = 1};
         Vec3 base{};
         if (surface.spherical && radius > 0) {
-            const Vec3 CENTRE = hole.centre;
+            const Vec3 centreValue = hole.centre;
             Vec3 basis_first;
             Vec3 basis_second;
-            detail::spherical_hole_frame(CENTRE, basis_first, basis_second, false);
+            detail::spherical_hole_frame(centreValue, basis_first, basis_second, false);
             direction = {
                 .x = (basis_first.x * std::cos(phi)) + (basis_second.x * std::sin(phi)),
                 .y = (basis_first.y * std::cos(phi)) + (basis_second.y * std::sin(phi)),
@@ -86,14 +86,14 @@ namespace hyprimate {
             };
             const double root = boundary + (section.width / radius);
             normal = {
-                .x = (CENTRE.x * std::cos(root)) + (direction.x * std::sin(root)),
-                .y = (CENTRE.y * std::cos(root)) + (direction.y * std::sin(root)),
-                .z = (CENTRE.z * std::cos(root)) + (direction.z * std::sin(root)),
+                .x = (centreValue.x * std::cos(root)) + (direction.x * std::sin(root)),
+                .y = (centreValue.y * std::cos(root)) + (direction.y * std::sin(root)),
+                .z = (centreValue.z * std::cos(root)) + (direction.z * std::sin(root)),
             };
             direction = {
-                .x = (-CENTRE.x * std::sin(root)) + (direction.x * std::cos(root)),
-                .y = (-CENTRE.y * std::sin(root)) + (direction.y * std::cos(root)),
-                .z = (-CENTRE.z * std::sin(root)) + (direction.z * std::cos(root)),
+                .x = (-centreValue.x * std::sin(root)) + (direction.x * std::cos(root)),
+                .y = (-centreValue.y * std::sin(root)) + (direction.y * std::cos(root)),
+                .z = (-centreValue.z * std::sin(root)) + (direction.z * std::cos(root)),
             };
             base = {.x = radius * normal.x, .y = radius * normal.y, .z = radius * normal.z};
         } else {

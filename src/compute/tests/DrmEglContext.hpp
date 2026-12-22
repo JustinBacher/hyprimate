@@ -16,10 +16,10 @@ namespace hyprimate::compute::fixture {
         using QueryDevices = EGLBoolean (*)(EGLint, EGLDeviceEXT *, EGLint *);
         using QueryDeviceString = const char *(*)(EGLDeviceEXT, EGLint);
         using GetPlatformDisplay = EGLDisplay (*)(EGLenum, void *, const EGLint *);
-        EGLDisplay display_ = EGL_NO_DISPLAY;
-        EGLSurface surface_ = EGL_NO_SURFACE;
-        EGLContext context_ = EGL_NO_CONTEXT;
-        bool valid_ = false;
+        EGLDisplay m_display_value2 = EGL_NO_DISPLAY;
+        EGLSurface m_surface_value2 = EGL_NO_SURFACE;
+        EGLContext m_context = EGL_NO_CONTEXT;
+        bool m_valid_value2 = false;
 
       public:
         explicit DrmEglContext(std::string_view requested, int width = 64, int height = 64) {
@@ -49,11 +49,12 @@ namespace hyprimate::compute::fixture {
             for (int i = 0; i < count; ++i) {
                 const char *node = query_string(devices[static_cast<std::size_t>(i)], renderNode);
                 if (node && requested == node) {
-                    display_ = get_platform(0x313F, devices[static_cast<std::size_t>(i)], nullptr);
+                    m_display_value2 =
+                        get_platform(0x313F, devices[static_cast<std::size_t>(i)], nullptr);
                     break;
                 }
             }
-            if (display_ == EGL_NO_DISPLAY) {
+            if (m_display_value2 == EGL_NO_DISPLAY) {
                 std::fprintf(stderr,
                     "No EGL device matches requested render node: %.*s\n",
                     int(requested.size()),
@@ -61,7 +62,8 @@ namespace hyprimate::compute::fixture {
                 return;
             }
             EGLint major = 0, minor = 0;
-            if (!eglInitialize(display_, &major, &minor) || !eglBindAPI(EGL_OPENGL_ES_API)) {
+            if (!eglInitialize(m_display_value2, &major, &minor) ||
+                !eglBindAPI(EGL_OPENGL_ES_API)) {
                 std::fprintf(stderr, "Could not initialize EGL on requested device\n");
                 return;
             }
@@ -80,29 +82,31 @@ namespace hyprimate::compute::fixture {
                 EGL_NONE};
             EGLConfig config{};
             EGLint configs = 0;
-            if (!eglChooseConfig(display_, attrs, &config, 1, &configs) || configs != 1) {
+            if (!eglChooseConfig(m_display_value2, attrs, &config, 1, &configs) || configs != 1) {
                 std::fprintf(stderr, "Requested EGL device lacks GLES3 pbuffer config\n");
                 return;
             }
             constexpr EGLint ctxattrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
             const EGLint surfattrs[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
-            surface_ = eglCreatePbufferSurface(display_, config, surfattrs);
-            context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, ctxattrs);
-            valid_ = surface_ != EGL_NO_SURFACE && context_ != EGL_NO_CONTEXT &&
-                     eglMakeCurrent(display_, surface_, surface_, context_);
+            m_surface_value2 = eglCreatePbufferSurface(m_display_value2, config, surfattrs);
+            m_context = eglCreateContext(m_display_value2, config, EGL_NO_CONTEXT, ctxattrs);
+            m_valid_value2 =
+                m_surface_value2 != EGL_NO_SURFACE && m_context != EGL_NO_CONTEXT &&
+                eglMakeCurrent(m_display_value2, m_surface_value2, m_surface_value2, m_context);
         }
         ~DrmEglContext() {
-            if (display_ != EGL_NO_DISPLAY) {
-                eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-                if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
-                if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
-                eglTerminate(display_);
+            if (m_display_value2 != EGL_NO_DISPLAY) {
+                eglMakeCurrent(m_display_value2, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                if (m_context != EGL_NO_CONTEXT) eglDestroyContext(m_display_value2, m_context);
+                if (m_surface_value2 != EGL_NO_SURFACE)
+                    eglDestroySurface(m_display_value2, m_surface_value2);
+                eglTerminate(m_display_value2);
             }
         }
         DrmEglContext(const DrmEglContext &) = delete;
         DrmEglContext &operator=(const DrmEglContext &) = delete;
         [[nodiscard]] bool valid() const noexcept {
-            return valid_;
+            return m_valid_value2;
         }
     };
 }  // namespace hyprimate::compute::fixture

@@ -305,10 +305,10 @@ void main() {
                       (call $handoff (i32.const 20000) (i32.const )wat";
         // The synthetic Move worker still has to fulfill the package's v3 handoff
         // contract, although this isolated rendering witness never consumes it.
-        const auto handoff_bytes = package.window_lifecycle->handoff_bytes.value_or(0);
+        const auto handoffBytes = package.window_lifecycle->handoff_bytes.value_or(0);
         require(
-            handoff_bytes && handoff_bytes <= 65536 - 20000, "fold handoff exceeds fixture memory");
-        wat += std::to_string(handoff_bytes);
+            handoffBytes && handoffBytes <= 65536 - 20000, "fold handoff exceeds fixture memory");
+        wat += std::to_string(handoffBytes);
         wat += R"wat()))))))))
     )wat";
         const auto data = [&](unsigned address, auto bytes) {

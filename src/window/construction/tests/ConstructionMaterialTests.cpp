@@ -238,7 +238,7 @@ namespace {
             GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
         std::array<GLint, PACK.size()> prior{};
         GLint buffer = 0;
-        const bool dither = glIsEnabled(GL_DITHER) == GL_TRUE;
+        const bool DITHER = glIsEnabled(GL_DITHER) == GL_TRUE;
 
         IdentityReadbackState() {
             glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer);
@@ -250,7 +250,7 @@ namespace {
             glDisable(GL_DITHER);
         }
         ~IdentityReadbackState() {
-            if (dither) glEnable(GL_DITHER);
+            if (DITHER) glEnable(GL_DITHER);
             for (std::size_t i = 0; i < PACK.size(); ++i) glPixelStorei(PACK[i], prior[i]);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(buffer));
         }
@@ -332,15 +332,15 @@ namespace {
     }
 
     void check_identity_transfer(CConstructionMaterial &material) {
-        constexpr auto &C = SEATED_CANVAS;
-        constexpr auto &B = BODY_PIXELS;
-        constexpr auto &O = OUTPUT_VIEWPORT;
-        const SConstructionTarget placement{.canvas = {C.x, C.y, C.w, C.h},
+        constexpr auto &c = SEATED_CANVAS;
+        constexpr auto &b_value = BODY_PIXELS;
+        constexpr auto &o = OUTPUT_VIEWPORT;
+        const SConstructionTarget placement{.canvas = {c.x, c.y, c.w, c.h},
             .source = IDENTITY_SOURCE,
             .body = IDENTITY_BODY,
             .capture = IDENTITY_CAPTURE,
-            .image_origin = {C.x, C.y},
-            .image_size = {C.w, C.h},
+            .image_origin = {c.x, c.y},
+            .image_size = {c.w, c.h},
             .scale = IDENTITY_SCALE};
         std::printf(
             "identity fixture=take-13/installation-small derived-seated scale=%.2f "
@@ -361,20 +361,20 @@ namespace {
             placement.source.y,
             placement.source.w,
             placement.source.h,
-            C.x,
-            C.y,
-            C.w,
-            C.h,
-            B.x,
-            B.y,
-            B.w,
-            B.h,
-            C.w,
-            C.h,
-            O.x,
-            O.y,
-            O.w,
-            O.h);
+            c.x,
+            c.y,
+            c.w,
+            c.h,
+            b_value.x,
+            b_value.y,
+            b_value.w,
+            b_value.h,
+            c.w,
+            c.h,
+            o.x,
+            o.y,
+            o.w,
+            o.h);
         const auto view = CConstructionMaterial::prepare_view(placement);
         if (!view || !material.supports_view(*view)) {
             CHECK(false && "invalid identity view");
@@ -413,34 +413,34 @@ void main() { color = texture(u_image, uv); }
         glGenFramebuffers(2, gpu.framebuffers.data());
         glGenVertexArrays(1, &gpu.vao);
         glGenSamplers(1, &gpu.sampler);
-        const auto [source_texture, work_texture, direct_texture, output_texture] = gpu.textures;
-        const auto [work_fbo, output_fbo] = gpu.framebuffers;
+        const auto [sourceTexture, workTexture, directTexture, outputTexture] = gpu.textures;
+        const auto [workFbo, outputFbo] = gpu.framebuffers;
 
         const auto authorized = [&placement](int x, int y) {
             return x + .5 >= placement.source.x &&
                    x + .5 < placement.source.x + placement.source.w &&
                    y + .5 >= placement.source.y && y + .5 < placement.source.y + placement.source.h;
         };
-        std::vector<Pixel> source(C.w * C.h), direct_input(B.w * B.h);
-        for (int y = 0; y < C.h; ++y) {
-            for (int x = 0; x < C.w; ++x) {
-                if (!authorized(C.x + x, C.y + y)) source[y * C.w + x] = {255, 0, 255, 255};
+        std::vector<Pixel> source(c.w * c.h), direct_input(b_value.w * b_value.h);
+        for (int y = 0; y < c.h; ++y) {
+            for (int x = 0; x < c.w; ++x) {
+                if (!authorized(c.x + x, c.y + y)) source[y * c.w + x] = {255, 0, 255, 255};
             }
         }
-        for (int y = 0; y < B.h; ++y) {
-            for (int x = 0; x < B.w; ++x) {
+        for (int y = 0; y < b_value.h; ++y) {
+            for (int x = 0; x < b_value.w; ++x) {
                 const auto pixel = identity_pixel(x, y);
-                direct_input[y * B.w + x] = pixel;
-                source[(B.y - C.y + y) * C.w + (B.x - C.x + x)] = pixel;
+                direct_input[y * b_value.w + x] = pixel;
+                source[(b_value.y - c.y + y) * c.w + (b_value.x - c.x + x)] = pixel;
             }
         }
         const auto sourceAt = [&](int x, int y) {
-            return authorized(x, y) ? source[(y - C.y) * C.w + x - C.x] : Pixel{};
+            return authorized(x, y) ? source[(y - c.y) * c.w + x - c.x] : Pixel{};
         };
 
         Shadow shadow;
         gl::CRawGlState<2, Shadow> state(
-            {.viewport_width = C.w, .viewport_height = C.h, .framebuffer = work_fbo}, shadow);
+            {.viewport_width = c.w, .viewport_height = c.h, .framebuffer = workFbo}, shadow);
         const gl::ClientPixelUnpack unpack;
         const IdentityReadbackState readbackState;
         const auto allocate = [](GLuint texture, PixelRect size, const Pixel *pixels = nullptr) {
@@ -450,36 +450,35 @@ void main() { color = texture(u_image, uv); }
                 glTexSubImage2D(
                     GL_TEXTURE_2D, 0, 0, 0, size.w, size.h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
         };
-        allocate(source_texture, C, source.data());
-        allocate(work_texture, C);
-        allocate(direct_texture, B, direct_input.data());
-        allocate(output_texture, O);
-        glFramebufferTexture2D(
-            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, work_texture, 0);
+        allocate(sourceTexture, c, source.data());
+        allocate(workTexture, c);
+        allocate(directTexture, b_value, direct_input.data());
+        allocate(outputTexture, o);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, workTexture, 0);
 
         // Draw the production material's single live, seated client quad. Read the
         // work texture directly before it has passed through a presentation sampler.
         ConstructionBatch batch;
         batch.add(front(0, IDENTITY_CAPTURE.w, IDENTITY_CAPTURE.h));
-        if (!material.draw(batch, *view, source_texture, work_texture)) {
+        if (!material.draw(batch, *view, sourceTexture, workTexture)) {
             CHECK(false && "failed active identity work draw");
             return;
         }
-        std::vector<Pixel> work(C.w * C.h);
-        glReadPixels(0, 0, C.w, C.h, GL_RGBA, GL_UNSIGNED_BYTE, work.data());
-        compare_identity("work-layer", "authorized-source", work, C, true, sourceAt);
+        std::vector<Pixel> work(c.w * c.h);
+        glReadPixels(0, 0, c.w, c.h, GL_RGBA, GL_UNSIGNED_BYTE, work.data());
+        compare_identity("work-layer", "authorized-source", work, c, true, sourceAt);
 
-        glBindFramebuffer(GL_FRAMEBUFFER, output_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, outputFbo);
         glFramebufferTexture2D(
-            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output_texture, 0);
+            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, outputTexture, 0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             CHECK(false && "incomplete identity presentation FBO");
             return;
         }
-        glViewport(O.x, O.y, O.w, O.h);
+        glViewport(o.x, o.y, o.w, o.h);
         glUseProgram(gpu.program);
         glUniform1i(glGetUniformLocation(gpu.program, "u_image"), 0);
-        glUniform2f(glGetUniformLocation(gpu.program, "u_viewport"), O.w, O.h);
+        glUniform2f(glGetUniformLocation(gpu.program, "u_viewport"), o.w, o.h);
         const GLint rect = glGetUniformLocation(gpu.program, "u_rect");
         glBindVertexArray(gpu.vao);
         glActiveTexture(GL_TEXTURE0);
@@ -494,27 +493,27 @@ void main() { color = texture(u_image, uv); }
             glBindTexture(GL_TEXTURE_2D, texture);
             glUniform4f(rect, dst.x, dst.y, dst.w, dst.h);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-            glReadPixels(0, 0, O.w, O.h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glReadPixels(0, 0, o.w, o.h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         };
-        std::vector<Pixel> direct(O.w * O.h), presented(O.w * O.h);
+        std::vector<Pixel> direct(o.w * o.h), presented(o.w * o.h);
         const auto workAt = [&work](int x, int y) {
-            return x >= C.x && x < C.x + C.w && y >= C.y && y < C.y + C.h
-                       ? work[(y - C.y) * C.w + x - C.x]
+            return x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h
+                       ? work[(y - c.y) * c.w + x - c.x]
                        : Pixel{};
         };
-        const auto directAt = [&direct](int x, int y) { return direct[(O.h - 1 - y) * O.w + x]; };
+        const auto directAt = [&direct](int x, int y) { return direct[(o.h - 1 - y) * o.w + x]; };
         for (const auto filter : {GL_NEAREST, GL_LINEAR}) {
             glSamplerParameteri(gpu.sampler, GL_TEXTURE_MIN_FILTER, filter);
             glSamplerParameteri(gpu.sampler, GL_TEXTURE_MAG_FILTER, filter);
-            present(direct_texture, B, direct);
-            present(work_texture, C, presented);
+            present(directTexture, b_value, direct);
+            present(workTexture, c, presented);
             const bool nearest = filter == GL_NEAREST;
             const auto *baseline = nearest ? "direct/GL_NEAREST" : "direct/GL_LINEAR";
             const auto *transfer = nearest ? "presented/GL_NEAREST" : "presented/GL_LINEAR";
-            compare_identity(baseline, "authorized-source", direct, O, false, sourceAt);
-            compare_identity(transfer, "authorized-source", presented, O, false, sourceAt);
-            compare_identity(transfer, baseline, presented, O, false, directAt);
-            compare_identity(transfer, "work-layer", presented, O, false, workAt);
+            compare_identity(baseline, "authorized-source", direct, o, false, sourceAt);
+            compare_identity(transfer, "authorized-source", presented, o, false, sourceAt);
+            compare_identity(transfer, baseline, presented, o, false, directAt);
+            compare_identity(transfer, "work-layer", presented, o, false, workAt);
         }
         CHECK(glGetError() == GL_NO_ERROR);
     }
@@ -595,7 +594,7 @@ void main() { color = texture(u_image, uv); }
                     shadow);
                 if (fail_allocation) {
                     gl_harness::FailAllocation fault(
-                        gl_harness::Allocation::buffer, fail_allocation);
+                        gl_harness::Allocation::Buffer, fail_allocation);
                     CHECK(!material.draw_close(*frame, overlays, *view, image, target));
                 } else {
                     CHECK(material.draw_close(*frame, overlays, *view, image, target));
@@ -813,11 +812,11 @@ int main(int argc, char **argv) {
     {
         gl::CRawGlState<2, Shadow> state({}, shadow);
         {
-            gl_harness::FailAllocation fault(gl_harness::Allocation::texture_2d);
+            gl_harness::FailAllocation fault(gl_harness::Allocation::Texture2d);
             CHECK(!material.initialize(program));
         }
         {
-            gl_harness::FailAllocation fault(gl_harness::Allocation::buffer);
+            gl_harness::FailAllocation fault(gl_harness::Allocation::Buffer);
             CHECK(!material.initialize(program));
         }
         CHECK(material.initialize(program));

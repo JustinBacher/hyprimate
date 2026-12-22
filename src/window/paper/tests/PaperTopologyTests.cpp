@@ -298,7 +298,7 @@ int main() {
             CHECK(std::get<0>(before).size() <= std::get<0>(incremental).size());
             // Collapse flat back through the inverse edit and re-check exact
             // canonical state: original vertex count, IDs, hinge count and mass.
-            const auto original_ids = [&] {
+            const auto originalIds = [&] {
                 std::vector<std::uint64_t> ids;
                 for (const auto &node : square().nodes) ids.push_back(node.id);
                 return ids;
@@ -313,10 +313,10 @@ int main() {
             CHECK(repeated.adjacency_generation() > splitGeneration);
             CHECK(repeated.nodes.size() == 4);
             CHECK(repeated.hinges.size() == 5);
-            for (std::size_t i = 0; i < original_ids.size(); ++i) {
+            for (std::size_t i = 0; i < originalIds.size(); ++i) {
                 const auto node = std::find_if(repeated.nodes.begin(),
                     repeated.nodes.end(),
-                    [&](const Node &candidate) { return candidate.id == original_ids[i]; });
+                    [&](const Node &candidate) { return candidate.id == originalIds[i]; });
                 CHECK(node != repeated.nodes.end());
             }
             check_mesh(repeated);

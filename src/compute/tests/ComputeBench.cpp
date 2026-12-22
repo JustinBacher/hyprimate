@@ -92,15 +92,16 @@ namespace {
 
     // Exactly the same typed fetch and target are used for all three modes.
     class Presentation {
-        GLuint program_ = 0, vao_ = 0, texture_ = 0, fbo_ = 0;
-        std::array<GLint, 2> sampler_{-1, -1}, size_{-1, -1};
-        bool particles_;
+        GLuint m_program_value2 = 0, m_vao_value2 = 0, m_texture_value2 = 0, m_fbo = 0;
+        std::array<GLint, 2> m_sampler_value2{-1, -1}, m_size_value2{-1, -1};
+        bool m_particles_value2;
 
       public:
-        Presentation(Type type, const std::filesystem::path &root) : particles_(type.lanes != 1) {
+        Presentation(Type type, const std::filesystem::path &root)
+            : m_particles_value2(type.lanes != 1) {
             const auto prefix =
                 std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n");
-            const std::string vertex = particles_
+            const std::string vertex = m_particles_value2
                                            ? prefix + "uniform vec2 hypr_target_size;\n" +
                                                  require(sample_source("position", type)) +
                                                  require(sample_source("velocity", type)) +
@@ -111,9 +112,10 @@ void main() {
     gl_Position = vec4(2.0 * p - 1.0, 0.0, 1.0);
 })";
             const std::string fragment =
-                particles_ ? prefix + "uniform int hypr_event;\nuniform float hypr_progress;\n" +
-                                 source(root / "compute-particles/particles.frag")
-                           : prefix + require(sample_source("value", type)) + R"(
+                m_particles_value2
+                    ? prefix + "uniform int hypr_event;\nuniform float hypr_progress;\n" +
+                          source(root / "compute-particles/particles.frag")
+                    : prefix + require(sample_source("value", type)) + R"(
 layout(location=0) out vec4 color;
 void main() {
     ivec2 p = min(ivec2(gl_FragCoord.xy * vec2(hc_size_value.xy) / 64.0), hc_size_value.xy - 1);
@@ -122,54 +124,54 @@ void main() {
 })";
             const GLuint vs = shader(GL_VERTEX_SHADER, vertex),
                          fs = shader(GL_FRAGMENT_SHADER, fragment);
-            program_ = glCreateProgram();
-            glAttachShader(program_, vs);
-            glAttachShader(program_, fs);
-            glLinkProgram(program_);
+            m_program_value2 = glCreateProgram();
+            glAttachShader(m_program_value2, vs);
+            glAttachShader(m_program_value2, fs);
+            glLinkProgram(m_program_value2);
             glDeleteShader(vs);
             glDeleteShader(fs);
             GLint ok = 0;
-            glGetProgramiv(program_, GL_LINK_STATUS, &ok);
+            glGetProgramiv(m_program_value2, GL_LINK_STATUS, &ok);
             if (!ok) {
                 GLint n = 0;
-                glGetProgramiv(program_, GL_INFO_LOG_LENGTH, &n);
+                glGetProgramiv(m_program_value2, GL_INFO_LOG_LENGTH, &n);
                 std::string log(static_cast<std::size_t>(std::max(n, 1)), '\0');
-                glGetProgramInfoLog(program_, n, nullptr, log.data());
+                glGetProgramInfoLog(m_program_value2, n, nullptr, log.data());
                 throw std::runtime_error("presentation link: " + log);
             }
-            sampler_[0] =
-                glGetUniformLocation(program_, particles_ ? "hc_tex_position" : "hc_tex_value");
-            size_[0] =
-                glGetUniformLocation(program_, particles_ ? "hc_size_position" : "hc_size_value");
-            if (particles_) {
-                sampler_[1] = glGetUniformLocation(program_, "hc_tex_velocity");
-                size_[1] = glGetUniformLocation(program_, "hc_size_velocity");
+            m_sampler_value2[0] = glGetUniformLocation(
+                m_program_value2, m_particles_value2 ? "hc_tex_position" : "hc_tex_value");
+            m_size_value2[0] = glGetUniformLocation(
+                m_program_value2, m_particles_value2 ? "hc_size_position" : "hc_size_value");
+            if (m_particles_value2) {
+                m_sampler_value2[1] = glGetUniformLocation(m_program_value2, "hc_tex_velocity");
+                m_size_value2[1] = glGetUniformLocation(m_program_value2, "hc_size_velocity");
             }
-            glGenVertexArrays(1, &vao_);
-            glGenTextures(1, &texture_);
-            glBindTexture(GL_TEXTURE_2D, texture_);
+            glGenVertexArrays(1, &m_vao_value2);
+            glGenTextures(1, &m_texture_value2);
+            glBindTexture(GL_TEXTURE_2D, m_texture_value2);
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, TARGET, TARGET);
-            glGenFramebuffers(1, &fbo_);
-            glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+            glGenFramebuffers(1, &m_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
             glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0);
+                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_texture_value2, 0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
                 throw std::runtime_error("presentation framebuffer incomplete");
         }
         ~Presentation() {
             GLint current_program = 0;
             glGetIntegerv(GL_CURRENT_PROGRAM, &current_program);
-            if (static_cast<GLuint>(current_program) == program_) glUseProgram(0);
-            glDeleteFramebuffers(1, &fbo_);
-            glDeleteTextures(1, &texture_);
-            glDeleteVertexArrays(1, &vao_);
-            glDeleteProgram(program_);
+            if (static_cast<GLuint>(current_program) == m_program_value2) glUseProgram(0);
+            glDeleteFramebuffers(1, &m_fbo);
+            glDeleteTextures(1, &m_texture_value2);
+            glDeleteVertexArrays(1, &m_vao_value2);
+            glDeleteProgram(m_program_value2);
         }
         void draw(Device &device, const Field &field, const Field *velocity = nullptr) {
             const auto view = require(device.sample(field));
             SampledField velocity_view{};
-            if (particles_) velocity_view = require(device.sample(*velocity));
-            glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+            if (m_particles_value2) velocity_view = require(device.sample(*velocity));
+            glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
             glViewport(0, 0, TARGET, TARGET);
             glDisable(GL_SCISSOR_TEST);
             glDisable(GL_DEPTH_TEST);
@@ -178,34 +180,36 @@ void main() {
             glDisable(GL_BLEND);
             glClearColor(0, 0, 0, 0);
             glClear(GL_COLOR_BUFFER_BIT);
-            if (particles_) {
+            if (m_particles_value2) {
                 glEnable(GL_BLEND);
                 glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             }
-            glUseProgram(program_);
-            glBindVertexArray(vao_);
+            glUseProgram(m_program_value2);
+            glBindVertexArray(m_vao_value2);
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, view.texture);
-            glUniform1i(sampler_[0], 0);
-            glUniform3i(size_[0], view.desc.domain.x, view.desc.domain.y, view.desc.domain.z);
-            if (particles_) {
+            glUniform1i(m_sampler_value2[0], 0);
+            glUniform3i(
+                m_size_value2[0], view.desc.domain.x, view.desc.domain.y, view.desc.domain.z);
+            if (m_particles_value2) {
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, velocity_view.texture);
-                glUniform1i(sampler_[1], 1);
-                glUniform3i(size_[1],
+                glUniform1i(m_sampler_value2[1], 1);
+                glUniform3i(m_size_value2[1],
                     velocity_view.desc.domain.x,
                     velocity_view.desc.domain.y,
                     velocity_view.desc.domain.z);
-                glUniform2f(glGetUniformLocation(program_, "hypr_target_size"), TARGET, TARGET);
-                glUniform1i(glGetUniformLocation(program_, "hypr_event"), 0);
-                glUniform1f(glGetUniformLocation(program_, "hypr_progress"), 1.0F);
+                glUniform2f(
+                    glGetUniformLocation(m_program_value2, "hypr_target_size"), TARGET, TARGET);
+                glUniform1i(glGetUniformLocation(m_program_value2, "hypr_event"), 0);
+                glUniform1f(glGetUniformLocation(m_program_value2, "hypr_progress"), 1.0F);
                 glDrawArraysInstanced(GL_TRIANGLES, 0, 3, view.desc.domain.x);
             } else
                 glDrawArrays(GL_TRIANGLES, 0, 3);
         }
         std::vector<unsigned char> pixels() const {
             std::vector<unsigned char> result(TARGET * TARGET * 4);
-            glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
             glReadPixels(0, 0, TARGET, TARGET, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
             return result;
         }

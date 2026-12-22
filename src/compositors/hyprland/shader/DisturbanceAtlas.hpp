@@ -21,7 +21,7 @@ namespace hyprimate::shader {
     // out in interaction order, containing only the preceding frame's samples.
     class DisturbanceAtlas {
       public:
-        static constexpr std::uint64_t storage_capacity = 2 * MAX_INTERACTIONS * 4;
+        static constexpr std::uint64_t STORAGE_CAPACITY = 2 * MAX_INTERACTIONS * 4;
         DisturbanceAtlas() = default;
         DisturbanceAtlas(const DisturbanceAtlas &) = delete;
         DisturbanceAtlas &operator=(const DisturbanceAtlas &) = delete;
@@ -115,7 +115,7 @@ namespace hyprimate::shader {
         }
 
         std::uint64_t gpu_bytes() const noexcept {
-            return (unsigned(bool(m_mailbox)) + unsigned(bool(m_batch))) * (storage_capacity / 2);
+            return (unsigned(bool(m_mailbox)) + unsigned(bool(m_batch))) * (STORAGE_CAPACITY / 2);
         }
 
       private:

@@ -57,7 +57,7 @@ namespace hyprimate::cloth {
             (left.x * right.y) - (left.y * right.x),
         };
     }
-    constexpr float lengthSquared(Point point) noexcept {
+    constexpr float length_squared(Point point) noexcept {
         return dot(point, point);
     }
 
@@ -77,20 +77,20 @@ namespace hyprimate::cloth {
 
     // Curtain rod for ring vertices that slide along the top edge (an open drawn in from the side).
     // After every substep's constraint pass, each ring is projected onto y = `y`, its z is clamped
-    // to [zMin, zMax], and `friction` of its x displacement during that substep is removed. Rings
+    // to [z_min, z_max], and `friction` of its x displacement during that substep is removed. Rings
     // keep their order along the rod: walking `order`, each ring stays at least `gap` further along
     // `direction` (+1: increasing x, -1: decreasing x) than the one before it. Pinned entries of
     // `order` still bound the rings after them but are never moved. An empty `order` disables it.
     struct Rod {
         std::span<const std::uint16_t> order{};
-        float y{}, zMin{}, zMax{}, friction{}, gap{}, direction{1};
+        float y{}, z_min{}, z_max{}, friction{}, gap{}, direction{1};
     };
 
     struct StepSettings {
         float gravity{};  // signed on Y; the rest sheet extends along negative Y
         float damping{};  // linear velocity damping per second
-        float speedCap{};  // dynamic vertex speed limit; zero disables
-        std::span<const Obstacle> boxes{};  // first kMaxBoxes, in stable obstacle order
+        float speed_cap{};  // dynamic vertex speed limit; zero disables
+        std::span<const Obstacle> boxes{};  // first K_MAX_BOXES, in stable obstacle order
         Plane backing{};
         float radius{};
         float friction{};  // combined cloth/obstacle coefficient
@@ -102,8 +102,8 @@ namespace hyprimate::cloth {
 
     class Solver {
       public:
-        static constexpr float kTick = 1.0F / 120.0F;
-        static constexpr std::size_t kMaxBoxes = 32;
+        static constexpr float K_TICK = 1.0F / 120.0F;
+        static constexpr std::size_t K_MAX_BOXES = 32;
 
         // Inverse masses by sheet row, in SheetGrid order; row 0 is pinned at zero mass.
         using RowInverseMass = std::array<float, SHEET_CELLS + 1>;
@@ -111,9 +111,9 @@ namespace hyprimate::cloth {
         // Builds the solver from per-vertex spans in SheetGrid order. Each span must
         // contain SHEET_GRID_VERTICES entries, with inverse masses in the same order.
         Solver(const SheetGrid &rest,
-            std::span<const Point> initialPositions,
-            std::span<const Point> initialVelocities,
-            std::span<const float> inverseMasses);
+            std::span<const Point> initial_positions,
+            std::span<const Point> initial_velocities,
+            std::span<const float> inverse_masses);
 
         // Builds the solver directly from the source grids in SheetGrid order, without
         // duplicating inputs on the call stack. Row-0 pins always carry zero inverse mass;
@@ -121,18 +121,18 @@ namespace hyprimate::cloth {
         // advance with their assigned velocity, unaffected by damping, constraints,
         // collisions and the speed cap.
         Solver(const SheetGrid &rest,
-            const SheetGrid &initialPositions,
-            const SheetGrid &initialVelocities,
-            const RowInverseMass &rowInverseMass);
+            const SheetGrid &initial_positions,
+            const SheetGrid &initial_velocities,
+            const RowInverseMass &row_inverse_mass);
 
         // Builds every edge, hinge and contact for all vertices, so any vertex may later be pinned
         // or freed. Every vertex starts free with its `freeInverseMass` entry (each must be > 0);
         // call pin() for the vertices that start hooked. MutablePins solvers have no long-range
         // attachments.
         Solver(const SheetGrid &rest,
-            const SheetGrid &initialPositions,
-            const SheetGrid &initialVelocities,
-            std::span<const float> freeInverseMass,
+            const SheetGrid &initial_positions,
+            const SheetGrid &initial_velocities,
+            std::span<const float> free_inverse_mass,
             MutablePins);
 
         // Hooks a vertex: zero inverse mass, so it advances with its assigned velocity like a
@@ -142,7 +142,7 @@ namespace hyprimate::cloth {
         void pin(std::size_t vertex) noexcept;
         void free(std::size_t vertex) noexcept;
         [[nodiscard]] bool pinned(std::size_t vertex) const noexcept {
-            return m_inverseMasses[vertex] == 0;
+            return m_inverse_masses[vertex] == 0;
         }
 
         [[nodiscard]] std::span<Point> positions() noexcept {
@@ -166,11 +166,11 @@ namespace hyprimate::cloth {
 
         struct Edge {
             std::array<Index, 2> vertices;
-            float restLength;
+            float rest_length;
         };
         struct Hinge {
             std::array<Index, 4> vertices;  // oriented shared edge, then the two tip vertices
-            float restAngle;
+            float rest_angle;
         };
         struct Attachment {
             Index pin, vertex;
@@ -193,17 +193,17 @@ namespace hyprimate::cloth {
         [[nodiscard]] int self_contact_interval() const noexcept;
         [[nodiscard]] bool panel_is_spread() const noexcept;
         void find_self_contacts() noexcept;
-        void solve_self_contacts(float maxCorrection) noexcept;
+        void solve_self_contacts(float max_correction) noexcept;
 
         std::array<Point, SHEET_GRID_VERTICES> m_positions, m_velocities, m_previous;
-        std::array<float, SHEET_GRID_VERTICES> m_inverseMasses;
+        std::array<float, SHEET_GRID_VERTICES> m_inverse_masses;
         Batches<Edge> m_edges;
         Batches<Hinge> m_hinges;
         // One conflict-free batch: every attachment writes a distinct dynamic vertex and
         // reads only that vertex and a pin that stays immutable throughout the batch.
         std::vector<Attachment> m_attachments;
-        std::array<float, SHEET_GRID_VERTICES> m_freeInverseMasses;
-        bool m_mutablePins{};
+        std::array<float, SHEET_GRID_VERTICES> m_free_inverse_masses;
+        bool m_mutable_pins{};
         // Fixed contact scratch: the per-vertex contact planes and the broad-phase boxes
         // live in the solver instead of on the step's stack, so a tick allocates nothing.
         // Periodic XY bins only select candidates. Full 3D separation is solved
@@ -215,10 +215,10 @@ namespace hyprimate::cloth {
         std::array<Index, BIN_STRIDE * BIN_STRIDE> m_heads;
         std::array<Index, SHEET_GRID_VERTICES> m_bins, m_links;
         std::array<ContactPair, 4 * SHEET_GRID_VERTICES> m_pairs;
-        std::size_t m_pairCount{};
+        std::size_t m_pair_count{};
         std::array<Plane, SHEET_GRID_VERTICES> m_planes;
-        std::array<Obstacle, kMaxBoxes> m_active;
-        std::array<Box, kMaxBoxes> m_expanded;
+        std::array<Obstacle, K_MAX_BOXES> m_active;
+        std::array<Box, K_MAX_BOXES> m_expanded;
         Box m_broad_bounds;
     };
 }  // namespace hyprimate::cloth

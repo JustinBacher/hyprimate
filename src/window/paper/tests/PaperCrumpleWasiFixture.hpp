@@ -7,8 +7,8 @@
 #include "window/paper/PaperSurface.hpp"
 
 namespace paper_wasi_fixture {
-    constexpr unsigned PrepStepsPerCall = 1;  // bounds tick count, not tick cost
-    constexpr std::uint32_t MaxPoints = 8192, MaxFaces = 8192;
+    constexpr unsigned PREP_STEPS_PER_CALL = 1;  // bounds tick count, not tick cost
+    constexpr std::uint32_t MAX_POINTS = 8192, MAX_FACES_VALUE = 8192;
     enum Slot : std::uint32_t { Metadata, Points, Faces };
     enum State : std::uint32_t { Pending, Pose, Complete };
     struct Header {

@@ -30,7 +30,7 @@ namespace hyprimate::animation {
             if (!facts.handle) return hooks.still_current() && ticket.valid();
             if (!hooks.still_mapped_handle(*facts.handle) || !ticket.valid()) return false;
             const auto *entry = core.mapped_record(*facts.handle);
-            return ticket.valid() && entry && entry->origin == facts.window;
+            return ticket.valid() && entry && entry->ORIGIN == facts.window;
         }
         void finish_end(const WindowAnimationCore &core,
             const CallbackLifetime::Ticket &ticket,

@@ -369,8 +369,8 @@ namespace {
         mesh.primitive = reader.pick_enum(kPrimitives);
         mesh.count = reader.below(8) == 0 ? 0 : 1 + reader.below(64);
         mesh.instances = reader.below(8) == 0 ? 0 : 1 + reader.below(16);
-        mesh.drawCountParameter = static_cast<int>(reader.below(5)) - 1;
-        mesh.drawInstancesParameter = static_cast<int>(reader.below(5)) - 1;
+        mesh.draw_count_parameter = static_cast<int>(reader.below(5)) - 1;
+        mesh.draw_instances_parameter = static_cast<int>(reader.below(5)) - 1;
         const unsigned attributes = reader.below(3);
         for (unsigned i = 0; i < attributes; ++i) {
             Attribute attribute;

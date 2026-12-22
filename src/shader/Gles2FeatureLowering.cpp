@@ -583,17 +583,17 @@ namespace hyprimate::shader {
                                 return std::unexpected(diagnostic(construct,
                                     sampler->name,
                                     "unsupported texelFetch image operands"));
-                            const std::uint32_t expected_length =
+                            const std::uint32_t expectedLengthValue =
                                 (flags & spv::ImageOperandsLodMask) != 0 ? 6U : 5U;
-                            if (instruction.length != expected_length)
+                            if (instruction.length != expectedLengthValue)
                                 return std::unexpected(diagnostic(construct,
                                     sampler->name,
                                     "malformed texelFetch image operands"));
                         }
                     } else {
-                        const std::uint32_t expected_length =
+                        const std::uint32_t expectedLengthValue =
                             op == spv::Op::OpImageQuerySizeLod ? 4U : 3U;
-                        if (instruction.length != expected_length)
+                        if (instruction.length != expectedLengthValue)
                             return std::unexpected(diagnostic(
                                 construct, sampler->name, "malformed textureSize image operands"));
                     }
@@ -793,9 +793,9 @@ namespace hyprimate::shader {
         const std::uint32_t constantId = lhsVertexId ? rhs : lhs;
         const bool plainVertexId = is_plain_vertex_id(vertexId);
         const std::string vertexExpression = "a_vertex_id";
-        const auto result_type = operands[0];
+        const auto resultType = operands[0];
         const auto resultId = operands[1];
-        const auto &result_type_info = compiler.get<spirv_cross::SPIRType>(result_type);
+        const auto &result_type_info = compiler.get<spirv_cross::SPIRType>(resultType);
         if (result_type_info.vecsize != 1 || result_type_info.columns != 1) return false;
 
         if (op == spv::Op::OpBitwiseAnd) {
@@ -821,7 +821,7 @@ namespace hyprimate::shader {
             } else {
                 return false;
             }
-            compiler.emit_op(result_type, resultId, expression, false);
+            compiler.emit_op(resultType, resultId, expression, false);
             return true;
         }
 
@@ -839,7 +839,7 @@ namespace hyprimate::shader {
                 expression = "int(" + vertexExpression + " * " + exponent + ")";
                 state.vertex_id_left_shifts[resultId] = shiftValue;
             }
-            compiler.emit_op(result_type, resultId, expression, false);
+            compiler.emit_op(resultType, resultId, expression, false);
             return true;
         }
 
@@ -918,10 +918,10 @@ namespace hyprimate::shader {
             std::optional<std::uint32_t> packed_lod_id;
             if (instruction.length >= 5) {
                 const std::uint32_t flags = operands[4];
-                const std::uint32_t OFFSET_FLAGS = spv::ImageOperandsConstOffsetMask |
-                                                   spv::ImageOperandsOffsetMask |
-                                                   spv::ImageOperandsConstOffsetsMask;
-                if ((flags & OFFSET_FLAGS) != 0)
+                const std::uint32_t offsetFlagsValue = spv::ImageOperandsConstOffsetMask |
+                                                       spv::ImageOperandsOffsetMask |
+                                                       spv::ImageOperandsConstOffsetsMask;
+                if ((flags & offsetFlagsValue) != 0)
                     return std::unexpected(
                         diagnostic("texelFetch", sampler.name, "texel offsets are not supported"));
                 if ((flags & ~std::uint32_t{spv::ImageOperandsLodMask}) != 0)
@@ -991,10 +991,10 @@ namespace hyprimate::shader {
         std::optional<std::uint32_t> lod_id;
         if (instruction.length >= 5) {
             const std::uint32_t flags = operands[4];
-            const std::uint32_t OFFSET_FLAGS = spv::ImageOperandsConstOffsetMask |
-                                               spv::ImageOperandsOffsetMask |
-                                               spv::ImageOperandsConstOffsetsMask;
-            if ((flags & OFFSET_FLAGS) != 0)
+            const std::uint32_t offsetFlagsValue = spv::ImageOperandsConstOffsetMask |
+                                                   spv::ImageOperandsOffsetMask |
+                                                   spv::ImageOperandsConstOffsetsMask;
+            if ((flags & offsetFlagsValue) != 0)
                 return std::unexpected(
                     diagnostic("texelFetch", sampler.name, "texel offsets are not supported"));
             if ((flags & ~std::uint32_t{spv::ImageOperandsLodMask}) != 0)

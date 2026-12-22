@@ -191,33 +191,33 @@ namespace {
         }
     }
 
-    int arm(lua_State *L) {
-        if (lua_gettop(L) != 0) return luaL_error(L, "arm expects no arguments");
-        if (state.armed || state.restore_pending) return luaL_error(L, "probe is already armed");
-        if (!Desktop::windowState()) return luaL_error(L, "window state is unavailable");
+    int arm(lua_State *l) {
+        if (lua_gettop(l) != 0) return luaL_error(l, "arm expects no arguments");
+        if (state.armed || state.restore_pending) return luaL_error(l, "probe is already armed");
+        if (!Desktop::windowState()) return luaL_error(l, "window state is unavailable");
 
         PHLWINDOW target;
         for (const auto &window : Desktop::windowState()->windows()) {
             if (!window || !window->mapped() || window->metadata().title() != TARGET_TITLE ||
                 !window->m_ruleApplicator)
                 continue;
-            if (target) return luaL_error(L, "multiple mapped revocation marker windows");
+            if (target) return luaL_error(l, "multiple mapped revocation marker windows");
             target = window;
         }
-        if (!target) return luaL_error(L, "mapped revocation marker window not found");
+        if (!target) return luaL_error(l, "mapped revocation marker window not found");
         if (target->m_ruleApplicator->noScreenShare().valueOrDefault()) {
-            return luaL_error(L, "revocation marker is protected before the test turn");
+            return luaL_error(l, "revocation marker is protected before the test turn");
         }
         const auto monitor = target->m_monitor.lock();
         if (!monitor || !monitor->m_enabled || !monitor->m_output) {
-            return luaL_error(L, "revocation marker has no enabled output");
+            return luaL_error(l, "revocation marker has no enabled output");
         }
 
         state.target = target;
         state.monitor = monitor;
         state.armed = true;
         diagnostic("armed", state.frame, "mapped=true protected=false");
-        lua_pushboolean(L, true);
+        lua_pushboolean(l, true);
         return 1;
     }
 

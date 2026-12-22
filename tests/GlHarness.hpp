@@ -109,13 +109,13 @@ namespace gl_harness {
     // Builds a program from the same sources production hands to CShader. Returns 0, having
     // logged why, when compiling or linking fails.
     inline GLuint build_program(std::string_view vertex, std::string_view fragment) {
-        const GLuint VERTEX = detail::compile(GL_VERTEX_SHADER, vertex);
-        const GLuint FRAGMENT = detail::compile(GL_FRAGMENT_SHADER, fragment);
+        const GLuint vertexShader = detail::compile(GL_VERTEX_SHADER, vertex);
+        const GLuint fragmentShader = detail::compile(GL_FRAGMENT_SHADER, fragment);
         GLuint program = 0;
-        if (VERTEX != 0 && FRAGMENT != 0) {
+        if (vertexShader != 0 && fragmentShader != 0) {
             program = glCreateProgram();
-            glAttachShader(program, VERTEX);
-            glAttachShader(program, FRAGMENT);
+            glAttachShader(program, vertexShader);
+            glAttachShader(program, fragmentShader);
             glLinkProgram(program);
             GLint linked = 0;
             glGetProgramiv(program, GL_LINK_STATUS, &linked);
@@ -127,11 +127,11 @@ namespace gl_harness {
                 program = 0;
             }
         }
-        if (VERTEX != 0) {
-            glDeleteShader(VERTEX);
+        if (vertexShader != 0) {
+            glDeleteShader(vertexShader);
         }
-        if (FRAGMENT != 0) {
-            glDeleteShader(FRAGMENT);
+        if (fragmentShader != 0) {
+            glDeleteShader(fragmentShader);
         }
         return program;
     }

@@ -331,8 +331,8 @@ namespace hyprimate::construction::studies {
         const Box body = m_face.source;
         const double w = body.w, h = body.h, roomB = bottom(apron) - bottom(body);
         const double size =
-            .075 * std::min(w, h) * (carry.worker_size == 0 ? 1 : carry.worker_size);
-        std::uint64_t rng = m_seed ^ 0x57BAE2;
+            .075 * std::min(w, h) * (carry.WORKER_SIZE == 0 ? 1 : carry.WORKER_SIZE);
+        std::uint64_t rng = M_SEED ^ 0x57BAE2;
         const auto draw = [&](double lo, double hi) { return std::lerp(lo, hi, unit_draw(rng)); };
         const auto filled = [&](unsigned slot) { return (carry.crew_roster & (1U << slot)) != 0; };
         // Append newly feasible stations; existing grips, gait, assignment and entrance timing
@@ -459,9 +459,9 @@ namespace hyprimate::construction::studies {
             // Closed form of the preview's damped 141/18.8 response, with the sampled drive held
             // constant.
             constexpr double damping = 9.4, rateSq = 141;
-            static const double rate = std::sqrt(rateSq - damping * damping);
+            static const double RATE = std::sqrt(rateSq - damping * damping);
             const double decay = std::exp(-damping * dt);
-            const double c = std::cos(rate * dt), s = std::sin(rate * dt) / rate;
+            const double c = std::cos(RATE * dt), s = std::sin(RATE * dt) / RATE;
             const double error = m_angle - drive, v = m_angular_velocity;
             m_angle =
                 std::clamp(drive + decay * (error * c + (v + damping * error) * s), -3.8, 3.8);

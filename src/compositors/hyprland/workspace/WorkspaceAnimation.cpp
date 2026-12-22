@@ -499,9 +499,9 @@ bool CWorkspaceAnimation::Impl::latched_shader_turn(const std::shared_ptr<Monito
         return false;
     }
     const auto monitorValue = entry->monitor.lock();
-    const auto *ACTIVE_TURN = turn(monitorValue);
+    const auto *active_turn = turn(monitorValue);
     return hyprimate::workspace::preserve_latched_shader_pair(
-        {.active = ACTIVE_TURN && ACTIVE_TURN->active(),
+        {.active = active_turn && active_turn->active(),
             .has_program = entry->effect_program != nullptr,
             .usable = !entry->effect_declined});
 }
@@ -832,10 +832,10 @@ bool CWorkspaceAnimation::Impl::prepare_frame(
     struct PresentationPort : public hyprimate::workspace::IFloatingPresentationPort {
         using Floating = hyprimate::workspace::WorkspaceFloating;
         using Facts = hyprimate::workspace::FloatingFacts;
-        PresentationPort(MonitorState::CaptureBlend *blend_,
-            hyprimate::workspace::WorkspaceCapture *frame_,
-            const std::vector<Floating> *live_)
-            : blend(blend_), frame(frame_), live(live_) {
+        PresentationPort(MonitorState::CaptureBlend *blendValue,
+            hyprimate::workspace::WorkspaceCapture *frameValue,
+            const std::vector<Floating> *liveValue)
+            : blend(blendValue), frame(frameValue), live(liveValue) {
         }
         MonitorState::CaptureBlend *blend;
         hyprimate::workspace::WorkspaceCapture *frame;
@@ -1165,11 +1165,11 @@ void CWorkspaceAnimation::Impl::mutate(
             before.push_back(std::move(one.front()));
         }
     }
-    MutationSession SESSION{*this, std::move(before)};
-    SESSION.visible = true;
+    MutationSession session{*this, std::move(before)};
+    session.visible = true;
     original();
-    SESSION.visible = false;
-    finish(SESSION.snapshots);
+    session.visible = false;
+    finish(session.snapshots);
 }
 
 CWorkspaceAnimation::Impl::Snapshot *CWorkspaceAnimation::Impl::staged_mutation(
@@ -1194,13 +1194,13 @@ CWorkspaceAnimation::Impl::Snapshot *CWorkspaceAnimation::Impl::staged_mutation(
 
 bool CWorkspaceAnimation::Impl::transition_destination_allowed(
     const PHLMONITOR &monitor, std::int64_t identity) {
-    const auto *ACTIVE_TURN = turn(monitor);
+    const auto *active_turn = turn(monitor);
     return hyprimate::workspace::transition_destination_allowed(
         {.new_pair_admitted = m_effect_config.admit_turns,
-            .active_pair = ACTIVE_TURN && ACTIVE_TURN->active(),
+            .active_pair = active_turn && active_turn->active(),
             .requested = identity,
-            .source = ACTIVE_TURN ? ACTIVE_TURN->source().identity : 0,
-            .destination = ACTIVE_TURN ? ACTIVE_TURN->destination().identity : 0});
+            .source = active_turn ? active_turn->source().identity : 0,
+            .destination = active_turn ? active_turn->destination().identity : 0});
 }
 
 bool CWorkspaceAnimation::Impl::transition_destination_allowed(
@@ -1553,8 +1553,8 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
                 hyprimate::workspace::make_workspace_hud_blur_pass(
                     activeTurn, monitor, step == HudReplay::RestoreBlur));
         } else if (step == HudReplay::Popups) {
-            const auto layers_snapshot = monitor->m_layerSurfaceLayers;
-            for (const auto &layers : layers_snapshot) {
+            const auto layersSnapshot = monitor->m_layerSurfaceLayers;
+            for (const auto &layers : layersSnapshot) {
                 for (const auto &weak : layers) {
                     replay(weak, true);
                 }
@@ -1566,8 +1566,8 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
             } else if (step == HudReplay::Top) {
                 layer = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
             }
-            const auto layers_snapshot = monitor->m_layerSurfaceLayers[layer];
-            for (const auto &weak : layers_snapshot) {
+            const auto layersSnapshot = monitor->m_layerSurfaceLayers[layer];
+            for (const auto &weak : layersSnapshot) {
                 replay(weak, false);
             }
         }

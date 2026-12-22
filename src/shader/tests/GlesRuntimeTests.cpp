@@ -61,38 +61,38 @@ namespace driver_probe {
 }  // namespace driver_probe
 
 extern "C" void GL_APIENTRY glDeleteProgram(GLuint program) {
-    static const auto destroy =
+    static const auto DESTROY =
         driver_probe::resolve<decltype(&glDeleteProgram)>("glDeleteProgram");
     ++driver_probe::program_deletes;
-    destroy(program);
+    DESTROY(program);
 }
 
 extern "C" void GL_APIENTRY glDeleteVertexArrays(GLsizei count, const GLuint *arrays) {
-    static const auto destroy =
+    static const auto DESTROY_VALUE =
         driver_probe::resolve<decltype(&glDeleteVertexArrays)>("glDeleteVertexArrays");
     ++driver_probe::vao_deletes;
-    destroy(count, arrays);
+    DESTROY_VALUE(count, arrays);
 }
 
 extern "C" void GL_APIENTRY glGetIntegerv(GLenum pname, GLint *data) {
-    static const auto get = driver_probe::resolve<decltype(&glGetIntegerv)>("glGetIntegerv");
+    static const auto GET = driver_probe::resolve<decltype(&glGetIntegerv)>("glGetIntegerv");
     if (driver_probe::observe_3d && pname == GL_TEXTURE_BINDING_3D) ++driver_probe::touches_3d;
-    get(pname, data);
+    GET(pname, data);
 }
 
 extern "C" void GL_APIENTRY glBindTexture(GLenum target, GLuint texture) {
-    static const auto bind = driver_probe::resolve<decltype(&glBindTexture)>("glBindTexture");
+    static const auto BIND = driver_probe::resolve<decltype(&glBindTexture)>("glBindTexture");
     if (driver_probe::observe_3d && target == GL_TEXTURE_3D) ++driver_probe::touches_3d;
-    bind(target, texture);
+    BIND(target, texture);
 }
 
 extern "C" void GL_APIENTRY glDrawArrays(GLenum mode, GLint first, GLsizei count) {
-    static const auto draw = driver_probe::resolve<decltype(&glDrawArrays)>("glDrawArrays");
+    static const auto DRAW = driver_probe::resolve<decltype(&glDrawArrays)>("glDrawArrays");
     const bool scheduledFailure =
         driver_probe::draws_until_failure && !--driver_probe::draws_until_failure;
     if (driver_probe::capture_draw_framebuffer)
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &driver_probe::draw_framebuffer);
-    draw((std::exchange(driver_probe::fail_draw, false) || scheduledFailure) ? GLenum{GL_TEXTURE_2D}
+    DRAW((std::exchange(driver_probe::fail_draw, false) || scheduledFailure) ? GLenum{GL_TEXTURE_2D}
                                                                              : mode,
         first,
         count);
@@ -100,25 +100,25 @@ extern "C" void GL_APIENTRY glDrawArrays(GLenum mode, GLint first, GLsizei count
 
 extern "C" void GL_APIENTRY glTexStorage2D(
     GLenum target, GLsizei levels, GLenum format, GLsizei width, GLsizei height) {
-    static const auto storage = driver_probe::resolve<decltype(&glTexStorage2D)>("glTexStorage2D");
+    static const auto STORAGE = driver_probe::resolve<decltype(&glTexStorage2D)>("glTexStorage2D");
     ++driver_probe::texture_calls;
     driver_probe::large_textures += width > 1 || height > 1;
-    storage(target, levels, format, width, height);
+    STORAGE(target, levels, format, width, height);
 }
 
 extern "C" void GL_APIENTRY glBufferData(
     GLenum target, GLsizeiptr bytes, const void *data, GLenum usage) {
-    static const auto storage = driver_probe::resolve<decltype(&glBufferData)>("glBufferData");
+    static const auto STORAGE = driver_probe::resolve<decltype(&glBufferData)>("glBufferData");
     ++driver_probe::buffer_calls;
-    storage(target, bytes, data, usage);
+    STORAGE(target, bytes, data, usage);
 }
 
 extern "C" void GL_APIENTRY glRenderbufferStorage(
     GLenum target, GLenum format, GLsizei width, GLsizei height) {
-    static const auto storage =
+    static const auto STORAGE =
         driver_probe::resolve<decltype(&glRenderbufferStorage)>("glRenderbufferStorage");
     auto &until_failure = driver_probe::renderbuffers_until_failure;
-    if (!until_failure || --until_failure != 0) storage(target, format, width, height);
+    if (!until_failure || --until_failure != 0) STORAGE(target, format, width, height);
 }
 
 extern "C" GLenum GL_APIENTRY glCheckFramebufferStatus(GLenum target) {
@@ -133,7 +133,7 @@ extern "C" GLenum GL_APIENTRY glCheckFramebufferStatus(GLenum target) {
 
 extern "C" void GL_APIENTRY glBeginTransformFeedback(GLenum mode) {
     using namespace driver_probe;
-    static const auto begin =
+    static const auto BEGIN =
         resolve<decltype(&glBeginTransformFeedback)>("glBeginTransformFeedback");
     if (observe_feedback) {
         const auto dest = binding(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0);
@@ -144,18 +144,18 @@ extern "C" void GL_APIENTRY glBeginTransformFeedback(GLenum mode) {
             binding_violations += binding(GL_UNIFORM_BUFFER_BINDING, i) == dest;
         }
     }
-    begin(mode);
+    BEGIN(mode);
 }
 
 extern "C" void GL_APIENTRY glBindBufferRange(
     GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size) {
     using namespace driver_probe;
-    static const auto bind = resolve<decltype(&glBindBufferRange)>("glBindBufferRange");
+    static const auto BIND = resolve<decltype(&glBindBufferRange)>("glBindBufferRange");
     if (observe_feedback && target == GL_UNIFORM_BUFFER && buffer != 0) {
         binding_violations +=
             binding(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) == static_cast<GLint>(buffer);
     }
-    bind(target, index, buffer, offset, size);
+    BIND(target, index, buffer, offset, size);
 }
 
 extern "C" void GL_APIENTRY glVertexAttribPointer(GLuint index,
@@ -165,13 +165,13 @@ extern "C" void GL_APIENTRY glVertexAttribPointer(GLuint index,
     GLsizei stride,
     const void *pointer) {
     using namespace driver_probe;
-    static const auto attrib = resolve<decltype(&glVertexAttribPointer)>("glVertexAttribPointer");
+    static const auto ATTRIB = resolve<decltype(&glVertexAttribPointer)>("glVertexAttribPointer");
     if (observe_feedback) {
         const auto input = integer(GL_ARRAY_BUFFER_BINDING);
         binding_violations +=
             input != 0 && input == binding(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0);
     }
-    attrib(index, size, type, normalized, stride, pointer);
+    ATTRIB(index, size, type, normalized, stride, pointer);
 }
 
 namespace {
@@ -1215,7 +1215,7 @@ void main() {
                 .minimum = 0,
                 .maximum = 1}};
             package.meshes = {
-                {.name = "empty", .count = 3, .instances = 1, .drawInstancesParameter = 0}};
+                {.name = "empty", .count = 3, .instances = 1, .draw_instances_parameter = 0}};
         };
         for (const bool clear : {false, true}) {
             Package package;
@@ -2347,10 +2347,10 @@ void main() { color = vec4(intensity,0,0,1); }
         CHECK(
             checked(program.initialize(std::move(oversized), {}, error, eglGetProcAddress), error));
         const auto storageCalls = driver_probe::texture_calls;
-        const auto buffer_calls = driver_probe::buffer_calls;
+        const auto bufferCalls = driver_probe::buffer_calls;
         CHECK(!fresh.initialize(program, 4096, 4096, error));
         CHECK(driver_probe::texture_calls == storageCalls);
-        CHECK(driver_probe::buffer_calls == buffer_calls);
+        CHECK(driver_probe::buffer_calls == bufferCalls);
         CHECK(
             error.find("budget") != std::string::npos || error.find("extent") != std::string::npos);
         CHECK(checked(fresh.render(layers.source, layers.target, false, error), error));
@@ -2378,8 +2378,8 @@ void main() { color = vec4(intensity,0,0,1); }
         constexpr std::array formats{std::pair{Format::RGBA16F, GLenum{GL_RGBA16F}},
             std::pair{Format::RGBA32F, GLenum{GL_RGBA32F}}};
         Layers layers(2, 2);
-        for (const auto &[format, gl_format] : formats) {
-            const auto testTexture = texture(2, 2, nullptr, gl_format);
+        for (const auto &[format, glFormat] : formats) {
+            const auto testTexture = texture(2, 2, nullptr, glFormat);
             GLuint fbo = 0;
             glGenFramebuffers(1, &fbo);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);

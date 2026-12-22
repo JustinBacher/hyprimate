@@ -159,20 +159,19 @@ namespace {
         if (!is_usable(bounds)) return false;
         // sheet_color uses scale=[1.8,1.8] and padding=[128,128] -> floor((size - source)/2)
         // margin.
-        const double pad_x = 0.4 * capture.w + 63.0 / observation.scale;
-        const double pad_y = 0.4 * capture.h + 63.0 / observation.scale;
+        const double padX = 0.4 * capture.w + 63.0 / observation.scale;
+        const double padY = 0.4 * capture.h + 63.0 / observation.scale;
         const double pixel = 1 / observation.scale;
-        const double left = std::clamp(bounds.x, -pad_x, capture.w + pad_x - pixel);
-        const double top = std::clamp(bounds.y, -pad_y, capture.h + pad_y - pixel);
-        const double clipped_right =
-            std::clamp(bounds.x + bounds.w, left + pixel, capture.w + pad_x);
-        const double bottom = std::clamp(bounds.y + bounds.h, top + pixel, capture.h + pad_y);
+        const double left = std::clamp(bounds.x, -padX, capture.w + padX - pixel);
+        const double top = std::clamp(bounds.y, -padY, capture.h + padY - pixel);
+        const double clippedRight = std::clamp(bounds.x + bounds.w, left + pixel, capture.w + padX);
+        const double bottom = std::clamp(bounds.y + bounds.h, top + pixel, capture.h + padY);
         HyprimateWindowPoseResultV1 pose{};
         pose.bounds[0] = left;
         pose.bounds[1] = top;
-        pose.bounds[2] = clipped_right - left;
+        pose.bounds[2] = clippedRight - left;
         pose.bounds[3] = bottom - top;
-        if (left != bounds.x || top != bounds.y || clipped_right != bounds.x + bounds.w ||
+        if (left != bounds.x || top != bounds.y || clippedRight != bounds.x + bounds.w ||
             bottom != bounds.y + bounds.h) {
             pose.flags = HyprimateWindowClipPresent;
             std::copy(std::begin(pose.bounds), std::end(pose.bounds), std::begin(pose.clip));

@@ -18,16 +18,16 @@ namespace hyprimate::compute::fixture {
         void run(bool initialize, float seed_x, float parameter, float delta, FieldsOut outputs);
         [[nodiscard]] Result<void> publish(Device &);
         [[nodiscard]] std::uint64_t iterations() const noexcept {
-            return iterations_;
+            return m_iterations;
         }
 
       private:
-        Workload workload_;
-        Domain domain_;
-        unsigned read_{};
-        std::uint64_t iterations_{};
-        std::array<std::vector<float>, 2> energy_;
-        std::array<std::vector<Vec2>, 2> positions_, velocities_;
-        std::array<Field *, 2> dirty_{};
+        Workload m_workload;
+        Domain m_domain_value2;
+        unsigned m_read_value2{};
+        std::uint64_t m_iterations{};
+        std::array<std::vector<float>, 2> m_energy;
+        std::array<std::vector<Vec2>, 2> m_positions_value2, m_velocities_value2;
+        std::array<Field *, 2> m_dirty_value2{};
     };
 }  // namespace hyprimate::compute::fixture

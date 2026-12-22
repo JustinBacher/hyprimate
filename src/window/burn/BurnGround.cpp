@@ -191,13 +191,13 @@ void CBurnGround::stamp_area(const BurnFront &front,
     if (frontHere && front.closing && progressValue < previousValue) {
         const GridAxis xValue{area.screen.x, area.screen.w / WIDTH, WIDTH};
         const GridAxis yValue{area.screen.y, area.screen.h / HEIGHT, HEIGHT};
-        const auto [LEFT, RIGHT] =
+        const auto [left, right] =
             xValue.crossed(front.capture.x, front.capture.x + front.capture.w);
-        const auto [TOP, BOTTOM] =
+        const auto [top, bottom] =
             yValue.crossed(front.capture.y, front.capture.y + front.capture.h);
         const double frontWidth = std::clamp(params.front_width, .001, .2);
-        for (std::size_t row = TOP; row < BOTTOM; ++row) {
-            for (std::size_t column = LEFT; column < RIGHT; ++column) {
+        for (std::size_t row = top; row < bottom; ++row) {
+            for (std::size_t column = left; column < right; ++column) {
                 const auto point = area.position(column, row);
                 if (!inside(point, front.capture)) continue;
                 const double arrival =

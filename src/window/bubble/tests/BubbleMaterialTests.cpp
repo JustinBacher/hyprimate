@@ -45,21 +45,21 @@ namespace {
             return;
         }
         const auto path = capture_dir / (name + ".pam");
-        std::FILE *const FILE = std::fopen(path.string().c_str(), "wb");
-        if (FILE == nullptr) {
+        std::FILE *const file = std::fopen(path.string().c_str(), "wb");
+        if (file == nullptr) {
             std::perror(path.string().c_str());
             ++g_failures;
             return;
         }
-        bool ok = std::fprintf(FILE,
+        bool ok = std::fprintf(file,
                       "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\n"
                       "TUPLTYPE RGB_ALPHA\nENDHDR\n",
                       WIDTH,
                       HEIGHT) > 0;
         for (int row = HEIGHT - 1; row >= 0; --row) {
-            ok &= std::fwrite(image.data() + row * WIDTH, sizeof(Pixel), WIDTH, FILE) == WIDTH;
+            ok &= std::fwrite(image.data() + row * WIDTH, sizeof(Pixel), WIDTH, file) == WIDTH;
         }
-        ok &= std::fclose(FILE) == 0;
+        ok &= std::fclose(file) == 0;
         if (!ok) {
             std::fprintf(stderr, "Cannot write capture %s\n", path.string().c_str());
             ++g_failures;
@@ -228,10 +228,10 @@ namespace {
         glLinkProgram(program);
         glDeleteShader(vertexValue);
         glDeleteShader(fragment);
-        GLint LINKED = 0;
-        glGetProgramiv(program, GL_LINK_STATUS, &LINKED);
-        CHECK(LINKED != 0);
-        if (LINKED == 0) {
+        GLint linkedValue = 0;
+        glGetProgramiv(program, GL_LINK_STATUS, &linkedValue);
+        CHECK(linkedValue != 0);
+        if (linkedValue == 0) {
             std::array<char, 4096> log{};
             glGetProgramInfoLog(program, log.size(), nullptr, log.data());
             std::fprintf(stderr, "curl transform feedback program: %s\n", log.data());
@@ -470,9 +470,9 @@ namespace {
 
     void test_allocation_retry(Fixture &fixture) {
         for (const auto [allocation, occurrence] :
-            std::array{std::pair{gl_harness::Allocation::buffer, 1U},
-                std::pair{gl_harness::Allocation::buffer, 2U},
-                std::pair{gl_harness::Allocation::texture_2d, 1U}}) {
+            std::array{std::pair{gl_harness::Allocation::Buffer, 1U},
+                std::pair{gl_harness::Allocation::Buffer, 2U},
+                std::pair{gl_harness::Allocation::Texture2d, 1U}}) {
             CBubbleMaterial material;
             {
                 const gl_harness::FailAllocation fail{allocation, occurrence};
@@ -549,7 +549,7 @@ namespace {
             CHECK(render(material) == baseline);
             CHECK(std::ranges::any_of(baseline, [](const Pixel &pixel) { return pixel[3] != 0; }));
             {
-                const gl_harness::FailAllocation fail{gl_harness::Allocation::buffer};
+                const gl_harness::FailAllocation fail{gl_harness::Allocation::Buffer};
                 CHECK(material.initialize(fixture.programs));
                 CHECK(render(material) == baseline);
             }
@@ -570,15 +570,15 @@ namespace {
             {.x = 50, .y = 70},
             frame.size);
         // Exact native pixels, including a location away from the centre and the outer clear area.
-        for (const auto [PIXEL_X, PIXEL_Y] :
+        for (const auto [pixelXValue, pixelYValue] :
             std::array<std::array<int, 2>, 3>{{{55, 75}, {100, 110}, {165, 145}}}) {
             const Pixel expected{
-                static_cast<unsigned char>(40 + (PIXEL_X / 4)),
+                static_cast<unsigned char>(40 + (pixelXValue / 4)),
                 30,
-                static_cast<unsigned char>(110 + (PIXEL_Y / 4)),
+                static_cast<unsigned char>(110 + (pixelYValue / 4)),
                 255,
             };
-            CHECK(at(result, PIXEL_X, PIXEL_Y) == expected);
+            CHECK(at(result, pixelXValue, pixelYValue) == expected);
         }
         CHECK(std::get<3>(at(result, 40, 60)) == 0);
         // A companion behind the settled client must not show through it.
@@ -612,11 +612,11 @@ namespace {
                 {.image = fixture.window, .backdrop = fixture.scene},
                 {.x = 48, .y = 78},
                 frame.size);
-            for (const auto [PIXEL_X, PIXEL_Y] :
+            for (const auto [pixelXValue, pixelYValue] :
                 std::array<std::array<int, 2>, 3>{{{90, 110}, {128, 128}, {170, 145}}}) {
                 for (int channel = 0; channel < 4; ++channel) {
-                    CHECK(std::abs(diff(at(settling, PIXEL_X, PIXEL_Y),
-                              at(settled, PIXEL_X, PIXEL_Y),
+                    CHECK(std::abs(diff(at(settling, pixelXValue, pixelYValue),
+                              at(settled, pixelXValue, pixelYValue),
                               channel)) <= 2);
                 }
             }
@@ -854,13 +854,13 @@ namespace {
         const hyprimate::Vec2 pos{.x = 64, .y = 64};
         for (const double radiusValue : {3.0, 8.0, 24.0, 48.0}) {
             bubble.radius = radiusValue;
-            const auto LAYER = fixture.render(
+            const auto layer = fixture.render(
                 frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
             CHECK(
-                LAYER ==
+                layer ==
                 fixture.render(
                     frame, {.image = fixture.window, .backdrop = fixture.black}, pos, frame.size));
-            CHECK(LAYER ==
+            CHECK(layer ==
                   fixture.render(
                       frame, {.image = fixture.other_window, .backdrop = 0}, pos, frame.size));
             double centre = 0, ring = 0, ring_min = 1e9, ring_max = 0;
@@ -868,7 +868,7 @@ namespace {
             for (int y = 0; y < HEIGHT; ++y) {
                 for (int x = 0; x < WIDTH; ++x) {
                     const double distance = std::hypot(x + .5 - 128, y + .5 - 128) / radiusValue;
-                    const double alpha = std::get<3>(at(LAYER, x, y));
+                    const double alpha = std::get<3>(at(layer, x, y));
                     if (distance < .4) {
                         centre += alpha;
                         ++centre_count;
@@ -876,9 +876,9 @@ namespace {
                     if (distance > 1 - 1.5 / radiusValue && distance < 1 - .5 / radiusValue) {
                         ring += alpha;
                         ++ring_count;
-                        const double light = std::get<0>(at(LAYER, x, y)) +
-                                             std::get<1>(at(LAYER, x, y)) +
-                                             std::get<2>(at(LAYER, x, y));
+                        const double light = std::get<0>(at(layer, x, y)) +
+                                             std::get<1>(at(layer, x, y)) +
+                                             std::get<2>(at(layer, x, y));
                         ring_min = std::min(ring_min, light);
                         ring_max = std::max(ring_max, light);
                     }
@@ -904,10 +904,10 @@ namespace {
         double first = 0, lowest = 1e9, highest = 0;
         for (int i = 0; i < 8; ++i) {
             bubble.centre = {.x = i * .125, .y = i * .0625};
-            const auto LAYER = fixture.render(
+            const auto layer = fixture.render(
                 frame, {.image = fixture.window, .backdrop = fixture.scene}, pos, frame.size);
             double total = 0;
-            for (const auto &pixel : LAYER) {
+            for (const auto &pixel : layer) {
                 total += std::get<3>(pixel);
             }
             if (i == 0) {

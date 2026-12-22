@@ -27,7 +27,7 @@ namespace math_parity {
     inline constexpr double MAX_NORMAL = from_bits(0x7FEFFFFFFFFFFFFFULL);
 
     // Appended to every unary input list.
-    inline constexpr std::array Specials = {QNAN_POS,
+    inline constexpr std::array SPECIALS = {QNAN_POS,
         QNAN_NEG,
         QNAN_PAYLOAD,
         QNAN_NEG_PAYLOAD,
@@ -45,7 +45,7 @@ namespace math_parity {
         -MAX_NORMAL};
 
     // Crossed with itself and appended to every binary input list.
-    inline constexpr std::array PairSpecials = {QNAN_POS,
+    inline constexpr std::array PAIR_SPECIALS = {QNAN_POS,
         QNAN_NEG_PAYLOAD,
         POS_INF,
         NEG_INF,
@@ -58,20 +58,20 @@ namespace math_parity {
 
     template <std::size_t N>
     constexpr auto with_specials(const std::array<double, N> &regular) {
-        std::array<double, N + Specials.size()> out{};
+        std::array<double, N + SPECIALS.size()> out{};
         std::size_t i = 0;
         for (double x : regular) out[i++] = x;
-        for (double x : Specials) out[i++] = x;
+        for (double x : SPECIALS) out[i++] = x;
         return out;
     }
 
     template <std::size_t N>
     constexpr auto with_special_pairs(const std::array<std::array<double, 2>, N> &regular) {
-        std::array<std::array<double, 2>, N + PairSpecials.size() * PairSpecials.size()> out{};
+        std::array<std::array<double, 2>, N + PAIR_SPECIALS.size() * PAIR_SPECIALS.size()> out{};
         std::size_t i = 0;
         for (const auto &pair : regular) out[i++] = pair;
-        for (double a : PairSpecials) {
-            for (double b : PairSpecials) out[i++] = {a, b};
+        for (double a : PAIR_SPECIALS) {
+            for (double b : PAIR_SPECIALS) out[i++] = {a, b};
         }
         return out;
     }
@@ -79,7 +79,7 @@ namespace math_parity {
     // sin and cos: small-argument thresholds, multiples of pi/2, the medium
     // __rem_pio2 path, and __rem_pio2_large arguments including the classic
     // worst case for argument reduction (0x1.6ac5b262ca1ffp+849).
-    inline constexpr auto TrigInputs = with_specials(std::array{0x1p-1022,
+    inline constexpr auto TRIG_INPUTS = with_specials(std::array{0x1p-1022,
         1.0e-300,
         0x1p-27,
         0x1p-26,
@@ -108,7 +108,7 @@ namespace math_parity {
         -1.0e300});
 
     // asin: domain edges, polynomial/sqrt split points and out-of-domain inputs.
-    inline constexpr auto AsinInputs = with_specials(std::array{-1.0,
+    inline constexpr auto ASIN_INPUTS = with_specials(std::array{-1.0,
         1.0,
         0.5,
         -0.5,
@@ -126,7 +126,7 @@ namespace math_parity {
         -1.5});
 
     // exp: overflow/underflow/subnormal result boundaries and table-reduction points.
-    inline constexpr auto ExpInputs = with_specials(std::array{709.782712893384,
+    inline constexpr auto EXP_INPUTS = with_specials(std::array{709.782712893384,
         709.7827128933841,
         710.0,
         -708.3964185322641,
@@ -149,7 +149,7 @@ namespace math_parity {
 
     // expm1: tiny-argument shortcut, ln2/2 and 3ln2/2 reduction splits, the
     // 56*ln2 saturation threshold, and the exp overflow boundary.
-    inline constexpr auto Expm1Inputs = with_specials(std::array{1.0e-300,
+    inline constexpr auto EXPM1_INPUTS = with_specials(std::array{1.0e-300,
         0x1p-54,
         -0x1p-54,
         1.0e-8,
@@ -172,7 +172,7 @@ namespace math_parity {
 
     // atan2 (y, x): quadrant boundaries, magnitude extremes and the |y/x| ratio
     // splits; the special cross product covers every signed zero/inf/NaN pairing.
-    inline constexpr auto Atan2Inputs =
+    inline constexpr auto ATAN2_INPUTS =
         with_special_pairs(std::array<std::array<double, 2>, 14>{{{0.0, 1.0},
             {-0.0, -1.0},
             {1.0, -1.0},
@@ -189,7 +189,7 @@ namespace math_parity {
             {3.0, 3.0}}});
 
     // hypot (x, y): scaling paths for huge, tiny and subnormal operands.
-    inline constexpr auto HypotInputs =
+    inline constexpr auto HYPOT_INPUTS =
         with_special_pairs(std::array<std::array<double, 2>, 14>{{{3.0, 4.0},
             {-3.0, -4.0},
             {1.0e300, 1.0e-300},
@@ -207,7 +207,7 @@ namespace math_parity {
 
     // pow (x, y): integer/non-integer exponents of negative bases, signed zero
     // bases, overflow/underflow/subnormal results and near-one bases.
-    inline constexpr auto PowInputs =
+    inline constexpr auto POW_INPUTS =
         with_special_pairs(std::array<std::array<double, 2>, 26>{{{2.0, 10.0},
             {2.0, -3.0},
             {0.5, 0.5},
@@ -236,7 +236,7 @@ namespace math_parity {
             {MIN_SUBNORMAL, 0.5}}});
 
     // sin and cos each consume TrigInputs.
-    inline constexpr std::size_t ResultCount =
-        2 * TrigInputs.size() + AsinInputs.size() + ExpInputs.size() + Expm1Inputs.size() +
-        Atan2Inputs.size() + HypotInputs.size() + PowInputs.size();
+    inline constexpr std::size_t RESULT_COUNT =
+        2 * TRIG_INPUTS.size() + ASIN_INPUTS.size() + EXP_INPUTS.size() + EXPM1_INPUTS.size() +
+        ATAN2_INPUTS.size() + HYPOT_INPUTS.size() + POW_INPUTS.size();
 }  // namespace math_parity

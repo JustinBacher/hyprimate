@@ -315,13 +315,13 @@ namespace {
     // non-empty HYPRIMATE_GLES2_TRANSLATOR_REVISION; an unwired build (or
     // an unusable cache base) behaves as if no cache existed.
 #if defined(HYPRIMATE_GLES2_TRANSLATOR_REVISION)
-    constexpr std::string_view k_pair_cache_revision = HYPRIMATE_GLES2_TRANSLATOR_REVISION;
+    constexpr std::string_view PAIR_CACHE_REVISION = HYPRIMATE_GLES2_TRANSLATOR_REVISION;
 #else
-    constexpr std::string_view k_pair_cache_revision{};
+    constexpr std::string_view PAIR_CACHE_REVISION{};
 #endif
 
     [[nodiscard]] std::string pair_cache_base_dir() {
-        if (k_pair_cache_revision.empty()) return {};
+        if (PAIR_CACHE_REVISION.empty()) return {};
         return hyprimate::shader::Gles2ShaderCache::resolve_base_dir();
     }
 
@@ -505,7 +505,7 @@ namespace {
         key.draw_buffers_available = request.draw_buffers_available;
         key.volume_atlases = volume_records;
         key.packed_fields = packed_records;
-        key.translator_revision = k_pair_cache_revision;
+        key.translator_revision = PAIR_CACHE_REVISION;
         return key;
     }
 
@@ -669,8 +669,8 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
     };
 
     try {
-        const std::string_view vertex_source(request->vertex_source, request->vertex_length);
-        const std::string_view fragment_source(request->fragment_source, request->fragment_length);
+        const std::string_view vertexSource(request->vertex_source, request->vertex_length);
+        const std::string_view fragmentSource(request->fragment_source, request->fragment_length);
 
         // The paired volume-atlas associations are wire-validated before
         // cache or admission; the compiler declines descriptor/layout
@@ -695,18 +695,18 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
             if (const auto cached = cache.lookup(key)) {
                 PendingPayload vertex_payload;
                 PendingPayload fragment_payload;
-                const bool vertex_ok =
+                const bool vertexOk =
                     fill_result_from_pair(cached->vertex, *vertex_result, vertex_payload);
-                const bool fragment_ok =
+                const bool fragmentOk =
                     fill_result_from_pair(cached->fragment, *fragment_result, fragment_payload);
-                if (vertex_ok && fragment_ok) return HYPRIMATE_GLES2_OK;
+                if (vertexOk && fragmentOk) return HYPRIMATE_GLES2_OK;
                 // Reconstruction ran out of memory: behave as if no cache.
                 hyprimate_gles2_result_destroy(vertex_result);
                 hyprimate_gles2_result_destroy(fragment_result);
             }
         }
 
-        const auto compiled = compile_gles2_sources(vertex_source, fragment_source);
+        const auto compiled = compile_gles2_sources(vertexSource, fragmentSource);
         if (!compiled) return declinePair(compiled.error());
 
         const std::span<const std::uint32_t> vertexSpirv(compiled->vertex);
@@ -733,9 +733,10 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
 
         PendingPayload vertex_payload;
         PendingPayload fragment_payload;
-        const bool vertex_ok = fill_result((*admitted)[0], *vertex_result, vertex_payload);
-        const bool fragment_ok = fill_result((*admitted)[1], *fragment_result, fragment_payload);
-        if (!vertex_ok || !fragment_ok) {
+        const bool vertexOkValue = fill_result((*admitted)[0], *vertex_result, vertex_payload);
+        const bool fragmentOkValue =
+            fill_result((*admitted)[1], *fragment_result, fragment_payload);
+        if (!vertexOkValue || !fragmentOkValue) {
             // Allocation failed mid-pair: release whatever the successful side
             // handed to its result so neither half is published.
             hyprimate_gles2_result_destroy(vertex_result);
@@ -790,8 +791,8 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
     };
 
     try {
-        const std::string_view vertex_source(request->vertex_source, request->vertex_length);
-        const std::string_view fragment_source(request->fragment_source, request->fragment_length);
+        const std::string_view vertexSource(request->vertex_source, request->vertex_length);
+        const std::string_view fragmentSource(request->fragment_source, request->fragment_length);
 
         // The paired volume-atlas associations are wire-validated before any
         // shader work; the compiler declines descriptor/layout semantics
@@ -845,7 +846,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
         // The splitter declines unsupported side effects (discard, built-in
         // or depth writes, buffer/image/atomic side effects) precisely, and
         // that decline is the paired failure.
-        const auto compiled = compile_gles2_sources(vertex_source, fragment_source);
+        const auto compiled = compile_gles2_sources(vertexSource, fragmentSource);
         if (!compiled) return declineMrt(compiled.error());
 
         const std::span<const std::uint32_t> fragmentSpirvValue(compiled->fragment);

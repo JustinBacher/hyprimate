@@ -225,15 +225,15 @@ namespace {
         if (wasm_profile) {
             const auto stats = instance.wasm_statistics();
             const auto entries = stats.entry_calls;
-            const auto host_calls = stats.host_calls;
-            const auto math_calls = stats.math_calls;
-            const auto transfer_bytes = stats.transfer_bytes;
-            const auto inclusive_ns = stats.inclusive_ns;
-            const auto host_ns = stats.host_ns;
-            const auto worker_fuel = stats.worker_fuel;
+            const auto hostCalls = stats.host_calls;
+            const auto mathCalls = stats.math_calls;
+            const auto transferBytes = stats.transfer_bytes;
+            const auto inclusiveNs = stats.inclusive_ns;
+            const auto hostNs = stats.host_ns;
+            const auto workerFuel = stats.worker_fuel;
             // Residual includes engine-boundary/runtime overhead and instrumentation;
             // it is not pure guest execution time.
-            const auto guestBridgeNs = inclusive_ns >= host_ns ? inclusive_ns - host_ns : 0;
+            const auto guestBridgeNs = inclusiveNs >= hostNs ? inclusiveNs - hostNs : 0;
             const double divisor = static_cast<double>(entries);
             std::printf(
                 "\"wasm_profile\":true,\"wasm_entry_calls\":%llu,"
@@ -242,11 +242,11 @@ namespace {
                 "\"wasm_mean_host_us_per_entry\":%.3f,"
                 "\"wasm_mean_guest_plus_bridge_us_per_entry\":%.3f,",
                 static_cast<unsigned long long>(entries),
-                static_cast<unsigned long long>(host_calls),
-                static_cast<unsigned long long>(transfer_bytes),
-                static_cast<unsigned long long>(worker_fuel),
-                entries ? inclusive_ns / divisor / 1000.0 : 0.0,
-                entries ? host_ns / divisor / 1000.0 : 0.0,
+                static_cast<unsigned long long>(hostCalls),
+                static_cast<unsigned long long>(transferBytes),
+                static_cast<unsigned long long>(workerFuel),
+                entries ? inclusiveNs / divisor / 1000.0 : 0.0,
+                entries ? hostNs / divisor / 1000.0 : 0.0,
                 entries ? guestBridgeNs / divisor / 1000.0 : 0.0);
         }
         std::printf(

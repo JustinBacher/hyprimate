@@ -102,9 +102,9 @@
 
 namespace hyprimate::compute {
     // Fixed-point grid of the RGBA8 encoding: v is stored as round(v * 2^16).
-    inline constexpr double kGles2FixedScale = 65536.0;
+    inline constexpr double GLES2_FIXED_SCALE = 65536.0;
     // Exclusive magnitude bound; 2^23 keeps every intermediate below 2^24.
-    inline constexpr double kGles2FixedLimit = 8388608.0;
+    inline constexpr double GLES2_FIXED_LIMIT = 8388608.0;
 
     struct Gles2ComputePass {
         std::string source;  // complete ESSL 1.00 fragment shader for one output
@@ -236,6 +236,6 @@ namespace hyprimate::compute {
         Result<void> issue_pass(std::size_t pass, std::span<const ParameterValue> parameters);
         Result<void> build_targets(const Gles2ComputePlan &plan, bool own_outputs = true);
         Result<std::vector<std::byte>> readback_texels(std::size_t pass);
-        std::shared_ptr<State> state_;
+        std::shared_ptr<State> m_state;
     };
 }  // namespace hyprimate::compute

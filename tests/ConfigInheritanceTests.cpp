@@ -16,22 +16,21 @@ namespace {
     using HANDLE = void *;
     template <typename T>
     using SP = std::shared_ptr<T>;
-    // NOLINTNEXTLINE(readability-identifier-naming): mirrors Hyprland's makeShared, which the
-    // generated header calls.
+    // mirrors Hyprland's makeShared, which the generated header calls.
     template <typename T, typename... Args>
-    SP<T> makeShared(Args &&...args) {
+    SP<T> makeShared(Args &&...args) {  // NOLINT(readability-identifier-naming)
         return std::make_shared<T>(std::forward<Args>(args)...);
     }
 
-    // NOLINTNEXTLINE(readability-identifier-naming): mirrors Hyprland's Config namespace used by
-    // the generated header.
+    // mirrors Hyprland's Config namespace used by the generated header.
+    // NOLINTNEXTLINE(readability-identifier-naming)
     namespace Config {
         using BOOL = bool;
         using INTEGER = long long;
         using FLOAT = float;
         using STRING = std::string;
-        // NOLINTNEXTLINE(readability-identifier-naming): mirrors Hyprland's Config::Values
-        // namespace.
+        // mirrors Hyprland's Config::Values namespace.
+        // NOLINTNEXTLINE(readability-identifier-naming)
         namespace Values {
             struct SFloatValueOptions {
                 std::optional<float> min, max = std::nullopt;
@@ -96,8 +95,8 @@ namespace {
         }
         explicit CConfigValue(std::string name) : key(std::move(name)) {
         }
-        // NOLINTNEXTLINE(readability-identifier-naming): mirrors Hyprland's
-        // CConfigValue::setByUser.
+        // mirrors Hyprland's CConfigValue::setByUser.
+        // NOLINTNEXTLINE(readability-identifier-naming)
         [[nodiscard]] bool setByUser() const {
             return Config::Values::entries().at(key)->specified;
         }
@@ -105,9 +104,10 @@ namespace {
     // NOLINTNEXTLINE(readability-identifier-naming): mirrors Hyprland's HyprlandAPI namespace.
     namespace HyprlandAPI {
         std::size_t add_calls = 0, fail_on_call = 0;
-        // NOLINTNEXTLINE(readability-identifier-naming): mirrors HyprlandAPI::addConfigValueV2.
+        // mirrors HyprlandAPI::addConfigValueV2.
         template <typename T>
-        bool addConfigValueV2(HANDLE /*handle*/, const SP<T> & /*value*/) {
+        bool addConfigValueV2(
+            HANDLE /*handle*/, const SP<T> & /*value*/) {  // NOLINT(readability-identifier-naming)
             return ++add_calls != fail_on_call;
         }
     }  // namespace HyprlandAPI
@@ -430,11 +430,11 @@ int main() try {
              "damping",
              "buoyancy",
              "linger"}) {
-        [[maybe_unused]] const std::string SUFFIX = std::string(":options:bubble:") + leaf;
-        assert(Config::Values::entries().contains("plugin:hyprimate:window:open" + SUFFIX));
-        assert(!Config::Values::entries().contains("plugin:hyprimate:window" + SUFFIX));
-        assert(!Config::Values::entries().contains("plugin:hyprimate:window:close" + SUFFIX));
-        assert(!Config::Values::entries().contains("plugin:hyprimate:window:movement" + SUFFIX));
+        [[maybe_unused]] const std::string suffix = std::string(":options:bubble:") + leaf;
+        assert(Config::Values::entries().contains("plugin:hyprimate:window:open" + suffix));
+        assert(!Config::Values::entries().contains("plugin:hyprimate:window" + suffix));
+        assert(!Config::Values::entries().contains("plugin:hyprimate:window:close" + suffix));
+        assert(!Config::Values::entries().contains("plugin:hyprimate:window:movement" + suffix));
     }
     set("window:open:options:bubble:count", 12LL);
     set("window:open:options:bubble:birth_rate", 1.7F);

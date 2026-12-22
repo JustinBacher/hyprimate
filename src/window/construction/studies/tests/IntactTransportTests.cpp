@@ -281,13 +281,13 @@ namespace {
                 continue;
             caught = true;
             const Vec2 track = rig.track, sheave = rig.sheave, wireTip = rig.wires[0].end;
-            const std::size_t wire_count = rig.wire_count;
+            const std::size_t wireCount = rig.wire_count;
             model.step(input(START, true, 0));
             CHECK(model.crane().has_value());
             if (!model.crane()) break;
             CHECK(near(model.crane()->track, track) && near(model.crane()->sheave, sheave));
-            CHECK(model.crane()->wire_count == wire_count);
-            if (wire_count) CHECK(near(model.crane()->wires[0].end, wireTip));
+            CHECK(model.crane()->wire_count == wireCount);
+            if (wireCount) CHECK(near(model.crane()->wires[0].end, wireTip));
             const Box regrab{START.x - 35, START.y - 18, START.w, START.h};
             for (int j = 0; j < 210; ++j) model.step(input(regrab, true));
             check_face(model.face(), regrab);

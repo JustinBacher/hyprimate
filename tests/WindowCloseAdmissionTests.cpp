@@ -10,12 +10,12 @@ using namespace hyprimate;
 using namespace hyprimate::animation;
 
 namespace {
-    constexpr auto kStyle = static_cast<config::Style>(1);
-    constexpr WindowId kWindow = 42;
+    constexpr auto K_STYLE_VALUE = static_cast<config::Style>(1);
+    constexpr WindowId K_WINDOW = 42;
 
     Observation observation() {
         Observation value;
-        value.window = kWindow;
+        value.window = K_WINDOW;
         value.monitor = 1;
         value.workspace = 2;
         value.body = {0, 0, 100, 80};
@@ -30,8 +30,8 @@ namespace {
     struct Fixture {
         WindowAnimationCore core;
         CallbackLifetime lifetimes;
-        Handle handle{.style = kStyle, .index = 3, .generation = 7};
-        Handle fresh{.style = kStyle, .index = 4, .generation = 1};
+        Handle handle{.style = K_STYLE_VALUE, .index = 3, .generation = 7};
+        Handle fresh{.style = K_STYLE_VALUE, .index = 4, .generation = 1};
         bool alive = true;
         bool tracked_has_handle = true;
         std::vector<std::string> order;
@@ -169,11 +169,11 @@ namespace {
         }
 
         void admit(Handle value, WindowAnimationCore::MappedPhase phase) {
-            WindowAnimationCore::Record entry{.origin = kWindow,
+            WindowAnimationCore::Record entry{.ORIGIN = K_WINDOW,
                 .monitor = 9,
                 .workspace = 8,
                 .captured_scale = 2,
-                .handle = value,
+                .identity_handle = value,
                 .phase = std::move(phase)};
             core.admit(std::move(entry));
         }
@@ -187,8 +187,8 @@ namespace {
             value.policy.enabled = true;
             value.policy.closing = true;
             value.policy.close_available = true;
-            value.policy.style = kStyle;
-            value.window = kWindow;
+            value.policy.style = K_STYLE_VALUE;
+            value.window = K_WINDOW;
             value.handle = handle;
             value.observation = observation();
             value.previous = previous_value.value_or(observation());
@@ -345,8 +345,8 @@ int main() {
         Fixture fixture;
         WindowAnimationCore::MappedPhase phase;
         phase.open_presentation = WindowAnimationCore::OpenPresentation::Pending;
-        fixture.admit(Handle{.style = kStyle, .index = 9, .generation = 1}, phase);
-        fixture.handle = Handle{.style = kStyle, .index = 9, .generation = 1};
+        fixture.admit(Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1}, phase);
+        fixture.handle = Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1};
         fixture.record(fixture.handle)->current.running = true;
         auto facts = fixture.facts();
         facts.handle = fixture.handle;
@@ -369,8 +369,8 @@ int main() {
         Fixture rejected;
         WindowAnimationCore::MappedPhase rejected_phase;
         rejected_phase.open_presentation = WindowAnimationCore::OpenPresentation::Pending;
-        rejected.admit(Handle{.style = kStyle, .index = 9, .generation = 1}, rejected_phase);
-        rejected.handle = Handle{.style = kStyle, .index = 9, .generation = 1};
+        rejected.admit(Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1}, rejected_phase);
+        rejected.handle = Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1};
         auto rejected_facts = rejected.facts();
         rejected_facts.handle = rejected.handle;
         rejected_facts.drawn_open = true;
@@ -391,8 +391,8 @@ int main() {
         auto saved = observation();
         WindowAnimationCore::MappedPhase phase;
         phase.drawn_worker_place = saved;
-        fixture.admit(Handle{.style = kStyle, .index = 9, .generation = 1}, phase);
-        fixture.handle = Handle{.style = kStyle, .index = 9, .generation = 1};
+        fixture.admit(Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1}, phase);
+        fixture.handle = Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1};
         fixture.record(fixture.handle)->current.running = true;
         fixture.previous_value = saved;
         auto facts = fixture.facts();
@@ -418,8 +418,9 @@ int main() {
         auto other = saved;
         other.body.w = 101;
         mismatch_phase.drawn_worker_place = other;
-        mismatched.admit(Handle{.style = kStyle, .index = 9, .generation = 1}, mismatch_phase);
-        mismatched.handle = Handle{.style = kStyle, .index = 9, .generation = 1};
+        mismatched.admit(
+            Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1}, mismatch_phase);
+        mismatched.handle = Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1};
         mismatched.record(mismatched.handle)->current.running = true;
         mismatched.previous_value = other;
         auto mismatch_facts = mismatched.facts();
@@ -441,8 +442,8 @@ int main() {
         Fixture fixture;
         WindowAnimationCore::MappedPhase phase;
         phase.drawn_worker_place = observation();
-        fixture.admit(Handle{.style = kStyle, .index = 9, .generation = 1}, phase);
-        fixture.handle = Handle{.style = kStyle, .index = 9, .generation = 1};
+        fixture.admit(Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1}, phase);
+        fixture.handle = Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1};
         fixture.record(fixture.handle)->current.running = true;
         fixture.invalidate_on_identity = true;
         auto facts = fixture.facts();
@@ -458,8 +459,8 @@ int main() {
         Fixture blank;
         WindowAnimationCore::MappedPhase blank_phase;
         blank_phase.open_presentation = WindowAnimationCore::OpenPresentation::Pending;
-        blank.admit(Handle{.style = kStyle, .index = 9, .generation = 1}, blank_phase);
-        blank.handle = Handle{.style = kStyle, .index = 9, .generation = 1};
+        blank.admit(Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1}, blank_phase);
+        blank.handle = Handle{.style = K_STYLE_VALUE, .index = 9, .generation = 1};
         blank.invalidate_on_session = true;
         auto blank_facts = blank.facts();
         blank_facts.handle = blank.handle;

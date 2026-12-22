@@ -172,12 +172,12 @@ void main() {
         if (vertexShader == 0) {
             return 0;
         }
-        constexpr auto CHAR = burn_ground_shader::PRINTED_CHAR;
-        const std::array<GLint, 3> lengths{-1, static_cast<GLint>(CHAR.size()), -1};
+        constexpr auto printedChar = burn_ground_shader::PRINTED_CHAR;
+        const std::array<GLint, 3> lengths{-1, static_cast<GLint>(printedChar.size()), -1};
         const GLuint fragmentShader = compile_shader(GL_FRAGMENT_SHADER,
             // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): glShaderSource gets the
             // explicit segment length.
-            std::array{FRAGMENT_HEADER, CHAR.data(), FRAGMENT_BODY},
+            std::array{FRAGMENT_HEADER, printedChar.data(), FRAGMENT_BODY},
             lengths.data());
         const GLuint program = fragmentShader != 0 ? glCreateProgram() : 0;
         GLint linked = GL_FALSE;

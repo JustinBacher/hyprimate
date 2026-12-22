@@ -12,23 +12,23 @@ namespace hyprimate::cloth {
     // regular 57x57 grid is evaluated analytically in relax.glsl.
     struct TopologyAtlas {
         using Texel = std::array<std::int32_t, 4>;
-        static constexpr auto vertices = SHEET_GRID_VERTICES;
-        static_assert(vertices == 57 * 57);
-        std::vector<Texel> data = std::vector<Texel>(2 * vertices);
+        static constexpr auto VERTICES = SHEET_GRID_VERTICES;
+        static_assert(VERTICES == 57 * 57);
+        std::vector<Texel> data = std::vector<Texel>(2 * VERTICES);
 
         static std::int32_t bits(float f) {
             return std::bit_cast<std::int32_t>(f);
         }
 
         explicit TopologyAtlas(const Solver &solver) {
-            for (std::size_t i = 0; i < vertices; ++i) {
+            for (std::size_t i = 0; i < VERTICES; ++i) {
                 auto p = solver.m_positions[i];
                 data[i] = {bits(p.x), bits(p.y), bits(p.z), 0};
-                data[vertices + i][0] = bits(solver.m_inverseMasses[i]);
+                data[VERTICES + i][0] = bits(solver.m_inverse_masses[i]);
             }
             for (const auto &a : solver.m_attachments) {
                 data[a.vertex][3] = bits(a.range);
-                data[vertices + a.vertex][1] = bits(static_cast<float>(a.pin));
+                data[VERTICES + a.vertex][1] = bits(static_cast<float>(a.pin));
             }
         }
     };

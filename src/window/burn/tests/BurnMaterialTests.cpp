@@ -143,9 +143,9 @@ namespace {
                     near(pixels[index], source[index]);
             }
         };
-        CHECK(resources.accept(ContextOwnerState::current));
+        CHECK(resources.accept(ContextOwnerState::Current));
         {
-            const gl_harness::FailAllocation fail(gl_harness::Allocation::buffer, 1);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Buffer, 1);
             CHECK(!resources.initialize());
             CHECK(resources.program() == 0);
         }
@@ -195,7 +195,7 @@ namespace {
             const GLuint alternateTexture = upload(source);
             CHECK(alternateTarget.valid && alternateTexture != 0);
             {
-                const gl_harness::FailAllocation fail(gl_harness::Allocation::buffer, 1);
+                const gl_harness::FailAllocation fail(gl_harness::Allocation::Buffer, 1);
                 CHECK(!resources.initialize());
                 CHECK(resources.program() == 0);
                 if (sentinel) CHECK(glIsProgram(sentinel) == GL_TRUE);
@@ -271,18 +271,18 @@ void main() { color = vec4(materialUV, 1.0); }
         for (const unsigned occurrence : {1U, 2U}) {
             CBurnMaterial material;
             {
-                const gl_harness::FailAllocation FAIL(gl_harness::Allocation::buffer, occurrence);
-                const bool INITIALIZED = material.initialize(program);
-                CHECK(!INITIALIZED);
-                if (INITIALIZED) {
+                const gl_harness::FailAllocation fail(gl_harness::Allocation::Buffer, occurrence);
+                const bool initialized = material.initialize(program);
+                CHECK(!initialized);
+                if (initialized) {
                     material.release();
                     return false;
                 }
             }
             CHECK(!material.draw(simulation, placement(), texture, target.framebuffer));
-            const bool INITIALIZED = material.initialize(program);
-            CHECK(INITIALIZED);
-            if (!INITIALIZED) return false;
+            const bool initialized = material.initialize(program);
+            CHECK(initialized);
+            if (!initialized) return false;
             const bool drawn = drawValue(material, placement(), target);
             material.release();
             if (!drawn) return false;
@@ -292,13 +292,13 @@ void main() { color = vec4(materialUV, 1.0); }
         auto growth = placement();
         growth.canvas.x = 384;
         for (const auto allocation :
-            {gl_harness::Allocation::texture_2d, gl_harness::Allocation::renderbuffer}) {
+            {gl_harness::Allocation::Texture2d, gl_harness::Allocation::Renderbuffer}) {
             CBurnMaterial material;
-            const bool INITIALIZED = material.initialize(program);
-            CHECK(INITIALIZED);
-            if (!INITIALIZED) return false;
+            const bool initialized = material.initialize(program);
+            CHECK(initialized);
+            if (!initialized) return false;
             {
-                const gl_harness::FailAllocation FAIL(allocation);
+                const gl_harness::FailAllocation fail(allocation);
                 CHECK(!material.draw(simulation, placement(), texture, target.framebuffer));
             }
             if (!drawValue(material, placement(), target)) {
@@ -306,7 +306,7 @@ void main() { color = vec4(materialUV, 1.0); }
                 return false;
             }
             {
-                const gl_harness::FailAllocation FAIL(allocation);
+                const gl_harness::FailAllocation fail(allocation);
                 CHECK(!material.draw(simulation, growth, texture, larger.framebuffer));
             }
             // Failed growth must preserve both the old FBO and its capacity.
@@ -404,7 +404,7 @@ void main() { color = vec4(materialUV, 1.0); }
     void flake_carries_birth_print(const Target &target) {
         CBurnGroundDebris debris;
         {
-            const gl_harness::FailAllocation fail(gl_harness::Allocation::buffer);
+            const gl_harness::FailAllocation fail(gl_harness::Allocation::Buffer);
             CHECK(!debris.initialize());
         }
         CHECK(debris.initialize());

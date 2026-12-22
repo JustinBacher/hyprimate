@@ -59,8 +59,8 @@ namespace hyprimate::compute {
 
       private:
         friend Device;
-        std::weak_ptr<const detail::State> state_;
-        std::weak_ptr<const void> lease_;
+        std::weak_ptr<const detail::State> m_state;
+        std::weak_ptr<const void> m_lease;
     };
 
     class Kernel {
@@ -74,8 +74,8 @@ namespace hyprimate::compute {
       private:
         friend Device;
         friend Batch;
-        std::weak_ptr<detail::State> state_;
-        std::shared_ptr<const detail::Program> program_;
+        std::weak_ptr<detail::State> m_state;
+        std::shared_ptr<const detail::Program> m_program;
     };
     class Field {
       public:
@@ -84,10 +84,10 @@ namespace hyprimate::compute {
         Field(Field &&) noexcept;
         Field &operator=(Field &&) noexcept;
         [[nodiscard]] FieldDesc descriptor() const noexcept {
-            return desc_;
+            return m_desc;
         }
         [[nodiscard]] Layout layout() const noexcept {
-            return layout_;
+            return m_layout;
         }
         // Relinquish ownership without GL; a still-live owner retires it on next entry.
         void abandon() noexcept;
@@ -96,29 +96,29 @@ namespace hyprimate::compute {
         friend Device;
         friend Batch;
         void reset() noexcept;
-        std::weak_ptr<detail::State> state_;
-        std::unique_ptr<detail::Storage> storage_;
-        std::shared_ptr<const void> lease_;
-        FieldDesc desc_;
-        Layout layout_{};
+        std::weak_ptr<detail::State> m_state;
+        std::unique_ptr<detail::Storage> m_storage;
+        std::shared_ptr<const void> m_lease;
+        FieldDesc m_desc;
+        Layout m_layout{};
     };
     class FieldPair {
       public:
         FieldPair(Field first, Field second) noexcept
-            : read_(std::move(first)), write_(std::move(second)) {
+            : m_read(std::move(first)), m_write(std::move(second)) {
         }
         [[nodiscard]] const Field &read() const noexcept {
-            return read_;
+            return m_read;
         }
         [[nodiscard]] Field &write() noexcept {
-            return write_;
+            return m_write;
         }
         void swap() noexcept {
-            std::swap(read_, write_);
+            std::swap(m_read, m_write);
         }
 
       private:
-        Field read_, write_;
+        Field m_read, m_write;
     };
     using KernelSet = std::span<const std::reference_wrapper<const Kernel>>;
     using FieldsIn = std::span<const Field *const>;
@@ -136,7 +136,7 @@ namespace hyprimate::compute {
       private:
         friend Device;
         void reset() noexcept;
-        std::weak_ptr<detail::State> state_;
+        std::weak_ptr<detail::State> m_state;
     };
     class Device {
       public:
@@ -169,6 +169,6 @@ namespace hyprimate::compute {
         void abandon() noexcept;
 
       private:
-        std::shared_ptr<detail::State> state_;
+        std::shared_ptr<detail::State> m_state;
     };
 }  // namespace hyprimate::compute

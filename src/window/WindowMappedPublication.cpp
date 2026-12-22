@@ -28,14 +28,14 @@ namespace hyprimate::animation {
             hooks.canvas_captures_pixels() || !hooks.draw_allowed() ||
             facts.includes_desktop_pixels || facts.close_bridge_serial || !facts.monitor ||
             facts.monitor != entry->monitor || !facts.frame || facts.frame != entry->last_frame ||
-            !facts.window || facts.window != entry->origin || !facts.worker_raster_serial)
+            !facts.window || facts.window != entry->ORIGIN || !facts.worker_raster_serial)
             return false;
         if (hooks.canvas_blur_mask()) return false;
         const auto observation = hooks.worker_source();
         if (!observation) return false;
         entry = core.mapped_record(handle);
         if (!entry) return false;
-        const auto previous = hooks.recorded_previous(entry->origin);
+        const auto previous = hooks.recorded_previous(entry->ORIGIN);
         if (!previous) return false;
         if (entry->mapped().mapped_failed || !entry->current.running ||
             entry->current.owner_pending || entry->current.native_presentation ||

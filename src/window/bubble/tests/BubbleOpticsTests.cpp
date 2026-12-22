@@ -32,9 +32,9 @@ int main() {
     }
     CHECK(maximum > 0.06 && maximum < 0.09);
     const auto spread = [&](int thickness) {
-        const auto [MINIMUM, MAXIMUM] = std::minmax(
+        const auto [minimum, maximumValue] = std::minmax(
             {sample(thickness, 32, 0), sample(thickness, 32, 1), sample(thickness, 32, 2)});
-        return MAXIMUM - MINIMUM;
+        return maximumValue - minimum;
     };
     CHECK(std::max(spread(450), spread(500)) > spread(200));
     CHECK(hyprimate::bubble_thin_film_table(1, 2, 100).rgb.empty());

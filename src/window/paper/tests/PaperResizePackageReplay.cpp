@@ -403,7 +403,7 @@ namespace {
             std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
             w::WorkerPacket packet{};
             w::WorkerExchange exchange{};
-            exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
+            exchange.handoff_bytes = paper_interaction_handoff::V3_BYTES;
             exchange.publish_eligible = true;
             HyprimateWindowWorkerJobV1 job{};
             job.op = HyprimateWindowWorkerBegin;
@@ -450,7 +450,7 @@ namespace {
         auto invalid = o;
         invalid.scale = 0;
         require(workerRejects(invalid), "Resize guest accepted zero scale");
-        constexpr double oversizedCapture = paper_interaction_handoff::MaxLogicalExtent + 1;
+        constexpr double oversizedCapture = paper_interaction_handoff::MAX_LOGICAL_EXTENT + 1;
         invalid = o;
         put(invalid.capture, {0, 0, oversizedCapture, 240});
         require(workerRejects(invalid), "Resize guest accepted oversized capture");
@@ -534,7 +534,7 @@ namespace {
             std::vector<std::byte> storage(w::WORKER_MAX_PAYLOAD_BYTES);
             w::WorkerPacket packet{};
             w::WorkerExchange exchange{};
-            exchange.handoff_bytes = handoff::V3Bytes;
+            exchange.handoff_bytes = handoff::V3_BYTES;
             exchange.handoff = input;
             exchange.scene_serial = input.empty() ? 0 : 2;
             exchange.publish_eligible = true;
@@ -621,7 +621,7 @@ namespace {
             }
             require(packet.output_count == specs.size(), "bridge staged output count mismatch");
             const auto start = packet.outputs[packet.output_count - 1].end;
-            require(packet.handoff_end >= start && packet.handoff_end - start == handoff::V3Bytes,
+            require(packet.handoff_end >= start && packet.handoff_end - start == handoff::V3_BYTES,
                 "bridge staged handoff size mismatch");
             return Receipt{std::vector<std::byte>(
                                storage.begin() + start, storage.begin() + packet.handoff_end),

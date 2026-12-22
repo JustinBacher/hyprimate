@@ -182,13 +182,14 @@ namespace {
             s_worker_fault = WorkerFault::None;
             throw std::bad_alloc();
         }
-        Attempt *OWNER = current_attempt();
-        if (OWNER == nullptr && size >= minRecordingBytes) {
-            OWNER = s_recording_tracker.load(std::memory_order_acquire);
+        Attempt *owner_value = current_attempt();
+        if (owner_value == nullptr && size >= minRecordingBytes) {
+            owner_value = s_recording_tracker.load(std::memory_order_acquire);
         }
-        if (OWNER != nullptr && (++OWNER->allocations == OWNER->fail_at ||
-                                    (OWNER->fail_size != 0 && size == OWNER->fail_size))) {
-            OWNER->injected = true;
+        if (owner_value != nullptr &&
+            (++owner_value->allocations == owner_value->fail_at ||
+                (owner_value->fail_size != 0 && size == owner_value->fail_size))) {
+            owner_value->injected = true;
             throw std::bad_alloc();
         }
         void *pointer = nullptr;
@@ -204,7 +205,7 @@ namespace {
         if (pointer == nullptr) {
             throw std::bad_alloc();
         }
-        if (OWNER != nullptr) {
+        if (owner_value != nullptr) {
             auto &state = tracker();
             pthread_mutex_lock(&state.mutex);
             Slot *empty = nullptr;
@@ -215,18 +216,18 @@ namespace {
                 }
             }
             if (empty == nullptr) {
-                OWNER->tracker_exhausted = true;
+                owner_value->tracker_exhausted = true;
                 pthread_mutex_unlock(&state.mutex);
                 // Release caller-bound storage when the tracker cannot record the allocation.
                 // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cppcoreguidelines-no-malloc)
                 std::free(pointer);
                 throw std::bad_alloc();
             }
-            *empty = {.pointer = pointer, .owner = OWNER};
-            if (OWNER->first_allocation == nullptr) {
-                OWNER->first_allocation = pointer;
+            *empty = {.pointer = pointer, .owner = owner_value};
+            if (owner_value->first_allocation == nullptr) {
+                owner_value->first_allocation = pointer;
             }
-            ++OWNER->outstanding;
+            ++owner_value->outstanding;
             pthread_mutex_unlock(&state.mutex);
         }
         return pointer;
@@ -886,7 +887,7 @@ namespace {
             bool allocation_failed = false;
             current_attempt() = &attempt;
             try {
-                const ClothPhysics FAIL;
+                const ClothPhysics failValue;
             } catch (const std::bad_alloc &) {
                 allocation_failed = true;
             }
@@ -901,7 +902,7 @@ namespace {
         bool threw = false;
         s_spawn_gate = &failure;
         try {
-            const ClothPhysics FAIL;
+            const ClothPhysics failValue;
         } catch (const std::system_error &) {
             threw = true;
         }
@@ -1014,17 +1015,17 @@ int main() {
             passed = false;
         }
     }
-    for (const auto STARTUP : {Startup::Transition, Startup::Movement}) {
+    for (const auto startupValue : {Startup::Transition, Startup::Movement}) {
         SpawnGate failure;
         failure.fail = true;
         ClothFlutter cloth;
         s_spawn_gate = &failure;
-        start(cloth, STARTUP);
+        start(cloth, startupValue);
         s_spawn_gate = nullptr;
         const bool failedSafely = failure.entered && !cloth.active();
-        start(cloth, STARTUP);
-        const bool retriedValue =
-            STARTUP == Startup::Movement ? cloth.wait_for_snapshots(2) : cloth.wait_for_recording();
+        start(cloth, startupValue);
+        const bool retriedValue = startupValue == Startup::Movement ? cloth.wait_for_snapshots(2)
+                                                                    : cloth.wait_for_recording();
         if (!failedSafely || !retriedValue) {
             (void)std::fprintf(stderr, "thread spawn failure/retry failed\n");
             passed = false;
@@ -1032,10 +1033,10 @@ int main() {
     }
     constexpr std::array modes{Startup::Transition, Startup::Movement};
     for (std::size_t mode_index = 0; mode_index < modes.size(); ++mode_index) {
-        const Startup STARTUP = modes.at(mode_index);
-        const char *const name = STARTUP == Startup::Movement ? "movement" : "transition";
+        const Startup startupValue = modes.at(mode_index);
+        const char *const name = startupValue == Startup::Movement ? "movement" : "transition";
         auto &cases = attempts.at(mode_index);
-        const Result baseline = run_attempt(cases.front(), STARTUP, 0);
+        const Result baseline = run_attempt(cases.front(), startupValue, 0);
         const unsigned count = baseline.allocations;
         if (!baseline.active || !baseline.real_simulation || baseline.threw ||
             baseline.remaining != 0 || cases.front().injected || cases.front().tracker_exhausted ||
@@ -1055,7 +1056,7 @@ int main() {
         const unsigned limit = count < MAX_ALLOCATIONS ? count : MAX_ALLOCATIONS;
         for (unsigned index = 1; index <= limit; ++index) {
             Attempt &attempt = cases.at(index);
-            const Result result = run_attempt(attempt, STARTUP, index);
+            const Result result = run_attempt(attempt, startupValue, index);
             if (!attempt.injected || attempt.tracker_exhausted || result.remaining != 0 ||
                 result.threw || !result.retried) {
                 (void)std::fprintf(stderr,

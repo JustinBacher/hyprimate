@@ -385,7 +385,7 @@ namespace {
                   difference(large, fractional_restored) == 0);
         }
         for (double bad_size : {0.5,
-                 handoff::MaxLogicalExtent + 0.5,
+                 handoff::MAX_LOGICAL_EXTENT + 0.5,
                  std::numeric_limits<double>::infinity(),
                  std::numeric_limits<double>::quiet_NaN()}) {
             auto invalid_size = fractional;
@@ -480,9 +480,9 @@ namespace {
             std::optional<PaperInteraction::Snapshot> restored_state;
             CHECK(decode(wire, 72, restored_surface, restored_state));
             CHECK(restored_state.has_value());
-            wire[Bytes + 4] ^= std::byte{1};
+            wire[HANDOFF_BYTES + 4] ^= std::byte{1};
             CHECK(!decode(wire, 72, restored_surface, restored_state));
-            wire[Bytes + 4] ^= std::byte{1};
+            wire[HANDOFF_BYTES + 4] ^= std::byte{1};
             CHECK(restored_state.has_value());
             if (!restored_state) continue;
             V3Buffer reencoded{};
@@ -537,14 +537,15 @@ namespace {
         malformed[4] = std::byte{3};
         CHECK(!decode(std::span(malformed).first(malformed.size() - 1), 74, decoded, absent));
         const double notFinite = std::numeric_limits<double>::infinity();
-        std::memcpy(malformed.data() + Bytes + 4, &notFinite, sizeof notFinite);
-        const auto hash = detail::checksum(std::span(malformed).first(V3Bytes - 8));
-        std::memcpy(malformed.data() + V3Bytes - 8, &hash, sizeof hash);
+        std::memcpy(malformed.data() + HANDOFF_BYTES + 4, &notFinite, sizeof notFinite);
+        const auto hash = detail::checksum(std::span(malformed).first(V3_BYTES - 8));
+        std::memcpy(malformed.data() + V3_BYTES - 8, &hash, sizeof hash);
         CHECK(!decode(malformed, 74, decoded, absent));
         std::uint32_t wrong_state_version = 2;
-        std::memcpy(malformed.data() + Bytes - 8, &wrong_state_version, sizeof wrong_state_version);
-        const auto wrongVersionHash = detail::checksum(std::span(malformed).first(V3Bytes - 8));
-        std::memcpy(malformed.data() + V3Bytes - 8, &wrongVersionHash, sizeof wrongVersionHash);
+        std::memcpy(
+            malformed.data() + HANDOFF_BYTES - 8, &wrong_state_version, sizeof wrong_state_version);
+        const auto wrongVersionHash = detail::checksum(std::span(malformed).first(V3_BYTES - 8));
+        std::memcpy(malformed.data() + V3_BYTES - 8, &wrongVersionHash, sizeof wrongVersionHash);
         CHECK(!decode(malformed, 74, decoded, absent));
     }
     void presentation_checkpoint_retention() {

@@ -2035,8 +2035,8 @@ bool SPackageWindowBackend::draw(
 #endif
     try {
         std::string error;
-        const bool projected_workspace_capture = draw.canvas->pass() == PassKind::WorkspaceSource &&
-                                                 state.renderer->uses_capture_projection();
+        const bool projectedWorkspaceCapture = draw.canvas->pass() == PassKind::WorkspaceSource &&
+                                               state.renderer->uses_capture_projection();
         if (draw.close_bridge_serial) {
             if (state.event != shader::Event::Close ||
                 draw.close_bridge_serial != state.worker_handoff.accepted.serial ||
@@ -2070,7 +2070,7 @@ bool SPackageWindowBackend::draw(
                     state.renderer->draw(draw, true, error))
                     return true;
             }
-        } else if ((projected_workspace_capture
+        } else if ((projectedWorkspaceCapture
                            ? (state.event == shader::Event::Close
                                      ? state.source.capture_close_step &&
                                            draw_projected_capture(
@@ -2104,7 +2104,7 @@ bool SPackageWindowBackend::draw(
 #endif
 #ifdef HYPRIMATE_DIAGNOSTICS
             capture_result("drawn",
-                projected_workspace_capture ? "isolated-capture" : "renderer-replay",
+                projectedWorkspaceCapture ? "isolated-capture" : "renderer-replay",
                 "none");
 #endif
             if (live && state.event != shader::Event::Close &&

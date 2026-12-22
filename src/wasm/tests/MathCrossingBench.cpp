@@ -13,7 +13,7 @@
 using namespace hyprimate::wasm;
 namespace {
     using Clock = std::chrono::steady_clock;
-    constexpr auto duration = std::chrono::milliseconds(100);
+    constexpr auto DURATION = std::chrono::milliseconds(100);
     volatile double sink;
     volatile double native_outputs[512];
     volatile double packed[512 * 3];
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
             }
             sink = packed[511 * arity];
             ++rounds;
-        } while (Clock::now() - packingStart < duration);
+        } while (Clock::now() - packingStart < DURATION);
         const auto packingNs =
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - packingStart)
                 .count();
@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
                 native_outputs[i] = native(op, 0.25 + double(i % 17) * 0.01, 0.75, 1.5);
             sink = native_outputs[511];
             ++rounds;
-        } while (Clock::now() - start < duration);
+        } while (Clock::now() - start < DURATION);
         const auto ns =
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
         std::cout << op << ",native_eval,0," << rounds << ',' << rounds * 512 << ",0,"
@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
                     return 1;
                 }
                 ++rounds;
-            } while (Clock::now() - begin < duration);
+            } while (Clock::now() - begin < DURATION);
             const auto wall =
                 std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin).count();
             std::cout << op << ',' << (sizes[s] ? "batch" : "scalar") << ',' << sizes[s] << ','
@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
             ++rounds;
-        } while (Clock::now() - start < duration);
+        } while (Clock::now() - start < DURATION);
         const auto wall =
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
         std::cout << "0," << names[index] << ",0," << rounds << ",0," << stats.math_host_calls

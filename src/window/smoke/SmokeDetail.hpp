@@ -49,7 +49,8 @@ namespace hyprimate::smoke_detail {
         const double round = std::clamp(roundness, 0.0, 1.0);
         const Vec2 scaled{.x = window.x * scale, .y = window.y * scale};
         const double even = std::sqrt(scaled.x * scaled.y);
-        const Vec2 HALF{.x = blend(scaled.x, even, round), .y = blend(scaled.y, even, round)};
-        return {.half = HALF, .corner = blend(0.12, 1.0, round) * std::min(HALF.x, HALF.y)};
+        const Vec2 halfValue{.x = blend(scaled.x, even, round), .y = blend(scaled.y, even, round)};
+        return {.half = halfValue,
+            .corner = blend(0.12, 1.0, round) * std::min(halfValue.x, halfValue.y)};
     }
 }  // namespace hyprimate::smoke_detail

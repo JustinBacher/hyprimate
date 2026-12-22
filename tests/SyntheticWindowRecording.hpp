@@ -23,7 +23,7 @@ namespace hyprimate::test::recording {
         std::array<unsigned, 2> output_extent{};
         unsigned output_transform = 0;
     };
-    inline constexpr std::size_t MaxFrames = 4096, MaxBytes = 4 * 1024 * 1024;
+    inline constexpr std::size_t MAX_FRAMES = 4096, MAX_BYTES = 4 * 1024 * 1024;
     // Device conversion applies output scale once, then the Wayland transform.
     // Width and height refer to the untransformed physical extent.
     inline std::array<double, 2> device_point(
@@ -130,7 +130,7 @@ namespace hyprimate::test::recording {
         return j;
     }
     inline std::string encode(const std::vector<Frame> &frames) {
-        if (frames.empty() || frames.size() > MaxFrames)
+        if (frames.empty() || frames.size() > MAX_FRAMES)
             throw std::runtime_error("invalid recording length");
         Json root = {{"version", 1}, {"kind", "synthetic-window-input"}, {"frames", Json::array()}};
         std::uint64_t previous = 0;
@@ -141,15 +141,15 @@ namespace hyprimate::test::recording {
             root["frames"].push_back(encode_frame(frame));
         }
         auto text = root.dump();
-        if (text.size() > MaxBytes) throw std::runtime_error("recording exceeds byte limit");
+        if (text.size() > MAX_BYTES) throw std::runtime_error("recording exceeds byte limit");
         return text;
     }
     inline std::vector<Frame> decode(std::string_view text) {
-        if (text.size() > MaxBytes) throw std::runtime_error("recording exceeds byte limit");
+        if (text.size() > MAX_BYTES) throw std::runtime_error("recording exceeds byte limit");
         const auto root = Json::parse(text.begin(), text.end());
         if (!root.is_object() || root.size() != 3 || root.at("version") != 1 ||
             root.at("kind") != "synthetic-window-input" || !root.at("frames").is_array() ||
-            root.at("frames").empty() || root.at("frames").size() > MaxFrames)
+            root.at("frames").empty() || root.at("frames").size() > MAX_FRAMES)
             throw std::runtime_error("invalid recording header");
         std::vector<Frame> result;
         result.reserve(root.at("frames").size());

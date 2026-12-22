@@ -341,19 +341,19 @@ bool CPaperMaterial::draw(const hyprimate::PaperSurface &surface,
         static_cast<float>(target.source.y + target.source.h * .5 - target.origin.y));
     glUniform1f(
         m_unit, static_cast<float>(std::sqrt(target.source.w) * std::sqrt(target.source.h)));
-    const auto &S = target.source;
-    const auto &O = target.texture_origin;
-    const auto &T = target.texture_size;
+    const auto &s = target.source;
+    const auto &o = target.texture_origin;
+    const auto &t = target.texture_size;
     glUniform4f(m_uv,
-        static_cast<float>((S.x - O.x) / T.x),
-        static_cast<float>((S.y - O.y) / T.y),
-        static_cast<float>(S.w / T.x),
-        static_cast<float>(S.h / T.y));
+        static_cast<float>((s.x - o.x) / t.x),
+        static_cast<float>((s.y - o.y) / t.y),
+        static_cast<float>(s.w / t.x),
+        static_cast<float>(s.h / t.y));
     glUniform4f(m_uv_bounds,
-        static_cast<float>(std::max(.5, (S.x - O.x + .5)) / T.x),
-        static_cast<float>(std::max(.5, (S.y - O.y + .5)) / T.y),
-        static_cast<float>(std::min(T.x - .5, S.x + S.w - O.x - .5) / T.x),
-        static_cast<float>(std::min(T.y - .5, S.y + S.h - O.y - .5) / T.y));
+        static_cast<float>(std::max(.5, (s.x - o.x + .5)) / t.x),
+        static_cast<float>(std::max(.5, (s.y - o.y + .5)) / t.y),
+        static_cast<float>(std::min(t.x - .5, s.x + s.w - o.x - .5) / t.x),
+        static_cast<float>(std::min(t.y - .5, s.y + s.h - o.y - .5) / t.y));
     glUniform1f(m_opacity, std::clamp(surface.opacity * target.alpha, 0.F, 1.F));
     glUniform1f(m_shading, std::clamp(surface.shading, 0.F, 1.F));
     glUniform1i(m_image, 0);

@@ -101,10 +101,10 @@ namespace {
     }
     bool read_sprite() {
         if (!encoded_double(PARAM_SPRITE_CORE_SHARE, state->core_share)) return false;
-        constexpr std::array frame_slots{std::array{PARAM_SPRITE_FRAME_0_CENTRE_X,
-                                             PARAM_SPRITE_FRAME_0_CENTRE_Y,
-                                             PARAM_SPRITE_FRAME_0_CORE,
-                                             PARAM_SPRITE_FRAME_0_REACH},
+        constexpr std::array frameSlots{std::array{PARAM_SPRITE_FRAME_0_CENTRE_X,
+                                            PARAM_SPRITE_FRAME_0_CENTRE_Y,
+                                            PARAM_SPRITE_FRAME_0_CORE,
+                                            PARAM_SPRITE_FRAME_0_REACH},
             std::array{PARAM_SPRITE_FRAME_1_CENTRE_X,
                 PARAM_SPRITE_FRAME_1_CENTRE_Y,
                 PARAM_SPRITE_FRAME_1_CORE,
@@ -133,10 +133,10 @@ namespace {
                 PARAM_SPRITE_FRAME_7_CENTRE_Y,
                 PARAM_SPRITE_FRAME_7_CORE,
                 PARAM_SPRITE_FRAME_7_REACH}};
-        static_assert(frame_slots.size() == std::tuple_size_v<decltype(state->frames)>);
+        static_assert(frameSlots.size() == std::tuple_size_v<decltype(state->frames)>);
         for (std::uint32_t i = 0; i < state->frames.size(); ++i) {
             auto &frame = state->frames[i];
-            const auto [x, y, core, reach] = frame_slots[i];
+            const auto [x, y, core, reach] = frameSlots[i];
             if (!encoded_double(x, frame.centre.x) || !encoded_double(y, frame.centre.y) ||
                 !encoded_double(core, frame.core) || !encoded_double(reach, frame.reach))
                 return false;
@@ -358,7 +358,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     pose.bounds[2] = bounds.w;
     pose.bounds[3] = bounds.h;
     const auto size = swarm_geometry::layer_size(source);
-    const bool standing_present =
+    const bool standingPresent =
         std::ranges::any_of(state->swarm.agents(), swarm_geometry::visible_standing);
     // Publish the same ordered values with one bounded SDK crossing, not eleven.
     std::array<HyprimateParameterV1, PASS_PROJECT_PARAMETER_COUNT> values{};
@@ -376,7 +376,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
             float_word(meshes.smoothing_radius)}};
     values[PASS_PROJECT_MASK_COUNT] = int_value(meshes.mask.size());
     values[PASS_PROJECT_PIECE_COUNT] = int_value(meshes.pieces.size());
-    values[PASS_PROJECT_STANDING_PRESENT] = int_value(standing_present ? 1 : 0);
+    values[PASS_PROJECT_STANDING_PRESENT] = int_value(standingPresent ? 1 : 0);
     values[PASS_PROJECT_SMOOTHING_PRESENT] = int_value(meshes.smoothing_radius > 0.0 ? 1 : 0);
     values[PASS_PROJECT_OUTPUT_INVERSE_SIZE] = {
         HyprimateVeC2, 0, {float_word(1.0 / source.w), float_word(1.0 / source.h), 0, 0}};

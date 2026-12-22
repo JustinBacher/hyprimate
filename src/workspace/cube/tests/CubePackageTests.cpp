@@ -243,7 +243,7 @@ namespace {
     // unclamped and agree between native and package.
     bool extended_range(Material &native, const shader::Package &package, bool &executed) {
         constexpr Size size{96, 64};
-        constexpr std::array<float, 4> SOURCE{0.20F, 0.35F, 0.50F, 1.0F};
+        constexpr std::array<float, 4> source{0.20F, 0.35F, 0.50F, 1.0F};
         constexpr std::array<float, 4> dest{2.50F, 1.50F, 0.75F, 1.0F};
         std::array<GLuint, 3> textures{};
         glGenTextures(3, textures.data());
@@ -267,7 +267,7 @@ namespace {
                 pixels.data());
             glBindTexture(GL_TEXTURE_2D, 0);
         };
-        make(textures[0], SOURCE);
+        make(textures[0], source);
         make(textures[1], dest);
         glBindTexture(GL_TEXTURE_2D, textures[2]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);

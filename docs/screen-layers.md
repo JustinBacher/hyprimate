@@ -69,8 +69,8 @@ queued for a later tick, never published under another owner. The body keeps ren
 ```cpp
 struct Policy {
     using Record = MyRecord;  using Owner = MyState;
-    static constexpr std::size_t MaxOwners = 8, MaxRecords = 40;
-    static constexpr bool NeedsSize = true;                  // draw layers need a target size
+    static constexpr std::size_t MAX_OWNERS = 8, MAX_RECORDS = 40;
+    static constexpr bool NEEDS_SIZE = true;                  // draw layers need a target size
     static double duration(const Record &r) { return r.duration; }
     static void create(void *storage, std::uint64_t seed) { new (storage) MyState(seed); }
     static void destroy(MyState &s) { s.~MyState(); }

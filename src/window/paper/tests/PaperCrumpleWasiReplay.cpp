@@ -21,7 +21,7 @@ namespace {
     using namespace hyprimate;
     using namespace hyprimate::wasm;
     using namespace paper_wasi_fixture;
-    constexpr std::array<std::string_view, 8> Exports{"setup",
+    constexpr std::array<std::string_view, 8> EXPORTS{"setup",
         "prepare_quantum",
         "finalize",
         "advance",
@@ -29,9 +29,9 @@ namespace {
         "stage_then_spin",
         "callback_budget",
         "math_budget"};
-    constexpr std::uint64_t TotalFuel = 6'000'000'000;
-    constexpr std::array<std::uint64_t, 3> Intervals{0, 10'000'000, 40'000'000};
-    constexpr std::size_t MaxPolls = 1'000'000;
+    constexpr std::uint64_t TOTAL_FUEL = 6'000'000'000;
+    constexpr std::array<std::uint64_t, 3> INTERVALS{0, 10'000'000, 40'000'000};
+    constexpr std::size_t MAX_POLLS = 1'000'000;
     using Clock = std::chrono::steady_clock;
     struct Range {
         std::uint32_t offset{}, size{};
@@ -90,11 +90,11 @@ namespace {
         faces.clear();
         const auto started = instance.start_paper_fiber(entry, host, &h);
         if (!started) {
-            std::cerr << "start " << Exports[entry] << ": " << started.error() << '\n';
+            std::cerr << "start " << EXPORTS[entry] << ": " << started.error() << '\n';
             return Invocation::Failure;
         }
         for (std::size_t polls = 0;; ++polls) {
-            if (polls >= MaxPolls || Clock::now() >= deadline) {
+            if (polls >= MAX_POLLS || Clock::now() >= deadline) {
                 (void)instance.cancel_paper_fiber();
                 std::cerr << "Paper fiber scheduling bound exceeded\n";
                 return Invocation::Failure;
@@ -107,7 +107,7 @@ namespace {
                 return Invocation::Failure;
             }
             if (!result) {
-                std::cerr << Exports[entry] << ": " << result.error() << '\n';
+                std::cerr << EXPORTS[entry] << ": " << result.error() << '\n';
                 return Invocation::Failure;
             }
             if (*result == Instance::FiberPoll::Pending) {
@@ -123,13 +123,13 @@ namespace {
                 continue;
             }
             if (*result != Instance::FiberPoll::Returned) {
-                std::cerr << Exports[entry] << ": total fuel exhausted\n";
+                std::cerr << EXPORTS[entry] << ": total fuel exhausted\n";
                 return Invocation::Failure;
             }
             break;
         }
         if (!borrow(instance, h.ranges[Metadata], &header, sizeof(header)) ||
-            header.points > MaxPoints || header.faces > MaxFaces)
+            header.points > MAX_POINTS || header.faces > MAX_FACES_VALUE)
             return Invocation::Failure;
         points.resize(header.points);
         faces.resize(header.faces);
@@ -230,7 +230,7 @@ namespace {
                 std::cerr << "initialize: " << init.error() << '\n';
                 return false;
             }
-            auto budget = instances[i].begin_paper_fiber_budget(TotalFuel, Intervals[i]);
+            auto budget = instances[i].begin_paper_fiber_budget(TOTAL_FUEL, INTERVALS[i]);
             if (!budget) {
                 std::cerr << "budget: " << budget.error() << '\n';
                 return false;
@@ -281,7 +281,7 @@ namespace {
                                                        faces[i].data(),
                                                        faces[0].size() * sizeof(Face)) != 0))) {
                     std::cerr << "yielded output differs from unyielded control at "
-                              << Exports[entry] << '\n';
+                              << EXPORTS[entry] << '\n';
                     return false;
                 }
             }
@@ -296,7 +296,7 @@ namespace {
                 std::cerr << "packing step " << step + 1 << " failed\n";
                 return false;
             }
-            native.resume_open(PrepStepsPerCall);
+            native.resume_open(PREP_STEPS_PER_CALL);
             if (!compare_pending(headers[0], native, 55 - step)) return false;
         }
         if (!native.finalize_open()) return false;
@@ -338,14 +338,14 @@ namespace {
         for (const auto &p : points[0])
             if (p.z != 0) return false;
         std::cout << (scenario ? "folded" : "sparse") << ": 56 steps, " << advances
-                  << " advances, total_fuel_cap=" << TotalFuel << " max_z=" << max_fold
+                  << " advances, total_fuel_cap=" << TOTAL_FUEL << " max_z=" << max_fold
                   << " max_error=" << max_error;
         for (std::size_t entry = 0; entry < max_preparation_fuel.size(); ++entry)
-            std::cout << " max_" << Exports[entry] << "_fuel=" << max_preparation_fuel[entry];
+            std::cout << " max_" << EXPORTS[entry] << "_fuel=" << max_preparation_fuel[entry];
         for (std::size_t i = 0; i < instances.size(); ++i) {
             auto consumed = instances[i].paper_fuel_consumed();
-            if (!consumed || *consumed >= TotalFuel) return false;
-            std::cout << " interval=" << Intervals[i] << " fuel=" << *consumed
+            if (!consumed || *consumed >= TOTAL_FUEL) return false;
+            std::cout << " interval=" << INTERVALS[i] << " fuel=" << *consumed
                       << " pending=" << pending[i];
         }
         std::cout << '\n';
@@ -522,7 +522,7 @@ int main(int argc, char **argv) {
     }
     Module module;
     auto prepared =
-        module.prepare(std::as_bytes(std::span(raw)), Exports, ImportProfile::PaperOpenFiberProbe);
+        module.prepare(std::as_bytes(std::span(raw)), EXPORTS, ImportProfile::PaperOpenFiberProbe);
     if (!prepared) {
         std::cerr << "probe admission: " << prepared.error() << '\n';
         return 1;

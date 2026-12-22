@@ -6,7 +6,7 @@
 
 namespace hyprimate::compute {
     namespace {
-        constexpr std::array names{"float",
+        constexpr std::array NAMES{"float",
             "vec2",
             "vec3",
             "vec4",
@@ -91,7 +91,7 @@ namespace hyprimate::compute {
             return std::string(type.lanes == 1 ? "r32" : "rgba32") +
                    (type.scalar == Element::Int ? "i" : "ui");
         }
-        constexpr std::array selectors{"", ".x", ".xy", ".xyz", ""};
+        constexpr std::array SELECTORS{"", ".x", ".xy", ".xyz", ""};
         std::string zero(Type type) {
             return std::string(type_name(type)) + "(0)";
         }
@@ -109,13 +109,13 @@ namespace hyprimate::compute {
     std::string_view type_name(Type type) noexcept {
         const auto element = static_cast<unsigned>(type.scalar);
         if (element >= 3 || type.lanes < 1 || type.lanes > 4) return {};
-        return names[element * 4 + type.lanes - 1];
+        return NAMES[element * 4 + type.lanes - 1];
     }
     Result<Type> parse_type(std::string_view name) {
-        const auto it = std::ranges::find(names, name);
-        if (it == names.end())
+        const auto it = std::ranges::find(NAMES, name);
+        if (it == NAMES.end())
             return std::unexpected("unsupported compute type: " + std::string(name));
-        const auto n = static_cast<unsigned>(it - names.begin());
+        const auto n = static_cast<unsigned>(it - NAMES.begin());
         return Type{static_cast<Element>(n / 4), n % 4 + 1};
     }
     Result<Backend> parse_backend(std::string_view name) {
@@ -282,7 +282,7 @@ namespace hyprimate::compute {
         const std::string t(type_name(type));
         const auto fetch = [&](const std::string &coord) {
             std::string value =
-                "texelFetch(" + sampler + "," + coord + ",0)" + selectors[type.lanes];
+                "texelFetch(" + sampler + "," + coord + ",0)" + SELECTORS[type.lanes];
             return type.scalar == Element::Float ? "uintBitsToFloat(" + value + ")" : value;
         };
         return "\nuniform highp " + raw_prefix(type) + "sampler2D " + sampler +

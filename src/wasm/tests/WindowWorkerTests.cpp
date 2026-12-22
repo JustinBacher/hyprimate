@@ -181,7 +181,7 @@ namespace {
         value.observation.flags = HyprimateWindowOpenEnabled;
         return value;
     }
-    constexpr std::array capacities{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
+    constexpr std::array CAPACITIES{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
     void continuation_sideband_exchange() {
         constexpr std::string_view wat = R"wat(
           (module
@@ -228,7 +228,7 @@ namespace {
         WindowWorkerPool pool(1);
         constexpr std::array specs{WorkerContinuationSpec{4, 4, 16}};
         auto lease = pool.admit(
-            program, {}, capacities, FUEL_PER_TICK, 0, {}, false, 0, false, nullptr, specs);
+            program, {}, CAPACITIES, FUEL_PER_TICK, 0, {}, false, 0, false, nullptr, specs);
         if (!lease) {
             expect(false, "admit continuation sidebands");
             return;
@@ -270,7 +270,7 @@ namespace {
 
         WindowWorkerPool batch_pool(1);
         auto batch = batch_pool.admit(
-            program, {}, capacities, FUEL_PER_TICK, 0, {}, false, 0, false, nullptr, specs);
+            program, {}, CAPACITIES, FUEL_PER_TICK, 0, {}, false, 0, false, nullptr, specs);
         expect(bool(batch), "admit partial continuation batch");
         if (!batch) return;
         expect(
@@ -512,7 +512,7 @@ namespace {
         constexpr std::array specs{
             WorkerContinuationSpec{4, 4, 16}, WorkerContinuationSpec{4, 4, 16}};
         auto lease = pool.admit(
-            program, {}, capacities, FUEL_PER_TICK, 0, {}, false, 0, false, nullptr, specs);
+            program, {}, CAPACITIES, FUEL_PER_TICK, 0, {}, false, 0, false, nullptr, specs);
         if (!lease) {
             expect(false, "admit reserved continuation worker");
             return;
@@ -643,7 +643,7 @@ namespace {
 
     void coherent_credit_and_frame_budget(const std::shared_ptr<Module> &program) {
         WindowWorkerPool pool(1);
-        auto admitted = pool.admit(program, {}, capacities);
+        auto admitted = pool.admit(program, {}, CAPACITIES);
         expect(bool(admitted), "admit credit test run");
         if (!admitted) return;
         auto run = std::move(*admitted);
@@ -683,7 +683,7 @@ namespace {
 
     void original_sample_after_idle(const std::shared_ptr<Module> &program) {
         WindowWorkerPool pool(1);
-        auto run = pool.admit(program, {}, capacities);
+        auto run = pool.admit(program, {}, CAPACITIES);
         expect(bool(run), "admit idle sample test run");
         if (!run) return;
         expect(run->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "idle sample begin");
@@ -703,7 +703,7 @@ namespace {
 
     void cutoff_pins_and_saturation(const std::shared_ptr<Module> &program) {
         WindowWorkerPool pool(1);
-        auto admitted = pool.admit(program, {}, capacities);
+        auto admitted = pool.admit(program, {}, CAPACITIES);
         expect(admitted.has_value(), "admit first run");
         if (!admitted) return;
         auto run = std::move(*admitted);
@@ -751,7 +751,7 @@ namespace {
             expect(run.offer(job(serial)) == WindowWorkerPool::Offer::Accepted,
                 "32 records fit without spill");
         expect(run.offer(job(42)) == WindowWorkerPool::Offer::Full, "33rd record backpressured");
-        auto peer = pool.admit(program, {}, capacities);
+        auto peer = pool.admit(program, {}, CAPACITIES);
         expect(bool(peer), "admit another run on saturated lane");
         if (peer) {
             expect(peer->offer(job(50, true)) == WindowWorkerPool::Offer::Accepted,
@@ -780,7 +780,7 @@ namespace {
 
     void retained_draws_allow_worker_progress(const std::shared_ptr<Module> &program) {
         WindowWorkerPool pool(1);
-        auto admitted = pool.admit(program, {}, capacities);
+        auto admitted = pool.admit(program, {}, CAPACITIES);
         expect(bool(admitted), "admit retained draw progress test");
         if (!admitted) return;
         auto run = std::move(*admitted);
@@ -825,7 +825,7 @@ namespace {
     void batch_recycling_and_backpressure(const std::shared_ptr<Module> &program) {
         using Offer = WindowWorkerPool::Offer;
         WindowWorkerPool pool(1);
-        auto run = pool.admit(program, {}, capacities);
+        auto run = pool.admit(program, {}, CAPACITIES);
         expect(bool(run), "admit batch ring test");
         if (!run) return;
         expect(run->offer(job(1, true)) == Offer::Accepted, "batch ring begin");
@@ -869,7 +869,7 @@ namespace {
     void batch_credit_and_validation(const std::shared_ptr<Module> &program) {
         using Offer = WindowWorkerPool::Offer;
         WindowWorkerPool pool(1);
-        auto run = pool.admit(program, {}, capacities);
+        auto run = pool.admit(program, {}, CAPACITIES);
         expect(bool(run), "admit batch credit test");
         if (!run) return;
         expect(run->offer(job(1, true)) == Offer::Accepted, "batch credit begin");
@@ -914,7 +914,7 @@ namespace {
     void batch_terminal_and_validation(const std::shared_ptr<Module> &program) {
         using Offer = WindowWorkerPool::Offer;
         WindowWorkerPool pool(1);
-        auto run = pool.admit(program, {}, capacities);
+        auto run = pool.admit(program, {}, CAPACITIES);
         expect(bool(run), "admit batch terminal test");
         if (!run) return;
         std::array jobs{job(1, true), job(2), job(7), job(8)};
@@ -932,7 +932,7 @@ namespace {
         expect(!run->failed() && run->sample_ready() == 1,
             "trapping successor is never executed after COMPLETE");
 
-        auto fault = pool.admit(program, {}, capacities);
+        auto fault = pool.admit(program, {}, CAPACITIES);
         expect(bool(fault), "admit intermediate validation test");
         if (!fault) return;
         std::array trapping{job(1, true), job(8), job(9)};
@@ -988,7 +988,7 @@ namespace {
         const auto exercise = [&](std::initializer_list<std::uint64_t> serials,
                                   bool open,
                                   bool faults) {
-            auto run = pool.admit(program, {}, capacities);
+            auto run = pool.admit(program, {}, CAPACITIES);
             expect(bool(run), "admit readiness run");
             if (!run) return;
             std::array<HyprimateWindowWorkerJobV1, 5> inputs{};
@@ -1071,7 +1071,7 @@ namespace {
         }
         WindowWorkerPool pool(1);
         for (const std::uint64_t rollback : {1, 2}) {
-            auto run = pool.admit(program, {}, capacities, FUEL_PER_TICK, 16, {}, true, 0, true);
+            auto run = pool.admit(program, {}, CAPACITIES, FUEL_PER_TICK, 16, {}, true, 0, true);
             if (!run) {
                 expect(false, "admit checkpoint worker");
                 continue;
@@ -1114,7 +1114,7 @@ namespace {
         if (!program) return;
         WindowWorkerPool pool(1);
         const auto admit = [&] {
-            return pool.admit(program, {}, capacities, FUEL_PER_TICK, 0, {}, true, 0);
+            return pool.admit(program, {}, CAPACITIES, FUEL_PER_TICK, 0, {}, true, 0);
         };
         const auto acknowledgeFirst = [&](WindowWorkerPool::Lease &run) {
             expect(run.offer(open_job(1, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1234,7 +1234,7 @@ namespace {
                         gate.wait(2, std::memory_order_acquire);
                     },
             });
-        auto run = pool.admit(program, {}, capacities, FUEL_PER_TICK, 0, {}, true);
+        auto run = pool.admit(program, {}, CAPACITIES, FUEL_PER_TICK, 0, {}, true);
         expect(bool(run), "admit deterministic continuation race worker");
         if (!run) return;
         expect(
@@ -1302,8 +1302,8 @@ namespace {
                 // Observe explicit lane wait points, not a race against the normal 2 ms gap.
                 .start_spacing = 3s,
             });
-        auto run = pool.admit(program, {}, capacities, FUEL_PER_TICK, 0, {}, true);
-        auto peer = pool.admit(peer_program, {}, capacities);
+        auto run = pool.admit(program, {}, CAPACITIES, FUEL_PER_TICK, 0, {}, true);
+        auto peer = pool.admit(peer_program, {}, CAPACITIES);
         if (!run || !peer) {
             expect(false, "admit spacing test workers");
             return;
@@ -1365,7 +1365,7 @@ namespace {
 
     void terminal_and_fault(const std::shared_ptr<Module> &program) {
         WindowWorkerPool pool(1);
-        auto complete = pool.admit(program, {}, capacities);
+        auto complete = pool.admit(program, {}, CAPACITIES);
         expect(bool(complete), "admit complete run");
         if (!complete) return;
         expect(complete->offer(job(7, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1380,7 +1380,7 @@ namespace {
         expect(complete->offer(job(9)) == WindowWorkerPool::Offer::Retired,
             "complete stops further offers");
         complete->cancel();
-        auto fault = pool.admit(program, {}, capacities);
+        auto fault = pool.admit(program, {}, CAPACITIES);
         expect(bool(fault), "admit independent fault run");
         if (!fault) return;
         expect(fault->offer(job(8, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1396,11 +1396,11 @@ namespace {
         WindowWorkerPool pool(4);
         std::array<WindowWorkerPool::Lease, 16> leases;
         for (auto &lease : leases) {
-            auto admitted = pool.admit(program, {}, capacities);
+            auto admitted = pool.admit(program, {}, CAPACITIES);
             expect(bool(admitted), "reserve each of sixteen store and staging credits");
             if (admitted) lease = std::move(*admitted);
         }
-        expect(!pool.admit(program, {}, capacities), "seventeenth admission rejected");
+        expect(!pool.admit(program, {}, CAPACITIES), "seventeenth admission rejected");
         auto begin = job(1, true);
         expect(leases[0].offer(begin) == WindowWorkerPool::Offer::Accepted, "limits begin");
         auto advance = job(2);
@@ -1416,11 +1416,11 @@ namespace {
         auto pinned = leases[0].select(leases[0].sample_ready());
         expect(bool(pinned), "pin mailbox before cancellation");
         leases[0].cancel();
-        expect(!pool.admit(program, {}, capacities), "outliving pin retains staging reservation");
+        expect(!pool.admit(program, {}, CAPACITIES), "outliving pin retains staging reservation");
         pinned = {};
         std::optional<WindowWorkerPool::Lease> replacement;
         expect(await([&] {
-            auto next = pool.admit(program, {}, capacities);
+            auto next = pool.admit(program, {}, CAPACITIES);
             if (!next) return false;
             replacement.emplace(std::move(*next));
             return true;
@@ -1442,7 +1442,7 @@ namespace {
             WindowWorkerPool old_pool(1);
             std::array<WindowWorkerPool::Lease, 16> leases;
             for (auto &lease : leases) {
-                auto admitted = old_pool.admit(program, {}, capacities);
+                auto admitted = old_pool.admit(program, {}, CAPACITIES);
                 expect(bool(admitted), "reserve old pool staging");
                 if (admitted) lease = std::move(*admitted);
             }
@@ -1467,15 +1467,15 @@ namespace {
         WindowWorkerPool new_pool(1);
         std::array<WindowWorkerPool::Lease, 15> leases;
         for (auto &lease : leases) {
-            auto admitted = new_pool.admit(program, {}, capacities);
+            auto admitted = new_pool.admit(program, {}, CAPACITIES);
             expect(bool(admitted), "reserve remaining staging after old shutdown");
             if (admitted) lease = std::move(*admitted);
         }
-        auto blocked = new_pool.admit(program, {}, capacities);
+        auto blocked = new_pool.admit(program, {}, CAPACITIES);
         expect(!blocked && blocked.error() == "worker staging limit reached",
             "old pin prevents replacement after pool shutdown");
         pinned = {};
-        auto replacement = new_pool.admit(program, {}, capacities);
+        auto replacement = new_pool.admit(program, {}, CAPACITIES);
         expect(bool(replacement), "replacement admitted after old storage is freed");
         if (replacement) {
             expect(replacement->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1556,8 +1556,8 @@ namespace {
         auto light_program = module();
         if (!heavy_program || !light_program) return;
         WindowWorkerPool pool(2);
-        auto heavy = pool.admit(heavy_program, {}, capacities, 4'000'000);
-        auto light = pool.admit(light_program, {}, capacities);
+        auto heavy = pool.admit(heavy_program, {}, CAPACITIES, 4'000'000);
+        auto light = pool.admit(light_program, {}, CAPACITIES);
         expect(bool(heavy) && bool(light), "admit heavy and light runs on two lanes");
         if (!heavy || !light) return;
         expect(heavy->offer(job(99, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1576,11 +1576,11 @@ namespace {
         const auto program = spin_module();
         if (!program) return;
         WindowWorkerPool pool(1);
-        expect(!pool.admit(program, {}, capacities, 0), "zero fuel quantum is rejected");
-        expect(!pool.admit(program, {}, capacities, MAX_WORKER_FUEL_PER_QUANTUM + 1),
+        expect(!pool.admit(program, {}, CAPACITIES, 0), "zero fuel quantum is rejected");
+        expect(!pool.admit(program, {}, CAPACITIES, MAX_WORKER_FUEL_PER_QUANTUM + 1),
             "a quantum above the host maximum is rejected");
 
-        auto standard = pool.admit(program, {}, capacities, 4'000'000);
+        auto standard = pool.admit(program, {}, CAPACITIES, 4'000'000);
         expect(bool(standard), "admit with a small worker fuel quantum");
         if (!standard) return;
         expect(standard->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1593,7 +1593,7 @@ namespace {
         expect(standard->offer(job(4)) == WindowWorkerPool::Offer::Accepted,
             "queue costly advancement");
         auto peer_program = module();
-        auto same_lane_peer = pool.admit(peer_program, {}, capacities);
+        auto same_lane_peer = pool.admit(peer_program, {}, CAPACITIES);
         expect(bool(same_lane_peer), "admit a same-lane peer during pending worker fuel");
         if (same_lane_peer) {
             expect(same_lane_peer->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1620,7 +1620,7 @@ namespace {
             "continued worker publishes only its completed result");
         standard->cancel();
 
-        auto declared = pool.admit(program, {}, capacities, MAX_WORKER_FUEL_PER_QUANTUM);
+        auto declared = pool.admit(program, {}, CAPACITIES, MAX_WORKER_FUEL_PER_QUANTUM);
         expect(bool(declared), "admit with the maximum declared quantum");
         if (!declared) return;
         expect(declared->offer(job(4, true)) == WindowWorkerPool::Offer::Accepted,
@@ -1634,8 +1634,8 @@ namespace {
 
         // Hostile: a bounded async invocation faults at its wall deadline or
         // total fuel cap and retires only its own lease; a peer lane keeps producing.
-        auto peer = pool.admit(program, {}, capacities);
-        auto hostile = pool.admit(program, {}, capacities, MAX_WORKER_FUEL_PER_QUANTUM);
+        auto peer = pool.admit(program, {}, CAPACITIES);
+        auto hostile = pool.admit(program, {}, CAPACITIES, MAX_WORKER_FUEL_PER_QUANTUM);
         expect(bool(peer) && bool(hostile), "admit peer and hostile runs");
         if (!peer || !hostile) return;
         const auto begin = std::chrono::steady_clock::now();

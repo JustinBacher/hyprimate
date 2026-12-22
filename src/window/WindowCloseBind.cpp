@@ -25,10 +25,8 @@ namespace hyprimate::animation {
             plan.reason = reason;
             return plan;
         };
-        const auto facts_still_current = [&] {
-            return h.still_pending() && h.facts_still_current();
-        };
-        if (!facts_still_current()) return fail(Reason::Stale);
+        const auto factsStillCurrent = [&] { return h.still_pending() && h.facts_still_current(); };
+        if (!factsStillCurrent()) return fail(Reason::Stale);
         const auto &obs = f.observation;
         if (f.drawn_worker_close &&
             (!obs || obs->no_screen_share || f.fadeout.no_screen_share ||
@@ -37,14 +35,14 @@ namespace hyprimate::animation {
             return fail(Reason::DrawnWorker);
         if (!f.blur_allowed && f.requires_posed_blur) {
             h.report_blur_denied();
-            if (!facts_still_current()) return fail(Reason::Stale);
+            if (!factsStillCurrent()) return fail(Reason::Stale);
         }
         if (f.public_close_only && obs && obs->monitor == f.monitor &&
             f.fadeout.monitor == f.monitor) {
             plan.public_source_valid = !f.no_screen_share && !obs->no_screen_share &&
                                        !f.fadeout.no_screen_share && obs->window == f.origin &&
                                        h.public_identity_allowed();
-            if (!facts_still_current()) return fail(Reason::Stale);
+            if (!factsStillCurrent()) return fail(Reason::Stale);
         }
         const auto age = std::chrono::duration<double>(f.fadeout.now - f.since).count();
         if (!obs || obs->monitor != f.monitor || f.fadeout.monitor != f.monitor ||
@@ -69,7 +67,7 @@ namespace hyprimate::animation {
                                    std::ceil(source.x + source.w) <= f.fadeout.image_size.x &&
                                    std::ceil(source.y + source.h) <= f.fadeout.image_size.y &&
                                    h.current_output_matches();
-            if (!facts_still_current()) return fail(Reason::Stale);
+            if (!factsStillCurrent()) return fail(Reason::Stale);
             if (!available && (f.recenter == RetainedCloseRecenter::Required || f.recenter_close))
                 return fail(Reason::RecenterRequired);
             plan.centered_close = available;
@@ -84,7 +82,7 @@ namespace hyprimate::animation {
             const bool overlaps = is_usable(crop) && is_usable(backing) && crop.x < backing.w &&
                                   crop.y < backing.h && crop.x + crop.w > 0 && crop.y + crop.h > 0;
             const bool partial = h.accepts_partial_source();
-            if (!facts_still_current()) return fail(Reason::Stale);
+            if (!factsStillCurrent()) return fail(Reason::Stale);
             const auto &proof = f.fadeout.snapshot_paint;
             if ((!encloses(backing, crop) && !(partial && overlaps)) ||
                 (proof && (!detail::same_box(proof->source_device, source) ||
@@ -124,7 +122,7 @@ namespace hyprimate::animation {
                                    ? fadeout.pre_blur_info
                                    : std::nullopt;
         return {.close = std::move(pending.close),
-            .fadeout = fadeout.fadeout,
+            .FADEOUT = fadeout.fadeout,
             .fadeout_info = fadeout,
             .close_blur_source = posedBlur,
             .continuation_close_owner = fadeout.continuation_owner,

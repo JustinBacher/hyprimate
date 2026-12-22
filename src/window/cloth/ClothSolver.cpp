@@ -14,7 +14,7 @@
 namespace hyprimate::cloth {
     namespace {
         constexpr int SUBSTEPS = 8;
-        constexpr float DT = Solver::kTick / SUBSTEPS;
+        constexpr float DT = Solver::K_TICK / SUBSTEPS;
         constexpr float INVERSE_STEP_SQUARED = 1.0F / (DT * DT);
         constexpr float EDGE_ALPHA = 4e-6F * INVERSE_STEP_SQUARED;
         // Stretch and contact need the full 960 Hz integration rate. Curvature
@@ -105,7 +105,7 @@ namespace hyprimate::cloth {
             position += contact.normal * contact.depth;
             const auto normalVelocity = contact.normal * dot(velocity, contact.normal);
             const auto tangent = velocity - normalVelocity;
-            const float tangentSpeed = std::sqrt(lengthSquared(tangent));
+            const float tangentSpeed = std::sqrt(length_squared(tangent));
             if (tangentSpeed > 0) {
                 velocity -=
                     tangent * std::min((friction * contact.depth) / (tangentSpeed * DT), 1.F);
@@ -130,7 +130,7 @@ namespace hyprimate::cloth {
         Plane contact_plane(
             Point position, std::span<const Obstacle> obstacles, Plane backing) noexcept {
             Plane plane = backing;
-            float best = lengthSquared(backing.normal) > 0
+            float best = length_squared(backing.normal) > 0
                              ? backing.offset - dot(backing.normal, position)
                              : -std::numeric_limits<float>::infinity();
             for (const auto &box : obstacles) {
@@ -140,12 +140,13 @@ namespace hyprimate::cloth {
                     std::clamp(local.y, -half.y, half.y),
                     std::clamp(local.z, -half.z, half.z)};
                 const auto delta = local - closest;
-                const float distanceSquared = lengthSquared(delta);
+                const float distanceSquared = length_squared(delta);
                 if (distanceSquared > 0) {
                     const float distance = std::sqrt(distanceSquared);
                     if (-distance > best) {
-                        const auto NORMAL = delta / distance;
-                        plane = {NORMAL, dot(NORMAL, closest) + dot(NORMAL, box.center)};
+                        const auto normalValue = delta / distance;
+                        plane = {
+                            normalValue, dot(normalValue, closest) + dot(normalValue, box.center)};
                         best = -distance;
                     }
                 } else {
@@ -155,11 +156,12 @@ namespace hyprimate::cloth {
                                                        : (depth.z < depth.y ? 2 : 1);
                     const float smallest = axis == 0 ? depth.x : axis == 1 ? depth.y : depth.z;
                     if (smallest > best) {
-                        const Point NORMAL = axis == 0   ? Point{std::copysign(1.F, local.x), 0, 0}
-                                             : axis == 1 ? Point{0, std::copysign(1.F, local.y), 0}
-                                                         : Point{0, 0, std::copysign(1.F, local.z)};
+                        const Point normalValue2 =
+                            axis == 0   ? Point{std::copysign(1.F, local.x), 0, 0}
+                            : axis == 1 ? Point{0, std::copysign(1.F, local.y), 0}
+                                        : Point{0, 0, std::copysign(1.F, local.z)};
                         const float halfDistance = axis == 0 ? half.x : axis == 1 ? half.y : half.z;
-                        plane = {NORMAL, halfDistance + dot(NORMAL, box.center)};
+                        plane = {normalValue2, halfDistance + dot(normalValue2, box.center)};
                         best = smallest;
                     }
                 }
@@ -224,67 +226,67 @@ namespace hyprimate::cloth {
     }  // namespace
 
     Solver::Solver(const SheetGrid &rest,
-        std::span<const Point> initialPositions,
-        std::span<const Point> initialVelocities,
-        std::span<const float> inverseMasses) {
-        assert(initialPositions.size() == SHEET_GRID_VERTICES &&
-               initialVelocities.size() == SHEET_GRID_VERTICES &&
-               inverseMasses.size() == SHEET_GRID_VERTICES);
+        std::span<const Point> initial_positions,
+        std::span<const Point> initial_velocities,
+        std::span<const float> inverse_masses) {
+        assert(initial_positions.size() == SHEET_GRID_VERTICES &&
+               initial_velocities.size() == SHEET_GRID_VERTICES &&
+               inverse_masses.size() == SHEET_GRID_VERTICES);
         static_assert(SHEET_GRID_VERTICES < std::numeric_limits<Index>::max());
-        std::ranges::copy(initialPositions, m_positions.begin());
-        std::ranges::copy(initialVelocities, m_velocities.begin());
-        std::ranges::copy(inverseMasses, m_inverseMasses.begin());
+        std::ranges::copy(initial_positions, m_positions.begin());
+        std::ranges::copy(initial_velocities, m_velocities.begin());
+        std::ranges::copy(inverse_masses, m_inverse_masses.begin());
         build_constraints(rest);
     }
 
     Solver::Solver(const SheetGrid &rest,
-        const SheetGrid &initialPositions,
-        const SheetGrid &initialVelocities,
-        const RowInverseMass &rowInverseMass) {
+        const SheetGrid &initial_positions,
+        const SheetGrid &initial_velocities,
+        const RowInverseMass &row_inverse_mass) {
         static_assert(SHEET_GRID_VERTICES < std::numeric_limits<Index>::max());
         for (std::size_t vertex = 0; vertex < SHEET_GRID_VERTICES; ++vertex) {
-            m_inverseMasses[vertex] = rowInverseMass[vertex / GRID];
-            m_positions[vertex] = {static_cast<float>(initialPositions[vertex].x),
-                static_cast<float>(initialPositions[vertex].y),
-                static_cast<float>(initialPositions[vertex].z)};
-            m_velocities[vertex] = {static_cast<float>(initialVelocities[vertex].x),
-                static_cast<float>(initialVelocities[vertex].y),
-                static_cast<float>(initialVelocities[vertex].z)};
+            m_inverse_masses[vertex] = row_inverse_mass[vertex / GRID];
+            m_positions[vertex] = {static_cast<float>(initial_positions[vertex].x),
+                static_cast<float>(initial_positions[vertex].y),
+                static_cast<float>(initial_positions[vertex].z)};
+            m_velocities[vertex] = {static_cast<float>(initial_velocities[vertex].x),
+                static_cast<float>(initial_velocities[vertex].y),
+                static_cast<float>(initial_velocities[vertex].z)};
         }
         build_constraints(rest);
     }
 
     Solver::Solver(const SheetGrid &rest,
-        const SheetGrid &initialPositions,
-        const SheetGrid &initialVelocities,
-        std::span<const float> freeInverseMass,
+        const SheetGrid &initial_positions,
+        const SheetGrid &initial_velocities,
+        std::span<const float> free_inverse_mass,
         MutablePins) {
         static_assert(SHEET_GRID_VERTICES < std::numeric_limits<Index>::max());
-        assert(freeInverseMass.size() == SHEET_GRID_VERTICES);
-        assert(std::ranges::all_of(freeInverseMass, [](float v) { return v > 0; }));
-        m_mutablePins = true;
-        std::ranges::copy(freeInverseMass, m_freeInverseMasses.begin());
-        std::ranges::copy(freeInverseMass, m_inverseMasses.begin());
+        assert(free_inverse_mass.size() == SHEET_GRID_VERTICES);
+        assert(std::ranges::all_of(free_inverse_mass, [](float v) { return v > 0; }));
+        m_mutable_pins = true;
+        std::ranges::copy(free_inverse_mass, m_free_inverse_masses.begin());
+        std::ranges::copy(free_inverse_mass, m_inverse_masses.begin());
         for (std::size_t vertex = 0; vertex < SHEET_GRID_VERTICES; ++vertex) {
-            m_positions[vertex] = {static_cast<float>(initialPositions[vertex].x),
-                static_cast<float>(initialPositions[vertex].y),
-                static_cast<float>(initialPositions[vertex].z)};
-            m_velocities[vertex] = {static_cast<float>(initialVelocities[vertex].x),
-                static_cast<float>(initialVelocities[vertex].y),
-                static_cast<float>(initialVelocities[vertex].z)};
+            m_positions[vertex] = {static_cast<float>(initial_positions[vertex].x),
+                static_cast<float>(initial_positions[vertex].y),
+                static_cast<float>(initial_positions[vertex].z)};
+            m_velocities[vertex] = {static_cast<float>(initial_velocities[vertex].x),
+                static_cast<float>(initial_velocities[vertex].y),
+                static_cast<float>(initial_velocities[vertex].z)};
         }
         build_constraints(rest);
     }
 
     void Solver::pin(std::size_t vertex) noexcept {
-        assert(m_mutablePins);
-        if (m_inverseMasses[vertex] == 0) return;
-        m_inverseMasses[vertex] = 0;
+        assert(m_mutable_pins);
+        if (m_inverse_masses[vertex] == 0) return;
+        m_inverse_masses[vertex] = 0;
     }
     void Solver::free(std::size_t vertex) noexcept {
-        assert(m_mutablePins);
-        if (m_inverseMasses[vertex] != 0) return;
-        m_inverseMasses[vertex] = m_freeInverseMasses[vertex];
+        assert(m_mutable_pins);
+        if (m_inverse_masses[vertex] != 0) return;
+        m_inverse_masses[vertex] = m_free_inverse_masses[vertex];
     }
     void Solver::build_constraints(const SheetGrid &rest) {
         m_broad_bounds = empty_bounds();
@@ -299,19 +301,19 @@ namespace hyprimate::cloth {
         struct HalfEdge {
             Index low, high, tip;
         };
-        std::vector<HalfEdge> halfEdges;
-        halfEdges.reserve(SHEET_TRIANGLES * 3);
+        std::vector<HalfEdge> half_edges;
+        half_edges.reserve(SHEET_TRIANGLES * 3);
         for (std::size_t i = 0; i < SHEET_TRIANGLES; ++i) {
             const auto &corners = sheet_triangle(i);
             for (std::size_t j = 0; j < 3; ++j) {
                 const auto a = static_cast<Index>(corners[j]);
                 const auto b = static_cast<Index>(corners[(j + 1) % 3]);
-                halfEdges.push_back(
+                half_edges.push_back(
                     {std::min(a, b), std::max(a, b), static_cast<Index>(corners[(j + 2) % 3])});
             }
         }
         std::ranges::sort(
-            halfEdges, {}, [](const HalfEdge &edge) { return std::tuple{edge.low, edge.high}; });
+            half_edges, {}, [](const HalfEdge &edge) { return std::tuple{edge.low, edge.high}; });
         std::vector<Edge> edges;
         std::vector<Hinge> hinges;
         constexpr std::size_t cells = SHEET_CELLS;
@@ -327,21 +329,21 @@ namespace hyprimate::cloth {
                 static_cast<float>(point.z)};
         };
         const auto addEdge = [&](Index first, Index second, float length) {
-            if (m_inverseMasses[first] > 0 || m_inverseMasses[second] > 0) {
+            if (m_inverse_masses[first] > 0 || m_inverse_masses[second] > 0) {
                 edges.push_back({{first, second}, length});
             }
         };
-        for (std::size_t i = 0; i < halfEdges.size();) {
-            const auto firstValue = halfEdges[i++];
+        for (std::size_t i = 0; i < half_edges.size();) {
+            const auto firstValue = half_edges[i++];
             const auto origin = restPoint(firstValue.low);
             const auto edgeValue = restPoint(firstValue.high) - origin;
-            const float LENGTH = std::sqrt(lengthSquared(edgeValue));
-            addEdge(firstValue.low, firstValue.high, LENGTH);
-            if (i == halfEdges.size() || halfEdges[i].low != firstValue.low ||
-                halfEdges[i].high != firstValue.high) {
+            const float lengthValue = std::sqrt(length_squared(edgeValue));
+            addEdge(firstValue.low, firstValue.high, lengthValue);
+            if (i == half_edges.size() || half_edges[i].low != firstValue.low ||
+                half_edges[i].high != firstValue.high) {
                 continue;
             }
-            const auto secondValue = halfEdges[i++];
+            const auto secondValue = half_edges[i++];
             const auto delta = static_cast<std::size_t>(firstValue.high - firstValue.low);
             // Orient the hinge by vertex index, independent of the half-edge sort's ties.
             const auto leftTip = std::min(firstValue.tip, secondValue.tip);
@@ -349,14 +351,14 @@ namespace hyprimate::cloth {
             if (delta == stride - 1) {
                 addEdge(leftTip,
                     rightTip,
-                    std::sqrt(lengthSquared(restPoint(leftTip) - restPoint(rightTip))));
+                    std::sqrt(length_squared(restPoint(leftTip) - restPoint(rightTip))));
             }
-            if (m_inverseMasses[leftTip] > 0 || m_inverseMasses[rightTip] > 0) {
+            if (m_inverse_masses[leftTip] > 0 || m_inverse_masses[rightTip] > 0) {
                 const auto leftVector = restPoint(leftTip) - origin;
                 const auto rightVector = restPoint(rightTip) - origin;
                 const auto leftNormal = cross(leftVector, leftVector - edgeValue);
                 const auto rightNormal = cross(rightVector - edgeValue, rightVector);
-                const float product = lengthSquared(leftNormal) * lengthSquared(rightNormal);
+                const float product = length_squared(leftNormal) * length_squared(rightNormal);
                 hinges.push_back({{firstValue.low, firstValue.high, leftTip, rightTip},
                     product > 0 ? angle(edgeValue, leftNormal, rightNormal, product) : 0});
             }
@@ -373,23 +375,23 @@ namespace hyprimate::cloth {
         };
         std::vector<Neighbors> graph(SHEET_GRID_VERTICES);
         for (const auto &edge : edges) {
-            const auto [A, B] = edge.vertices;
+            const auto [aValue, bValue] = edge.vertices;
             // A grid vertex has at most eight fabric neighbors; keep the bound explicit.
-            assert(graph[A].count < graph[A].items.size());
-            graph[A].items[graph[A].count] = B;
-            graph[A].lengths[graph[A].count] = edge.restLength;
-            graph[A].count++;
-            assert(graph[B].count < graph[B].items.size());
-            graph[B].items[graph[B].count] = A;
-            graph[B].lengths[graph[B].count] = edge.restLength;
-            graph[B].count++;
+            assert(graph[aValue].count < graph[aValue].items.size());
+            graph[aValue].items[graph[aValue].count] = bValue;
+            graph[aValue].lengths[graph[aValue].count] = edge.rest_length;
+            graph[aValue].count++;
+            assert(graph[bValue].count < graph[bValue].items.size());
+            graph[bValue].items[graph[bValue].count] = aValue;
+            graph[bValue].lengths[graph[bValue].count] = edge.rest_length;
+            graph[bValue].count++;
         }
         std::vector<Index> pin(SHEET_GRID_VERTICES);
         std::vector<float> distance(SHEET_GRID_VERTICES, std::numeric_limits<float>::infinity());
         using Item = std::pair<float, Index>;
         std::priority_queue<Item, std::vector<Item>, std::greater<>> todo;
         for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
-            if (m_inverseMasses[i] == 0) {
+            if (m_inverse_masses[i] == 0) {
                 pin[i] = static_cast<Index>(i);
                 distance[i] = 0;
                 todo.emplace(0, static_cast<Index>(i));
@@ -397,35 +399,37 @@ namespace hyprimate::cloth {
         }
         if (!todo.empty()) {
             while (!todo.empty()) {
-                const auto [DISTANCE, VERTEX] = todo.top();
+                const auto [distanceValue, vertex] = todo.top();
                 todo.pop();
-                if (DISTANCE != distance[VERTEX]) {
+                if (distanceValue != distance[vertex]) {
                     continue;
                 }
-                const auto &neighbors = graph[VERTEX];
+                const auto &neighbors = graph[vertex];
                 for (std::size_t slot = 0; slot < neighbors.count; ++slot) {
                     const Index neighbor = neighbors.items[slot];
-                    const float LENGTH = neighbors.lengths[slot];
-                    const float through = DISTANCE + LENGTH;
+                    const float lengthValue2 = neighbors.lengths[slot];
+                    const float through = distanceValue + lengthValue2;
                     if (through < distance[neighbor]) {
                         distance[neighbor] = through;
-                        pin[neighbor] = pin[VERTEX];
+                        pin[neighbor] = pin[vertex];
                         todo.emplace(through, neighbor);
                     }
                 }
             }
             for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
-                if (m_inverseMasses[i] != 0 && std::isfinite(distance[i])) {
+                if (m_inverse_masses[i] != 0 && std::isfinite(distance[i])) {
                     m_attachments.push_back({pin[i], static_cast<Index>(i), distance[i]});
                 }
             }
         }
         // Define the serial order before leveling: the second diagonal follows its cell.
         std::ranges::sort(edges, {}, [](const Edge &edge) {
-            const auto [LOW, HIGH] = edge.vertices;
-            const bool otherDiagonal = static_cast<std::size_t>(HIGH - LOW) == GRID + 1;
-            return std::tuple{
-                LOW, LOW + (otherDiagonal ? 1 : 0), HIGH - (otherDiagonal ? 1 : 0), !otherDiagonal};
+            const auto [lowValue, highValue] = edge.vertices;
+            const bool otherDiagonal = static_cast<std::size_t>(highValue - lowValue) == GRID + 1;
+            return std::tuple{lowValue,
+                lowValue + (otherDiagonal ? 1 : 0),
+                highValue - (otherDiagonal ? 1 : 0),
+                !otherDiagonal};
         });
         std::ranges::sort(hinges, {}, [](const Hinge &hinge) {
             return std::tuple{
@@ -479,10 +483,10 @@ namespace hyprimate::cloth {
         if (rod.order.empty()) return;
         float bound = -std::numeric_limits<float>::infinity();
         for (const auto vertex : rod.order) {
-            if (m_inverseMasses[vertex] != 0) {
+            if (m_inverse_masses[vertex] != 0) {
                 auto &position = m_positions[vertex];
                 position.y = rod.y;
-                position.z = std::clamp(position.z, rod.zMin, rod.zMax);
+                position.z = std::clamp(position.z, rod.z_min, rod.z_max);
                 position.x =
                     m_previous[vertex].x + (position.x - m_previous[vertex].x) * (1 - rod.friction);
                 if (rod.direction * position.x < bound) {
@@ -498,22 +502,23 @@ namespace hyprimate::cloth {
             // Edges in one level share no vertices. Never pack across levels.
             for (; end - index >= 4; index += 4) {
                 simd::solve_edges4(m_positions,
-                    m_inverseMasses,
+                    m_inverse_masses,
                     std::span<const Edge, 4>{m_edges.constraints.data() + index, 4},
                     EDGE_ALPHA);
             }
             for (; index < end; ++index) {
                 const auto &edge = m_edges.constraints[index];
-                const auto [LOW, HIGH] = edge.vertices;
-                const auto delta = m_positions[HIGH] - m_positions[LOW];
-                const float length = std::sqrt(lengthSquared(delta));
-                const float invLow = m_inverseMasses[LOW];
-                const float invHigh = m_inverseMasses[HIGH];
+                const auto [low, high] = edge.vertices;
+                const auto delta = m_positions[high] - m_positions[low];
+                const float length = std::sqrt(length_squared(delta));
+                const float invLow = m_inverse_masses[low];
+                const float invHigh = m_inverse_masses[high];
                 const float denominator = length * (invLow + invHigh + EDGE_ALPHA);
                 if (denominator >= 1e-12F) {
-                    const auto correction = divide(delta * (length - edge.restLength), denominator);
-                    m_positions[LOW] += correction * invLow;
-                    m_positions[HIGH] -= correction * invHigh;
+                    const auto correction =
+                        divide(delta * (length - edge.rest_length), denominator);
+                    m_positions[low] += correction * invLow;
+                    m_positions[high] -= correction * invHigh;
                 }
             }
         }
@@ -525,27 +530,27 @@ namespace hyprimate::cloth {
             // Hinges in one level share no vertices. Never pack across levels.
             for (; end - index >= 4; index += 4) {
                 simd::solve_hinges4(m_positions,
-                    m_inverseMasses,
+                    m_inverse_masses,
                     std::span<const Hinge, 4>{m_hinges.constraints.data() + index, 4},
                     BEND_ALPHA,
                     PI);
             }
             for (; index < end; ++index) {
                 const auto &hinge = m_hinges.constraints[index];
-                const auto [LOW, HIGH, LEFT, RIGHT] = hinge.vertices;
-                const auto edge = m_positions[HIGH] - m_positions[LOW];
-                const auto leftTip = m_positions[LEFT] - m_positions[HIGH];
-                const auto rightTip = m_positions[RIGHT] - m_positions[HIGH];
-                auto left_normal = cross(m_positions[LEFT] - m_positions[LOW], leftTip);
-                auto right_normal = cross(rightTip, m_positions[RIGHT] - m_positions[LOW]);
-                const float leftArea = lengthSquared(left_normal);
-                const float rightArea = lengthSquared(right_normal);
+                const auto [lowValue2, highValue2, left, right] = hinge.vertices;
+                const auto edge = m_positions[highValue2] - m_positions[lowValue2];
+                const auto leftTip = m_positions[left] - m_positions[highValue2];
+                const auto rightTip = m_positions[right] - m_positions[highValue2];
+                auto left_normal = cross(m_positions[left] - m_positions[lowValue2], leftTip);
+                auto right_normal = cross(rightTip, m_positions[right] - m_positions[lowValue2]);
+                const float leftArea = length_squared(left_normal);
+                const float rightArea = length_squared(right_normal);
                 const float areaProduct = leftArea * rightArea;
-                const float length = std::sqrt(lengthSquared(edge));
+                const float length = std::sqrt(length_squared(edge));
                 if (length < 1e-6F || areaProduct < 1e-24F) {
                     continue;
                 }
-                float bend = angle(edge, left_normal, right_normal, areaProduct) - hinge.restAngle;
+                float bend = angle(edge, left_normal, right_normal, areaProduct) - hinge.rest_angle;
                 if (bend > PI) {
                     bend -= 2 * PI;
                 } else if (bend < -PI) {
@@ -561,19 +566,20 @@ namespace hyprimate::cloth {
                 const auto lowGrad = divide(
                     left_normal * dot(leftTip, edge) + right_normal * dot(rightTip, edge), length);
                 const auto highGrad = Point{} - lowGrad - leftGrad - rightGrad;
-                const float invLow = m_inverseMasses[LOW];
-                const float invHigh = m_inverseMasses[HIGH];
-                const float invLeft = m_inverseMasses[LEFT];
-                const float invRight = m_inverseMasses[RIGHT];
+                const float invLow = m_inverse_masses[lowValue2];
+                const float invHigh = m_inverse_masses[highValue2];
+                const float invLeft = m_inverse_masses[left];
+                const float invRight = m_inverse_masses[right];
                 // One XPBD projection per substep: the multiplier always starts at zero.
-                const float scale = -bend / ((invLow * lengthSquared(lowGrad)) +
-                                                (invHigh * lengthSquared(highGrad)) +
-                                                (invLeft * lengthSquared(leftGrad)) +
-                                                (invRight * lengthSquared(rightGrad)) + BEND_ALPHA);
-                m_positions[LOW] += lowGrad * (scale * invLow);
-                m_positions[HIGH] += highGrad * (scale * invHigh);
-                m_positions[LEFT] += leftGrad * (scale * invLeft);
-                m_positions[RIGHT] += rightGrad * (scale * invRight);
+                const float scale =
+                    -bend /
+                    ((invLow * length_squared(lowGrad)) + (invHigh * length_squared(highGrad)) +
+                        (invLeft * length_squared(leftGrad)) +
+                        (invRight * length_squared(rightGrad)) + BEND_ALPHA);
+                m_positions[lowValue2] += lowGrad * (scale * invLow);
+                m_positions[highValue2] += highGrad * (scale * invHigh);
+                m_positions[left] += leftGrad * (scale * invLeft);
+                m_positions[right] += rightGrad * (scale * invRight);
             }
         }
     }
@@ -583,7 +589,7 @@ namespace hyprimate::cloth {
             const auto anchor = m_positions[constraint.pin];
             auto &position = m_positions[constraint.vertex];
             const auto delta = position - anchor;
-            const float squared = lengthSquared(delta);
+            const float squared = length_squared(delta);
             if (squared > constraint.range * constraint.range) {
                 position = anchor + divide(delta * constraint.range, std::sqrt(squared));
             }
@@ -596,7 +602,7 @@ namespace hyprimate::cloth {
         const Point center = m_velocities[SHEET_GRID_VERTICES / 2];
         float peak = 0;
         for (const auto &velocity : m_velocities) {
-            peak = std::max(peak, lengthSquared(velocity - center));
+            peak = std::max(peak, length_squared(velocity - center));
         }
         if (peak > 3.8F * 3.8F) return SUBSTEPS / 4;
         if (peak > 3.F * 3.F) return SUBSTEPS / 2;
@@ -610,21 +616,21 @@ namespace hyprimate::cloth {
         float min_x = CELL, min_y = CELL, drift_x = 0, drift_y = 0;
         for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
             if (i % GRID != 0) {
-                const auto EDGE = m_positions[i] - m_positions[i - 1];
-                min_x = std::min(min_x, EDGE.x);
-                drift_y = std::max(drift_y, std::abs(EDGE.y));
+                const auto edge = m_positions[i] - m_positions[i - 1];
+                min_x = std::min(min_x, edge.x);
+                drift_y = std::max(drift_y, std::abs(edge.y));
             }
             if (i >= GRID) {
-                const auto EDGE = m_positions[i] - m_positions[i - GRID];
-                min_y = std::min(min_y, -EDGE.y);
-                drift_x = std::max(drift_x, std::abs(EDGE.x));
+                const auto edgeValue = m_positions[i] - m_positions[i - GRID];
+                min_y = std::min(min_y, -edgeValue.y);
+                drift_x = std::max(drift_x, std::abs(edgeValue.x));
             }
         }
         return 2 * std::min(min_x - drift_x, min_y - drift_y) > SEARCH_RADIUS;
     }
 
     void Solver::find_self_contacts() noexcept {
-        m_pairCount = 0;
+        m_pair_count = 0;
         if (panel_is_spread()) return;
         constexpr Index empty = std::numeric_limits<Index>::max();
         constexpr std::size_t mask = BIN_STRIDE * BIN_STRIDE - 1;
@@ -636,59 +642,59 @@ namespace hyprimate::cloth {
             if (!(std::abs(p.x) < 1e7F && std::abs(p.y) < 1e7F)) return;
             const auto xValue = static_cast<int>(std::floor(p.x / SEARCH_RADIUS));
             const auto yValue = static_cast<int>(std::floor(p.y / SEARCH_RADIUS));
-            const auto BIN =
+            const auto bin =
                 (static_cast<std::size_t>(xValue) + BIN_STRIDE * static_cast<std::size_t>(yValue)) &
                 mask;
-            m_bins[i] = static_cast<Index>(BIN);
-            m_links[i] = std::exchange(m_heads[BIN], static_cast<Index>(i));
+            m_bins[i] = static_cast<Index>(bin);
+            m_links[i] = std::exchange(m_heads[bin], static_cast<Index>(i));
         }
         // Half-stencil plus the remainder of our own chain visits each pair once.
         // Bound visits as well as output for an edge-on or fully crumpled panel.
         std::size_t budget = 24 * SHEET_GRID_VERTICES;
         for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
-            const auto BIN = m_bins[i];
+            const auto binValue = m_bins[i];
             for (auto j : {m_links[i],
-                     m_heads[(BIN + 1) & mask],
-                     m_heads[(BIN + BIN_STRIDE - 1) & mask],
-                     m_heads[(BIN + BIN_STRIDE) & mask],
-                     m_heads[(BIN + BIN_STRIDE + 1) & mask]}) {
+                     m_heads[(binValue + 1) & mask],
+                     m_heads[(binValue + BIN_STRIDE - 1) & mask],
+                     m_heads[(binValue + BIN_STRIDE) & mask],
+                     m_heads[(binValue + BIN_STRIDE + 1) & mask]}) {
                 for (; j != empty; j = m_links[j]) {
                     if (budget-- == 0) return;
-                    if (lengthSquared(m_positions[i] - m_positions[j]) >=
+                    if (length_squared(m_positions[i] - m_positions[j]) >=
                         SEARCH_RADIUS * SEARCH_RADIUS)
                         continue;
-                    if (m_inverseMasses[i] + m_inverseMasses[j] == 0) continue;
+                    if (m_inverse_masses[i] + m_inverse_masses[j] == 0) continue;
                     // Structural edges and both shear diagonals already constrain these pairs.
                     const auto dx = static_cast<int>(i % GRID) - static_cast<int>(j % GRID);
                     const auto dy = static_cast<int>(i / GRID) - static_cast<int>(j / GRID);
                     if (std::abs(dx) <= 1 && std::abs(dy) <= 1) continue;
-                    m_pairs[m_pairCount++] = {static_cast<Index>(i), j};
-                    if (m_pairCount == m_pairs.size()) return;
+                    m_pairs[m_pair_count++] = {static_cast<Index>(i), j};
+                    if (m_pair_count == m_pairs.size()) return;
                 }
             }
         }
     }
 
-    void Solver::solve_self_contacts(float maxCorrection) noexcept {
-        for (const auto &[a, b] : std::span(m_pairs).first(m_pairCount)) {
+    void Solver::solve_self_contacts(float max_correction) noexcept {
+        for (const auto &[a, b] : std::span(m_pairs).first(m_pair_count)) {
             auto normal = m_positions[a] - m_positions[b];
-            const float squared = lengthSquared(normal);
+            const float squared = length_squared(normal);
             if (squared >= CONTACT_GAP * CONTACT_GAP) continue;
             const float distance = std::sqrt(squared);
             if (distance < 1e-7F) {
                 normal = m_previous[a] - m_previous[b];
-                const float old = std::sqrt(lengthSquared(normal));
+                const float old = std::sqrt(length_squared(normal));
                 normal = old > 1e-7F ? normal / old : Point{0, 0, 1};
             } else {
                 normal = normal / distance;
             }
             // Unilateral, compliant separation. Limit the impulse when starting
             // from a deeply gathered curtain; velocity is reconstructed below.
-            const float inverseMass = m_inverseMasses[a] + m_inverseMasses[b];
+            const float inverseMass = m_inverse_masses[a] + m_inverse_masses[b];
             const auto correction =
-                normal * (std::min(CONTACT_GAP - distance, maxCorrection) / (inverseMass + .2F));
-            m_positions[a] += correction * m_inverseMasses[a];
-            m_positions[b] -= correction * m_inverseMasses[b];
+                normal * (std::min(CONTACT_GAP - distance, max_correction) / (inverseMass + .2F));
+            m_positions[a] += correction * m_inverse_masses[a];
+            m_positions[b] -= correction * m_inverse_masses[b];
         }
     }
 
@@ -699,7 +705,7 @@ namespace hyprimate::cloth {
         const Point minValue = m_broad_bounds.min - padding;
         const Point maxValue = m_broad_bounds.max + padding;
         std::size_t count = 0;
-        const auto obstacles = settings.boxes.first(std::min(settings.boxes.size(), kMaxBoxes));
+        const auto obstacles = settings.boxes.first(std::min(settings.boxes.size(), K_MAX_BOXES));
         for (std::size_t i = 0; i < obstacles.size(); ++i) {
             const auto &box = obstacles[i];
             const auto low = box.center - box.half_extent;
@@ -711,7 +717,7 @@ namespace hyprimate::cloth {
             }
         }
         const auto normalValue = settings.backing.normal;
-        const bool hasBacking = lengthSquared(normalValue) > 0;
+        const bool hasBacking = length_squared(normalValue) > 0;
         const Point backCorner{normalValue.x >= 0 ? minValue.x : maxValue.x,
             normalValue.y >= 0 ? minValue.y : maxValue.y,
             normalValue.z >= 0 ? minValue.z : maxValue.z};
@@ -731,7 +737,7 @@ namespace hyprimate::cloth {
             if (iteration % interval == 0) find_self_contacts();
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 auto &velocity = m_velocities[i];
-                if (m_inverseMasses[i] > 0) {
+                if (m_inverse_masses[i] > 0) {
                     velocity.y += gravityValue;
                     velocity *= dampingValue;
                 }
@@ -744,7 +750,7 @@ namespace hyprimate::cloth {
             solve_self_contacts(maxCorrection);
             solve_rod(settings.rod);
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
-                if (m_inverseMasses[i] == 0) {
+                if (m_inverse_masses[i] == 0) {
                     continue;
                 }
                 auto &position = m_positions[i];
@@ -777,7 +783,7 @@ namespace hyprimate::cloth {
                             continue;
                         }
                         const float thickness = std::abs(dot(hit.normal, box.max - box.min));
-                        const float travel = -dot(hit.normal, velocity) * kTick;
+                        const float travel = -dot(hit.normal, velocity) * K_TICK;
                         if (!contains(box, position) || travel >= thickness) {
                             first = hit;
                         }
@@ -786,11 +792,11 @@ namespace hyprimate::cloth {
                 }
             }
         }
-        if (settings.speedCap > 0) {
-            const float capSquared = settings.speedCap * settings.speedCap;
+        if (settings.speed_cap > 0) {
+            const float capSquared = settings.speed_cap * settings.speed_cap;
             for (std::size_t i = 0; i < m_velocities.size(); ++i) {
-                if (m_inverseMasses[i] > 0) {
-                    const float speedSquared = lengthSquared(m_velocities[i]);
+                if (m_inverse_masses[i] > 0) {
+                    const float speedSquared = length_squared(m_velocities[i]);
                     if (speedSquared > capSquared) {
                         m_velocities[i] *= std::sqrt(capSquared / speedSquared);
                     }
@@ -802,7 +808,7 @@ namespace hyprimate::cloth {
             const Point fall{0, (36 * (DT * DT)) * settings.gravity, 0};
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 extend(m_broad_bounds, m_positions[i]);
-                extend(m_broad_bounds, m_positions[i] + m_velocities[i] * kTick + fall);
+                extend(m_broad_bounds, m_positions[i] + m_velocities[i] * K_TICK + fall);
             }
         }
     }

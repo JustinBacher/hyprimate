@@ -451,10 +451,10 @@ namespace hyprimate::cloth::simd {
         const Float4 angle =
             sign * Float4::select(
                        Float4::less_than(cosine, zero), Float4::splat(pi) - magnitude, magnitude);
-        Float4 bend = angle - Float4::lanes(hinges[0].restAngle,
-                                  hinges[1].restAngle,
-                                  hinges[2].restAngle,
-                                  hinges[3].restAngle);
+        Float4 bend = angle - Float4::lanes(hinges[0].rest_angle,
+                                  hinges[1].rest_angle,
+                                  hinges[2].rest_angle,
+                                  hinges[3].rest_angle);
         const Float4 twoPi = Float4::splat(2 * pi);
         const Float4 above = Float4::greater_than(bend, Float4::splat(pi));
         const Float4 below = Float4::less_than(bend, Float4::splat(-pi));
@@ -510,10 +510,10 @@ namespace hyprimate::cloth::simd {
             return;
         }
 
-        const Float4 rest_length = Float4::lanes(
-            edges[0].restLength, edges[1].restLength, edges[2].restLength, edges[3].restLength);
+        const Float4 restLengthValue = Float4::lanes(
+            edges[0].rest_length, edges[1].rest_length, edges[2].rest_length, edges[3].rest_length);
         // The original division runs in every lane; scatter writes only active lanes.
-        const Vec3 correction = (delta * (length - rest_length)) / denominator;
+        const Vec3 correction = (delta * (length - restLengthValue)) / denominator;
         scatter_positions(positions, edges, 0, low + correction * invLow, active);
         scatter_positions(positions, edges, 1, high - (correction * invHigh), active);
     }

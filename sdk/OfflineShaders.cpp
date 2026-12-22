@@ -187,16 +187,16 @@ namespace hyprimate::sdk {
                 // Enumerate the linked vertex stage's output symbols from its
                 // linker objects; final-stage pipe outputs omit vertex-only
                 // varyings when the fragment stage is inert.
-                const glslang::TIntermediate *vertIntermediate =
+                const glslang::TIntermediate *vert_intermediate =
                     program.getIntermediate(EShLangVertex);
-                if (!vertIntermediate) {
+                if (!vert_intermediate) {
                     return std::unexpected(
                         context + ", transform-feedback proof: no vertex intermediate after link");
                 }
-                const glslang::TIntermAggregate *linkerObjects =
-                    vertIntermediate->findLinkerObjects();
-                if (linkerObjects) {
-                    for (const auto *node : linkerObjects->getSequence()) {
+                const glslang::TIntermAggregate *linker_objects =
+                    vert_intermediate->findLinkerObjects();
+                if (linker_objects) {
+                    for (const auto *node : linker_objects->getSequence()) {
                         const glslang::TIntermSymbol *sym = node->getAsSymbolNode();
                         if (sym && sym->getQualifier().storage == glslang::EvqVaryingOut) {
                             outputs.push_back(sym->getName().c_str());

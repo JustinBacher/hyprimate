@@ -1114,8 +1114,8 @@ namespace hyprimate::animation {
 
     bool ContinuationBroker::publish_notice(ProducerNotice n) {
         auto *p = m->producer(n.producer, n.declaration);
-        const bool DETACHED = n.kind == ProducerNoticeKind::OwnerDetached;
-        if (m->stopped || !p || (p->finished && !DETACHED) || (DETACHED && p->detached) ||
+        const bool detachedValue = n.kind == ProducerNoticeKind::OwnerDetached;
+        if (m->stopped || !p || (p->finished && !detachedValue) || (detachedValue && p->detached) ||
             !p->accepted_seed_known || !n.revision.value ||
             n.revision.value != p->accepted_revision || n.event_seed != p->accepted_seed ||
             !std::isfinite(n.progress) || n.progress < 0 || n.progress > 1 ||
@@ -1136,7 +1136,7 @@ namespace hyprimate::animation {
                 const auto *output = m->output(a->id.key.output);
                 const auto &bank = a->collecting();
                 if (!output || (output->full_repair && (output->admitted || output->composed)) ||
-                    (DETACHED      ? bank.detached_notices.test(index)
+                    (detachedValue ? bank.detached_notices.test(index)
                         : terminal ? bank.terminal_notices.test(index)
                                    : bank.progress_notices.test(index)))
                     return false;
@@ -1150,13 +1150,13 @@ namespace hyprimate::animation {
                     n.progress,
                     static_cast<std::uint16_t>(index),
                     n.kind};
-                (DETACHED      ? bank.detached_notices
+                (detachedValue ? bank.detached_notices
                     : terminal ? bank.terminal_notices
                                : bank.progress_notices)
                     .set(index);
                 sent = true;
             }
-        if (sent && DETACHED) p->detached = true;
+        if (sent && detachedValue) p->detached = true;
         if (sent && terminal) {
             p->finished = true;
             if (p->staged) p->finish_publication(PublicationResult::Revoked);

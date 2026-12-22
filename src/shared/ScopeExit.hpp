@@ -10,15 +10,15 @@ namespace hyprimate {
     class [[nodiscard]] ScopeExit {
       public:
         explicit ScopeExit(F fn) noexcept(std::is_nothrow_move_constructible_v<F>)
-            : fn_(std::move(fn)), active_(true) {
+            : fn(std::move(fn)), active(true) {
         }
 
         ~ScopeExit() noexcept {
-            if (active_) fn_();
+            if (active) fn();
         }
 
         void release() noexcept {
-            active_ = false;
+            active = false;
         }
 
         ScopeExit(const ScopeExit &) = delete;
@@ -27,8 +27,8 @@ namespace hyprimate {
         ScopeExit &operator=(ScopeExit &&) = delete;
 
       private:
-        F fn_;
-        bool active_;
+        F fn;
+        bool active;
     };
 
     template <class F>

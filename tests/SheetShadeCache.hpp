@@ -22,11 +22,11 @@ namespace hyprimate::gl {
             if (m_texture) {
                 const Current current;
                 switch (m_owner.classify_current(current)) {
-                    case ContextOwnerState::current:
+                    case ContextOwnerState::Current:
                         return m_texture;
-                    case ContextOwnerState::unavailable:
+                    case ContextOwnerState::Unavailable:
                         return nullptr;
-                    case ContextOwnerState::replaced:
+                    case ContextOwnerState::Replaced:
                         if (!retire(m_texture, current)) return nullptr;
                         m_texture.reset();
                         m_owner.reset();
@@ -53,7 +53,7 @@ namespace hyprimate::gl {
             const TextureUploadBinding binding;
             const ClientPixelUnpack unpack;
             auto candidate = create(pixels.data(), RAMP_SIZE);
-            if (!candidate || !has_color_storage(candidate->m_texID)) return nullptr;
+            if (!candidate || !has_color_storage(candidate->m_tex_id)) return nullptr;
 
             m_texture = retain(std::move(candidate));
             if (m_texture) m_owner = std::move(owner);

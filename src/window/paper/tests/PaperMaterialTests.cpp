@@ -687,10 +687,10 @@ namespace {
         const auto target = placement();
         auto grown = target;
         grown.canvas = {192, 160};
-        for (const auto [allocation, occurrence] : std::array{std::pair{Allocation::texture_2d, 1U},
-                 std::pair{Allocation::texture_2d, 2U},
-                 std::pair{Allocation::renderbuffer, 1U},
-                 std::pair{Allocation::buffer, 1U}}) {
+        for (const auto [allocation, occurrence] : std::array{std::pair{Allocation::Texture2d, 1U},
+                 std::pair{Allocation::Texture2d, 2U},
+                 std::pair{Allocation::Renderbuffer, 1U},
+                 std::pair{Allocation::Buffer, 1U}}) {
             CPaperMaterial material;
             REQUIRE(material.initialize(program));
             {
@@ -713,7 +713,7 @@ namespace {
                 larger_mesh.faces.end(), surface.faces.begin(), surface.faces.end());
             larger_mesh.faces.insert(
                 larger_mesh.faces.end(), surface.faces.begin(), surface.faces.end());
-            const bool bufferValue = allocation == Allocation::buffer;
+            const bool bufferValue = allocation == Allocation::Buffer;
             {
                 gl_harness::FailAllocation fail(allocation, occurrence);
                 CHECK(!material.draw(bufferValue ? larger_mesh : surface,
@@ -823,8 +823,8 @@ namespace {
                     {{first, first + cellsValue + 2, first + cellsValue + 1}, {0, 0, 0}});
             }
         for (std::size_t window = 0; window < materials.size(); ++window) {
-            const auto &POSE = crumpled ? bank[window].front() : surface;
-            CHECK(materials[window].draw(POSE, target, texture, output.framebuffer));
+            const auto &poseValue = crumpled ? bank[window].front() : surface;
+            CHECK(materials[window].draw(poseValue, target, texture, output.framebuffer));
         }
         (void)read(output.framebuffer);  // Warmup synchronization is outside the timed interval.
         const auto gen =
@@ -857,11 +857,11 @@ namespace {
                     point.position.z =
                         .12 * std::sin(point.uv.x * 18 + frame * .01) * std::sin(point.uv.y * 15);
             for (std::size_t window = 0; window < materials.size(); ++window) {
-                const auto &POSE =
+                const auto &pose =
                     crumpled ? bank[window][static_cast<std::size_t>(frame) % bank[window].size()]
                              : surface;
                 success =
-                    materials[window].draw(POSE, target, texture, output.framebuffer) && success;
+                    materials[window].draw(pose, target, texture, output.framebuffer) && success;
             }
         }
         const auto stop = std::chrono::steady_clock::now();

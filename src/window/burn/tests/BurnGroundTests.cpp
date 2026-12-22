@@ -156,23 +156,23 @@ int main() {
         CBurnGround ground;
         ground.tick(screen(0));
         const BurnParams debris = debris_settings();
-        const Box FROM{100.5, 70, 180, 400}, TO{101, 70, 180, 400};
-        move(ground, FROM, TO, debris, 71);
+        const Box from{100.5, 70, 180, 400}, to{101, 70, 180, 400};
+        move(ground, from, to, debris, 71);
         const auto &field = area(ground);
-        const float INITIAL = cell(field, {105, 215}).movement_damage();
-        CHECK(INITIAL > 0);  // A subpixel exposure need not reach the cell center.
-        CHECK(INITIAL < .5);  // Nor should half a pixel get a full-strength char.
+        const float initial = cell(field, {105, 215}).movement_damage();
+        CHECK(initial > 0);  // A subpixel exposure need not reach the cell center.
+        CHECK(initial < .5);  // Nor should half a pixel get a full-strength char.
         CHECK(!particles(field).empty());
         const std::size_t countValue = field.particle_count;
         ground.tick(screen(.05));
         const float cooled = cell(field, {105, 215}).movement_heat();
-        for (int index = 0; index < 64; ++index) move(ground, FROM, TO, debris, 71);
+        for (int index = 0; index < 64; ++index) move(ground, from, to, debris, 71);
         CHECK(field.particle_count == countValue);
         CHECK(cell(field, {105, 215}).movement_heat() == cooled);
-        CHECK(cell(field, {105, 215}).movement_damage() == INITIAL);
+        CHECK(cell(field, {105, 215}).movement_damage() == initial);
 
-        move(ground, TO, {110, 70, 180, 400}, debris, 71);
-        CHECK(cell(field, {105, 215}).movement_damage() > INITIAL);
+        move(ground, to, {110, 70, 180, 400}, debris, 71);
+        CHECK(cell(field, {105, 215}).movement_damage() > initial);
         CHECK(cell(field, {165, 215}).movement_damage() == 0);
         CHECK(field.particle_count <= CBurnGround::MAX_PARTICLES);
     }
@@ -182,48 +182,48 @@ int main() {
         CHECK(ground.initialize_stream(0x61C8864680B583EBULL));
         ground.tick(screen(0));
         move(ground, {170, 100, 160, 350}, {260, 100, 160, 350}, debris_settings(), 73);
-        const auto LIVE = particles(area(ground));
-        CHECK(!LIVE.empty());
-        if (!LIVE.empty()) {
-            CHECK(LIVE.front().kind == Particle::Kind::Paper);
+        const auto live = particles(area(ground));
+        CHECK(!live.empty());
+        if (!live.empty()) {
+            CHECK(live.front().kind == Particle::Kind::Paper);
             // Shipped WASI uses the direction sample before the angular speed sample.
-            CHECK(std::abs(LIVE.front().spin - 4.1197529582747565) < 1e-12);
+            CHECK(std::abs(live.front().spin - 4.1197529582747565) < 1e-12);
         }
     }
     {
         // Paper sources lie in the wallpaper revealed by the trailing edge, not
         // in the current client box. With no wind they fly away from that edge.
         const BurnParams debris = debris_settings();
-        for (const bool RIGHT : {true, false}) {
+        for (const bool rightValue : {true, false}) {
             CBurnGround ground;
             ground.tick(screen(0));
-            const Box FROM{RIGHT ? 170. : 260., 100, 160, 350};
-            const Box TO{RIGHT ? 260. : 170., 100, 160, 350};
-            move(ground, FROM, TO, debris, 73);
+            const Box fromValue{rightValue ? 170. : 260., 100, 160, 350};
+            const Box toValue{rightValue ? 260. : 170., 100, 160, 350};
+            move(ground, fromValue, toValue, debris, 73);
             const auto &field = area(ground);
-            const auto LIVE = particles(field);
-            const auto paper = std::ranges::find(LIVE, Particle::Kind::Paper, &Particle::kind);
-            CHECK(paper != LIVE.end());
-            CHECK(std::ranges::count(LIVE, Particle::Kind::Smoke, &Particle::kind) > 0);
-            CHECK(std::ranges::count(LIVE, Particle::Kind::Ember, &Particle::kind) > 0);
-            CHECK(std::ranges::count(LIVE, Particle::Kind::Paper, &Particle::kind) >
-                  std::ranges::count(LIVE, Particle::Kind::Smoke, &Particle::kind));
-            for (const auto &p : LIVE) {
-                CHECK(p.source.x >= (RIGHT ? 170 : 330));
-                CHECK(p.source.x <= (RIGHT ? 260 : 420));
+            const auto liveValue = particles(field);
+            const auto paper = std::ranges::find(liveValue, Particle::Kind::Paper, &Particle::kind);
+            CHECK(paper != liveValue.end());
+            CHECK(std::ranges::count(liveValue, Particle::Kind::Smoke, &Particle::kind) > 0);
+            CHECK(std::ranges::count(liveValue, Particle::Kind::Ember, &Particle::kind) > 0);
+            CHECK(std::ranges::count(liveValue, Particle::Kind::Paper, &Particle::kind) >
+                  std::ranges::count(liveValue, Particle::Kind::Smoke, &Particle::kind));
+            for (const auto &p : liveValue) {
+                CHECK(p.source.x >= (rightValue ? 170 : 330));
+                CHECK(p.source.x <= (rightValue ? 260 : 420));
                 CHECK(p.source.y >= 100 && p.source.y <= 450);
                 CHECK(p.size > 0 && p.age == 0 && p.lifetime > .3);
                 CHECK(p.fold >= -1 && p.fold <= 1);
                 CHECK(p.char_depth >= 0 && p.char_depth <= 1);
                 CHECK(p.shape >= 0 && p.shape <= 1);
             }
-            if (paper == LIVE.end()) continue;
-            const Particle INITIAL = *paper;
+            if (paper == liveValue.end()) continue;
+            const Particle initialValue = *paper;
             ground.tick(screen(.3));  // A stopped window's last clinging fragments still peel.
-            const auto *in_flight = find_particle(field, INITIAL);
-            CHECK(in_flight && (RIGHT ? in_flight->position.x < INITIAL.position.x
-                                      : in_flight->position.x > INITIAL.position.x));
-            CHECK(in_flight && in_flight->angle != INITIAL.angle);
+            const auto *in_flight = find_particle(field, initialValue);
+            CHECK(in_flight && (rightValue ? in_flight->position.x < initialValue.position.x
+                                           : in_flight->position.x > initialValue.position.x));
+            CHECK(in_flight && in_flight->angle != initialValue.angle);
             ground.tick(screen(4));
             CHECK(!ground.active(1));
         }
@@ -232,23 +232,23 @@ int main() {
         // Identical fresh strips inherit different signed velocity from the
         // observation interval, even though all three acquire at elapsed=0.
         const BurnParams debris = debris_settings();
-        for (const bool RIGHT : {true, false}) {
+        for (const bool rightValue2 : {true, false}) {
             CBurnGround slow, fast, subdivided;
-            const Box FROM{RIGHT ? 180. : 204., 60, 180, 400};
-            const Box TO{RIGHT ? 204. : 180., 60, 180, 400};
+            const Box fromValue2{rightValue2 ? 180. : 204., 60, 180, 400};
+            const Box toValue2{rightValue2 ? 204. : 180., 60, 180, 400};
             slow.tick(screen(0));
             fast.tick(screen(0));
             subdivided.tick(screen(0));
-            move(slow, FROM, TO, debris, 81, 0, .18);
-            move(fast, FROM, TO, debris, 81, 0, .01);
-            move(subdivided, FROM, TO, debris, 81, 0, .01);
+            move(slow, fromValue2, toValue2, debris, 81, 0, .18);
+            move(fast, fromValue2, toValue2, debris, 81, 0, .01);
+            move(subdivided, fromValue2, toValue2, debris, 81, 0, .01);
             const auto slowValue = particles(area(slow));
             const auto paper = std::ranges::find(slowValue, Particle::Kind::Paper, &Particle::kind);
             CHECK(paper != slowValue.end());
             if (paper == slowValue.end()) continue;
             const auto *faster = find_particle(area(fast), *paper);
-            CHECK(faster && (RIGHT ? faster->velocity.x > paper->velocity.x
-                                   : faster->velocity.x < paper->velocity.x));
+            CHECK(faster && (rightValue2 ? faster->velocity.x > paper->velocity.x
+                                         : faster->velocity.x < paper->velocity.x));
 
             // Drag and flutter integrate consistently across partial ticks,
             // including a tick that crosses the last attachment instant.
@@ -345,21 +345,21 @@ int main() {
         auto debris = debris_settings();
         debris.scorch_lifetime = .06;
         debris.healing_duration = .16;
-        const Box FROM{120, 120, 180, 160}, TO{210, 120, 180, 160};
-        move(ground, FROM, TO, debris, 77);
+        const Box fromValue3{120, 120, 180, 160}, toValue3{210, 120, 180, 160};
+        move(ground, fromValue3, toValue3, debris, 77);
         const float burned = cell(field, testPoint).movement_damage();
         CHECK(burned > .8);
         CHECK(cell(field, testPoint).damage() == closed);
         ground.tick(screen(.04));
         const float cooling = cell(field, testPoint).movement_heat();
-        move(ground, FROM, TO, debris, 77);
+        move(ground, fromValue3, toValue3, debris, 77);
         CHECK(cell(field, testPoint).movement_heat() == cooling);
         ground.tick(screen(.148));  // About 55% through healing, not yet a fresh field.
         const float healingValue = cell(field, testPoint).movement_damage();
         CHECK(healingValue > 0 && healingValue < burned);
         const float healingHeat = cell(field, testPoint).movement_heat();
-        move(ground, TO, FROM, debris, 77);
-        move(ground, FROM, TO, debris, 77);
+        move(ground, toValue3, fromValue3, debris, 77);
+        move(ground, fromValue3, toValue3, debris, 77);
         CHECK(cell(field, testPoint).movement_damage() > healingValue);
         CHECK(cell(field, testPoint).movement_heat() > healingHeat);
         CHECK(std::ranges::any_of(particles(field), [](const Particle &p) {
@@ -370,7 +370,7 @@ int main() {
         CHECK(cell(field, testPoint).movement_heat() == 0);
         CHECK(cell(field, testPoint).damage() == closed);
         const float closingHeat = cell(field, testPoint).heat();
-        move(ground, FROM, TO, debris, 77);
+        move(ground, fromValue3, toValue3, debris, 77);
         CHECK(cell(field, testPoint).movement_damage() == burned);
         CHECK(cell(field, testPoint).movement_heat() > 0);
         CHECK(cell(field, testPoint).heat() == closingHeat);
@@ -590,14 +590,14 @@ int main() {
         CBurnGround ground;
         ground.tick(screen(0));
         const BurnParams debris = debris_settings();
-        const Box FROM{200, 200, 100, 100}, TO{150, 220, 160, 80};
-        move(ground, FROM, TO, debris, 91);
+        const Box fromValue4{200, 200, 100, 100}, toValue4{150, 220, 160, 80};
+        move(ground, fromValue4, toValue4, debris, 91);
         const auto &field = area(ground);
-        const auto LIVE = particles(field);
-        CHECK(!LIVE.empty());
-        for (const auto &p : LIVE) {
-            CHECK(p.source.x >= FROM.x && p.source.x <= FROM.x + FROM.w);
-            CHECK(p.source.y >= FROM.y && p.source.y <= TO.y);
+        const auto liveValue2 = particles(field);
+        CHECK(!liveValue2.empty());
+        for (const auto &p : liveValue2) {
+            CHECK(p.source.x >= fromValue4.x && p.source.x <= fromValue4.x + fromValue4.w);
+            CHECK(p.source.y >= fromValue4.y && p.source.y <= toValue4.y);
         }
         CHECK(cell(field, {205, 205}).movement_damage() > 0);
         CHECK(cell(field, {205, 250}).movement_damage() == 0);

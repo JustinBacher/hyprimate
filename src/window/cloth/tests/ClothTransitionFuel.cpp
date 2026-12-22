@@ -77,7 +77,7 @@ namespace {
         auto params = parameters();
         HyprimateWindowWorkerObstaclesV3 obstacles{};
         WorkerExchange exchange{};
-        exchange.handoff_bytes = cloth_detail::handoff::Bytes;
+        exchange.handoff_bytes = cloth_detail::handoff::HANDOFF_BYTES;
         exchange.presentation_checkpoints = true;
         exchange.publish_eligible = false;
         exchange.obstacles = &obstacles;
@@ -130,7 +130,7 @@ namespace {
         auto params = parameters();
         HyprimateWindowWorkerObstaclesV3 obstacles{};
         WorkerExchange exchange{};
-        exchange.handoff_bytes = cloth_detail::handoff::Bytes;
+        exchange.handoff_bytes = cloth_detail::handoff::HANDOFF_BYTES;
         exchange.presentation_checkpoints = true;
         exchange.obstacles = &obstacles;
         exchange.publish_eligible = false;
@@ -191,7 +191,7 @@ namespace {
         WorkerPacket packet{};
         HyprimateWindowWorkerObstaclesV3 obstacles{};
         WorkerExchange exchange{};
-        exchange.handoff_bytes = cloth_detail::handoff::Bytes;
+        exchange.handoff_bytes = cloth_detail::handoff::HANDOFF_BYTES;
         exchange.presentation_checkpoints = true;
         exchange.publish_eligible = false;
         exchange.obstacles = &obstacles;

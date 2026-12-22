@@ -92,13 +92,13 @@ namespace hyprimate::cloth_detail {
                    1 + (2 * smoothstep(.92, 1, static_cast<double>(row) / SHEET_CELLS)));
     }
     inline const cloth::Solver::RowInverseMass &row_inverse_mass() noexcept {
-        static const auto masses = [] {
+        static const auto MASSES = [] {
             cloth::Solver::RowInverseMass out;
             for (int row = 0; row < GRID; ++row)
                 out[static_cast<std::size_t>(row)] = pinned_row(row) ? 0 : cloth_inverse_mass(row);
             return out;
         }();
-        return masses;
+        return MASSES;
     }
     inline bool sanitize_movement(ClothMovementParams &params) noexcept {
         if (!std::isfinite(params.strength) || !std::isfinite(params.flutter) ||

@@ -444,9 +444,9 @@ namespace {
                 std::string content;
                 putUleb(content, code_count);
                 for (std::uint64_t i = 0; i < code_count; ++i) {
-                    const auto [begin, body_end] = bodies[static_cast<std::size_t>(i)];
+                    const auto [begin, bodyEndValue] = bodies[static_cast<std::size_t>(i)];
                     if (i != target_body) {
-                        content.append(wasm, begin, body_end - begin);
+                        content.append(wasm, begin, bodyEndValue - begin);
                     } else {
                         putUleb(content, (target_end - target_content_at) + preamble.size());
                         content.append(

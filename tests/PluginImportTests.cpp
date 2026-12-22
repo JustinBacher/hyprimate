@@ -33,38 +33,38 @@ int main(int argc, char **argv) {
         void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
         CHECK(library != nullptr);
         if (library == nullptr) return 1;
-        const auto CONSUMER =
+        const auto consumerValue =
             reinterpret_cast<int (*)()>(dlsym(library, "hyprimate_import_consumer"));
-        CHECK(CONSUMER != nullptr);
-        if (CONSUMER == nullptr) return 1;
-        CHECK(CONSUMER() == 10);
+        CHECK(consumerValue != nullptr);
+        if (consumerValue == nullptr) return 1;
+        CHECK(consumerValue() == 10);
         const auto slotsValue = hyprimate::writable_plugin_imports(library, names);
         CHECK(slotsValue[0] != nullptr && slotsValue[1] != nullptr);
         if (slotsValue[0] == nullptr || slotsValue[1] == nullptr) return 1;
         void *previous = *slotsValue[0];
         *slotsValue[0] = reinterpret_cast<void *>(&replacement);
-        CHECK(CONSUMER() == 22);
+        CHECK(consumerValue() == 22);
         *slotsValue[0] = previous;
-        CHECK(CONSUMER() == 10);
-        const std::array OWNED{
+        CHECK(consumerValue() == 10);
+        const std::array ownedValue{
             reinterpret_cast<void *>(&owned_render), reinterpret_cast<void *>(&owned_apply)};
         const void *original_apply = *slotsValue[1];
         const int priorForeignCalls = foreign_calls;
         const int loadGeneration = iteration;
         hyprimate::PluginImportOwnership<2> ownership;
-        ownership.install(slotsValue, OWNED, &loadGeneration);
-        CHECK(CONSUMER() == 22);
+        ownership.install(slotsValue, ownedValue, &loadGeneration);
+        CHECK(consumerValue() == 22);
         *slotsValue[0] = reinterpret_cast<void *>(&foreign_render);
         int conflict_reports = 0;
-        if (ownership.observe(slotsValue, OWNED, &loadGeneration)) ++conflict_reports;
-        if (ownership.observe(slotsValue, OWNED, &loadGeneration)) ++conflict_reports;
+        if (ownership.observe(slotsValue, ownedValue, &loadGeneration)) ++conflict_reports;
+        if (ownership.observe(slotsValue, ownedValue, &loadGeneration)) ++conflict_reports;
         CHECK(conflict_reports == 1);
         CHECK(*slotsValue[0] == reinterpret_cast<void *>(&foreign_render));
-        ownership.restore(slotsValue, OWNED);
+        ownership.restore(slotsValue, ownedValue);
         CHECK(*slotsValue[0] == reinterpret_cast<void *>(&foreign_render));
         CHECK(*slotsValue[1] == original_apply);
         const int priorOwnedCalls = our_calls;
-        CHECK(CONSUMER() == 34);
+        CHECK(consumerValue() == 34);
         CHECK(our_calls == priorOwnedCalls);
         CHECK(foreign_calls == priorForeignCalls + 1);
         CHECK(dlclose(library) == 0);
@@ -81,12 +81,12 @@ int main(int argc, char **argv) {
         [[maybe_unused]] const auto oldHandleAddress = reinterpret_cast<std::uintptr_t>(library);
         const std::array oldSlotAddresses{reinterpret_cast<std::uintptr_t>(oldSlots[0]),
             reinterpret_cast<std::uintptr_t>(oldSlots[1])};
-        const std::array OWNED{
+        const std::array ownedValue{
             reinterpret_cast<void *>(&owned_render), reinterpret_cast<void *>(&owned_apply)};
         int old_generation = 0;
         int new_generation = 1;
         hyprimate::PluginImportOwnership<2> ownership;
-        ownership.install(oldSlots, OWNED, &old_generation);
+        ownership.install(oldSlots, ownedValue, &old_generation);
         CHECK(dlclose(library) == 0);
 
         library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -112,17 +112,17 @@ int main(int argc, char **argv) {
         // A new registry generation adopts fresh imports even when the loader
         // recycles its handle and GOT slot addresses.
         int conflict_reports = 0;
-        if (ownership.observe(slots, OWNED, &new_generation)) ++conflict_reports;
-        if (!ownership.conflicted() && (*slots[0] != OWNED[0] || *slots[1] != OWNED[1])) {
-            ownership.restore(slots, OWNED);
-            ownership.install(slots, OWNED, &new_generation);
+        if (ownership.observe(slots, ownedValue, &new_generation)) ++conflict_reports;
+        if (!ownership.conflicted() && (*slots[0] != ownedValue[0] || *slots[1] != ownedValue[1])) {
+            ownership.restore(slots, ownedValue);
+            ownership.install(slots, ownedValue, &new_generation);
         }
         CHECK(conflict_reports == 0);
-        CHECK(*slots[0] == OWNED[0] && *slots[1] == OWNED[1]);
+        CHECK(*slots[0] == ownedValue[0] && *slots[1] == ownedValue[1]);
         const int previousCalls = our_calls;
         CHECK(consumer() == 22);
         CHECK(our_calls == previousCalls + 1);
-        ownership.restore(slots, OWNED);
+        ownership.restore(slots, ownedValue);
         CHECK(dlclose(library) == 0);
     }
     // A second loader reference keeps the original mapping alive while the
@@ -195,9 +195,9 @@ int main(int argc, char **argv) {
     if (protected_library == nullptr) return 1;
     const auto PROTECTED = hyprimate::writable_plugin_imports(protected_library, names);
     CHECK(PROTECTED[0] == nullptr && PROTECTED[1] == nullptr);
-    const auto CONSUMER =
+    const auto consumerValue =
         reinterpret_cast<int (*)()>(dlsym(protected_library, "hyprimate_import_consumer"));
-    CHECK(CONSUMER != nullptr && CONSUMER() == 10);
+    CHECK(consumerValue != nullptr && consumerValue() == 10);
     CHECK(dlclose(protected_library) == 0);
     return g_failures == 0 ? 0 : 1;
 }

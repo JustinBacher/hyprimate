@@ -107,7 +107,7 @@ namespace hyprimate::shader {
                 std::string namespace_name,
                 std::uint64_t output_id)
                 : monitor(target),
-                  profile_id(output_id),
+                  PROFILE_ID(output_id),
                   source_namespace(std::move(namespace_name)),
                   program(prepared),
                   duration(seconds),
@@ -116,7 +116,7 @@ namespace hyprimate::shader {
             }
 
             PHLMONITORREF monitor;
-            const std::uint64_t profile_id;
+            const std::uint64_t PROFILE_ID;
             // Owned copy of the owning Impl's namespace at attach/configure
             // time; never a view into another object's storage.
             std::string source_namespace;
@@ -304,7 +304,7 @@ namespace hyprimate::shader {
                     }
                     output->advance(batch && batch->count != 0);
                     if (output->shader->draw(ctx, {}, {}, error, true, inputs)) {
-                        if (perf::enabled()) perf::touch(PROFILE, output->profile_id);
+                        if (perf::enabled()) perf::touch(PROFILE, output->PROFILE_ID);
                         output->drawn = true;
                         output->redraw_next |= output->running();
                         return {};

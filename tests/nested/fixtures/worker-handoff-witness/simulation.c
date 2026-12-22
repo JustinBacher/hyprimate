@@ -40,7 +40,7 @@ typedef struct {
     uint32_t event;
 } CheckpointV1;
 
-static const float positions[6] = {-1, -1, 3, -1, -1, 3};
+static const float POSITIONS[6] = {-1, -1, 3, -1, -1, 3};
 
 static CheckpointV1 checkpoints[CHECKPOINTS];
 static uint32_t active_event;
@@ -220,7 +220,7 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
 
     const float state[3] = {progress, progress, progress};
     if (hyprimate_window_pose_result(&pose) != 0 ||
-        hyprimate_window_stage_output(0, positions, sizeof positions) != 0 ||
+        hyprimate_window_stage_output(0, POSITIONS, sizeof POSITIONS) != 0 ||
         hyprimate_window_stage_output(1, state, sizeof state) != 0 ||
         hyprimate_worker_result(&result) != 0)
         return 1;

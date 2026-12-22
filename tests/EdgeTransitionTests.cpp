@@ -309,7 +309,7 @@ namespace {
             std::nullopt,
             true);
         CHECK(nearest && nearest->edge == Edge::Bottom);
-        for (const auto &[SIDE, EDGE] : std::array<std::pair<CloseSide, Edge>, 4>{
+        for (const auto &[sideValue, edgeValue] : std::array<std::pair<CloseSide, Edge>, 4>{
                  {
                      {CloseSide::Left, Edge::Left},
                      {CloseSide::Right, Edge::Right},
@@ -317,9 +317,9 @@ namespace {
                      {CloseSide::Bottom, Edge::Bottom},
                  },
              }) {
-            CHECK(close(SIDE) == EDGE);
-            CHECK(close(SIDE, Edge::Top) ==
-                  EDGE);  // an opening origin does not override a fixed direction
+            CHECK(close(sideValue) == edgeValue);
+            CHECK(close(sideValue, Edge::Top) ==
+                  edgeValue);  // an opening origin does not override a fixed direction
         }
 
         const Box crossingBottom{.x = 500, .y = 900, .w = 400, .h = 300};
@@ -563,14 +563,14 @@ namespace {
                 {Edge::Right, {.x = 1, .y = 0}},
             },
         };
-        for (const auto &[EDGE, SIGN] : cases) {
+        for (const auto &[edge, sign] : cases) {
             EdgeTransition transition;
             transition.begin(Transition::Open,
-                frame_for({.x = 24, .y = 24, .w = 1872, .h = 1032}, EDGE, true),
+                frame_for({.x = 24, .y = 24, .w = 1872, .h = 1032}, edge, true),
                 TransitionParams{},
                 STRENGTH);
             const Vec2 centre = centre_of(transition);
-            CHECK((centre.x * SIGN.x) + (centre.y * SIGN.y) >
+            CHECK((centre.x * sign.x) + (centre.y * sign.y) >
                   200.0);  // starts hidden beyond that edge
         }
     }
@@ -1228,14 +1228,14 @@ namespace {
         // Both positive and negative endpoints can overflow their sum even though their
         // midpoint and difference are representable. The close starts at full spread, where
         // an infinite midpoint multiplied by zero would still contaminate the map.
-        for (const auto &[T0, T1, CENTRE] : std::array<std::array<double, 3>, 3>{{
+        for (const auto &[t0, t1, centre] : std::array<std::array<double, 3>, 3>{{
                  {1e308, 1.1e308, 1.05e308},
                  {-1.1e308, -1e308, -1.05e308},
                  {0.0, std::numeric_limits<double>::denorm_min(), 0.0},
              }}) {
             EdgeFrame frame = QUARTER;
-            frame.body_t0 = T0;
-            frame.body_t1 = T1;
+            frame.body_t0 = t0;
+            frame.body_t1 = t1;
             for (const Transition kind : {Transition::Open, Transition::Close}) {
                 EdgeTransition transition;
                 transition.begin(kind, frame, TransitionParams{}, STRENGTH);
@@ -1244,8 +1244,8 @@ namespace {
                 const Vec2 mapped = transition.map({0.0, 0.0}, CAPTURE);
                 CHECK(std::isfinite(bead.x) && std::isfinite(bead.y));
                 CHECK(std::isfinite(mapped.x) && std::isfinite(mapped.y));
-                CHECK(bead.x == (kind == Transition::Open ? CENTRE : 0.0));
-                CHECK(mapped.x == (kind == Transition::Open ? CENTRE : 0.0));
+                CHECK(bead.x == (kind == Transition::Open ? centre : 0.0));
+                CHECK(mapped.x == (kind == Transition::Open ? centre : 0.0));
                 CHECK(std::isfinite(transition.meniscus_low()));
                 CHECK(std::isfinite(transition.meniscus_high()));
             }

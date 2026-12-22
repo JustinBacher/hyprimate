@@ -1862,7 +1862,7 @@ void main() { color = v_color; }
         declined(std::move(bad), "instanced meshes");
 
         bad = base;
-        bad.meshes[0].drawCountParameter = 0;
+        bad.meshes[0].draw_count_parameter = 0;
         declined(std::move(bad), "invalid mesh count parameter");
 
         bad = base;
@@ -1969,10 +1969,10 @@ void main() { color = v_color; }
         const auto v3 = fill_field(3);
         const auto v4 = fill_field(4);
 
-        auto pack = [](const std::span<const std::uint32_t> values) {
-            std::vector<std::byte> bytes(values.size() * 4);
-            for (std::size_t i = 0; i < values.size(); ++i) {
-                const std::uint32_t v = values[i];
+        auto pack = [](const std::span<const std::uint32_t> VALUES) {
+            std::vector<std::byte> bytes(VALUES.size() * 4);
+            for (std::size_t i = 0; i < VALUES.size(); ++i) {
+                const std::uint32_t v = VALUES[i];
                 bytes[i * 4 + 0] = static_cast<std::byte>(v & 0xff);
                 bytes[i * 4 + 1] = static_cast<std::byte>((v >> 8) & 0xff);
                 bytes[i * 4 + 2] = static_cast<std::byte>((v >> 16) & 0xff);

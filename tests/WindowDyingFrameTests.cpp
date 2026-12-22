@@ -30,17 +30,17 @@ static WindowAnimationCore::Record owned_record(Handle handle, bool owner) {
                     .unambiguous = true}}
               : std::nullopt);
     auto phase = WindowAnimationCore::DyingOwnedPhase{
-        .state = WindowAnimationCore::DyingState{.fadeout = 41,
+        .state = WindowAnimationCore::DyingState{.FADEOUT = 41,
             .fadeout_info = frozen,
             .continuation_close_owner = frozen.continuation_owner},
         .captured_alpha = 1};
-    return {.origin = 7,
+    return {.ORIGIN = 7,
         .monitor = 1,
         .workspace = 2,
         .captured_scale = 1,
         .source_device = {0, 0, 100, 80},
         .current = {.running = true, .bounds = {0, 0, 100, 80}},
-        .handle = handle,
+        .identity_handle = handle,
         .phase = std::move(phase),
         .window_lifecycle = true};
 }
@@ -54,7 +54,7 @@ int main() {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
         WindowAnimationCore::Record initial = owned_record({}, true);
-        const auto handle = initial.handle;
+        const auto handle = initial.identity_handle;
         core.admit(std::move(initial));
         OwnerPrivacy privacy{.state = OwnerPrivacyState::Live, .protected_owner = false};
         FadeoutFacts facts =
@@ -131,7 +131,7 @@ int main() {
     {
         WindowAnimationCore reentrant;
         WindowAnimationCore::Record removed = owned_record({}, true);
-        const auto removedHandle = removed.handle;
+        const auto removedHandle = removed.identity_handle;
         reentrant.admit(std::move(removed));
         CallbackLifetime reentrant_lifetime;
         const auto erase = [&](WindowId) -> std::optional<OwnerPrivacy> {
@@ -154,7 +154,7 @@ int main() {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
         WindowAnimationCore::Record initial = owned_record({}, true);
-        const auto handle = initial.handle;
+        const auto handle = initial.identity_handle;
         core.admit(std::move(initial));
         auto generation = DyingFrameGeneration{lifetime.ticket(), 3, 5};
         int geometries = 0, damages = 0;
@@ -190,7 +190,7 @@ int main() {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
         WindowAnimationCore::Record initial = owned_record({}, true);
-        const auto handle = initial.handle;
+        const auto handle = initial.identity_handle;
         core.admit(std::move(initial));
         core.record(handle)->last_frame = 10;
         const auto generation = DyingFrameGeneration{lifetime.ticket(), 3, 5};
@@ -246,7 +246,7 @@ int main() {
 
         WindowAnimationCore superseded;
         WindowAnimationCore::Record replacement = owned_record({}, true);
-        const auto replacementHandle = replacement.handle;
+        const auto replacementHandle = replacement.identity_handle;
         superseded.admit(std::move(replacement));
         superseded.record(replacementHandle)->last_frame = 10;
         auto superseded_facts = DyingTerminalApprovalFacts{{1, 10, Clock::now()},

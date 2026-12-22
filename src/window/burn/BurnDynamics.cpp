@@ -148,16 +148,16 @@ namespace hyprimate {
                 continue;
             double low = 0, high = 1;
             for (unsigned j = 0; j < 10; ++j) {
-                const double R = (low + high) * .5;
-                if (burn_arrival({.5 + .5 * dx / scale * R, .5 + .5 * dy / scale * R},
+                const double r = (low + high) * .5;
+                if (burn_arrival({.5 + .5 * dx / scale * r, .5 + .5 * dy / scale * r},
                         m_front.seed,
                         m_params.variation) < target)
-                    low = R;
+                    low = r;
                 else
-                    high = R;
+                    high = r;
             }
-            const double R = (low + high) * .5;
-            const Vec2 uv{.5 + .5 * dx / scale * R, .5 + .5 * dy / scale * R};
+            const double r = (low + high) * .5;
+            const Vec2 uv{.5 + .5 * dx / scale * r, .5 + .5 * dy / scale * r};
             if (i < fragments) {
                 const double weight = unit_draw(m_rng);
                 const double size =
@@ -182,14 +182,14 @@ namespace hyprimate {
                 f = m_fragments[--m_fragment_count];
                 continue;
             }
-            const double RESPONSE = std::clamp(20. / std::sqrt(f.size.x * f.size.y), .5, 3.);
+            const double response = std::clamp(20. / std::sqrt(f.size.x * f.size.y), .5, 3.);
             const double verticalForce = m_params.direction == BurnDirection::Natural
                                              ? std::abs(m_params.gravity_strength) * .7
                                              : force.y;
             const double flutter =
-                std::sin(f.age * 23 + f.uv.x * 41) * 50 * m_params.curl * RESPONSE;
-            f.velocity.x += (force.x * RESPONSE + flutter - f.velocity.x * .45) * dt;
-            f.velocity.y += (verticalForce * RESPONSE - f.velocity.y * .3) * dt;
+                std::sin(f.age * 23 + f.uv.x * 41) * 50 * m_params.curl * response;
+            f.velocity.x += (force.x * response + flutter - f.velocity.x * .45) * dt;
+            f.velocity.y += (verticalForce * response - f.velocity.y * .3) * dt;
             f.position.x += f.velocity.x * dt;
             f.position.y += f.velocity.y * dt;
             f.rotation.x += (f.spin.x + std::sin(f.age * 17) * m_params.curl) * dt;
@@ -249,10 +249,10 @@ namespace hyprimate {
                 continue;
             }
             const auto a = p.ember ? emberForce : force;
-            const double RESPONSE = std::clamp(3. / p.size, .7, 2.);
+            const double response = std::clamp(3. / p.size, .7, 2.);
             const double eddy = std::sin(p.age * 9 + p.lifetime * 17 + p.size * 3) * 38;
-            p.velocity.x += ((a.x + eddy) * RESPONSE - p.velocity.x * .6) * dt;
-            p.velocity.y += (a.y * RESPONSE - p.velocity.y * .6) * dt;
+            p.velocity.x += ((a.x + eddy) * response - p.velocity.x * .6) * dt;
+            p.velocity.y += (a.y * response - p.velocity.y * .6) * dt;
             p.position.x += p.velocity.x * dt;
             p.position.y += p.velocity.y * dt;
             p.heat = p.ember ? std::max(0., 1 - p.age / p.lifetime) : .1;

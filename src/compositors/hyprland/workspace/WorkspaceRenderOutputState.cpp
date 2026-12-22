@@ -29,10 +29,10 @@ namespace hyprimate::workspace {
 
     bool WorkspaceRenderOutputState::needs_native_prime(
         const PHLMONITOR &monitor, bool enabled) const {
-        const bool output_configured = configured(monitor);
+        const bool outputConfigured = configured(monitor);
         return WorkspaceTurn::prime_native({.enabled = enabled,
-            .output_configured = output_configured,
-            .presented = output_configured && recorded(monitor)});
+            .output_configured = outputConfigured,
+            .presented = outputConfigured && recorded(monitor)});
     }
 
     void WorkspaceRenderOutputState::inhibit_scanout(const PHLMONITOR &monitor) {

@@ -36,8 +36,8 @@ namespace {
         using hyprimate::SmokeRoute;
         using hyprimate::Vec2;
 
-        unsigned CANVAS_WIDTH = 1024;
-        unsigned CANVAS_HEIGHT = 512;
+        unsigned canvasWidth = 1024;
+        unsigned canvasHeight = 512;
         constexpr std::uint64_t ACQUISITION_SEED = 5;
         constexpr double FRAME_SECONDS = 1.0 / 60.0;
         // Match the native Smoke Open fallback duration on both lifecycle routes.
@@ -122,8 +122,8 @@ namespace {
             result.turbulence = scalar(package, values, "cfg_turbulence");
             result.trail = scalar(package, values, "cfg_trail");
             result.trail_length = scalar(package, values, "cfg_trail_length");
-            const double lifetime_ms = scalar(package, values, "cfg_trail_lifetime");
-            result.trail_lifetime = lifetime_ms > 0 ? std::max(0.1, lifetime_ms / 1000.0) : 0;
+            const double lifetimeMs = scalar(package, values, "cfg_trail_lifetime");
+            result.trail_lifetime = lifetimeMs > 0 ? std::max(0.1, lifetimeMs / 1000.0) : 0;
             result.trail_thickness = scalar(package, values, "cfg_trail_thickness");
             result.reform = scalar(package, values, "cfg_reform");
             result.settle_speed = scalar(package, values, "cfg_settle_speed");
@@ -167,19 +167,19 @@ namespace {
                     package.parameters[*lifecycle.open_edge->preferred_parameter].initial.type == s::ValueType::Int &&
                     package.parameters[*lifecycle.open_edge->preferred_parameter].initial.integer == -1,
                 "input contract mismatch: package Open policy is not screen-relative with default Inside direction");
-            for (const auto &[pass_name, sampler_name] :
+            for (const auto &[passName, samplerName] :
                 std::array<std::pair<std::string_view, std::string_view>, 2>{{
                     {"dye", "u_window"}, {"composite", "u_window"}}}) {
-                const auto pass = std::ranges::find(package.passes, pass_name, &s::Pass::name);
+                const auto pass = std::ranges::find(package.passes, passName, &s::Pass::name);
                 require(pass != package.passes.end(),
-                    "input contract mismatch: missing package pass " + std::string(pass_name));
-                const auto binding = std::ranges::find(pass->inputs, sampler_name, &s::Binding::name);
+                    "input contract mismatch: missing package pass " + std::string(passName));
+                const auto binding = std::ranges::find(pass->inputs, samplerName, &s::Binding::name);
                 require(binding != pass->inputs.end() && binding->resource.kind == s::ResourceKind::Source,
-                    "input contract mismatch: " + std::string(pass_name) +
+                    "input contract mismatch: " + std::string(passName) +
                         " must bind u_window to the named source");
             }
 
-            const std::array<std::pair<std::string_view, unsigned>, 6> SOLVER{{
+            const std::array<std::pair<std::string_view, unsigned>, 6> solverValue{{
                 {"velocity", 1}, {"divergence", 1},
                 {"pressure", 22},
                 {"project", 1}, {"advect", 1}, {"dye", 1}}};
@@ -187,13 +187,13 @@ namespace {
             for (const auto &pass : package.passes) {
                 if (pass.phase != s::Phase::Update || !pass.cpu.empty() || !pass.kernel.empty())
                     continue;
-                require(next < SOLVER.size() && pass.name == SOLVER[next].first &&
-                        pass.iterations == SOLVER[next].second && !pass.compute,
+                require(next < solverValue.size() && pass.name == solverValue[next].first &&
+                        pass.iterations == solverValue[next].second && !pass.compute,
                     "input contract mismatch: package GPU solver order/iteration schedule differs at pass " +
                         pass.name);
                 ++next;
             }
-            require(next == SOLVER.size(),
+            require(next == solverValue.size(),
                 "input contract mismatch: package is missing a native Smoke solver pass");
         }
         struct OutputTarget {
@@ -344,26 +344,26 @@ namespace {
                 "visual metrics self-test: numeric deltas");
             require(values.max_rgb == 8 && values.max_alpha == 4,
                 "visual metrics self-test: separate RGB and alpha maxima");
-            const Image alpha_reference(8);
-            Image alpha_only = alpha_reference;
+            const Image alphaReference(8);
+            Image alpha_only = alphaReference;
             alpha_only[0][3] = 1;
-            const auto alpha_error = frame_errors(alpha_reference, alpha_only, 8, 0, 0, 8, 1);
-            require(alpha_error.max_rgb == 0 && alpha_error.max_alpha == 1 && alpha_error.maximum == 1 &&
-                alpha_error.visual_policy_pass(false),
+            const auto alphaError = frame_errors(alphaReference, alpha_only, 8, 0, 0, 8, 1);
+            require(alphaError.max_rgb == 0 && alphaError.max_alpha == 1 && alphaError.maximum == 1 &&
+                alphaError.visual_policy_pass(false),
                 "visual metrics self-test: alpha-only error is reported without changing policy");
             const auto equal = frame_errors(zero, zero, 2, 0, 0, 2, 1);
             require(equal.mean() == 0 && equal.pixel_max_mean() == 0 && equal.maximum == 0 &&
                 equal.visual_policy_pass(true), "visual metrics self-test: zero");
             Image empty(100), leak(100);
             leak[0][0] = 1;
-            const auto empty_leak = frame_errors(empty, leak, 100, 0, 0, 100, 1);
-            require(empty_leak.mean() < .25 && empty_leak.pixel_max_mean() < .25 &&
-                !empty_leak.visual_policy_pass(true) && empty_leak.visual_policy_pass(false),
+            const auto emptyLeak = frame_errors(empty, leak, 100, 0, 0, 100, 1);
+            require(emptyLeak.mean() < .25 && emptyLeak.pixel_max_mean() < .25 &&
+                !emptyLeak.visual_policy_pass(true) && emptyLeak.visual_policy_pass(false),
                 "visual metrics self-test: empty native leak");
             empty[1][3] = 1;
             const auto nonempty = frame_errors(empty, leak, 100, 0, 0, 100, 1);
             require(nonempty.reference_nonzero_pixels == 1 && nonempty.visual_policy_pass(true) &&
-                empty_leak.reference_nonzero_pixels == 0 && !empty_leak.visual_policy_pass(true),
+                emptyLeak.reference_nonzero_pixels == 0 && !emptyLeak.visual_policy_pass(true),
                 "visual metrics self-test: per-frame native empty association");
 
             Image reference(8), candidate(8);
@@ -523,19 +523,19 @@ namespace {
                     {to.w - from.w, to.h - from.h});
             }
             // The draw source is in physical pixels; the native model frame uses logical pixels.
-            const Box draw_source = physical_box(read_box(wire.capture), wire.scale);
-            const Vec2 size{draw_source.w / wire.scale, draw_source.h / wire.scale};
+            const Box drawSource = physical_box(read_box(wire.capture), wire.scale);
+            const Vec2 size{drawSource.w / wire.scale, drawSource.h / wire.scale};
             native.advance(std::min(wire.delta_s, hyprimate::STALL_SECONDS), size, params,
                 (wire.flags & (HyprimateWindowPointerValid | HyprimateWindowMoveHeld)) ==
                     (HyprimateWindowPointerValid | HyprimateWindowMoveHeld));
             const SmokeFrame frame = native.frame(size);
             const bool active = native.active();
-            const auto expected_status = active ? HyprimateWindowDraw : HyprimateWindowComplete;
-            const auto expected_action = (entry && wire.event == static_cast<std::uint32_t>(s::Event::Open))
+            const auto expectedStatus = active ? HyprimateWindowDraw : HyprimateWindowComplete;
+            const auto expectedAction = (entry && wire.event == static_cast<std::uint32_t>(s::Event::Open))
                 ? HyprimateWindowDrive : HyprimateWindowActionNone;
-            if (result.status != expected_status || result.action != expected_action)
+            if (result.status != expectedStatus || result.action != expectedAction)
                 fail("input contract mismatch at " + context + " Observe: native status/action=" +
-                    std::to_string(expected_status) + "/" + std::to_string(expected_action) +
+                    std::to_string(expectedStatus) + "/" + std::to_string(expectedAction) +
                     " candidate=" + std::to_string(result.status) + "/" + std::to_string(result.action));
 
             TickState state{.tick = wire.tick, .terminal = !active,
@@ -543,21 +543,21 @@ namespace {
                 .native_bounds = native.bounds(size), .native_local_elapsed = frame.time - event_native_origin,
                 .observation = wire};
             if (state.terminal) {
-                const double interval_start = wire.event_elapsed_s - wire.delta_s;
-                const double interval_end = wire.event_elapsed_s;
-                if (!(state.native_local_elapsed > interval_start - TIME_TOLERANCE &&
-                        state.native_local_elapsed <= interval_end + TIME_TOLERANCE))
+                const double intervalStart = wire.event_elapsed_s - wire.delta_s;
+                const double intervalEnd = wire.event_elapsed_s;
+                if (!(state.native_local_elapsed > intervalStart - TIME_TOLERANCE &&
+                        state.native_local_elapsed <= intervalEnd + TIME_TOLERANCE))
                     fail("input contract mismatch at " + context +
                         " terminal native time is outside host observation interval: native=" +
                         std::to_string(state.native_local_elapsed) + " host-interval=(" +
-                        std::to_string(interval_start) + ", " + std::to_string(interval_end) + "]");
+                        std::to_string(intervalStart) + ", " + std::to_string(intervalEnd) + "]");
                 return state;
             }
 
             auto project = wire;
             project.phase = HyprimateWindowProject;
             project.delta_s = 0;
-            const s::Frame shader_frame{.tick = wire.tick,
+            const s::Frame shaderFrame{.tick = wire.tick,
                 .seed = wire.acquisition_seed,
                 .event = static_cast<s::Event>(wire.event),
                 .elapsed = static_cast<float>(wire.event_elapsed_s),
@@ -568,7 +568,7 @@ namespace {
                 .geometry = {static_cast<float>(wire.capture[0]), static_cast<float>(wire.capture[1]),
                     static_cast<float>(wire.capture[2]), static_cast<float>(wire.capture[3])}};
             error.clear();
-            if (!instance.project_window(project, shader_frame, error))
+            if (!instance.project_window(project, shaderFrame, error))
                 fail("input contract mismatch at " + context + " Project: " +
                     (error.empty() ? "runtime returned no diagnostic" : error));
             const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);

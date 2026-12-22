@@ -143,8 +143,8 @@ int main() {
         NormalizedSheet packet;
         for (double sign : {1., -1.}) {
             for (std::size_t i = 0; i < fold.size(); ++i) {
-                const auto UV = sheet_uv(i);
-                fold[i] = {UV.x - .5, UV.y - .5, sign * .4 * std::abs(UV.x - .5)};
+                const auto uv = sheet_uv(i);
+                fold[i] = {uv.x - .5, uv.y - .5, sign * .4 * std::abs(uv.x - .5)};
             }
             project_normalized_sheet(fold, packet);
             project_sheet(fold, {1, 1}, .7, frame, 0);
@@ -162,10 +162,10 @@ int main() {
     {
         SheetGrid canonical{};
         for (std::size_t i = 0; i < canonical.size(); ++i) {
-            const auto UV = sheet_uv(i);
-            canonical[i] = {UV.x - 0.5 + 0.6 * std::sin(UV.y * 8),
-                UV.y - 0.5,
-                1.2 * std::sin(UV.x * 9) * std::sin(UV.y * 5)};
+            const auto uv = sheet_uv(i);
+            canonical[i] = {uv.x - 0.5 + 0.6 * std::sin(uv.y * 8),
+                uv.y - 0.5,
+                1.2 * std::sin(uv.x * 9) * std::sin(uv.y * 5)};
         }
         NormalizedSheet packet;
         project_normalized_sheet(canonical, packet);

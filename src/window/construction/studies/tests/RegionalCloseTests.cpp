@@ -158,9 +158,9 @@ namespace {
     void preserves_only_the_interrupted_print() {
         const Box raisedCrop{LANDSCAPE.x - 9, LANDSCAPE.y + 61, 143, 175};
         const Box seatedCrop{LANDSCAPE.x + 221, LANDSCAPE.y + 189, 263, 169};
-        constexpr Vec3 raised{109, 36, -3}, u{121, 19, 5}, V{-17, 163, 11};
-        const std::array visible{
-            Close::VisibleFace{raisedCrop, raised, u, V}, Close::VisibleFace::flat(seatedCrop)};
+        constexpr Vec3 raised{109, 36, -3}, u{121, 19, 5}, vValue{-17, 163, 11};
+        const std::array visible{Close::VisibleFace{raisedCrop, raised, u, vValue},
+            Close::VisibleFace::flat(seatedCrop)};
         const Box authorizedCrop{raisedCrop.x + 11, raisedCrop.y + 7, 102, 111};
         const auto mark = point(raisedCrop, .5, .5);
         const auto hole = point(LANDSCAPE, .28, .47);
@@ -170,9 +170,9 @@ namespace {
         model.emit(authorized(LANDSCAPE), frame);
         const auto initial = print_at(frame, mark);
         CHECK(initial && near(*initial,
-                             {raised.x + (u.x + V.x) / 2,
-                                 raised.y + (u.y + V.y) / 2,
-                                 raised.z + (u.z + V.z) / 2}));
+                             {raised.x + (u.x + vValue.x) / 2,
+                                 raised.y + (u.y + vValue.y) / 2,
+                                 raised.z + (u.z + vValue.z) / 2}));
         CHECK(!print_at(frame, hole));
         CHECK(!print_at(
             frame, point(raisedCrop, .02, .50)));  // Outside the body even though input covered it.

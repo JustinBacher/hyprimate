@@ -314,21 +314,21 @@ namespace hyprimate::workspace {
         if (!frameValue) {
             return;
         }
-        const auto &ANCHOR = frameValue->anchor;
+        const auto &anchor = frameValue->anchor;
         const auto &right = frameValue->right;
-        const auto &UP_AXIS = frameValue->up;
+        const auto &up_axis = frameValue->up;
         auto model = IDENTITY;
         const float width = 2 * static_cast<float>(frame.aspect) * item.rect[2];
         const float height = 2 * item.rect[3];
         model[0] = static_cast<float>(right.x) * width;
         model[1] = static_cast<float>(right.y) * width;
         model[2] = static_cast<float>(right.z) * width;
-        model[4] = static_cast<float>(UP_AXIS.x) * height;
-        model[5] = static_cast<float>(UP_AXIS.y) * height;
-        model[6] = static_cast<float>(UP_AXIS.z) * height;
-        model[12] = static_cast<float>(ANCHOR.position.x);
-        model[13] = static_cast<float>(ANCHOR.position.y);
-        model[14] = static_cast<float>(ANCHOR.position.z);
+        model[4] = static_cast<float>(up_axis.x) * height;
+        model[5] = static_cast<float>(up_axis.y) * height;
+        model[6] = static_cast<float>(up_axis.z) * height;
+        model[12] = static_cast<float>(anchor.position.x);
+        model[13] = static_cast<float>(anchor.position.y);
+        model[14] = static_cast<float>(anchor.position.z);
         const bool previous = capture_mix(item.layer) < 1;
         const PlanetLayerTextures primaryValue =
             previous ? PlanetLayerTextures{.image = item.layer.previous_image,

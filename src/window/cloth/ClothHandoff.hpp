@@ -17,9 +17,9 @@ namespace hyprimate::cloth_detail::handoff {
         float opacity = 1, springiness = 0;
     };
     static_assert(sizeof(Header) == 32);
-    inline constexpr std::size_t Bytes = sizeof(Header) + sizeof(TransitionFrame);
-    static_assert(Bytes == 78008);
-    using Buffer = std::array<std::byte, Bytes>;
+    inline constexpr std::size_t HANDOFF_BYTES = sizeof(Header) + sizeof(TransitionFrame);
+    static_assert(HANDOFF_BYTES == 78008);
+    using Buffer = std::array<std::byte, HANDOFF_BYTES>;
 
     inline bool encode(SheetGrid &positions,
         SheetGrid &velocities,

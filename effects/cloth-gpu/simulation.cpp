@@ -270,8 +270,8 @@ int32_t project() {
     // A missed owner draw leaves the host behind our last proposal. Restart from rest.
     const bool missed = s.last_projected != 0 && promoted != s.last_projected;
     const bool reset = s.reset_pending || s.stall || missed;
-    const double target_ticks = s.now * (1.0 / STEP_SECONDS);
-    const auto whole = static_cast<std::int64_t>(std::floor(target_ticks + 1e-9));
+    const double targetTicks = s.now * (1.0 / STEP_SECONDS);
+    const auto whole = static_cast<std::int64_t>(std::floor(targetTicks + 1e-9));
     if (reset) {
         reset_sleeve(s.capture);
         s.solved = whole;
@@ -281,13 +281,13 @@ int32_t project() {
         s.steps = static_cast<int>(std::min<std::int64_t>(MAX_STEPS, whole - s.solved));
         const MovementTarget target{.time = s.now, .box = s.capture, .movement = s.params};
         for (int k = 0; k < s.steps; ++k) {
-            const double tick_time = static_cast<double>(s.solved + k + 1) * STEP_SECONDS;
-            advance_tick(tick_time, target);
+            const double tickTime = static_cast<double>(s.solved + k + 1) * STEP_SECONDS;
+            advance_tick(tickTime, target);
         }
         s.solved = whole;  // time beyond the cap is dropped, not replayed
         s.previous = target;
     }
-    s.blend = std::clamp(target_ticks - static_cast<double>(whole), 0.0, 1.0);
+    s.blend = std::clamp(targetTicks - static_cast<double>(whole), 0.0, 1.0);
     s.flat = smoothstep(
         MOVEMENT_SETTLE_DELAY, MOVEMENT_SETTLE_DELAY + FALLBACK_LENGTH, s.now - s.last_motion);
 

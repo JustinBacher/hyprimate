@@ -108,25 +108,25 @@ namespace planet_scene_layout_tests {
         uninvolved.owner = 30;
         auto special = uninvolved;
         special.special = true;
-        for (const auto LAYOUT :
+        for (const auto layout :
             {Layout::Focused, Layout::Monitor, Layout::All, Layout::SolarSystem}) {
-            CHECK(scene_member(from, from, to, LAYOUT));
-            CHECK(scene_member(to, from, to, LAYOUT));
-            CHECK(!scene_member(special, from, to, LAYOUT));
-            CHECK(scene_member(local, from, to, LAYOUT) == (LAYOUT != Layout::Focused));
-            CHECK(scene_member(other_involved, from, to, LAYOUT) == (LAYOUT != Layout::Focused));
-            CHECK(scene_member(uninvolved, from, to, LAYOUT) ==
-                  (LAYOUT == Layout::All || LAYOUT == Layout::SolarSystem));
-            CHECK(scene_member(local, to, from, LAYOUT) == scene_member(local, from, to, LAYOUT));
+            CHECK(scene_member(from, from, to, layout));
+            CHECK(scene_member(to, from, to, layout));
+            CHECK(!scene_member(special, from, to, layout));
+            CHECK(scene_member(local, from, to, layout) == (layout != Layout::Focused));
+            CHECK(scene_member(other_involved, from, to, layout) == (layout != Layout::Focused));
+            CHECK(scene_member(uninvolved, from, to, layout) ==
+                  (layout == Layout::All || layout == Layout::SolarSystem));
+            CHECK(scene_member(local, to, from, layout) == scene_member(local, from, to, layout));
         }
         CHECK(!scene_member(other_involved, from, local, Layout::Monitor));
         auto special_source = from;
         special_source.special = true;
         CHECK(scene_member(special, special_source, to, Layout::All));
         CHECK(!scene_member(special, special_source, to, Layout::Monitor));
-        for (const auto LAYOUT : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
+        for (const auto layout : {Layout::Monitor, Layout::All, Layout::SolarSystem}) {
             SceneOptions options;
-            options.planet_layout = LAYOUT;
+            options.planet_layout = layout;
             const auto journey = make_journey(from, to, options);
             CHECK(close(journey.source_center, layout_position(from, options)));
             CHECK(close(journey.destination_center, layout_position(to, options)));
@@ -190,40 +190,40 @@ namespace planet_scene_layout_tests {
                         position.y - frame.world_origin.y,
                         position.z - frame.world_origin.z};
                 };
-                for (const double PROGRESS : {0., .08, .92, 1.}) {
-                    const auto FRAME = evaluate(journey, PROGRESS, aspect);
+                for (const double progress : {0., .08, .92, 1.}) {
+                    const auto frame = evaluate(journey, progress, aspect);
                     const auto native =
-                        PROGRESS < .5 ? FRAME.source_center : FRAME.destination_center;
-                    CHECK(!neighbor_visible(FRAME, {native.x, native.y, native.z + 1.5}, .75));
-                    CHECK(neighbor_visible(FRAME, {native.x, native.y, native.z - 3}, .75));
+                        progress < .5 ? frame.source_center : frame.destination_center;
+                    CHECK(!neighbor_visible(frame, {native.x, native.y, native.z + 1.5}, .75));
+                    CHECK(neighbor_visible(frame, {native.x, native.y, native.z - 3}, .75));
                     for (const auto &endpoint : inventory) {
                         const auto anchor = layout_position(endpoint, options, aspect);
                         CHECK(close(
                             anchor, layout_position(endpoint, options, aspect == .6 ? 2.4 : .6)));
-                        const auto CENTER = relative(anchor, FRAME);
-                        if (!neighbor_visible(FRAME, CENTER, .75)) {
+                        const auto center = relative(anchor, frame);
+                        if (!neighbor_visible(frame, center, .75)) {
                             continue;
                         }
-                        const auto CLIP =
-                            transform(FRAME.view_projection, {CENTER.x, CENTER.y, CENTER.z, 1});
+                        const auto clip =
+                            transform(frame.view_projection, {center.x, center.y, center.z, 1});
                         const auto nativeClip =
-                            transform(FRAME.view_projection, {native.x, native.y, native.z, 1});
-                        CHECK(CLIP[3] >= nativeClip[3] || CLIP[3] <= 0 ||
-                              std::abs(CLIP[0]) > CLIP[3] || std::abs(CLIP[1]) > CLIP[3]);
+                            transform(frame.view_projection, {native.x, native.y, native.z, 1});
+                        CHECK(clip[3] >= nativeClip[3] || clip[3] <= 0 ||
+                              std::abs(clip[0]) > clip[3] || std::abs(clip[1]) > clip[3]);
                     }
                 }
                 unsigned revealed = 0;
                 for (const auto &endpoint : inventory) {
                     bool visible = false;
                     for (int sample = 32; sample <= 68; ++sample) {
-                        const double PROGRESS = sample / 100.;
-                        const auto FRAME = evaluate(journey, PROGRESS, aspect);
-                        const auto CENTER =
-                            relative(layout_position(endpoint, options, aspect), FRAME);
-                        const auto CLIP =
-                            transform(FRAME.view_projection, {CENTER.x, CENTER.y, CENTER.z, 1});
-                        visible = visible || (CLIP[3] > 0 && std::abs(CLIP[0]) < CLIP[3] &&
-                                                 std::abs(CLIP[1]) < CLIP[3]);
+                        const double progress = sample / 100.;
+                        const auto frame = evaluate(journey, progress, aspect);
+                        const auto center =
+                            relative(layout_position(endpoint, options, aspect), frame);
+                        const auto clip =
+                            transform(frame.view_projection, {center.x, center.y, center.z, 1});
+                        visible = visible || (clip[3] > 0 && std::abs(clip[0]) < clip[3] &&
+                                                 std::abs(clip[1]) < clip[3]);
                     }
                     revealed += static_cast<unsigned>(visible);
                 }
@@ -346,26 +346,26 @@ namespace planet_scene_layout_tests {
             const auto anchor = layout_position(numbered(2, 2, 1), options, aspect);
             bool visible = false;
             for (int sample = 32; sample <= 68; ++sample) {
-                const auto FRAME = evaluate(local, sample / 100., aspect);
-                const auto CLIP = transform(FRAME.view_projection,
-                    {anchor.x - FRAME.world_origin.x,
-                        anchor.y - FRAME.world_origin.y,
-                        anchor.z - FRAME.world_origin.z,
+                const auto frame = evaluate(local, sample / 100., aspect);
+                const auto clip = transform(frame.view_projection,
+                    {anchor.x - frame.world_origin.x,
+                        anchor.y - frame.world_origin.y,
+                        anchor.z - frame.world_origin.z,
                         1});
-                visible = visible || (CLIP[3] > 0 && std::abs(CLIP[0]) < CLIP[3] &&
-                                         std::abs(CLIP[1]) < CLIP[3] &&
-                                         720 * 2.414213562373095 * .75 / CLIP[3] >= 30);
-                CHECK(FRAME.camera_position.z < 40);
+                visible = visible || (clip[3] > 0 && std::abs(clip[0]) < clip[3] &&
+                                         std::abs(clip[1]) < clip[3] &&
+                                         720 * 2.414213562373095 * .75 / clip[3] >= 30);
+                CHECK(frame.camera_position.z < 40);
             }
             CHECK(visible);
             for (double const progress : {0., 1.}) {
-                const auto FRAME = evaluate(journey, progress, aspect);
-                CHECK(close(FRAME.camera_position, {0, 0, FRAME.radius + 2.414213562373095}));
-                const auto center = progress == 0 ? FRAME.source_center : FRAME.destination_center;
-                const auto CLIP =
-                    transform(FRAME.view_projection, {aspect, 1, center.z + FRAME.radius, 1});
-                CHECK(close(CLIP[0] / CLIP[3], 1));
-                CHECK(close(CLIP[1] / CLIP[3], 1));
+                const auto frame = evaluate(journey, progress, aspect);
+                CHECK(close(frame.camera_position, {0, 0, frame.radius + 2.414213562373095}));
+                const auto center = progress == 0 ? frame.source_center : frame.destination_center;
+                const auto clip =
+                    transform(frame.view_projection, {aspect, 1, center.z + frame.radius, 1});
+                CHECK(close(clip[0] / clip[3], 1));
+                CHECK(close(clip[1] / clip[3], 1));
             }
             const auto forward = evaluate(journey, .43, aspect);
             (void)evaluate(journey, .71, aspect);
@@ -530,8 +530,8 @@ namespace planet_scene_layout_tests {
         std::array<std::uint64_t, 128> slots{};
         bool resolved_beyond_initial_range = false;
         for (std::size_t index = 0; index < slots.size(); ++index) {
-            const auto NAME = "name:collision-" + std::to_string(index);
-            slots[index] = collisions.get(std::nullopt, NAME, std::nullopt);
+            const auto name = "name:collision-" + std::to_string(index);
+            slots[index] = collisions.get(std::nullopt, name, std::nullopt);
             CHECK(slots[index] % 2 == 1);
             CHECK(slots[index] < (2 * (64 + slots.size())) + 1);
             resolved_beyond_initial_range = resolved_beyond_initial_range || slots[index] >= 129;
@@ -542,8 +542,8 @@ namespace planet_scene_layout_tests {
         // 128 names starting in 64 cells necessarily exercise collision resolution.
         CHECK(resolved_beyond_initial_range);
         for (std::size_t index = 0; index < slots.size(); ++index) {
-            const auto NAME = "collision-" + std::to_string(index);
-            CHECK(collisions.get(std::nullopt, NAME, std::nullopt) == slots[index]);
+            const auto name = "collision-" + std::to_string(index);
+            CHECK(collisions.get(std::nullopt, name, std::nullopt) == slots[index]);
         }
     }
 }  // namespace planet_scene_layout_tests

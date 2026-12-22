@@ -33,7 +33,7 @@ namespace hyprimate::animation {
     void WindowAnimationCore::Record::rollback_capture(PendingCapturePhase &&capture) {
         assert(is_dying());
         capture.close = std::move(dying().close);
-        capture.rollback_fadeout = dying().fadeout;
+        capture.rollback_fadeout = dying().FADEOUT;
         phase.emplace<PendingCapturePhase>(std::move(capture));
     }
 
@@ -47,7 +47,7 @@ namespace hyprimate::animation {
         const auto required = m_tombstones.size() + m_entry_order.size() + 1;
         if (required > m_tombstones.capacity())
             m_tombstones.reserve(std::max(required, m_tombstones.capacity() * 2));
-        const auto handle = entry.handle;
+        const auto handle = entry.identity_handle;
         const auto slot = m_records.emplace(std::move(entry));
         try {
             m_entry_order.push_back({++m_next_record, handle, slot});
@@ -79,7 +79,7 @@ namespace hyprimate::animation {
     const WindowAnimationCore::Record *WindowAnimationCore::find_pending(WindowId origin) const {
         for (const auto &item : m_entry_order) {
             const auto *entry = m_records.get(item.slot);
-            if (entry->origin == origin && !entry->ending && entry->is_pending()) return entry;
+            if (entry->ORIGIN == origin && !entry->ending && entry->is_pending()) return entry;
         }
         return nullptr;
     }
@@ -113,7 +113,7 @@ namespace hyprimate::animation {
     bool WindowAnimationCore::has_retained_style(config::Style style) const {
         return std::ranges::any_of(m_entry_order, [&](const OrderedRecord &item) {
             const auto &entry = *m_records.get(item.slot);
-            return !entry.ending && entry.handle.style == style && !entry.is_mapped();
+            return !entry.ending && entry.identity_handle.style == style && !entry.is_mapped();
         });
     }
     bool WindowAnimationCore::has_pinned_record() const {
@@ -145,7 +145,7 @@ namespace hyprimate::animation {
                         (entry.preserve_on_reload && !entry.mapped().mapped_motion &&
                             !requested.opening))) ||
                 (!entry.is_mapped() && (entry.blank_open() ? stopCapture : stopCloses)))
-                ending.push_back(entry.handle);
+                ending.push_back(entry.identity_handle);
         }
         return ending;
     }
@@ -187,7 +187,8 @@ namespace hyprimate::animation {
         for (const auto &item : m_entry_order) {
             auto &entry = *m_records.get(item.slot);
             if (!entry.is_mapped() || !entry.mapped().warp_end) continue;
-            const DeferredWarpEnd pending{entry.handle, *entry.mapped().warp_end, entry.origin};
+            const DeferredWarpEnd pending{
+                entry.identity_handle, *entry.mapped().warp_end, entry.ORIGIN};
             entry.ending = false;
             entry.mapped().warp_end.reset();
             return pending;
@@ -220,38 +221,38 @@ namespace hyprimate::animation {
         DrawCleanup cleanup,
         DrawUse use)
         : m_core(core),
-          m_handle(handle),
-          m_ticket(std::move(ticket)),
-          m_cleanup(cleanup),
-          m_use(use),
-          m_previous(core.m_draws) {
+          M_HANDLE(handle),
+          M_TICKET(std::move(ticket)),
+          M_CLEANUP(cleanup),
+          M_USE(use),
+          M_PREVIOUS(core.m_draws) {
         if (use == DrawUse::Mesh &&
-            (!m_ticket.valid() || !m_core.record(handle) || m_core.mesh_busy(handle)))
+            (!M_TICKET.valid() || !m_core.record(handle) || m_core.mesh_busy(handle)))
             return;
         m_linked = true;
         m_core.m_draws = this;
     }
     WindowAnimationCore::DrawLease::~DrawLease() {
-        if (!m_linked || !m_ticket.alive()) return;
+        if (!m_linked || !M_TICKET.alive()) return;
         assert(m_core.m_draws == this);
         // Pop before cleanup: disposal can synchronously enter another draw.
-        m_core.m_draws = m_previous;
-        if (m_deferred) m_cleanup.release(m_cleanup.context, m_handle, *m_deferred, m_ticket);
+        m_core.m_draws = M_PREVIOUS;
+        if (m_deferred) M_CLEANUP.release(M_CLEANUP.context, M_HANDLE, *m_deferred, M_TICKET);
     }
     WindowAnimationCore::DrawLease WindowAnimationCore::borrow_draw(
         Handle handle, CallbackLifetime::Ticket ticket, DrawCleanup cleanup, DrawUse use) {
         return {*this, handle, std::move(ticket), cleanup, use};
     }
     bool WindowAnimationCore::mesh_busy(Handle handle) const {
-        for (auto *lease = m_draws; lease; lease = lease->m_previous) {
-            if (lease->m_use == DrawUse::Mesh && lease->m_handle == handle) return true;
+        for (auto *lease = m_draws; lease; lease = lease->M_PREVIOUS) {
+            if (lease->M_USE == DrawUse::Mesh && lease->M_HANDLE == handle) return true;
         }
         return false;
     }
     bool WindowAnimationCore::defer_draw_retirement(Handle handle, End why) {
         DrawLease *outermost = nullptr;
-        for (auto *lease = m_draws; lease; lease = lease->m_previous) {
-            if (lease->m_handle == handle) outermost = lease;
+        for (auto *lease = m_draws; lease; lease = lease->M_PREVIOUS) {
+            if (lease->M_HANDLE == handle) outermost = lease;
         }
         if (!outermost) return false;
         outermost->m_deferred = why;
@@ -409,10 +410,10 @@ namespace hyprimate::animation {
             const double bottom = std::max(planned.y + planned.h, committed.y + committed.h);
             planned = {left, top, right - left, bottom - top};
         }
-        return {entry.handle,
+        return {entry.identity_handle,
             entry.monitor,
             entry.workspace,
-            dying.fadeout,
+            dying.FADEOUT,
             entry.is_owned() ? CloseStart::Owned : CloseStart::Native,
             entry.source_device,
             render,
@@ -485,7 +486,7 @@ namespace hyprimate::animation {
     WindowAnimationCore::Record *WindowAnimationCore::suppress_for_receipt(
         Record &entry, SuppressNative suppress_native) {
         if (!entry.owned().defer_native_suppression) return &entry;
-        const auto handle = entry.handle;
+        const auto handle = entry.identity_handle;
         const auto fadeout = entry.fadeout();
         suppress_native(fadeout, true);
         auto *current = record(handle);
@@ -690,15 +691,15 @@ namespace hyprimate::animation {
                             (policy.style == screen.kind || retained || screenActive);
 
             if (!facts.enabled) {
-                for (const auto &[idx, MONITOR] : screen_receipts) {
+                for (const auto &[idx, monitorValue] : screen_receipts) {
                     if (idx != screen_index) continue;
-                    const auto factsOpt = port.monitor_facts(MONITOR);
+                    const auto factsOpt = port.monitor_facts(monitorValue);
                     if (m_configure_revision != revision) return;
                     if (factsOpt) {
                         port.damage(factsOpt->screen);
                         if (m_configure_revision != revision) return;
                     }
-                    port.schedule(MONITOR);
+                    port.schedule(monitorValue);
                     if (m_configure_revision != revision) return;
                 }
             }
@@ -707,9 +708,9 @@ namespace hyprimate::animation {
 
             if (!facts.enabled) {
                 // Reconcile every cleared output even if scanout reconfigures.
-                for (const auto &[idx, MONITOR] : screen_receipts) {
+                for (const auto &[idx, monitorValue] : screen_receipts) {
                     if (idx != screen_index) continue;
-                    port.recheck_scanout(MONITOR);
+                    port.recheck_scanout(monitorValue);
                 }
             }
         }

@@ -286,12 +286,12 @@ int main(int argc, char **argv) try {
                 }
                 if (tick == 1) {
                     const auto uploads = instance.statistics().upload_bytes;
-                    const auto host_calls = instance.wasm_statistics().host_calls;
+                    const auto hostCalls = instance.wasm_statistics().host_calls;
                     require(instance.render_window(
                                 source, target, s::WindowDrawMode::Replay, tick, error),
                         "committed replay: " + error);
                     require(instance.statistics().upload_bytes == uploads &&
-                                instance.wasm_statistics().host_calls == host_calls,
+                                instance.wasm_statistics().host_calls == hostCalls,
                         "replay changed receipt statistics");
                     require(rendered == pixels(fbo), "replay did not reproduce identical pixels");
                     require(!instance.render_window(

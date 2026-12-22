@@ -97,13 +97,13 @@ namespace hyprimate {
         for (const auto &hole :
             std::span(surface.holes).first(std::min(surface.hole_count, K_BUBBLE_HOLES))) {
             const std::size_t holeIndex = hole_index++;
-            const double MIN_HALF = std::min(surface.half_size.x, surface.half_size.y);
+            const double minHalf = std::min(surface.half_size.x, surface.half_size.y);
             const double threshold =
-                std::max(24.0, .08 * MIN_HALF) / (surface.spherical ? surface.half_size.x : 1);
+                std::max(24.0, .08 * minHalf) / (surface.spherical ? surface.half_size.x : 1);
             if (!impact && hole.radius < threshold) {
                 continue;
             }
-            const double TRANSIENT = surface.spherical ? .05 : .075;
+            const double transientValue = surface.spherical ? .05 : .075;
             const double unitsPerPixel = surface.spherical ? 1 / surface.half_size.x : 1;
             std::uint64_t hole_rng =
                 surface.debris ^ (holeIndex * 0x9e3779b97f4a7c15ULL) ^ 0x94d049bb133111ebULL;
@@ -131,10 +131,11 @@ namespace hyprimate {
                     continue;
                 }
                 const double target = siteRadius / surface.speed;
-                double onset_age = target + TRANSIENT;
+                double onset_age = target + transientValue;
                 for (int i = 0; i < 4; ++i) {
-                    const double expAge = std::exp(-onset_age / TRANSIENT);
-                    onset_age -= (onset_age - (TRANSIENT * (1 - expAge)) - target) / (1 - expAge);
+                    const double expAge = std::exp(-onset_age / transientValue);
+                    onset_age -=
+                        (onset_age - (transientValue * (1 - expAge)) - target) / (1 - expAge);
                 }
                 const double fingerStart = hole.start + onset_age;
                 const double delayValue = .08 * surface.rate * unit_draw(rng);
@@ -220,7 +221,7 @@ namespace hyprimate {
                                                ? currentRadius < PI_VALUE
                                                : std::abs(rootValue.x) <= surface.half_size.x &&
                                                      std::abs(rootValue.y) <= surface.half_size.y;
-                            const Vec3 POSITION = surface.spherical ? Vec3{.x = rootValue.x / surface.half_size.x,
+                            const Vec3 positionValue = surface.spherical ? Vec3{.x = rootValue.x / surface.half_size.x,
                                                                 .y = rootValue.y / surface.half_size.x,
                                                                 .z = rootValue.z / surface.half_size.x,}
                                                           : rootValue;
@@ -233,26 +234,27 @@ namespace hyprimate {
                                 }
                                 const auto &prior = *prior_hole;
                                 if (surface.spherical) {
-                                    const double ALIGNMENT = vec_dot(POSITION, prior.centre);
+                                    const double alignment = vec_dot(positionValue, prior.centre);
                                     if (prior.radius * .94 >= PI_VALUE ||
                                         (prior.radius * .94 < PI_VALUE &&
-                                            ALIGNMENT > std::cos(prior.radius * .94)) ||
+                                            alignment > std::cos(prior.radius * .94)) ||
                                         ((prior.radius * 1.06 >= PI_VALUE ||
-                                             ALIGNMENT > std::cos(prior.radius * 1.06)) &&
-                                            ALIGNMENT > std::cos(std::min(PI_VALUE,
-                                                            bubble_hole_boundary(prior,
-                                                                bubble_hole_azimuth(
-                                                                    prior, POSITION, true)))))) {
+                                             alignment > std::cos(prior.radius * 1.06)) &&
+                                            alignment >
+                                                std::cos(std::min(PI_VALUE,
+                                                    bubble_hole_boundary(prior,
+                                                        bubble_hole_azimuth(
+                                                            prior, positionValue, true)))))) {
                                         on_film = false;
                                     }
                                 } else {
                                     const double rootDeltaX = rootValue.x - prior.centre.x;
                                     const double rootDeltaY = rootValue.y - prior.centre.y;
-                                    const double DISTANCE = std::hypot(rootDeltaX, rootDeltaY);
-                                    if (DISTANCE < prior.radius * 1.06 &&
-                                        DISTANCE <
+                                    const double distance = std::hypot(rootDeltaX, rootDeltaY);
+                                    if (distance < prior.radius * 1.06 &&
+                                        distance <
                                             bubble_hole_boundary(prior,
-                                                bubble_hole_azimuth(prior, POSITION, false))) {
+                                                bubble_hole_azimuth(prior, positionValue, false))) {
                                         on_film = false;
                                     }
                                 }
@@ -277,7 +279,7 @@ namespace hyprimate {
                                 ligament.radius =
                                     std::max(threadRadius * 1.25, size * (.6 + (.4 * progress)));
                                 ligament.tail_radius = threadRadius;
-                                ligament.depth = (curled.z + baseTip.z - rootValue.z) / MIN_HALF;
+                                ligament.depth = (curled.z + baseTip.z - rootValue.z) / minHalf;
                                 output.append(ligament,
                                     static_cast<std::uint32_t>(
                                         2000 + (holeIndex * 104) +
@@ -310,7 +312,7 @@ namespace hyprimate {
                         if (sourceIndex == holeIndex || birthValue <= source.start) {
                             continue;
                         }
-                        const Vec3 POSITION = surface.spherical ? Vec3{.x = baseValue.x / surface.half_size.x,
+                        const Vec3 positionValue2 = surface.spherical ? Vec3{.x = baseValue.x / surface.half_size.x,
                                                                 .y = baseValue.y / surface.half_size.x,
                                                                 .z = baseValue.z / surface.half_size.x,}
                                                           : baseValue;
@@ -322,7 +324,7 @@ namespace hyprimate {
                             continue;
                         }
                         if (surface.spherical && upper < PI_VALUE &&
-                            vec_dot(POSITION, source.centre) <= std::cos(upper)) {
+                            vec_dot(positionValue2, source.centre) <= std::cos(upper)) {
                             continue;
                         }
                         BubbleHole prior = source;
@@ -332,25 +334,27 @@ namespace hyprimate {
                         for (auto &amplitude : prior.amplitude) {
                             amplitude = priorOnset * (.014 - (.002 * static_cast<double>(mode++)));
                         }
-                        const double DISTANCE =
+                        const double distanceValue =
                             surface.spherical ? 0
                                               : std::sqrt((deltaX * deltaX) + (deltaY * deltaY));
-                        const double ALIGNMENT =
-                            surface.spherical ? vec_dot(POSITION, prior.centre) : 0;
+                        const double alignmentValue =
+                            surface.spherical ? vec_dot(positionValue2, prior.centre) : 0;
                         const bool inside =
                             surface.spherical
                                 ? (prior.radius * .94 >= PI_VALUE ||
-                                      ALIGNMENT >
+                                      alignmentValue >
                                           std::cos(std::min(PI_VALUE, prior.radius * .94)) ||
                                       ((prior.radius * 1.06 >= PI_VALUE ||
-                                           ALIGNMENT > std::cos(prior.radius * 1.06)) &&
-                                          ALIGNMENT > std::cos(std::min(PI_VALUE,
-                                                          bubble_hole_boundary(prior,
-                                                              bubble_hole_azimuth(
-                                                                  prior, POSITION, true))))))
-                                : (DISTANCE < prior.radius * 1.06 &&
-                                      DISTANCE < bubble_hole_boundary(prior,
-                                                     bubble_hole_azimuth(prior, POSITION, false)));
+                                           alignmentValue > std::cos(prior.radius * 1.06)) &&
+                                          alignmentValue >
+                                              std::cos(std::min(PI_VALUE,
+                                                  bubble_hole_boundary(prior,
+                                                      bubble_hole_azimuth(
+                                                          prior, positionValue2, true))))))
+                                : (distanceValue < prior.radius * 1.06 &&
+                                      distanceValue <
+                                          bubble_hole_boundary(prior,
+                                              bubble_hole_azimuth(prior, positionValue2, false)));
                         if (inside) {
                             consumed = true;
                             break;
@@ -360,10 +364,10 @@ namespace hyprimate {
                         continue;
                     }
                     const Vec3 point = tipAt(boundaryValue, edge(boundaryValue));
-                    const double TRANSIENT = surface.spherical ? .05 : .075;
+                    const double transient = surface.spherical ? .05 : .075;
                     const double rimVelocity =
                         surface.speed *
-                        ((birthValue - hole.start - (radiusValue / surface.speed)) / TRANSIENT) *
+                        ((birthValue - hole.start - (radiusValue / surface.speed)) / transient) *
                         (1 + (onset * corrugation));
                     const double velocity = rimVelocity * factor;
                     const double cosine = surface.spherical ? std::cos(boundaryValue) : 1;
@@ -376,16 +380,16 @@ namespace hyprimate {
                     };
                     const double velocityX = tangent.x * velocity;
                     const double velocityY = tangent.y * velocity;
-                    const double MIN_HALF = std::min(surface.half_size.x, surface.half_size.y);
+                    const double minHalf = std::min(surface.half_size.x, surface.half_size.y);
                     const double magnitude =
                         surface.spherical ? std::hypot(velocityX, velocityY) : velocity;
                     const double tau =
-                        magnitude > 0 ? std::min(.13, .35 * MIN_HALF / magnitude) : .13;
+                        magnitude > 0 ? std::min(.13, .35 * minHalf / magnitude) : .13;
                     const double maxWidth =
-                        std::min(48.0, .18 * MIN_HALF) * std::clamp(surface.aureole, 0.0, 1.0);
-                    const double plane = (surface.spherical ? MIN_HALF * 1.01 : MIN_HALF * .10) +
-                                         (2 * maxWidth / 1.7);
-                    const double DISTANCE = plane - point.z;
+                        std::min(48.0, .18 * minHalf) * std::clamp(surface.aureole, 0.0, 1.0);
+                    const double plane =
+                        (surface.spherical ? minHalf * 1.01 : minHalf * .10) + (2 * maxWidth / 1.7);
+                    const double distanceValue3 = plane - point.z;
                     const auto sourceId = static_cast<std::uint32_t>(
                         (holeIndex * 104) + (static_cast<std::size_t>(finger) * 4) + drop);
                     const bool candidateValue = drop == 0 && output.candidate(sourceId);
@@ -396,23 +400,23 @@ namespace hyprimate {
                     const double velocityZ =
                         (tangent.z * velocity) + (magnitude * impact_velocity_factor);
                     const double fraction =
-                        candidateValue && velocityZ > 0 ? DISTANCE / (velocityZ * tau) : 2;
+                        candidateValue && velocityZ > 0 ? distanceValue3 / (velocityZ * tau) : 2;
                     const double hitAge =
                         fraction > 0 && fraction < 1 ? -tau * std::log1p(-fraction) : lifetime + 1;
                     const double hitRadius = size * (1 - (hitAge / lifetime)) * 1.5;
                     const bool hits = hitAge < lifetime && hitRadius >= 1.5 && hitRadius <= 3.5;
                     if constexpr (impact) {
                         if (hits && output.has_capacity()) {
-                            const double TRAVEL = tau * (1 - std::exp(-hitAge / tau));
-                            const double SAG_LIMIT = .05 * MIN_HALF;
-                            const double SAG =
-                                SAG_LIMIT * (1 - std::exp(-120 * hitAge * hitAge / SAG_LIMIT));
+                            const double travel = tau * (1 - std::exp(-hitAge / tau));
+                            const double sagLimit = .05 * minHalf;
+                            const double sag =
+                                sagLimit * (1 - std::exp(-120 * hitAge * hitAge / sagLimit));
                             output.append(
                                 {
                                     .position =
                                         {
-                                            .x = point.x + (velocityX * TRAVEL),
-                                            .y = point.y + (velocityY * TRAVEL) + SAG,
+                                            .x = point.x + (velocityX * travel),
+                                            .y = point.y + (velocityY * travel) + sag,
                                         },
                                     .radius = hitRadius,
                                     .delay = (birthValue + hitAge - surface.clock) / surface.rate,
@@ -422,18 +426,19 @@ namespace hyprimate {
                         }
                     } else {
                         const double drag = tau * (1 - std::exp(-ageValue / tau));
-                        const double SAG_LIMIT = .05 * MIN_HALF;
-                        const double SAG =
-                            SAG_LIMIT > 0
-                                ? SAG_LIMIT * (1 - std::exp(-120 * ageValue * ageValue / SAG_LIMIT))
+                        const double sagLimitValue = .05 * minHalf;
+                        const double sagValue =
+                            sagLimitValue > 0
+                                ? sagLimitValue *
+                                      (1 - std::exp(-120 * ageValue * ageValue / sagLimitValue))
                                 : 0;
                         BubbleParticle particle;
                         particle.centre = {
                             .x = point.x + (velocityX * drag),
-                            .y = point.y + (velocityY * drag) + SAG,
+                            .y = point.y + (velocityY * drag) + sagValue,
                         };
                         particle.radius = size * (1 - (ageValue / lifetime));
-                        particle.depth = (point.z + (velocityZ * drag)) / MIN_HALF;
+                        particle.depth = (point.z + (velocityZ * drag)) / minHalf;
                         if (hits) {
                             const double approach = std::clamp(ageValue / hitAge, 0.0, 1.0);
                             particle.radius *= 1 + (.5 * approach * approach);
@@ -458,13 +463,13 @@ namespace hyprimate {
                                 continue;
                             }
                             const auto &prior = *prior_hole;
-                            const double DISTANCE =
+                            const double distanceValue2 =
                                 surface.spherical
                                     ? std::acos(std::clamp(
                                           vec_dot(tailPosition, prior.centre), -1.0, 1.0))
                                     : std::hypot(
                                           tailBase.x - prior.centre.x, tailBase.y - prior.centre.y);
-                            if (DISTANCE <
+                            if (distanceValue2 <
                                 bubble_hole_boundary(prior,
                                     bubble_hole_azimuth(prior, tailPosition, surface.spherical))) {
                                 tail_on_film = false;
@@ -492,16 +497,17 @@ namespace hyprimate {
                             const double svy = (.8 * velocityY) + (lateral * velocityX);
                             const double speedValue = std::hypot(svx, svy);
                             const double stau =
-                                speedValue > 0 ? std::min(.13, .35 * MIN_HALF / speedValue) : .13;
-                            const double TRAVEL = stau * (1 - std::exp(-ageValue / stau));
+                                speedValue > 0 ? std::min(.13, .35 * minHalf / speedValue) : .13;
+                            const double travelValue = stau * (1 - std::exp(-ageValue / stau));
                             BubbleParticle small;
                             small.centre = {
-                                .x = point.x + (svx * TRAVEL) - (tangent.x / scaleValue * .5),
-                                .y = point.y + (svy * TRAVEL) - (tangent.y / scaleValue * .5) + SAG,
+                                .x = point.x + (svx * travelValue) - (tangent.x / scaleValue * .5),
+                                .y = point.y + (svy * travelValue) - (tangent.y / scaleValue * .5) +
+                                     sagValue,
                             };
                             small.tail = small.centre;
                             small.radius = size * satelliteScale * (1 - (ageValue / satelliteLife));
-                            small.depth = (point.z + (.8 * velocityZ * TRAVEL)) / MIN_HALF;
+                            small.depth = (point.z + (.8 * velocityZ * travelValue)) / minHalf;
                             output.append(small, 10000 + (sourceId * 2) + satellite);
                         }
                     }

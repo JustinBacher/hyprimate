@@ -218,7 +218,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     struct TurnPort : public hyprimate::workspace::IWorkspaceTurnPort {
         using Workspace = hyprimate::workspace::WorkspaceAssociation;
         using Preview = hyprimate::workspace::WorkspacePreview;
-        TurnPort(Impl *owner_, MonitorState *entry_) : owner(owner_), entry(entry_) {
+        TurnPort(Impl *ownerValue, MonitorState *entryValue)
+            : owner(ownerValue), entry(entryValue) {
         }
         Impl *owner;
         MonitorState *entry;
@@ -337,20 +338,20 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
                       : SP<Render::IFramebuffer>{};
     }
     struct InventoryPort : public hyprimate::workspace::IWorkspaceInventoryPort {
-        InventoryPort(Impl *owner_,
-            MonitorState *entry_,
-            const PHLMONITOR &monitor_,
-            hyprimate::workspace::WorkspaceTurn *turn_identity_,
-            std::uint64_t turn_revision_,
-            std::uint64_t inventory_revision_,
-            std::int64_t composition_identity_)
-            : owner(owner_),
-              entry(entry_),
-              monitor(monitor_),
-              turn_identity(turn_identity_),
-              turn_revision(turn_revision_),
-              inventory_revision(inventory_revision_),
-              composition_identity(composition_identity_) {
+        InventoryPort(Impl *ownerValue,
+            MonitorState *entryValue,
+            const PHLMONITOR &monitorValue,
+            hyprimate::workspace::WorkspaceTurn *turn_identityValue,
+            std::uint64_t turn_revisionValue,
+            std::uint64_t inventory_revisionValue,
+            std::int64_t composition_identityValue)
+            : owner(ownerValue),
+              entry(entryValue),
+              monitor(monitorValue),
+              turn_identity(turn_identityValue),
+              turn_revision(turn_revisionValue),
+              inventory_revision(inventory_revisionValue),
+              composition_identity(composition_identityValue) {
         }
         Impl *owner;
         MonitorState *entry;
@@ -457,8 +458,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         std::optional<Direction> native_direction = std::nullopt;
     };
     struct MutationSession {
-        MutationSession(Impl &owner_, std::vector<Snapshot> &&snapshots_)
-            : owner(&owner_), snapshots(std::move(snapshots_)) {
+        MutationSession(Impl &ownerValue, std::vector<Snapshot> &&snapshotsValue)
+            : owner(&ownerValue), snapshots(std::move(snapshotsValue)) {
             owner->m_mutation_session = this;
         }
         ~MutationSession() {
@@ -497,8 +498,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             } else {
                 const auto normal = monitor->m_activeWorkspace->addressableName();
                 if (monitor->m_activeSpecialWorkspace) {
-                    const auto SPECIAL = monitor->m_activeSpecialWorkspace->addressableName();
-                    placement = m_placements.get(std::nullopt, {}, std::string_view{SPECIAL});
+                    const auto specialValue = monitor->m_activeSpecialWorkspace->addressableName();
+                    placement = m_placements.get(std::nullopt, {}, std::string_view{specialValue});
                 } else {
                     placement = m_placements.get(number, normal, std::nullopt);
                 }
@@ -521,8 +522,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         hyprimate::workspace::WorkspaceAssociation association) const;
     [[nodiscard]] bool owns_workspace(
         hyprimate::workspace::WorkspaceAssociation workspace, std::uint64_t identity) const {
-        const auto WORKSPACE = resolve_workspace(workspace);
-        const auto monitor = WORKSPACE ? WORKSPACE->m_monitor.lock() : nullptr;
+        const auto workspaceValue = resolve_workspace(workspace);
+        const auto monitor = workspaceValue ? workspaceValue->m_monitor.lock() : nullptr;
         return monitor && monitor->m_enabled && monitor->m_output &&
                static_cast<std::uint64_t>(monitor->m_id) == identity;
     }

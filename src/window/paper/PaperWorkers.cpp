@@ -242,7 +242,7 @@ namespace hyprimate {
                 const perf::Key key{perf::Domain::Window,
                     "paper",
                     kindValue == Transition::Close ? "close" : "open"};
-                const perf::CpuScope PROFILE{key, perf::Phase::Worker};
+                const perf::CpuScope profile{key, perf::Phase::Worker};
                 if (loadValue) {
                     // Only a begin can run after failure; healthy reversals keep the model.
                     if (!run->model) run->model.emplace();
@@ -265,12 +265,12 @@ namespace hyprimate {
                 if (!run->cancellation.stop_requested()) {
                     phase = "frame";
                     run->model->frame(run->writing);
-                    if (PROFILE.session() != 0) {
+                    if (profile.session() != 0) {
                         perf::resource_sample(key,
                             sizeof(PaperRun) + run->writing.points.capacity() * sizeof(PaperPoint) +
                                 run->writing.faces.capacity() * sizeof(PaperTriangle),
                             0,
-                            PROFILE.session());
+                            profile.session());
                     }
                 }
             } catch (const std::exception &exception) {
@@ -282,7 +282,7 @@ namespace hyprimate {
                 (void)finish();
             }
             {
-                const perf::CpuScope PROFILE{{perf::Domain::Window,
+                const perf::CpuScope profile{{perf::Domain::Window,
                                                  "paper",
                                                  kindValue == Transition::Close ? "close" : "open"},
                     perf::Phase::Worker};

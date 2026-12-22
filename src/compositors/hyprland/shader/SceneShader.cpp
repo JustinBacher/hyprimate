@@ -105,11 +105,11 @@ namespace hyprimate::shader {
 
     struct SceneShader::Impl {
         explicit Impl(std::shared_ptr<SceneProgram> shader)
-            : program(std::move(shader)), receipt_id(next_compute_instance_id()) {
+            : program(std::move(shader)), RECEIPT_ID(next_compute_instance_id()) {
         }
         std::shared_ptr<SceneProgram> program;
         EffectInstance instance;
-        const std::uint64_t receipt_id;
+        const std::uint64_t RECEIPT_ID;
         Frame frame{};
         Image black;
         Image publication;
@@ -136,7 +136,7 @@ namespace hyprimate::shader {
         const auto &owner = *m_impl->program->prepared->owner;
         if (m_impl->program->prepared->has_compute && m_impl->initialized_size)
             m_impl->program->prepared->log_compute_instance_retirement(
-                m_impl->receipt_id, m_impl->instance.compute_statistics(), "scene");
+                m_impl->RECEIPT_ID, m_impl->instance.compute_statistics(), "scene");
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         if (m_impl->program->prepared->has_compute && m_impl->initialized_size)
             if (const auto iterations = m_impl->instance.benchmark_cpu_dispatches(); iterations > 0)
@@ -248,7 +248,7 @@ namespace hyprimate::shader {
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         const auto &request = scene_environment(*state.program);
         const auto atlasBytes = request.interactions && !request.channel.empty()
-                                    ? DisturbanceAtlas::storage_capacity
+                                    ? DisturbanceAtlas::STORAGE_CAPACITY
                                     : 0U;
         const auto &input_encoding = workspace ? source : encoding;
         const auto format = alpha_format(input_encoding->m_drmFormat);

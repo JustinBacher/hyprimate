@@ -13,6 +13,8 @@ namespace {
     // The old API uses both float presentation radii and integer render radii.
     // The new API has no conversion back to a scalar.
     struct NativeCorners {
+        // NOLINTNEXTLINE(readability-identifier-naming)
+        // These fields intentionally mirror Hyprland's external corner-radii API names.
         float topLeft, topRight, bottomRight, bottomLeft;
     };
     static_assert(!std::is_convertible_v<CornerRadii, float>);

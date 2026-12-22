@@ -69,7 +69,7 @@ namespace hyprimate::workspace {
         bool native_timing) {
         const auto stylePolicy =
             workspace_package_style_policy(profile, explicit_effect, item_scene);
-        const bool AUTHORED = profile != shader::WorkspaceCaptureProfile::Legacy;
+        const bool authoredValue = profile != shader::WorkspaceCaptureProfile::Legacy;
         return {.capture_profile = profile,
             .inherit_builtin = stylePolicy.inherit_builtin,
             .use_style_scene = stylePolicy.use_style_scene,
@@ -77,8 +77,8 @@ namespace hyprimate::workspace {
             .live_layers = profile == shader::WorkspaceCaptureProfile::SceneStack &&
                            (capture_live_layers || automatic_live_layers),
             .item_scene = item_scene,
-            .native_timing = AUTHORED && native_timing,
-            .authored = AUTHORED};
+            .native_timing = authoredValue && native_timing,
+            .authored = authoredValue};
     }
 
     // Capture invalidation deliberately ignores native_timing,

@@ -118,7 +118,7 @@ HYPRIMATE_ENTRY("mixed_update") int mixed_update(void) {
 // needs 24 bytes for a 3-vertex draw (stride 8, 2 components); buffer 1
 // needs 40 (offset 4, stride 16, 1 component).
 HYPRIMATE_ENTRY("vertex_prefix_update") int vertex_prefix_update(void) {
-    static const float zeroes[36] = {0};
+    static const float ZEROES[36] = {0};
     float record = 0;
     HyprimateContinuationScreenV1 screen = {0};
     if (hyprimate_continuation_screen(&screen)) return 1;
@@ -134,7 +134,7 @@ HYPRIMATE_ENTRY("vertex_prefix_update") int vertex_prefix_update(void) {
     else if (record == 15.0f) { lengths[0] = 48; lengths[1] = 96; lengths[2] = 16; }
     else if (record == 16.0f) { lengths[0] = 0; lengths[1] = 40; lengths[2] = 16; }
     else return 1;
-    const float *data[3] = {zeroes, zeroes + 12, zeroes};
+    const float *data[3] = {ZEROES, ZEROES + 12, ZEROES};
     for (int i = 0; i < 3; ++i)
         if (hyprimate_upload((uint32_t)order[i], data[order[i]], lengths[order[i]])) return 1;
     result.header.version = 1;

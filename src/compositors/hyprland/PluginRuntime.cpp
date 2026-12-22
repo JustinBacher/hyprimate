@@ -478,7 +478,7 @@ void CPluginRuntime::Impl::apply_animation_policy(
 
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
     if (m_continuation && (!m_config.enabled || m_inert)) m_continuation->revoke_all();
-    constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
+    constexpr std::array eventNames{"open: ", "close: ", "move: ", "resize: "};
     auto shader_requests = backend_shader_requests(m_config);
     // Re-arm warning suppression only on an actual backend request change
     // (or a forced reload), never on an unchanged props refresh. Compare
@@ -498,17 +498,17 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
             if (hyprimate::smoke_evidence::enabled())
                 std::fprintf(stderr,
                     "[hyprimate] external effect %s%s\n",
-                    EVENT_NAMES[index],
+                    eventNames[index],
                     errors[index].c_str());
 #endif
-            const std::string warningKey = std::string{EVENT_NAMES[index]} + errors[index];
+            const std::string warningKey = std::string{eventNames[index]} + errors[index];
             if (m_backend_warnings.insert(warningKey).second) {
                 LOG(Log::WARN,
                     "[hyprimate] package backend for {} unavailable, leaving normal "
                     "compositor presentation: {}",
-                    EVENT_NAMES[index],
+                    eventNames[index],
                     errors[index]);
-                notify(std::string{"[hyprimate] external effect "} + EVENT_NAMES[index] +
+                notify(std::string{"[hyprimate] external effect "} + eventNames[index] +
                        errors[index]);
             }
         }
@@ -604,7 +604,7 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
         if (m_profiler && event.stage == RENDER_POST) m_profiler->output_post(event.monitor);
         return;
     }
-    const auto MONITOR = m_port.monitor_identity(event.monitor);
+    const auto monitorValue = m_port.monitor_identity(event.monitor);
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (hyprimate::smoke_evidence::enabled()) {
         if (event.stage == RENDER_BEGIN) {
@@ -616,9 +616,9 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
                     ctx.m_data.pMonitor.lock() == event.monitor)
                     context = &ctx;
             }
-            hyprimate::smoke_evidence::begin(MONITOR, context);
+            hyprimate::smoke_evidence::begin(monitorValue, context);
         } else if (event.stage == RENDER_POST) {
-            hyprimate::smoke_evidence::end(MONITOR);
+            hyprimate::smoke_evidence::end(monitorValue);
         }
     }
 #endif
@@ -629,7 +629,7 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
     }
     if (event.stage == RENDER_POST_WALLPAPER && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
-        m_animations.before_windows(MONITOR, canvas);
+        m_animations.before_windows(monitorValue, canvas);
         if (m_continuation)
             m_continuation->plan(event.monitor,
                 event.context->get(),
@@ -642,12 +642,12 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
             }
             CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
             m_animations.before_window(
-                m_port.identity(PHLWINDOWREF{window}), canvas, MONITOR, m_frame);
+                m_port.identity(PHLWINDOWREF{window}), canvas, monitorValue, m_frame);
             if (m_continuation) m_continuation->before_window(event.monitor, ctx, window);
         }
     } else if (event.stage == RENDER_POST_WINDOWS && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
-        m_animations.after_windows(MONITOR, canvas);
+        m_animations.after_windows(monitorValue, canvas);
         if (m_continuation)
             m_continuation->plan(event.monitor,
                 event.context->get(),
@@ -656,7 +656,7 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
         m_close->begin_monitor_frame(event.monitor, event.context->get());
     } else if (m_close_available && event.stage == RENDER_LAST_MOMENT && event.context) {
         m_close->finish_monitor_frame(event.monitor, event.context->get());
-    } else if (event.stage == RENDER_POST && needs_frame(MONITOR)) {
+    } else if (event.stage == RENDER_POST && needs_frame(monitorValue)) {
         event.monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
     }
     if (m_profiler && event.stage == RENDER_POST) m_profiler->output_post(event.monitor);

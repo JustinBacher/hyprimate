@@ -97,7 +97,7 @@ namespace {
         const StepSettings settings{
             .gravity = 30.0F,
             .damping = 15.0F,
-            .speedCap = .01F,
+            .speed_cap = .01F,
             .backing = {{0.0F, 0.0F, 1.0F}, 10.0F},
             .radius = .5F,
             .friction = 1.0F,
@@ -105,7 +105,7 @@ namespace {
 
         for (int tick = 1; tick <= 120; ++tick) {
             solver.step(settings);
-            const float time = static_cast<float>(tick) * Solver::kTick;
+            const float time = static_cast<float>(tick) * Solver::K_TICK;
             const auto actual = solver.positions()[pin];
             const auto velocity = solver.velocities()[pin];
             CHECK(std::abs(actual.x - (positions[pin].x + (velocities[pin].x * time))) < 2e-5F);
@@ -129,7 +129,7 @@ namespace {
         constexpr auto kick = index(GRID / 2, GRID / 2);
         velocities[kick].z = 1.0F;
         Solver solver(rest, positions, velocities, inverse_masses);
-        const StepSettings settings{.gravity = -1.5F, .damping = .25F, .speedCap = 3.0F};
+        const StepSettings settings{.gravity = -1.5F, .damping = .25F, .speed_cap = 3.0F};
 
         for (int tick = 0; tick < 120; ++tick) {
             solver.step(settings);
@@ -138,11 +138,11 @@ namespace {
         float maximum_edge_ratio = 0.0F;
         const auto measureEdge = [&](std::size_t first_vertex, std::size_t second_vertex) {
             const auto delta = solver.positions()[second_vertex] - solver.positions()[first_vertex];
-            const float distance = std::sqrt(lengthSquared(delta));
+            const float distance = std::sqrt(length_squared(delta));
             const Point restDelta{static_cast<float>(rest[second_vertex].x - rest[first_vertex].x),
                 static_cast<float>(rest[second_vertex].y - rest[first_vertex].y),
                 static_cast<float>(rest[second_vertex].z - rest[first_vertex].z)};
-            const float restDistance = std::sqrt(lengthSquared(restDelta));
+            const float restDistance = std::sqrt(length_squared(restDelta));
             maximum_edge_ratio = std::max(maximum_edge_ratio, distance / restDistance);
         };
         for (int row = 0; row < GRID; ++row) {
@@ -180,7 +180,7 @@ namespace {
         Solver solver(rest, positions, velocities, inverse_masses);
         solver.step({});
         constexpr auto fold = index(GRID / 2, GRID / 2);
-        CHECK(lengthSquared(solver.positions()[fold] - positions[fold]) > 1e-8F);
+        CHECK(length_squared(solver.positions()[fold] - positions[fold]) > 1e-8F);
     }
 
     void doubled_panel_separates_without_moving_the_header() {
@@ -204,7 +204,7 @@ namespace {
         solver.step({});
         const auto after = solver.positions();
         constexpr auto top = index(GRID / 2, 0);
-        CHECK(lengthSquared(after[top] - positions[top]) == 0);
+        CHECK(length_squared(after[top] - positions[top]) == 0);
         CHECK(after[index(GRID / 2, SHEET_CELLS)].z > .8F * cell);
         CHECK(
             after[index(GRID / 2, SHEET_CELLS - 12)].z - after[index(GRID / 2, 12)].z > .8F * cell);
@@ -328,7 +328,7 @@ namespace {
         const StepSettings settings{.gravity = -2.0F, .damping = 0.5F};
         for (int tick = 1; tick <= 20; ++tick) {
             solver.step(settings);
-            const float time = static_cast<float>(tick) * Solver::kTick;
+            const float time = static_cast<float>(tick) * Solver::K_TICK;
             for (int column = 0; column < GRID; ++column) {
                 const auto vertex = index(column, 0);
                 const auto position = solver.positions()[vertex];
@@ -356,9 +356,9 @@ namespace {
         const StepSettings settings{.gravity = -3.0F, .damping = 1.0F};
         solver.step(settings);
         CHECK(std::abs(solver.positions()[vertex].x -
-                       (positions[vertex].x + 0.4F * Solver::kTick)) < 2e-5F);
+                       (positions[vertex].x + 0.4F * Solver::K_TICK)) < 2e-5F);
         CHECK(std::abs(solver.positions()[vertex].y -
-                       (positions[vertex].y - 0.3F * Solver::kTick)) < 2e-5F);
+                       (positions[vertex].y - 0.3F * Solver::K_TICK)) < 2e-5F);
         CHECK(solver.velocities()[vertex].x == 0.4F);
         solver.free(vertex);
         solver.free(vertex);
@@ -375,9 +375,9 @@ namespace {
         solver.pin(vertex);
         const auto start = solver.positions()[vertex];
         solver.step(settings);
-        CHECK(std::abs(solver.positions()[vertex].x - (start.x + 1.0F * Solver::kTick)) < 2e-5F);
-        CHECK(std::abs(solver.positions()[vertex].y - (start.y + 0.5F * Solver::kTick)) < 2e-5F);
-        CHECK(std::abs(solver.positions()[vertex].z - (start.z - 0.25F * Solver::kTick)) < 2e-5F);
+        CHECK(std::abs(solver.positions()[vertex].x - (start.x + 1.0F * Solver::K_TICK)) < 2e-5F);
+        CHECK(std::abs(solver.positions()[vertex].y - (start.y + 0.5F * Solver::K_TICK)) < 2e-5F);
+        CHECK(std::abs(solver.positions()[vertex].z - (start.z - 0.25F * Solver::K_TICK)) < 2e-5F);
         CHECK(solver.velocities()[vertex].x == 1.0F);
         CHECK(solver.velocities()[vertex].y == 0.5F);
         CHECK(solver.velocities()[vertex].z == -0.25F);
@@ -396,7 +396,7 @@ namespace {
         const float restDistance = 1.0F / SHEET_CELLS;
         solver.step({});
         const auto delta = solver.positions()[neighbour] - solver.positions()[stretched];
-        const float distance = std::sqrt(lengthSquared(delta));
+        const float distance = std::sqrt(length_squared(delta));
         CHECK(distance < restDistance + 0.1F);
         CHECK(solver.positions()[stretched].x < positions[stretched].x + 0.1F - 0.005F);
     }
@@ -417,17 +417,17 @@ namespace {
                 velocities[index(column, 0)] = {directionValue, 2.0F, 1.0F};
             }
             Solver solver = mutable_solver(rest, positions, velocities);
-            StepSettings SETTINGS{};
-            SETTINGS.rod = Rod{.order = std::span(directionValue > 0 ? order : reversed),
+            StepSettings settings{};
+            settings.rod = Rod{.order = std::span(directionValue > 0 ? order : reversed),
                 .y = 0.4F,
-                .zMin = -0.1F,
-                .zMax = 0.1F,
+                .z_min = -0.1F,
+                .z_max = 0.1F,
                 .friction = 0.0F,
                 .gap = 0.02F,
                 .direction = directionValue};
             const auto before = solver.positions()[index(GRID / 2, 0)];
-            solver.step(SETTINGS);
-            solver.step(SETTINGS);
+            solver.step(settings);
+            solver.step(settings);
             for (int column = 0; column < GRID; ++column) {
                 const auto vertex = index(column, 0);
                 CHECK(std::abs(solver.positions()[vertex].y - 0.4F) < 1e-6F);
@@ -436,10 +436,11 @@ namespace {
                 CHECK(solver.velocities()[vertex].y == 0.0F);
                 CHECK(finite(solver.positions()[vertex]));
             }
-            const auto &ORDER = directionValue > 0 ? order : reversed;
-            for (std::size_t i = 1; i < ORDER.size(); ++i) {
-                const float gapValue = directionValue * (solver.positions()[ORDER[i]].x -
-                                                            solver.positions()[ORDER[i - 1]].x);
+            const auto &order_value = directionValue > 0 ? order : reversed;
+            for (std::size_t i = 1; i < order_value.size(); ++i) {
+                const float gapValue =
+                    directionValue * (solver.positions()[order_value[i]].x -
+                                         solver.positions()[order_value[i - 1]].x);
                 CHECK(gapValue >= 0.02F - 1e-6F);
             }
             CHECK(directionValue * (solver.positions()[index(GRID / 2, 0)].x - before.x) > 0.0F);
@@ -460,15 +461,15 @@ namespace {
         Solver solver = mutable_solver(rest, positions, velocities);
         solver.pin(order[1]);
         const float pinnedX = solver.positions()[order[1]].x;
-        StepSettings SETTINGS{};
-        SETTINGS.rod = Rod{.order = std::span(order),
+        StepSettings settings{};
+        settings.rod = Rod{.order = std::span(order),
             .y = 0.5F,
-            .zMin = -0.1F,
-            .zMax = 0.1F,
+            .z_min = -0.1F,
+            .z_max = 0.1F,
             .friction = 0.0F,
             .gap = 0.02F,
             .direction = 1.0F};
-        solver.step(SETTINGS);
+        solver.step(settings);
         CHECK(solver.positions()[order[1]].x == pinnedX);
         CHECK(solver.positions()[order[2]].x >= pinnedX + 0.02F - 1e-6F);
         CHECK(solver.positions()[order[3]].x >= solver.positions()[order[2]].x + 0.02F - 1e-6F);
@@ -479,11 +480,11 @@ namespace {
         }
         const auto run = [&](float friction) {
             Solver plain = mutable_solver(rest, plain_positions, plain_velocities);
-            StepSettings SETTINGS{};
-            SETTINGS.rod = Rod{.order = std::span<const std::uint16_t>{},
+            StepSettings settings_value{};
+            settings_value.rod = Rod{.order = std::span<const std::uint16_t>{},
                 .y = 0.5F,
-                .zMin = -0.1F,
-                .zMax = 0.1F,
+                .z_min = -0.1F,
+                .z_max = 0.1F,
                 .friction = friction,
                 .gap = 0.02F,
                 .direction = 1.0F};
@@ -492,8 +493,8 @@ namespace {
                 all[static_cast<std::size_t>(column)] =
                     static_cast<std::uint16_t>(index(column, 0));
             }
-            SETTINGS.rod.order = std::span(all);
-            plain.step(SETTINGS);
+            settings_value.rod.order = std::span(all);
+            plain.step(settings_value);
             return plain.positions()[index(0, 0)].x;
         };
         CHECK(run(0.5F) < run(0.0F) - 1e-6F);
@@ -514,7 +515,7 @@ namespace {
         solver.positions()[bottom].x += 0.5F;
         solver.step({});
         const auto delta = solver.positions()[bottom] - solver.positions()[index(GRID / 2, 0)];
-        CHECK(std::sqrt(lengthSquared(delta)) <= 1.0F + 1e-4F);
+        CHECK(std::sqrt(length_squared(delta)) <= 1.0F + 1e-4F);
         CHECK(solver.positions()[index(GRID / 2, 0)].x == positions[index(GRID / 2, 0)].x);
     }
 

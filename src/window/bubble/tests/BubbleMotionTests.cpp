@@ -775,21 +775,21 @@ namespace {
         const double nanValue = std::numeric_limits<double>::quiet_NaN();
         const double tiny = std::numeric_limits<double>::denorm_min();
         const double huge = std::numeric_limits<double>::max();
-        for (const double VALUE : {inf, -inf, nanValue, tiny, huge}) {
+        for (const double value : {inf, -inf, nanValue, tiny, huge}) {
             BubbleWake wake(91);
             BubbleRelease release;
             release.micro.radius = 9;
             release.micro.thickness = 500;
-            release.micro.flow = VALUE;
-            release.micro.squash = {.x = VALUE, .y = 0};
+            release.micro.flow = value;
+            release.micro.squash = {.x = value, .y = 0};
             release.micro.attach = .5;
             release.micro.anchor = {.x = 5, .y = 3};
             release.velocity = {.x = 10, .y = 0};
             release.life = .5;
             CHECK(wake.release(release, {}));
-            const Box BOUNDS = wake.bounds();
-            CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y));
-            CHECK(std::isfinite(BOUNDS.w) && std::isfinite(BOUNDS.h));
+            const Box boundsValue2 = wake.bounds();
+            CHECK(std::isfinite(boundsValue2.x) && std::isfinite(boundsValue2.y));
+            CHECK(std::isfinite(boundsValue2.w) && std::isfinite(boundsValue2.h));
             BubbleWakeView view;
             wake.view(view);
             for (const auto &bubble : std::span(view.bubbles).first(view.bubble_count)) {
@@ -800,11 +800,11 @@ namespace {
                 CHECK(std::isfinite(bubble.radius) && std::isfinite(bubble.thickness));
             }
         }
-        for (const double VALUE : {inf, -inf, nanValue, tiny, huge}) {
+        for (const double value : {inf, -inf, nanValue, tiny, huge}) {
             BubbleWake wake(92);
             BubbleRelease release;
             release.micro.radius = 9;
-            release.micro.thickness = VALUE;
+            release.micro.thickness = value;
             release.micro.flow = 1;
             release.micro.attach = .5;
             release.micro.anchor = {.x = 5, .y = 3};
@@ -816,16 +816,16 @@ namespace {
             for (const auto &bubble : std::span(view.bubbles).first(view.bubble_count)) {
                 CHECK(std::isfinite(bubble.thickness));
             }
-            const Box BOUNDS = wake.bounds();
-            CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y));
-            CHECK(std::isfinite(BOUNDS.w) && std::isfinite(BOUNDS.h));
+            const Box boundsValue2 = wake.bounds();
+            CHECK(std::isfinite(boundsValue2.x) && std::isfinite(boundsValue2.y));
+            CHECK(std::isfinite(boundsValue2.w) && std::isfinite(boundsValue2.h));
         }
-        for (const double VALUE : {inf, -inf, nanValue, tiny, huge}) {
+        for (const double value : {inf, -inf, nanValue, tiny, huge}) {
             BubbleWake wake(94);
             BubbleRelease release;
             release.micro.radius = 9;
             release.micro.thickness = 500;
-            release.micro.attach = VALUE;
+            release.micro.attach = value;
             release.micro.anchor = {.x = 5, .y = 3};
             release.velocity = {.x = 10, .y = 0};
             release.life = .5;
@@ -861,9 +861,9 @@ namespace {
         release.micro.attach = 1;
         release.micro.anchor = {.x = huge, .y = huge};
         CHECK(wake.release(release, {.x = huge, .y = huge}));
-        const Box BOUNDS = wake.bounds();
-        CHECK(std::isfinite(BOUNDS.x) && std::isfinite(BOUNDS.y));
-        CHECK(std::isfinite(BOUNDS.w) && std::isfinite(BOUNDS.h));
+        const Box boundsValue2 = wake.bounds();
+        CHECK(std::isfinite(boundsValue2.x) && std::isfinite(boundsValue2.y));
+        CHECK(std::isfinite(boundsValue2.w) && std::isfinite(boundsValue2.h));
     }
 
 }  // namespace

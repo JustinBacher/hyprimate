@@ -51,21 +51,21 @@ namespace hyprimate::shader {
             std::size_t offset = 5;
             while (offset < spirv.size()) {
                 const std::uint32_t word = spirv[offset];
-                const std::uint32_t word_count = word >> 16;
+                const std::uint32_t wordCount = word >> 16;
                 const std::uint32_t opcode = word & 0xffff;
-                if (word_count == 0 || offset + word_count > spirv.size())
+                if (wordCount == 0 || offset + wordCount > spirv.size())
                     return std::unexpected("SPIR-V instruction stream is truncated");
                 Instruction instruction;
                 instruction.opcode = opcode;
-                instruction.word_count = word_count;
+                instruction.word_count = wordCount;
                 instruction.function_id = function_id;
-                instruction.words = spirv.subspan(offset, word_count);
+                instruction.words = spirv.subspan(offset, wordCount);
                 bool has_result = false;
                 bool has_result_type = false;
                 spv::HasResultAndType(static_cast<spv::Op>(opcode), &has_result, &has_result_type);
                 const std::size_t resultOffset = 1 + (has_result_type ? 1U : 0U);
                 instruction.has_result = has_result;
-                if (has_result && word_count > resultOffset)
+                if (has_result && wordCount > resultOffset)
                     instruction.result_id = spirv[offset + resultOffset];
                 if (opcode == spv::OpFunction) function_id = instruction.result_id;
                 if (opcode == spv::OpFunctionEnd) function_id = 0;
@@ -75,7 +75,7 @@ namespace hyprimate::shader {
                     return std::unexpected(
                         "SPIR-V module redefines id " + std::to_string(instruction.result_id));
                 module.instructions.push_back(instruction);
-                offset += word_count;
+                offset += wordCount;
             }
             return module;
         }

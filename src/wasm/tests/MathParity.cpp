@@ -39,19 +39,19 @@ namespace {
         return 0;
     }
 
-    std::array<std::uint64_t, math_parity::ResultCount> expected_results() {
-        std::array<std::uint64_t, math_parity::ResultCount> result{};
+    std::array<std::uint64_t, math_parity::RESULT_COUNT> expected_results() {
+        std::array<std::uint64_t, math_parity::RESULT_COUNT> result{};
         std::size_t idx = 0;
         auto append = [&](double v) { result[idx++] = std::bit_cast<std::uint64_t>(v); };
 
-        for (double x : math_parity::TrigInputs) append(hm_sin(x));
-        for (double x : math_parity::TrigInputs) append(hm_cos(x));
-        for (double x : math_parity::ExpInputs) append(hm_exp(x));
-        for (double x : math_parity::Expm1Inputs) append(hm_expm1(x));
-        for (const auto &pair : math_parity::Atan2Inputs) append(hm_atan2(pair[0], pair[1]));
-        for (const auto &pair : math_parity::HypotInputs) append(hm_hypot(pair[0], pair[1]));
-        for (const auto &pair : math_parity::PowInputs) append(hm_pow(pair[0], pair[1]));
-        for (double x : math_parity::AsinInputs) append(hm_asin(x));
+        for (double x : math_parity::TRIG_INPUTS) append(hm_sin(x));
+        for (double x : math_parity::TRIG_INPUTS) append(hm_cos(x));
+        for (double x : math_parity::EXP_INPUTS) append(hm_exp(x));
+        for (double x : math_parity::EXPM1_INPUTS) append(hm_expm1(x));
+        for (const auto &pair : math_parity::ATAN2_INPUTS) append(hm_atan2(pair[0], pair[1]));
+        for (const auto &pair : math_parity::HYPOT_INPUTS) append(hm_hypot(pair[0], pair[1]));
+        for (const auto &pair : math_parity::POW_INPUTS) append(hm_pow(pair[0], pair[1]));
+        for (double x : math_parity::ASIN_INPUTS) append(hm_asin(x));
 
         return result;
     }

@@ -266,15 +266,15 @@ namespace hyprimate::gl {
         using DrawArrays = void(GL_APIENTRYP)(GLenum, GLint, GLsizei, GLsizei);
         using DrawElements = void(GL_APIENTRYP)(GLenum, GLsizei, GLenum, const void *, GLsizei);
         using VertexAttribDivisor = void(GL_APIENTRYP)(GLuint, GLuint);
-        enum class Path { none, ext, angle };
+        enum class Path { None, Ext, Angle };
         DrawArrays draw_arrays = nullptr;
         DrawElements draw_elements = nullptr;
         VertexAttribDivisor vertex_attrib_divisor = nullptr;
-        Path path = Path::none;
+        Path path = Path::None;
 
         [[nodiscard]] bool valid() const noexcept {
             return draw_arrays != nullptr && draw_elements != nullptr &&
-                   vertex_attrib_divisor != nullptr && path != Path::none;
+                   vertex_attrib_divisor != nullptr && path != Path::None;
         }
         void clear() noexcept {
             *this = SInstancedArraysEntryPoints{};
@@ -347,11 +347,11 @@ namespace hyprimate::gl {
         table.clear();
         if (!ext_advertised && !angle_advertised) return true;
         if (ext_advertised &&
-            load_instanced_arrays(table, resolve, "EXT", SInstancedArraysEntryPoints::Path::ext))
+            load_instanced_arrays(table, resolve, "EXT", SInstancedArraysEntryPoints::Path::Ext))
             return true;
         if (angle_advertised &&
             load_instanced_arrays(
-                table, resolve, "ANGLE", SInstancedArraysEntryPoints::Path::angle))
+                table, resolve, "ANGLE", SInstancedArraysEntryPoints::Path::Angle))
             return true;
         table.clear();
         return false;

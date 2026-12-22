@@ -92,15 +92,15 @@ float CBurnGround::Cell::kindle(
     auto &movement = m_movement;
     if (movement.age > 0) {
         if (previouslyBurned && movement.age <= movement.lifetime) return 0;
-        const float VISIBLE = movement_damage();
-        const float recovered = movement.severity > 0 ? 1 - VISIBLE / movement.severity : 0;
+        const float visible = movement_damage();
+        const float recovered = movement.severity > 0 ? 1 - visible / movement.severity : 0;
         // Keep the still-visible char and the available regrown fraction
         // separate. Each touched tile can consume its share only once.
         constexpr float minRegrowth = .04F;
         if (previouslyBurned && recovered < minRegrowth) return 0;
         m_regrown = recovered >= minRegrowth ? m_coverage : 0;
         movement.regrowth = recovered;
-        movement.severity = VISIBLE;
+        movement.severity = visible;
     } else if (previouslyBurned && (m_regrown & bit) == 0) {
         return 0;
     }
@@ -121,8 +121,8 @@ float CBurnGround::Cell::kindle(
     } else {
         m_coverage |= bit;
     }
-    const double VISIBLE = movement.severity;
-    movement.severity = static_cast<float>(std::min(limit, VISIBLE + gain));
+    const double visible = movement.severity;
+    movement.severity = static_cast<float>(std::min(limit, visible + gain));
     movement.age = 0;
     movement.lifetime = stay;
     movement.healing = recover;
@@ -146,18 +146,18 @@ void CBurnGround::stamp_movement(Area &area,
         if (particle.owner != ownerValue || particle.window_owned != windowOwned ||
             particle.age >= particle.held_until)
             continue;
-        const auto EDGE = edge_sweep(from, to, particle.edge);
-        const auto ANCHOR = EDGE.anchor(
-            EDGE.to, EDGE.low_to, EDGE.high_to, particle.edge_fraction, particle.edge_gap);
-        const auto previousAnchor = EDGE.anchor(
-            EDGE.from, EDGE.low_from, EDGE.high_from, particle.edge_fraction, particle.edge_gap);
-        if (!contiguous || !EDGE.recedes() ||
+        const auto edge = edge_sweep(from, to, particle.edge);
+        const auto anchor = edge.anchor(
+            edge.to, edge.low_to, edge.high_to, particle.edge_fraction, particle.edge_gap);
+        const auto previousAnchor = edge.anchor(
+            edge.from, edge.low_from, edge.high_from, particle.edge_fraction, particle.edge_gap);
+        if (!contiguous || !edge.recedes() ||
             separation_squared(previousAnchor, particle.position) > 1 ||
-            !inside(ANCHOR, area.screen)) {
+            !inside(anchor, area.screen)) {
             particle.held_until = particle.age;
         } else {
-            particle.position = ANCHOR;
-            if (!inside(ANCHOR, particle.clip)) particle.clip = from;
+            particle.position = anchor;
+            if (!inside(anchor, particle.clip)) particle.clip = from;
         }
     }
 
@@ -186,21 +186,21 @@ void CBurnGround::stamp_movement(Area &area,
 
     // Advancing edges heat the client rim only. Receding edges expose wallpaper.
     for (const auto side : SIDES) {
-        const auto EDGE = edge_sweep(from, to, side);
-        if (!EDGE.recedes()) continue;
+        const auto edge = edge_sweep(from, to, side);
+        if (!edge.recedes()) continue;
         // A receding edge sweeps just the wallpaper it reveals. At a given
         // normal coordinate, its tangent interval is the actual interpolated edge,
         // not the future client box or the entire sweep's bounding rectangle.
-        const auto &normal = EDGE.vertical ? xValue : yValue;
-        const auto &tangent = EDGE.vertical ? yValue : xValue;
-        const double start = std::min(EDGE.from, EDGE.to), end = std::max(EDGE.from, EDGE.to);
-        const double travel = EDGE.to - EDGE.from;
-        const auto [FIRST, LAST] = normal.crossed(start, end);
-        const Vec2 outward = EDGE.point(EDGE.low_side ? -1 : 1, 0);
+        const auto &normal = edge.vertical ? xValue : yValue;
+        const auto &tangent = edge.vertical ? yValue : xValue;
+        const double start = std::min(edge.from, edge.to), end = std::max(edge.from, edge.to);
+        const double travel = edge.to - edge.from;
+        const auto [first, last] = normal.crossed(start, end);
+        const Vec2 outward = edge.point(edge.low_side ? -1 : 1, 0);
         Vec2 carried;
         if (motion.sample_seconds > 0 && std::isfinite(motion.sample_seconds)) {
-            const Vec2 dragged = EDGE.point(
-                travel, ((EDGE.low_to - EDGE.low_from) + (EDGE.high_to - EDGE.high_from)) * .5);
+            const Vec2 dragged = edge.point(
+                travel, ((edge.low_to - edge.low_from) + (edge.high_to - edge.high_from)) * .5);
             // Inherit signed edge speed, smoothly capped independently of
             // wind and the fragment's outward peel impulse.
             const double scale =
@@ -213,13 +213,13 @@ void CBurnGround::stamp_movement(Area &area,
         const float contactValue =
             float(std::min(1., std::abs(travel) / std::max(1., 650. * sample)));
         // Near-edge sources get first use of the bounded particle budget.
-        for (std::size_t layer = FIRST; layer < LAST; ++layer) {
-            const auto n = EDGE.low_side ? LAST - 1 - (layer - FIRST) : layer;
+        for (std::size_t layer = first; layer < last; ++layer) {
+            const auto n = edge.low_side ? last - 1 - (layer - first) : layer;
             const double clippedLow = std::max(start, normal.boundary(n));
             const double clippedHigh = std::min(end, normal.boundary(n + 1));
             if (!(clippedLow < clippedHigh)) continue;
-            const double t0 = ((EDGE.low_side ? clippedLow : clippedHigh) - EDGE.from) / travel;
-            const double t1 = ((EDGE.low_side ? clippedHigh : clippedLow) - EDGE.from) / travel;
+            const double t0 = ((edge.low_side ? clippedLow : clippedHigh) - edge.from) / travel;
+            const double t1 = ((edge.low_side ? clippedHigh : clippedLow) - edge.from) / travel;
             // Age from the interpolated crossing time, not a fixed pixel
             // radius per frame: fast swipes must not leave isolated stripes.
             const float glow =
@@ -227,21 +227,21 @@ void CBurnGround::stamp_movement(Area &area,
             // Between overlapping samples only the previous body can be
             // uncovered. Do not light the triangle outside both placements
             // at a diagonal corner. Disjoint swipes need the full sweep.
-            double LOW = std::min(std::lerp(EDGE.low_from, EDGE.low_to, t0),
-                std::lerp(EDGE.low_from, EDGE.low_to, t1));
-            double HIGH = std::max(std::lerp(EDGE.high_from, EDGE.high_to, t0),
-                std::lerp(EDGE.high_from, EDGE.high_to, t1));
+            double low = std::min(std::lerp(edge.low_from, edge.low_to, t0),
+                std::lerp(edge.low_from, edge.low_to, t1));
+            double high = std::max(std::lerp(edge.high_from, edge.high_to, t0),
+                std::lerp(edge.high_from, edge.high_to, t1));
             if (contiguous) {
-                LOW = std::max(LOW, EDGE.low_from);
-                HIGH = std::min(HIGH, EDGE.high_from);
+                low = std::max(low, edge.low_from);
+                high = std::min(high, edge.high_from);
             }
-            const auto [BEGIN, END_TANGENT] = tangent.crossed(LOW, HIGH);
-            for (std::size_t t = BEGIN; t < END_TANGENT; ++t) {
-                const double tanLow = std::max(LOW, tangent.boundary(t));
-                const double tanHigh = std::min(HIGH, tangent.boundary(t + 1));
+            const auto [begin, endTangent] = tangent.crossed(low, high);
+            for (std::size_t t = begin; t < endTangent; ++t) {
+                const double tanLow = std::max(low, tangent.boundary(t));
+                const double tanHigh = std::min(high, tangent.boundary(t + 1));
                 if (!(tanLow < tanHigh)) continue;
-                const auto column = EDGE.vertical ? n : t;
-                const auto row = EDGE.vertical ? t : n;
+                const auto column = edge.vertical ? n : t;
+                const auto row = edge.vertical ? t : n;
                 const auto indexValue = (row / COVERAGE_SIDE) * WIDTH + column / COVERAGE_SIDE;
                 const auto bit = static_cast<std::uint16_t>(
                     1U << ((row % COVERAGE_SIDE) * COVERAGE_SIDE + column % COVERAGE_SIDE));
@@ -263,8 +263,8 @@ void CBurnGround::stamp_movement(Area &area,
                         continue;
                     --candidate.budget;
                     const Vec2 sourceValue =
-                        EDGE.source(t0, t1, std::lerp(tanLow, tanHigh, draw()));
-                    const double sourceNormal = EDGE.vertical ? sourceValue.x : sourceValue.y;
+                        edge.source(t0, t1, std::lerp(tanLow, tanHigh, draw()));
+                    const double sourceNormal = edge.vertical ? sourceValue.x : sourceValue.y;
                     const bool paper = candidate.kind == Kind::Paper;
                     const bool smoke = candidate.kind == Kind::Smoke;
                     const double sizeSample = draw();
@@ -311,18 +311,18 @@ void CBurnGround::stamp_movement(Area &area,
                             }(),
                         .edge = side,
                         .clip =
-                            contiguous ? from : window_at(from, to, EDGE.crossing(sourceNormal))};
-                    const double sourceTangent = EDGE.vertical ? sourceValue.y : sourceValue.x;
-                    if (paper && std::abs(sourceNormal - EDGE.to) < 14 &&
-                        sourceTangent >= EDGE.low_to && sourceTangent <= EDGE.high_to &&
+                            contiguous ? from : window_at(from, to, edge.crossing(sourceNormal))};
+                    const double sourceTangent = edge.vertical ? sourceValue.y : sourceValue.x;
+                    if (paper && std::abs(sourceNormal - edge.to) < 14 &&
+                        sourceTangent >= edge.low_to && sourceTangent <= edge.high_to &&
                         draw() < .52) {
                         p.edge_fraction =
-                            (sourceTangent - EDGE.low_to) / (EDGE.high_to - EDGE.low_to);
-                        p.edge_gap = std::min(sizeValue * .42, std::abs(sourceNormal - EDGE.to));
-                        const Vec2 ANCHOR = EDGE.anchor(
-                            EDGE.to, EDGE.low_to, EDGE.high_to, p.edge_fraction, p.edge_gap);
-                        if (inside(ANCHOR, area.screen)) {
-                            p.position = ANCHOR;
+                            (sourceTangent - edge.low_to) / (edge.high_to - edge.low_to);
+                        p.edge_gap = std::min(sizeValue * .42, std::abs(sourceNormal - edge.to));
+                        const Vec2 anchor = edge.anchor(
+                            edge.to, edge.low_to, edge.high_to, p.edge_fraction, p.edge_gap);
+                        if (inside(anchor, area.screen)) {
+                            p.position = anchor;
                             p.held_until = .045 + draw() * .085;
                         }
                     }

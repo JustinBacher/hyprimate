@@ -42,14 +42,14 @@ namespace sheet_shade_test {
     };
     // Stand-in for the host wrapper; deletion is real GL, but the host destructor is not linked.
     struct Texture {
-        GLuint m_texID = 0;
+        GLuint m_tex_id = 0;
         EGLContext *destroyed_in = nullptr;
         unsigned *delete_calls = nullptr;
         ~Texture() {
             if (destroyed_in) *destroyed_in = eglGetCurrentContext();
-            if (m_texID) {
+            if (m_tex_id) {
                 if (delete_calls) ++*delete_calls;
-                glDeleteTextures(1, &m_texID);
+                glDeleteTextures(1, &m_tex_id);
             }
         }
     };
@@ -83,8 +83,8 @@ namespace sheet_shade_test {
         unsigned uploads = 0;
         auto create = [&](std::uint8_t *pixels, int size) {
             auto texture = makeShared<Texture>();
-            glGenTextures(1, &texture->m_texID);
-            glBindTexture(GL_TEXTURE_2D, texture->m_texID);
+            glGenTextures(1, &texture->m_tex_id);
+            glBindTexture(GL_TEXTURE_2D, texture->m_tex_id);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
             ++uploads;
             return texture;
@@ -97,7 +97,7 @@ namespace sheet_shade_test {
         };
         auto retire = [&](const SP<Texture> &texture, const Current &current) {
             return anchors.disarm_replaced(
-                texture, current, [](Texture &stale) { stale.m_texID = 0; });
+                texture, current, [](Texture &stale) { stale.m_tex_id = 0; });
         };
         const auto sample = [](GLuint texture) {
             CHECK((pixel(texture, 1) == std::array<unsigned char, 4>{0, 0, 0, 153}));
@@ -114,7 +114,7 @@ namespace sheet_shade_test {
                 eglDestroyContext(display, c);
                 return;
             }
-            const GLuint oldName = old->m_texID;
+            const GLuint oldName = old->m_tex_id;
             old->destroyed_in = &stale_destroyed_in;
             old->delete_calls = &stale_delete_calls;
             WP<Texture> weak{old};
@@ -122,10 +122,10 @@ namespace sheet_shade_test {
             CHECK(uploads == 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
             CHECK(!cache.texture(create, retain, retire));
-            CHECK(old->m_texID == oldName && uploads == 1);
+            CHECK(old->m_tex_id == oldName && uploads == 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, b));
             CHECK(!cache.texture(create, retain, retire));
-            CHECK(old->m_texID == oldName && uploads == 1);
+            CHECK(old->m_tex_id == oldName && uploads == 1);
             CHECK(eglMakeCurrent(display, surface, surface, a));
             CHECK(cache.texture(create, retain, retire) == old);
             CHECK(uploads == 1);
@@ -146,9 +146,9 @@ namespace sheet_shade_test {
                 GL_UNSIGNED_BYTE,
                 sentinelPixel.data());
             auto fresh = cache.texture(create, retain, retire);
-            CHECK(fresh && old->m_texID == 0 && uploads == 2);
+            CHECK(fresh && old->m_tex_id == 0 && uploads == 2);
             if (fresh) {
-                sample(fresh->m_texID);
+                sample(fresh->m_tex_id);
                 CHECK(cache.texture(create, retain, retire) == fresh);
                 CHECK(uploads == 2);
             }

@@ -52,7 +52,7 @@ namespace hyprimate::animation {
             !entry->is_mapped() || !entry->current.running || !entry->current.tail) {
             return false;
         }
-        const auto origin = entry->origin;
+        const auto origin = entry->ORIGIN;
         const auto *window = tracked(origin);
         if (!window || window->handle != handle) return false;
         const auto windowValue = window->window;
@@ -98,7 +98,7 @@ namespace hyprimate::animation {
         // A recursive draw cannot overwrite a mesh still borrowed by its caller.
         if (m_core.mesh_busy(handle)) return false;
         const auto callback = callback_ticket();
-        const bool ALLOWED = draw_info.canvas && allows_draw(*draw_info.canvas);
+        const bool allowedValue = draw_info.canvas && allows_draw(*draw_info.canvas);
         if (!callback.valid()) return false;
         auto *entry = record(handle);
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -122,7 +122,7 @@ namespace hyprimate::animation {
                 reason,
                 handle.index,
                 handle.generation,
-                static_cast<unsigned long long>(entry ? entry->origin : 0),
+                static_cast<unsigned long long>(entry ? entry->ORIGIN : 0),
                 static_cast<unsigned long long>(draw_info.window),
                 static_cast<unsigned long long>(draw_info.monitor),
                 static_cast<unsigned long long>(entry ? entry->monitor : 0),
@@ -161,22 +161,22 @@ namespace hyprimate::animation {
                 bounds.h);
         };
 #endif
-        const bool MAPPED_FAILED = entry && entry->is_mapped() && entry->mapped().mapped_failed;
-        if (!ALLOWED || entry == nullptr || !entry->current.running || MAPPED_FAILED ||
+        const bool mappedFailed = entry && entry->is_mapped() && entry->mapped().mapped_failed;
+        if (!allowedValue || entry == nullptr || !entry->current.running || mappedFailed ||
             (entry->is_mapped() && entry->current.native_presentation)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             refuse(draw_info.canvas == nullptr ? "no-canvas"
-                   : !ALLOWED                  ? "workspace-bypass"
+                   : !allowedValue             ? "workspace-bypass"
                    : entry == nullptr          ? "no-record"
                    : !entry->current.running   ? "not-running"
-                   : MAPPED_FAILED             ? "mapped-failed"
+                   : mappedFailed              ? "mapped-failed"
                                                : "native-presentation");
 #endif
             return false;
         }
         const auto phaseValue = entry->phase.index();
         const bool mappedValue = entry->is_mapped();
-        const auto originValue = entry->origin;
+        const auto originValue = entry->ORIGIN;
         const auto entryCurrent = [&] {
             if (!callback.valid()) return false;
             entry = record(handle);
@@ -184,7 +184,7 @@ namespace hyprimate::animation {
         };
         const auto passKind = [&] { return draw_info.canvas->pass(); };
         const auto captures = [&] { return draw_info.canvas->captures_pixels(); };
-        const auto blur_mask = [&] { return draw_info.canvas->blur_mask(); };
+        const auto blurMask = [&] { return draw_info.canvas->blur_mask(); };
         const auto validateBridge = [&](std::uint64_t fadeout, const CloseBridgeReceipt &bridge) {
             return close_bridge_receipt_valid(handle, fadeout, bridge);
         };
@@ -198,19 +198,19 @@ namespace hyprimate::animation {
             draw_info.includes_desktop_pixels};
         using CloseDrawResult = WindowCloseDraw::Result;
         std::optional<WindowCloseDraw> close_draw;
-        bool REAL_PASS;
+        bool real_pass_value;
         if (mappedValue) {
             if (draw_info.close_bridge_serial) return false;
-            REAL_PASS = draw_info.real_pass && passKind() == PassKind::Live;
+            real_pass_value = draw_info.real_pass && passKind() == PassKind::Live;
         } else {
             close_draw.emplace(m_core, handle, callback);
             const auto admission =
-                close_draw->admit(closeFacts, {passKind, captures, blur_mask}, closeHooks);
+                close_draw->admit(closeFacts, {passKind, captures, blurMask}, closeHooks);
             if (admission != CloseDrawResult::Allow) {
                 if (admission == CloseDrawResult::InterruptPublic) interrupt_public_close(handle);
                 return false;
             }
-            REAL_PASS = close_draw->real_pass();
+            real_pass_value = close_draw->real_pass();
         }
         if (!entryCurrent()) return false;
         const bool publicMapped = entry->is_mapped() && entry->mapped().public_mapped_only;
@@ -246,7 +246,7 @@ namespace hyprimate::animation {
                 .scale = draw_info.scale,
                 .output_transform = draw_info.output_transform,
                 .includes_desktop_pixels = draw_info.includes_desktop_pixels,
-                .real_pass = REAL_PASS,
+                .real_pass = real_pass_value,
                 .queued_source = draw_info.queued_source
                                      ? std::optional<Observation>{*draw_info.queued_source}
                                      : std::nullopt,
@@ -310,8 +310,8 @@ namespace hyprimate::animation {
             return admitted.allowed;
         };
         if (publicMapped && !mappedSourceAllowed()) {
-            if (canInterruptSource() && entryCurrent() && entry->window_lifecycle && REAL_PASS &&
-                !captures() && entryCurrent() && draw_info.monitor != 0 &&
+            if (canInterruptSource() && entryCurrent() && entry->window_lifecycle &&
+                real_pass_value && !captures() && entryCurrent() && draw_info.monitor != 0 &&
                 draw_info.monitor == entry->monitor) {
                 fail_mapped_lifecycle(handle, entry->monitor);
             }
@@ -328,14 +328,14 @@ namespace hyprimate::animation {
         if (isolated_draw.monitor == 0) {
             isolated_draw.monitor = entry->monitor;
         }
-        isolated_draw.window = entry->origin;
+        isolated_draw.window = entry->ORIGIN;
         if (isolated_draw.frame == 0) {
             isolated_draw.frame = entry->last_frame;
         }
-        const bool MAPPED_OWNER = entry->is_mapped() && entry->window_lifecycle && REAL_PASS &&
-                                  !handoff_replay && !draw_info.canvas->captures_pixels() &&
-                                  isolated_draw.monitor == entry->monitor &&
-                                  (!entry->window_lifecycle || draw_info.monitor != 0);
+        const bool mappedOwner = entry->is_mapped() && entry->window_lifecycle && real_pass_value &&
+                                 !handoff_replay && !draw_info.canvas->captures_pixels() &&
+                                 isolated_draw.monitor == entry->monitor &&
+                                 (!entry->window_lifecycle || draw_info.monitor != 0);
         bool capture_pending = false;
         if (entry->current.owner_pending && capture_observation) {
             InFlightDraw capture_flight{*this, handle};
@@ -346,9 +346,9 @@ namespace hyprimate::animation {
         }
         if (entry->current.owner_pending && !(close_draw && close_draw->has_bridge()) &&
             !capture_pending) {
-            if (!MAPPED_OWNER || draw_info.includes_desktop_pixels) {
+            if (!mappedOwner || draw_info.includes_desktop_pixels) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                refuse(!MAPPED_OWNER ? "pending-not-owner" : "pending-desktop-pixels");
+                refuse(!mappedOwner ? "pending-not-owner" : "pending-desktop-pixels");
 #endif
                 return false;
             }
@@ -368,7 +368,7 @@ namespace hyprimate::animation {
                                   : WindowBackdropView{};
         isolated_draw.backdrop = backdrop ? &backdrop : nullptr;
         if (!entryCurrent()) return false;
-        if (mappedValue && entry->current.tail && REAL_PASS && !handoff_replay &&
+        if (mappedValue && entry->current.tail && real_pass_value && !handoff_replay &&
             !draw_info.canvas->captures_pixels() && draw_info.image && m_port.session_unlocked()) {
             if (!entryCurrent()) return false;
             if (const auto *window = tracked(originValue); window && window->handle == handle) {
@@ -404,10 +404,10 @@ namespace hyprimate::animation {
 #endif
             return true;
         }
-        isolated_draw.real_pass = REAL_PASS &&
+        isolated_draw.real_pass = real_pass_value &&
                                   (!publicMapped || (!draw_info.canvas->captures_pixels() &&
                                                         isolated_draw.monitor == entry->monitor)) &&
-                                  (!entry->window_lifecycle || !entry->is_mapped() || MAPPED_OWNER);
+                                  (!entry->window_lifecycle || !entry->is_mapped() || mappedOwner);
         bool drawn = false;
         visit(handle, [&](IWindowEffectBackend &backend) {
             const auto profileKey =
@@ -437,7 +437,7 @@ namespace hyprimate::animation {
             const bool admittedHandoff = handoff_replay;
             entry = current;
             if (!mappedSourceAllowed()) {
-                if (canInterruptSource() && entryCurrent() && MAPPED_OWNER &&
+                if (canInterruptSource() && entryCurrent() && mappedOwner &&
                     entry->window_lifecycle) {
                     fail_mapped_lifecycle(handle, isolated_draw.monitor);
                 }
@@ -451,10 +451,10 @@ namespace hyprimate::animation {
                 return false;
         }
         if (!entryCurrent()) return false;
-        if (drawn && MAPPED_OWNER &&
+        if (drawn && mappedOwner &&
             current->mapped().open_presentation == OpenPresentation::Pending)
             current->mapped().open_presentation = OpenPresentation::Visible;
-        if (MAPPED_OWNER && current->window_lifecycle && !drawn) {
+        if (mappedOwner && current->window_lifecycle && !drawn) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             entry = current;
             refuse("style-draw-failed");
@@ -476,7 +476,7 @@ namespace hyprimate::animation {
             .origin = [&]() -> std::optional<WindowId> {
                 const auto *entry = mapped_record(handle);
                 if (!entry) return std::nullopt;
-                return entry->origin;
+                return entry->ORIGIN;
             },
             .borrow = [&](WindowId origin) -> std::optional<MappedWorkerSourceBorrow> {
                 const auto *window = tracked(origin);
@@ -611,7 +611,7 @@ namespace hyprimate::animation {
             return;
         }
         entry->mapped().mapped_failed = true;
-        const auto originValue = entry->origin;
+        const auto originValue = entry->ORIGIN;
         const auto footprintValue = entry->footprint;
         // Revoke CPU work now, including when the transformer rejected the
         // source before entering draw(). Destruction stays on the next tick.

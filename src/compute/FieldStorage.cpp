@@ -533,8 +533,8 @@ namespace hyprimate::compute {
     }
 
     bool SampledField::alive() const noexcept {
-        if (!texture || lease_.expired()) return false;
-        const auto state = state_.lock();
+        if (!texture || m_lease.expired()) return false;
+        const auto state = m_state.lock();
         return state && state->alive && state->names.contains(texture);
     }
 
@@ -546,41 +546,41 @@ namespace hyprimate::compute {
     Field &Field::operator=(Field &&other) noexcept {
         if (this != &other) {
             reset();
-            state_ = std::move(other.state_);
-            storage_ = std::move(other.storage_);
-            lease_ = std::move(other.lease_);
-            desc_ = other.desc_;
-            layout_ = other.layout_;
+            m_state = std::move(other.m_state);
+            m_storage = std::move(other.m_storage);
+            m_lease = std::move(other.m_lease);
+            m_desc = other.m_desc;
+            m_layout = other.m_layout;
         }
         return *this;
     }
     void Field::reset() noexcept {
-        lease_.reset();
-        if (!storage_) return;
-        if (const auto state = state_.lock()) {
-            state->release_held(*storage_);
+        m_lease.reset();
+        if (!m_storage) return;
+        if (const auto state = m_state.lock()) {
+            state->release_held(*m_storage);
             if (state->current() && !state->scope.active)
-                state->recycle(std::move(storage_));
+                state->recycle(std::move(m_storage));
             else
-                state->defer_retirement(std::move(storage_));
+                state->defer_retirement(std::move(m_storage));
         }
-        storage_.reset();
-        state_.reset();
+        m_storage.reset();
+        m_state.reset();
     }
     void Field::abandon() noexcept {
-        lease_.reset();
-        if (!storage_) return;
-        if (const auto state = state_.lock()) {
-            state->release_held(*storage_);
-            state->defer_retirement(std::move(storage_));
+        m_lease.reset();
+        if (!m_storage) return;
+        if (const auto state = m_state.lock()) {
+            state->release_held(*m_storage);
+            state->defer_retirement(std::move(m_storage));
         }
-        storage_.reset();
-        state_.reset();
+        m_storage.reset();
+        m_state.reset();
     }
 
     Result<Field> Device::allocate(FieldDesc desc) {
-        if (!state_) return std::unexpected("compute device is not initialized");
-        auto &state = *state_;
+        if (!m_state) return std::unexpected("compute device is not initialized");
+        auto &state = *m_state;
         if (auto entered = state.enter(); !entered)
             return std::unexpected(std::move(entered.error()));
         auto layout = [&]() -> Result<Layout> {
@@ -604,61 +604,61 @@ namespace hyprimate::compute {
         auto storage = state.acquire(desc.type, *layout);
         if (!storage) return std::unexpected(std::move(storage.error()));
         Field field;
-        field.state_ = state_;
-        field.storage_ = std::move(*storage);
-        field.lease_ = std::make_shared<int>(0);
-        field.layout_ = *layout;
-        field.desc_ = desc;
+        field.m_state = m_state;
+        field.m_storage = std::move(*storage);
+        field.m_lease = std::make_shared<int>(0);
+        field.m_layout = *layout;
+        field.m_desc = desc;
         return field;
     }
     Result<void> Device::upload(Field &field, std::span<const std::byte> data) {
-        if (!state_) return std::unexpected("compute device is not initialized");
-        if (auto entered = state_->enter(); !entered) return entered;
-        if (!field.storage_ || field.storage_->faulted || field.state_.lock() != state_)
+        if (!m_state) return std::unexpected("compute device is not initialized");
+        if (auto entered = m_state->enter(); !entered) return entered;
+        if (!field.m_storage || field.m_storage->faulted || field.m_state.lock() != m_state)
             return std::unexpected("upload field is faulted, expired or belongs to another device");
-        return state_->upload(*field.storage_, field.desc_, field.layout_, data);
+        return m_state->upload(*field.m_storage, field.m_desc, field.m_layout, data);
     }
     Result<void> Device::readback(const Field &field, std::span<std::byte> data) {
-        if (!state_) return std::unexpected("compute device is not initialized");
-        if (auto entered = state_->enter(); !entered) return entered;
-        if (!field.storage_ || field.storage_->faulted || field.state_.lock() != state_)
+        if (!m_state) return std::unexpected("compute device is not initialized");
+        if (auto entered = m_state->enter(); !entered) return entered;
+        if (!field.m_storage || field.m_storage->faulted || field.m_state.lock() != m_state)
             return std::unexpected(
                 "readback field is faulted, expired or belongs to another device");
-        return state_->readback(*field.storage_, field.desc_, field.layout_, data);
+        return m_state->readback(*field.m_storage, field.m_desc, field.m_layout, data);
     }
     Result<void> Device::copy(const Field &source, Field &target) {
-        if (!state_) return std::unexpected("compute device is not initialized");
-        if (auto entered = state_->enter(); !entered) return entered;
-        if (!source.storage_ || !target.storage_ || source.storage_->faulted ||
-            target.storage_->faulted || source.state_.lock() != state_ ||
-            target.state_.lock() != state_)
+        if (!m_state) return std::unexpected("compute device is not initialized");
+        if (auto entered = m_state->enter(); !entered) return entered;
+        if (!source.m_storage || !target.m_storage || source.m_storage->faulted ||
+            target.m_storage->faulted || source.m_state.lock() != m_state ||
+            target.m_state.lock() != m_state)
             return std::unexpected("copy fields are faulted, expired or belong to another device");
-        if (&source == &target || source.desc_ != target.desc_)
+        if (&source == &target || source.m_desc != target.m_desc)
             return std::unexpected(
                 "copy requires distinct fields of equal type and logical domain");
-        return state_->copy(*source.storage_, *target.storage_);
+        return m_state->copy(*source.m_storage, *target.m_storage);
     }
     Result<SampledField> Device::sample(const Field &field) {
-        if (!state_) return std::unexpected("compute device is not initialized");
-        if (auto entered = state_->enter(); !entered)
+        if (!m_state) return std::unexpected("compute device is not initialized");
+        if (auto entered = m_state->enter(); !entered)
             return std::unexpected(std::move(entered.error()));
-        if (!field.storage_ || field.storage_->faulted || field.state_.lock() != state_)
+        if (!field.m_storage || field.m_storage->faulted || field.m_state.lock() != m_state)
             return std::unexpected(
                 "sampled field is faulted, expired or belongs to another device");
-        auto &state = *state_;
-        state.synchronize(state.write_hazard(*field.storage_, FETCH_BARRIER));
-        field.storage_->access = ++state.serial;
+        auto &state = *m_state;
+        state.synchronize(state.write_hazard(*field.m_storage, FETCH_BARRIER));
+        field.m_storage->access = ++state.serial;
         ++state.stats.samples;
-        const auto lanes = field.desc_.type.lanes;
+        const auto lanes = field.m_desc.type.lanes;
         SampledField sampled;
-        sampled.texture = field.storage_->name;
-        sampled.width = field.layout_.width;
-        sampled.height = field.layout_.height;
-        sampled.physical_width = field.layout_.width * lanes;
+        sampled.texture = field.m_storage->name;
+        sampled.width = field.m_layout.width;
+        sampled.height = field.m_layout.height;
+        sampled.physical_width = field.m_layout.width * lanes;
         sampled.lanes = lanes;
-        sampled.desc = field.desc_;
-        sampled.state_ = state_;
-        sampled.lease_ = field.lease_;
+        sampled.desc = field.m_desc;
+        sampled.m_state = m_state;
+        sampled.m_lease = field.m_lease;
         return sampled;
     }
 }  // namespace hyprimate::compute

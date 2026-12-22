@@ -64,12 +64,12 @@ namespace {
     thread_local RasterPoolReceipts *raster_pool_receipts = nullptr;
 
     bool raster_pool_detail_enabled() noexcept {
-        static const bool enabled = [] {
+        static const bool ENABLED = [] {
             const char *tail = std::getenv("HYPRIMATE_BURN_TAIL_COST");
             const char *detail = std::getenv("HYPRIMATE_BURN_RASTER_DETAIL");
             return tail && detail && std::strcmp(tail, "1") == 0 && std::strcmp(detail, "1") == 0;
         }();
-        return enabled;
+        return ENABLED;
     }
 
 #endif
@@ -799,7 +799,7 @@ void CHyprStockContinuationOutput::process_observations(
     if (!out.active || !monitor || !live_route(out, ctx)) return;
     collect_motion(out);
     if (!out.active || out.witness != w || !live_route(out, ctx)) return;
-    const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
+    const auto sameBox = [](const hyprimate::Box &a, const hyprimate::Box &b) {
         return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
     };
     for (auto &item : m->observations.pending) {
@@ -877,7 +877,7 @@ void CHyprStockContinuationOutput::process_observations(
                     now->workspace_bound == before.workspace_bound && now->scale == before.scale &&
                     now->blurred == before.blurred && now->pre_blur == before.pre_blur &&
                     now->pre_blur_info == before.pre_blur_info &&
-                    same_box(now->native_box, before.native_box) &&
+                    sameBox(now->native_box, before.native_box) &&
                     now->image_size.x == before.image_size.x &&
                     now->image_size.y == before.image_size.y;
             if (valid) scope = now->continuation_owner->scope;
@@ -892,8 +892,8 @@ void CHyprStockContinuationOutput::process_observations(
                     now->window == before.window && now->monitor == before.monitor &&
                     now->monitor == w.output.monitor && now->workspace == before.workspace &&
                     now->pinned == before.pinned && now->scale == before.scale &&
-                    same_box(now->body, before.body) && same_box(now->capture, before.capture) &&
-                    same_box(now->screen, before.screen) &&
+                    sameBox(now->body, before.body) && sameBox(now->capture, before.capture) &&
+                    sameBox(now->screen, before.screen) &&
                     now->workspace_offset.x == before.workspace_offset.x &&
                     now->workspace_offset.y == before.workspace_offset.y &&
                     now->floating_offset.x == before.floating_offset.x &&
@@ -1477,11 +1477,11 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
 }
 
 bool CHyprStockContinuationOutput::supports_buffer_update() const noexcept {
-    static const bool enabled = [] {
+    static const bool ENABLED = [] {
         const char *value = std::getenv("HYPRIMATE_CONTINUATION_BUFFER_UPDATE");
         return value && std::strcmp(value, "1") == 0;
     }();
-    return enabled;
+    return ENABLED;
 }
 
 bool CHyprStockContinuationOutput::with_buffer_update(const SubmissionWitness &w,
@@ -1511,7 +1511,7 @@ bool CHyprStockContinuationOutput::with_buffer_update(const SubmissionWitness &w
             m->generation(requested.continuation.key.prepared_generation);
         if (!current_generation || current_generation->program != program ||
             program->owner != owner || !owner->matches_compositor() ||
-            owner->classify_current() != hyprimate::gl::ContextOwnerState::current)
+            owner->classify_current() != hyprimate::gl::ContextOwnerState::Current)
             return false;
         const auto scene = ctx->m_data.mainFB;
         if (!scene ||

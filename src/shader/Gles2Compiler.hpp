@@ -94,7 +94,7 @@ namespace hyprimate::shader {
     class Gles2CompilerGLSL final : public spirv_cross::CompilerGLSL {
       public:
         explicit Gles2CompilerGLSL(std::span<const std::uint32_t> spirv, Gles2Stage stage)
-            : spirv_cross::CompilerGLSL(spirv.data(), spirv.size()), stage_(stage) {
+            : spirv_cross::CompilerGLSL(spirv.data(), spirv.size()), m_stage_value2(stage) {
         }
 
         std::string type_to_glsl(const spirv_cross::SPIRType &type, uint32_t id = 0) override;
@@ -113,19 +113,19 @@ namespace hyprimate::shader {
             uint32_t source_id, std::string &expr, const spirv_cross::SPIRType &expr_type) override;
 
         [[nodiscard]] Gles2Stage stage() const noexcept {
-            return stage_;
+            return m_stage_value2;
         }
         [[nodiscard]] const std::optional<std::string> &diagnostic() const noexcept {
-            return diagnostic_;
+            return m_diagnostic;
         }
         void record_diagnostic(std::string message) {
-            if (!diagnostic_) diagnostic_ = std::move(message);
+            if (!m_diagnostic) m_diagnostic = std::move(message);
         }
 
       private:
-        Gles2Stage stage_;
-        bool emulate_uint32_ = true;
-        std::optional<std::string> diagnostic_;
+        Gles2Stage m_stage_value2;
+        bool m_emulate_uint32 = true;
+        std::optional<std::string> m_diagnostic;
 
         friend std::expected<void, std::string> configure_gles2_features(
             Gles2CompilerGLSL &, Gles2Stage, const Gles2Options &);

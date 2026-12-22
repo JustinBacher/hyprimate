@@ -206,9 +206,9 @@ namespace hyprimate::gl {
 
         const std::string identifier = volume_identifier(sampler_name);
         const std::string functionName = "hypr_volume3_" + identifier;
-        const std::string tiles_per_row = float_literal(layout.tiles_per_row);
-        const std::string atlas_width = float_literal(layout.atlas_width);
-        const std::string atlas_height = float_literal(layout.atlas_height);
+        const std::string tilesPerRow = float_literal(layout.tiles_per_row);
+        const std::string atlasWidth = float_literal(layout.atlas_width);
+        const std::string atlasHeight = float_literal(layout.atlas_height);
 
         std::string source;
         source += "// Generated 3D-volume atlas sampler: " + std::to_string(volume.width) + "x" +
@@ -261,10 +261,10 @@ float hypr_r8_lerp(float a, float b, float weight) {
             source, "z", "coord.z", volume.depth, volume.wrap[2], volume.filter, "zi", "zn", "zf");
 
         // Tile origins for the floor-side and next slice indices.
-        source += "    float tr0 = floor(zi / " + tiles_per_row + ");\n";
-        source += "    float tc0 = zi - tr0 * " + tiles_per_row + ";\n";
-        source += "    float tr1 = floor(zn / " + tiles_per_row + ");\n";
-        source += "    float tc1 = zn - tr1 * " + tiles_per_row + ";\n";
+        source += "    float tr0 = floor(zi / " + tilesPerRow + ");\n";
+        source += "    float tc0 = zi - tr0 * " + tilesPerRow + ";\n";
+        source += "    float tr1 = floor(zn / " + tilesPerRow + ");\n";
+        source += "    float tc1 = zn - tr1 * " + tilesPerRow + ";\n";
 
         // One tap per cube corner at the texel centre inside its tile; with
         // GL_NEAREST on the atlas and pixel-centre coordinates every tap reads
@@ -278,18 +278,17 @@ float hypr_r8_lerp(float a, float b, float weight) {
             result += tile;
             result += " * " + std::to_string(volume.width) + ".0 + x";
             result += column;
-            result += " + 0.5) / " + atlas_width + ", (tr";
+            result += " + 0.5) / " + atlasWidth + ", (tr";
             result += tile;
             result += " * " + std::to_string(volume.height) + ".0 + y";
             result += row;
-            result += " + 0.5) / " + atlas_height + ")).x;\n";
+            result += " + 0.5) / " + atlasHeight + ")).x;\n";
             return result;
         };
         if (volume.filter == Gles2VolumeFilter::Nearest) {
             source += "    return texture2D(atlas, vec2((tc0 * " + std::to_string(volume.width) +
-                      ".0 + xi + 0.5) / " + atlas_width + ", (tr0 * " +
-                      std::to_string(volume.height) + ".0 + yi + 0.5) / " + atlas_height +
-                      ")).x;\n";
+                      ".0 + xi + 0.5) / " + atlasWidth + ", (tr0 * " +
+                      std::to_string(volume.height) + ".0 + yi + 0.5) / " + atlasHeight + ")).x;\n";
         } else {
             source += tap("i", "i", "0");
             source += tap("n", "i", "0");

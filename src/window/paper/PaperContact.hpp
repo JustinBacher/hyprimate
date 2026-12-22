@@ -44,14 +44,14 @@ namespace hyprimate::paper {
             Vec3 previous{};
             double inverse_mass = 0;
         };
-        std::vector<Bounds> bounds_;
-        std::vector<Bounds> node_bounds_;
-        std::vector<DiagonalBounds> node_diagonal_, face_diagonal_, edge_diagonal_;
+        std::vector<Bounds> m_bounds;
+        std::vector<Bounds> m_node_bounds;
+        std::vector<DiagonalBounds> m_node_diagonal, m_face_diagonal, m_edge_diagonal;
         // Direct VF and unique-edge sweeps emit each physical feature once.
-        std::vector<std::array<std::uint32_t, 5>> features_;
-        std::vector<std::array<std::uint32_t, 2>> edges_;
-        std::vector<std::array<std::uint32_t, 3>> edge_faces_;
-        bool edge_faces_valid_ = false;
+        std::vector<std::array<std::uint32_t, 5>> m_features;
+        std::vector<std::array<std::uint32_t, 2>> m_edges;
+        std::vector<std::array<std::uint32_t, 3>> m_edge_faces;
+        bool edge_faces_valid = false;
         // Sweep order keys and the live interval list stay compact; sorting
         // moves 24 bytes per box instead of the full 56-byte record.
         struct SweepKey {
@@ -64,18 +64,18 @@ namespace hyprimate::paper {
             double hi, across_lo[2], across_hi[2];
             std::uint32_t face;
         };
-        std::vector<SweepKey> sweep_keys_;
-        std::vector<Bounds> sweep_sorted_;
+        std::vector<SweepKey> sweep_keys;
+        std::vector<Bounds> sweep_sorted;
         // Vertex-face sweeps pair boxes of opposite kinds only, so faces and vertices
-        // keep separate lists (active_ holds faces, or every edge in an edge sweep).
-        std::vector<ActiveBox> active_, active_vertices_;
-        std::vector<Constraint> contacts_;
-        std::vector<unsigned char> protected_;
+        // keep separate lists (m_active holds faces, or every edge in an edge sweep).
+        std::vector<ActiveBox> m_active, active_vertices;
+        std::vector<Constraint> m_contacts;
+        std::vector<unsigned char> m_protected;
         // Per-solve impact zones; retain capacity, never reuse node identities.
-        std::vector<Vec3> impact_goal_, impact_transport_;
-        std::vector<std::uint32_t> impact_parent_;
-        std::vector<double> impact_fraction_, impact_mass_;
-        std::vector<unsigned char> impact_fixed_;
+        std::vector<Vec3> m_impact_goal, m_impact_transport;
+        std::vector<std::uint32_t> m_impact_parent;
+        std::vector<double> m_impact_fraction, m_impact_mass;
+        std::vector<unsigned char> m_impact_fixed;
 
         void broadphase(const Topology &mesh, double thickness);
         void narrowphase(const Topology &mesh, double thickness);

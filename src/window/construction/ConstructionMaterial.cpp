@@ -83,15 +83,15 @@ namespace hyprimate {
         }
 
         struct ClearLayer {
-            const bool dither = glIsEnabled(GL_DITHER) == GL_TRUE;
+            const bool DITHER = glIsEnabled(GL_DITHER) == GL_TRUE;
             ClearLayer() {
                 // Preserve exact identity pixels on integer-aligned SDR output.
-                if (dither) glDisable(GL_DITHER);
+                if (DITHER) glDisable(GL_DITHER);
                 constexpr std::array<float, 4> clear{};
                 glClearBufferfv(GL_COLOR, 0, clear.data());
             }
             ~ClearLayer() {
-                if (dither) glEnable(GL_DITHER);
+                if (DITHER) glEnable(GL_DITHER);
             }
         };
 

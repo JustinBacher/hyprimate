@@ -292,7 +292,7 @@ namespace {
                 require(differing_pixels(last_frame, first_frame) > 0, "cloth did not deform");
                 // Motion handoff: deformation and nonzero velocities, decodable by the handoff.
                 auto handoff = instance.take_window_handoff();
-                require(handoff.bytes.size() == hyprimate::cloth_detail::handoff::Bytes,
+                require(handoff.bytes.size() == hyprimate::cloth_detail::handoff::HANDOFF_BYTES,
                     "handoff size " + std::to_string(handoff.bytes.size()));
                 hyprimate::cloth_detail::handoff::Buffer buffer{};
                 std::memcpy(buffer.data(), handoff.bytes.data(), buffer.size());

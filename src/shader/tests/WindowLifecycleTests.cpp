@@ -52,7 +52,7 @@ namespace {
         worker_lane_gate.wait(2, std::memory_order_acquire);
     }
 
-    constexpr hyprimate::wasm::WindowWorkerPool::TestHooks worker_test_hooks{
+    constexpr hyprimate::wasm::WindowWorkerPool::TestHooks WORKER_TEST_HOOKS{
         .after_status_load = worker_after_status_load,
         .before_invocation = worker_before_invocation,
     };
@@ -204,12 +204,12 @@ namespace compute_probe {
     unsigned dispatches = 0;
 
     void GL_APIENTRY dispatch_compute(GLuint x, GLuint y, GLuint z) {
-        static const auto real = reinterpret_cast<Dispatch>(eglGetProcAddress("glDispatchCompute"));
+        static const auto REAL = reinterpret_cast<Dispatch>(eglGetProcAddress("glDispatchCompute"));
         ++dispatches;
         if (std::exchange(fail_next_dispatch, false))
-            real(std::numeric_limits<GLuint>::max(), y, z);
+            REAL(std::numeric_limits<GLuint>::max(), y, z);
         else
-            real(x, y, z);
+            REAL(x, y, z);
     }
 
     hyprimate::compute::GlResolver::Proc resolve(const char *name, void *) noexcept {
@@ -718,7 +718,7 @@ namespace {
         auto &mesh = package.meshes[0];
         // Index 5 is not the last element of the six-index prefix.
         mesh.indices = {0, 1, 2, 5, 0, 1, 2, 0, 1};
-        mesh.drawCountParameter = 2;
+        mesh.draw_count_parameter = 2;
         package.passes[2].cpu = "indexed_prefix_project";
         package.passes[2].cpu_parameters = {2};
         const auto values = parameter_values(package);
@@ -3748,7 +3748,7 @@ namespace {
             package.window_lifecycle->worker_version = 3;
             if (handoff)
                 package.window_lifecycle->handoff_bytes =
-                    hyprimate::paper_interaction_handoff::Bytes;
+                    hyprimate::paper_interaction_handoff::HANDOFF_BYTES;
             const auto values = parameter_values(package);
             CHECK(values.has_value());
             if (!values) continue;
@@ -3980,7 +3980,7 @@ namespace {
                     SourceImage source;
                     TargetImage target(32, 32);
                     auto pool =
-                        std::make_shared<hyprimate::wasm::WindowWorkerPool>(1, worker_test_hooks);
+                        std::make_shared<hyprimate::wasm::WindowWorkerPool>(1, WORKER_TEST_HOOKS);
                     std::string error;
                     CHECK(program.initialize_window(
                         std::move(package), *values, error, eglGetProcAddress));
@@ -4359,7 +4359,7 @@ namespace {
         SourceImage source;
         TargetImage target(32, 32);
         auto pool = std::make_shared<hyprimate::wasm::WindowWorkerPool>(
-            hyprimate::wasm::WindowWorkerPool::default_lane_count(), worker_test_hooks);
+            hyprimate::wasm::WindowWorkerPool::default_lane_count(), WORKER_TEST_HOOKS);
         CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
         if (!target.valid || !pool || g_failures) return;
         std::uint64_t first = 0, first_tick = 0, last_tick = 0;
@@ -4503,16 +4503,16 @@ namespace {
     void lifecycle_blur_replay(const std::string &wasm) {
         SourceImage shape_source;
         shape_source.set({197, 9, 23, 0});
-        for (const auto &[close_blur, source_kind] :
+        for (const auto &[closeBlur, sourceKind] :
             std::array{std::pair{WindowCloseBlur::Posed, WindowBlurSource::Shape},
                 std::pair{WindowCloseBlur::Posed, WindowBlurSource::WindowAlpha},
                 std::pair{WindowCloseBlur::NativeUnwarped, WindowBlurSource::Shape},
                 std::pair{WindowCloseBlur::NativeUnwarped, WindowBlurSource::WindowAlpha}}) {
             auto package = make_package(wasm);
             package.blur_mask = true;
-            package.window_lifecycle->blur_source = source_kind;
-            package.window_lifecycle->close_blur = close_blur;
-            package.passes.back().fragment = source_kind == WindowBlurSource::Shape ? R"(
+            package.window_lifecycle->blur_source = sourceKind;
+            package.window_lifecycle->close_blur = closeBlur;
+            package.passes.back().fragment = sourceKind == WindowBlurSource::Shape ? R"(
                 in highp vec4 vertex_tint;
                 layout(location=0) out vec4 color;
                 void main() {
@@ -4520,7 +4520,7 @@ namespace {
                     color = (hypr_blur_mask ? vec4(s.r) : s) * vertex_tint;
                 }
             )"
-                                                                                    : R"(
+                                                                                   : R"(
                 in highp vec4 vertex_tint;
                 layout(location=0) out vec4 color;
                 void main() {
@@ -4555,7 +4555,7 @@ namespace {
             const auto stats = instance.statistics();
             const auto guest = instance.wasm_statistics();
             CHECK(instance.render_window(source.source, matte, WindowDrawMode::Replay, 1, error));
-            const auto value = source_kind == WindowBlurSource::Shape ? 40 : 128;
+            const auto value = sourceKind == WindowBlurSource::Shape ? 40 : 128;
             CHECK(pixel_is(target.pixel(8, 16),
                 {static_cast<std::uint8_t>(value),
                     static_cast<std::uint8_t>(value),
@@ -4584,7 +4584,7 @@ namespace {
                 CHECK(pixel_is(target.pixel(16, 16),
                     {40, 20, 10, 128},
                     "close color is independent of blur policy"));
-                if (close_blur == WindowCloseBlur::Posed) {
+                if (closeBlur == WindowCloseBlur::Posed) {
                     CHECK(instance.render_window(
                         source.source, matte, WindowDrawMode::Replay, 2, error));
                     CHECK(pixel_is(
@@ -4595,7 +4595,7 @@ namespace {
                     TargetImage denied_matte(32, 32);
                     const WindowMatteTarget request{denied_matte.target.framebuffer,
                         denied_matte.target.texture,
-                        source_kind == WindowBlurSource::Shape ? &shape_source.source : nullptr};
+                        sourceKind == WindowBlurSource::Shape ? &shape_source.source : nullptr};
                     const auto before = instance.statistics().render_passes;
                     target.fill(OLD_PIXEL);
                     denied_matte.fill(OLD_PIXEL);
@@ -5036,7 +5036,7 @@ namespace {
     }
 
     void lifecycle_blur_worker_pair(const std::string &wasm, const std::string &normalized_wasm) {
-        for (const auto &[worker_version, normalized] :
+        for (const auto &[workerVersion, normalized] :
             {std::pair{1U, false}, std::pair{3U, true}}) {
             struct WorkerGateRelease {
                 void release() const noexcept {
@@ -5059,7 +5059,7 @@ namespace {
             };
             const auto &guest = normalized ? normalized_wasm : wasm;
             auto package = make_indexed_worker_package(guest);
-            package.window_lifecycle->worker_version = worker_version;
+            package.window_lifecycle->worker_version = workerVersion;
             package.window_lifecycle->worker_normalized = normalized;
             package.blur_mask = true;
             package.events = {Event::Move};
@@ -5086,13 +5086,13 @@ namespace {
             if (!prepared)
                 std::fprintf(stderr,
                     "prepare worker blur pair v%u normalized=%d: %s\n",
-                    worker_version,
+                    workerVersion,
                     normalized ? 1 : 0,
                     error.c_str());
             CHECK(prepared);
             if (!prepared) continue;
             auto pool = normalized ? std::make_shared<hyprimate::wasm::WindowWorkerPool>(
-                                         1, worker_test_hooks)
+                                         1, WORKER_TEST_HOOKS)
                                    : make_window_worker_pool();
             CHECK(pool != nullptr);
             if (!pool) continue;
@@ -5188,12 +5188,12 @@ namespace {
             if (normalized) {
                 color.fill(OLD_PIXEL);
                 matte.fill(OLD_PIXEL);
-                const auto replay_uploads = upload_probe::calls;
-                const auto replay_draws = draw_probe::indexed_calls;
+                const auto replayUploadsValue = upload_probe::calls;
+                const auto replayDraws = draw_probe::indexed_calls;
                 const auto replayPasses = instance.statistics().render_passes;
                 CHECK(!rasterPair(WindowDrawMode::Replay, committed_tick));
-                CHECK(upload_probe::calls == replay_uploads);
-                CHECK(draw_probe::indexed_calls == replay_draws);
+                CHECK(upload_probe::calls == replayUploadsValue);
+                CHECK(draw_probe::indexed_calls == replayDraws);
                 CHECK(instance.statistics().render_passes == replayPasses);
                 CHECK(pixel_is(color.pixel(16, 16),
                     OLD_PIXEL,
@@ -5283,12 +5283,12 @@ namespace {
             } else {
                 color.fill(OLD_PIXEL);
                 matte.fill(OLD_PIXEL);
-                const auto replay_uploads = upload_probe::calls;
-                const auto replay_draws = draw_probe::indexed_calls;
+                const auto replayUploadsValue = upload_probe::calls;
+                const auto replayDraws = draw_probe::indexed_calls;
                 const auto replayGuestCalls = instance.wasm_statistics().host_calls;
                 CHECK(rasterPair(WindowDrawMode::Replay, committed_tick));
-                CHECK(upload_probe::calls == replay_uploads);
-                CHECK(draw_probe::indexed_calls == replay_draws + 2);
+                CHECK(upload_probe::calls == replayUploadsValue);
+                CHECK(draw_probe::indexed_calls == replayDraws + 2);
                 CHECK(instance.wasm_statistics().host_calls == replayGuestCalls);
                 CHECK(pixel_is(matte.pixel(16, 16),
                     {197, 197, 197, 197},
@@ -6769,10 +6769,10 @@ int main(int argc, char **argv) {
                          std::string_view(argv[1]) == "--smoke-live-off" ||
                          std::string_view(argv[1]) == "--smoke-live-on");
 #else
-    constexpr bool smoke_diagnostics = false;
+    constexpr bool smokeDiagnostics = false;
 #endif
     const bool requireEs30 = argc == 6 && std::string_view(argv[5]) == "--require-es30";
-    if (!smoke_diagnostics && ((argc != 5 && !requireEs30) || (argc == 6 && !requireEs30))) {
+    if (!smokeDiagnostics && ((argc != 5 && !requireEs30) || (argc == 6 && !requireEs30))) {
         std::fprintf(stderr,
             "usage: %s <guest.wasm> <worker-guest.wasm> <handoff-guest.wasm> <close-guest.wasm> "
             "[--require-es30]\n",

@@ -197,12 +197,12 @@ namespace hyprimate::workspace::lava {
             std::pair{"specialA", &Uniforms::special_a},
             std::pair{"specialB", &Uniforms::special_b},
         };
-        for (const auto &[NAME, MEMBER] : LOCATIONS) {
-            const GLint location = glGetUniformLocation(m_program, NAME);
+        for (const auto &[name, member] : LOCATIONS) {
+            const GLint location = glGetUniformLocation(m_program, name);
             if (location < 0) {
                 return false;
             }
-            m_uniforms.*MEMBER = location;
+            m_uniforms.*member = location;
         }
         glGenVertexArrays(1, &m_vao);
         if (m_vao == 0) {

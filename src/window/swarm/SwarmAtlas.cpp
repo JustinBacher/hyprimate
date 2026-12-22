@@ -46,23 +46,23 @@ namespace hyprimate {
                 if (extent >= FRAME_PX) {
                     const double begin = start + ((i * extent) / FRAME_PX);
                     const double end = start + (((i + 1) * extent) / FRAME_PX);
-                    const auto LO_VAL = static_cast<unsigned>(std::floor(begin));
+                    const auto loVal = static_cast<unsigned>(std::floor(begin));
                     const auto hiVal = static_cast<unsigned>(std::ceil(end) - 1.0);
-                    taps[i] = LO_VAL == hiVal ? Taps{.first = LO_VAL,
-                                                    .last = hiVal,
-                                                    .first_weight = end - begin,
-                                                    .last_weight = 0.0}
-                                              : Taps{.first = LO_VAL,
-                                                    .last = hiVal,
-                                                    .first_weight = LO_VAL + 1.0 - begin,
-                                                    .last_weight = end - hiVal};
+                    taps[i] = loVal == hiVal ? Taps{.first = loVal,
+                                                   .last = hiVal,
+                                                   .first_weight = end - begin,
+                                                   .last_weight = 0.0}
+                                             : Taps{.first = loVal,
+                                                   .last = hiVal,
+                                                   .first_weight = loVal + 1.0 - begin,
+                                                   .last_weight = end - hiVal};
                 } else {
                     const double centre = std::clamp(
                         start + (((i + 0.5) * extent) / FRAME_PX) - 0.5, firstValue, lastValue);
-                    const auto LO_VAL = static_cast<unsigned>(centre);
-                    const double fraction = centre - LO_VAL;
-                    taps[i] = Taps{.first = LO_VAL,
-                        .last = LO_VAL + (fraction > 0.0 ? 1U : 0U),
+                    const auto loVal = static_cast<unsigned>(centre);
+                    const double fraction = centre - loVal;
+                    taps[i] = Taps{.first = loVal,
+                        .last = loVal + (fraction > 0.0 ? 1U : 0U),
                         .first_weight = 1.0 - fraction,
                         .last_weight = fraction};
                 }

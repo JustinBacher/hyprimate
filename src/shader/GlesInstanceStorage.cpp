@@ -12,7 +12,7 @@ namespace hyprimate::shader {
     using namespace gles_detail;
 
     namespace {
-        std::array<std::uint8_t, 16384> ZEROS{};
+        std::array<std::uint8_t, 16384> zerosValue{};
 
         bool allocate_depth(GLuint &name, Extent size, std::string &error) {
             const auto previous = integer(GL_RENDERBUFFER_BINDING);
@@ -124,7 +124,7 @@ namespace hyprimate::shader {
         if (!capture.bounded() || !program.limits.viewport_fits(capture.width, capture.height)) {
             return fail(error, "capture dimensions exceed the GLES/bounded extent");
         }
-        const auto &package = program.package;
+        const auto &package = program.PACKAGE;
         std::uint64_t bytes = 0;
         const auto addBytes = [&](std::uint64_t amount) {
             if (amount > MAX_INSTANCE_BYTES || bytes > MAX_INSTANCE_BYTES - amount) return false;
@@ -304,7 +304,7 @@ namespace hyprimate::shader {
     }
     void Instance::Impl::GpuResourceStore::configure_mesh(
         const Program::Impl &program, unsigned index, bool create) {
-        const auto &mesh = program.package.meshes[index];
+        const auto &mesh = program.PACKAGE.meshes[index];
         auto &vao = vaos[index];
         glBindVertexArray(vao.name);
         if (create) {
@@ -383,10 +383,10 @@ namespace hyprimate::shader {
         } else {
             // A legal sampled floating-point format need not be color-renderable.
             const auto row = std::size_t{size.width} * format.bytes;
-            if (row > ZEROS.size()) {
+            if (row > zerosValue.size()) {
                 for (unsigned y = 0; y < size.height; ++y) {
                     for (std::size_t x = 0; x < row;) {
-                        const auto bytes = std::min(ZEROS.size(), row - x);
+                        const auto bytes = std::min(zerosValue.size(), row - x);
                         glTexSubImage2D(GL_TEXTURE_2D,
                             0,
                             GLint(x / format.bytes),
@@ -395,13 +395,13 @@ namespace hyprimate::shader {
                             1,
                             format.layout,
                             format.type,
-                            ZEROS.data());
+                            zerosValue.data());
                         stats.upload_bytes += bytes;
                         x += bytes;
                     }
                 }
             } else if (row) {
-                const auto batch = static_cast<unsigned>(ZEROS.size() / row);
+                const auto batch = static_cast<unsigned>(zerosValue.size() / row);
                 for (unsigned y = 0; y < size.height;) {
                     const auto rows = std::min(batch, size.height - y);
                     glTexSubImage2D(GL_TEXTURE_2D,
@@ -412,7 +412,7 @@ namespace hyprimate::shader {
                         rows,
                         format.layout,
                         format.type,
-                        ZEROS.data());
+                        zerosValue.data());
                     stats.upload_bytes += row * rows;
                     y += rows;
                 }
@@ -429,7 +429,7 @@ namespace hyprimate::shader {
         Extent depth_size) {
         if (!size.bounded() || !program.limits.viewport_fits(size.width, size.height))
             return fail(error, "capture dimensions exceed the GLES/bounded extent");
-        const auto &package = program.package;
+        const auto &package = program.PACKAGE;
         std::uint32_t changed = 0, outputs = 0;
         std::uint64_t old_bytes = 0, new_bytes = 0;
         const auto add = [](std::uint64_t &total, std::uint64_t amount) {
@@ -720,7 +720,7 @@ namespace hyprimate::shader {
                 if (pair.names[0] || pair.names[1])
                     glDeleteTextures(static_cast<GLsizei>(pair.names.size()), pair.names.data());
         }};
-        const auto &package = program.package;
+        const auto &package = program.PACKAGE;
         {
             PrepareState saved(program.color);
             for (auto mask = first_owner.textures; mask; mask &= mask - 1) {
@@ -895,7 +895,7 @@ namespace hyprimate::shader {
         if (!size_storage(program, limit, error)) {
             return false;
         }
-        const auto &package = program.package;
+        const auto &package = program.PACKAGE;
         PrepareState saved(program.color);
         saved_draw_buffers.resize(static_cast<std::size_t>(program.limits.draw_buffers));
         for (std::size_t i = 0; i < package.fields.size(); ++i) {
@@ -977,11 +977,11 @@ namespace hyprimate::shader {
                     stats.upload_bytes += desc.initial.size();
                 }
                 for (std::size_t at = desc.initial.size(); at < desc.bytes;) {
-                    const auto bytes = std::min(ZEROS.size(), desc.bytes - at);
+                    const auto bytes = std::min(zerosValue.size(), desc.bytes - at);
                     glBufferSubData(GL_ARRAY_BUFFER,
                         static_cast<GLintptr>(at),
                         static_cast<GLsizeiptr>(bytes),
-                        ZEROS.data());
+                        zerosValue.data());
                     at += bytes;
                     stats.upload_bytes += bytes;
                 }
@@ -1110,7 +1110,7 @@ namespace hyprimate::shader {
         DiagnosticFramebufferState state(program.color);
         if (!state.fbos[0] || !state.fbos[1])
             return fail(error, "cannot create diagnostic framebuffers");
-        const auto &descs = program.package.textures;
+        const auto &descs = program.PACKAGE.textures;
         for (std::size_t i = 0; i < descs.size(); ++i) {
             if (!descs[i].image.empty()) continue;
             auto &dst = textures[i];
@@ -1144,7 +1144,7 @@ namespace hyprimate::shader {
         unsigned index,
         DiagnosticTextureImage &image,
         std::string &error) const {
-        const auto &desc = program.package.textures[index];
+        const auto &desc = program.PACKAGE.textures[index];
         const auto &pair = textures[index];
         if (!desc.image.empty() || !pair.size.bounded() || !pair.names[0] || pair.read > 1)
             return fail(error, "unavailable diagnostic mutable texture");

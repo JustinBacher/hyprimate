@@ -192,9 +192,9 @@ namespace workspace_animation_detail {
             return;
         }
         if (manager != nullptr && workspace) {
-            const auto &NORMAL = specialTarget ? self->m_activeWorkspace : workspace;
-            const auto &SPECIAL = specialTarget ? workspace : self->m_activeSpecialWorkspace;
-            if (!manager->transition_destination_allowed(monitor, NORMAL, SPECIAL)) {
+            const auto &normal = specialTarget ? self->m_activeWorkspace : workspace;
+            const auto &special = specialTarget ? workspace : self->m_activeSpecialWorkspace;
+            if (!manager->transition_destination_allowed(monitor, normal, special)) {
                 manager->cancel_transition(monitor);
                 function(self, workspace, internal, no_mouse_move, no_focus);
                 return;
@@ -275,9 +275,9 @@ namespace workspace_animation_detail {
             return;
         }
         if (manager != nullptr && !manager->m_effect_config.admit_turns) {
-            const auto *OLD_TURN = manager->turn(oldMonitor);
-            const auto *NEW_TURN = manager->turn(monitor);
-            if ((OLD_TURN && OLD_TURN->active()) || (NEW_TURN && NEW_TURN->active())) {
+            const auto *old_turn = manager->turn(oldMonitor);
+            const auto *new_turn = manager->turn(monitor);
+            if ((old_turn && old_turn->active()) || (new_turn && new_turn->active())) {
                 manager->decline_burn_transition({oldMonitor, monitor});
                 function(self, workspace, monitor, no_warp, carry_focus, replace);
                 return;
@@ -313,9 +313,9 @@ namespace workspace_animation_detail {
             return;
         }
         if (manager != nullptr && !manager->m_effect_config.admit_turns) {
-            const auto *FIRST_TURN = manager->turn(first);
-            const auto *SECOND_TURN = manager->turn(second);
-            if ((FIRST_TURN && FIRST_TURN->active()) || (SECOND_TURN && SECOND_TURN->active())) {
+            const auto *first_turn = manager->turn(first);
+            const auto *second_turn = manager->turn(second);
+            if ((first_turn && first_turn->active()) || (second_turn && second_turn->active())) {
                 manager->decline_burn_transition({first, second});
                 function(self, first, second);
                 return;
@@ -365,13 +365,13 @@ namespace workspace_animation_detail {
             std::string_view effective_style;
             if (style) {
                 effective_style = *style;
-            } else if (const auto &TREE = Config::animationTree()) {
-                const bool SPECIAL = workspace->type() == Workspace::eWorkspaceType::SPECIAL;
+            } else if (const auto &tree = Config::animationTree()) {
+                const bool special = workspace->type() == Workspace::eWorkspaceType::SPECIAL;
                 const char *leaf = incoming ? "workspacesIn" : "workspacesOut";
-                if (SPECIAL) {
+                if (special) {
                     leaf = incoming ? "specialWorkspaceIn" : "specialWorkspaceOut";
                 }
-                const auto node = TREE->getAnimationPropertyConfig(leaf);
+                const auto node = tree->getAnimationPropertyConfig(leaf);
                 const auto values = node ? node->pValues.lock() : nullptr;
                 if (values) {
                     effective_style = values->internalStyle;
@@ -455,7 +455,7 @@ namespace workspace_animation_detail {
                                : nullptr;
         const auto entry = slot ? *slot : nullptr;
         if (!entry) return originalRender(renderer, monitor, commit);
-        const hyprimate::workspace::ScopedRestore render_start{entry->render_start};
+        const hyprimate::workspace::ScopedRestore renderStart{entry->render_start};
         entry->render_start = Clock::now();
         originalRender(renderer, monitor, commit);
         if (active() == manager && manager->state(monitor) == entry.get() &&

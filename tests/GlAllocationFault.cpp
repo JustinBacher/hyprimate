@@ -28,23 +28,23 @@ using gl_harness::FailAllocation;
 extern "C" {
 void __real_glTexStorage2D(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
 void __wrap_glTexStorage2D(GLenum target, GLsizei levels, GLenum format, GLsizei w, GLsizei h) {
-    if (!FailAllocation::intercept(Allocation::texture_2d))
+    if (!FailAllocation::intercept(Allocation::Texture2d))
         __real_glTexStorage2D(target, levels, format, w, h);
 }
 void __real_glTexStorage3D(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei);
 void __wrap_glTexStorage3D(
     GLenum target, GLsizei levels, GLenum format, GLsizei w, GLsizei h, GLsizei d) {
-    if (!FailAllocation::intercept(Allocation::texture_3d))
+    if (!FailAllocation::intercept(Allocation::Texture3d))
         __real_glTexStorage3D(target, levels, format, w, h, d);
 }
 void __real_glRenderbufferStorage(GLenum, GLenum, GLsizei, GLsizei);
 void __wrap_glRenderbufferStorage(GLenum target, GLenum format, GLsizei w, GLsizei h) {
-    if (!FailAllocation::intercept(Allocation::renderbuffer))
+    if (!FailAllocation::intercept(Allocation::Renderbuffer))
         __real_glRenderbufferStorage(target, format, w, h);
 }
 void __real_glBufferData(GLenum, GLsizeiptr, const void *, GLenum);
 void __wrap_glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
-    if (!FailAllocation::intercept(Allocation::buffer))
+    if (!FailAllocation::intercept(Allocation::Buffer))
         __real_glBufferData(target, size, data, usage);
 }
 }  // extern "C"

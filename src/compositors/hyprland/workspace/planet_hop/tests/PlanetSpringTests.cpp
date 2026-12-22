@@ -15,8 +15,9 @@ int main() {
     // Damping below, at and above critical. No premature landing followed by a
     // new departure; a redraw samples the same position irrespective of cadence.
     constexpr double seconds = .75;
-    for (const float DAMPING : std::array{0.F, 8.F, 20.F, 40.F}) {
-        const auto curve = spring_curve({.stiffness = 100, .damping = DAMPING, .mass = 1}, seconds);
+    for (const float dampingValue : std::array{0.F, 8.F, 20.F, 40.F}) {
+        const auto curve =
+            spring_curve({.stiffness = 100, .damping = dampingValue, .mass = 1}, seconds);
         CHECK(curve && curve(0) == 0 && curve(1) == 1);
         if (!curve) {
             continue;
@@ -69,14 +70,16 @@ int main() {
 
     constexpr double tiny = std::numeric_limits<float>::denorm_min() / 1000.0;
     constexpr double huge = std::numeric_limits<float>::max() / 1000.0;
-    for (const float DAMPING : std::array{0.F, 20.F, 40.F}) {
-        const auto SHORT = spring_curve({.stiffness = 100, .damping = DAMPING, .mass = 1}, tiny);
+    for (const float dampingValue : std::array{0.F, 20.F, 40.F}) {
+        const auto SHORT =
+            spring_curve({.stiffness = 100, .damping = dampingValue, .mass = 1}, tiny);
         CHECK(SHORT);
         if (SHORT) {
             CHECK(SHORT(0) == 0 && SHORT(1) == 1);
             CHECK(std::abs(SHORT(.5) - .25) < 1e-6);
         }
-        const auto extended = spring_curve({.stiffness = 100, .damping = DAMPING, .mass = 1}, huge);
+        const auto extended =
+            spring_curve({.stiffness = 100, .damping = dampingValue, .mass = 1}, huge);
         CHECK(extended);
         if (extended) {
             CHECK(extended(.9) < extended(.99) && extended(.99) < 1);

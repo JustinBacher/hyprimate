@@ -365,16 +365,16 @@ namespace hyprimate::workspace::test::capture_plan_tests {
             &CaptureSafetyFacts::non_window_focus,
             &CaptureSafetyFacts::protected_content,
             &CaptureSafetyFacts::invalid_fadeout};
-        for (const auto FLAG : flags) {
+        for (const auto flag : flags) {
             Fixture fixture;
-            fixture.port.safety_facts.*FLAG = true;
+            fixture.port.safety_facts.*flag = true;
             CHECK(!fixture.stage());
             CHECK(fixture.port.captures.empty());
         }
-        for (const auto FLAG :
+        for (const auto flag :
             {&CaptureSafetyFacts::session_available, &CaptureSafetyFacts::input_available}) {
             Fixture fixture;
-            fixture.port.safety_facts.*FLAG = false;
+            fixture.port.safety_facts.*flag = false;
             CHECK(!fixture.stage());
         }
         Fixture hud;
@@ -447,7 +447,7 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         constexpr auto wall = CaptureBoundary::Wallpaper;
         constexpr auto pre = CaptureBoundary::BeforeWindows;
         constexpr auto post = CaptureBoundary::AfterWindows;
-        constexpr CaptureCompletionFacts COMPLETE{
+        constexpr CaptureCompletionFacts completeValue{
             .native_captured = true, .wallpaper_captured = true};
         for (const auto &sequence : {std::array{wall, pre, post},
                  std::array{wall, post, pre},
@@ -455,7 +455,7 @@ namespace hyprimate::workspace::test::capture_plan_tests {
                  std::array{pre, wall, post}}) {
             CaptureSession session({.wallpaper = true, .layered = true, .strict_boundaries = true});
             for (const auto boundary : sequence) session.boundary(boundary);
-            CHECK(session.complete(COMPLETE) == (sequence == std::array{wall, pre, post}));
+            CHECK(session.complete(completeValue) == (sequence == std::array{wall, pre, post}));
         }
 
         const auto observedBoundaries = [&] {
@@ -467,23 +467,23 @@ namespace hyprimate::workspace::test::capture_plan_tests {
             return session;
         };
         auto correct = observedBoundaries();
-        CHECK(!correct.complete(COMPLETE));  // Stage notifications cannot authorize sampling.
+        CHECK(!correct.complete(completeValue));  // Stage notifications cannot authorize sampling.
         correct.copied(wall, true);
         correct.copied(pre, true);
-        CHECK(!correct.complete(COMPLETE));
+        CHECK(!correct.complete(completeValue));
         correct.copied(post, true);
-        CHECK(correct.complete(COMPLETE));
+        CHECK(correct.complete(completeValue));
 
         auto failed = observedBoundaries();
         failed.copied(wall, true);
         failed.copied(pre, false);
         failed.copied(post, true);
-        CHECK(!failed.complete(COMPLETE));
+        CHECK(!failed.complete(completeValue));
         auto reordered = observedBoundaries();
         reordered.copied(wall, true);
         reordered.copied(post, true);
         reordered.copied(pre, true);
-        CHECK(!reordered.complete(COMPLETE));
+        CHECK(!reordered.complete(completeValue));
     }
 
     inline void input_method_composition_gating() {

@@ -377,7 +377,7 @@ namespace {
             std::fprintf(stderr, "rotation instance prepare: %s\n", error.c_str());
             return false;
         }
-        const auto workspace_views = pair.views();
+        const auto workspaceViews = pair.views();
         shader::Target target{.framebuffer = pair.package_output.framebuffer,
             .texture = pair.package_output.texture,
             .width = WIDTH,
@@ -410,7 +410,7 @@ namespace {
                 .direction = direction == Direction::Forward ? 1.F : -1.F});
             shader::Source source{.width = WIDTH,
                 .height = HEIGHT,
-                .workspace_views = workspace_views,
+                .workspace_views = workspaceViews,
                 .workspace_same_wallpaper = matching};
             if (!instance.render(source, target, true, error)) {
                 std::fprintf(stderr, "rotation package draw: %s\n", error.c_str());

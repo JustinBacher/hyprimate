@@ -61,9 +61,9 @@ namespace hyprimate::shader::package_detail {
     };
     using PathGuard = JsonPath;
     using IndexGuard = JsonPath;
-    inline constexpr std::size_t MiB = 1024 * 1024;
-    inline constexpr std::size_t MaxSource = 4 * MiB;
-    inline constexpr std::uint64_t MaxInvocations = 4'194'304;
+    inline constexpr std::size_t MIB = 1024 * 1024;
+    inline constexpr std::size_t MAX_SOURCE_BYTES = 4 * MIB;
+    inline constexpr std::uint64_t MAX_INVOCATIONS = 4'194'304;
 
     [[noreturn]] void fail(const std::string &message);
     void require(bool condition, const std::string &message);

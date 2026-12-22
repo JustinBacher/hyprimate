@@ -373,7 +373,7 @@ namespace hyprimate::shader {
         // (cast_to_variable_store) and every load reconstructs the int
         // (cast_from_variable_load, plus spirv-cross's legacy int-input
         // lowering on the fragment side).
-        if (type.basetype == spirv_cross::SPIRType::Int && stage_ == Gles2Stage::Vertex &&
+        if (type.basetype == spirv_cross::SPIRType::Int && m_stage_value2 == Gles2Stage::Vertex &&
             id != 0) {
             if (const auto *var = maybe_get<spirv_cross::SPIRVariable>(id);
                 var && var->storage == spirv_cross::StorageClassOutput) {
@@ -391,7 +391,8 @@ namespace hyprimate::shader {
         // ESSL 1.00 has no implicit int->float assignment: a vertex output
         // varying that is declared float but carries an int value needs an
         // explicit cast at the store site.
-        if (expr_type.basetype != spirv_cross::SPIRType::Int || stage_ != Gles2Stage::Vertex)
+        if (expr_type.basetype != spirv_cross::SPIRType::Int ||
+            m_stage_value2 != Gles2Stage::Vertex)
             return;
         const auto *var = maybe_get_backing_variable(target_id);
         if (!var || var->storage != spirv_cross::StorageClassOutput) return;
@@ -405,7 +406,8 @@ namespace hyprimate::shader {
         // varying that is declared float but carries an int value must
         // reconstruct the int explicitly. The fragment side is already handled
         // by spirv-cross's legacy int-input lowering.
-        if (expr_type.basetype != spirv_cross::SPIRType::Int || stage_ != Gles2Stage::Vertex)
+        if (expr_type.basetype != spirv_cross::SPIRType::Int ||
+            m_stage_value2 != Gles2Stage::Vertex)
             return;
         const auto *var = maybe_get_backing_variable(source_id);
         if (!var || var->storage != spirv_cross::StorageClassOutput) return;

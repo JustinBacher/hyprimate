@@ -21,14 +21,14 @@ namespace hyprimate::workspace::rotation {
     }  // namespace
     Frame make_frame(Extent extent, double position, Direction direction) {
         const double progress = std::isfinite(position) ? std::clamp(position, 0.0, 1.0) : 0.0;
-        const double WIDTH = std::max(extent.width, 1);
-        const double radius = 2.0 * WIDTH;
-        const double step = 2.0 * std::atan(WIDTH / (2.0 * radius));
+        const double width = std::max(extent.width, 1);
+        const double radius = 2.0 * width;
+        const double step = 2.0 * std::atan(width / (2.0 * radius));
         const double sign = direction == Direction::Forward ? 1.0 : -1.0;
         const double outgoing = -sign * step * progress;
         const double incoming = sign * step * (1.0 - progress);
-        return {.source = inverse(outgoing, WIDTH / 2.0, extent.height + radius),
-            .destination = inverse(incoming, WIDTH / 2.0, extent.height + radius),
+        return {.source = inverse(outgoing, width / 2.0, extent.height + radius),
+            .destination = inverse(incoming, width / 2.0, extent.height + radius),
             .source_angle = outgoing,
             .destination_angle = incoming};
     }

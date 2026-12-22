@@ -287,10 +287,10 @@ namespace hyprimate {
             if (station.ladder_top.y < station.ladder_base.y) {
                 // The top ties to the shoe, not to the moving face. The crew rig paints
                 // the occupied rails/rungs.
-                const Vec3 ladder_top =
+                const Vec3 ladderTop =
                     station.ladder_base + (station.ladder_top - station.ladder_base) * scale;
-                const Vec3 post = ladder_top - Vec3{0, 0, 8};
-                line(batch, post, ladder_top, 3, tint(STEEL, opacity));
+                const Vec3 post = ladderTop - Vec3{0, 0, 8};
+                line(batch, post, ladderTop, 3, tint(STEEL, opacity));
                 line(batch, post, mount, 3.2, tint(STEEL, opacity));
             }
         }

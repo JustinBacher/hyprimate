@@ -13,7 +13,7 @@ namespace hyprimate::shader {
     namespace {
         // ---- SHA-256 (FIPS 180-4) ----
 
-        constexpr std::array<std::uint32_t, 64> k_round_constants = {
+        constexpr std::array<std::uint32_t, 64> K_ROUND_CONSTANTS = {
             0x428a2f98U,
             0x71374491U,
             0xb5c0fbcfU,
@@ -124,7 +124,7 @@ namespace hyprimate::shader {
             for (std::size_t i = 0; i < 64; ++i) {
                 const std::uint32_t s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
                 const std::uint32_t ch = (e & f) ^ (~e & g);
-                const std::uint32_t temp1 = h + s1 + ch + k_round_constants[i] + schedule[i];
+                const std::uint32_t temp1 = h + s1 + ch + K_ROUND_CONSTANTS[i] + schedule[i];
                 const std::uint32_t s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
                 const std::uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
                 const std::uint32_t temp2 = s0 + maj;
@@ -202,15 +202,15 @@ namespace hyprimate::shader {
             out.append(value);
         }
 
-        constexpr std::array<char, 16> k_hex_digits{
+        constexpr std::array<char, 16> K_HEX_DIGITS{
             '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
 
         [[nodiscard]] std::string to_hex(std::span<const std::uint8_t> bytes) {
             std::string out;
             out.reserve(bytes.size() * 2);
             for (const std::uint8_t byte : bytes) {
-                out.push_back(k_hex_digits[byte >> 4]);
-                out.push_back(k_hex_digits[byte & 0x0fU]);
+                out.push_back(K_HEX_DIGITS[byte >> 4]);
+                out.push_back(K_HEX_DIGITS[byte & 0x0fU]);
             }
             return out;
         }
@@ -273,7 +273,7 @@ namespace hyprimate::shader {
         //   payload length u64, SHA-256 over the payload,
         //   payload: record count + records, extension count + extensions,
         //            source length u64 + source.
-        constexpr std::array<std::uint8_t, 8> k_entry_magic{'H', 'Y', 'P', 'G', '2', 'S', 'C', '1'};
+        constexpr std::array<std::uint8_t, 8> K_ENTRY_MAGIC{'H', 'Y', 'P', 'G', '2', 'S', 'C', '1'};
 
         [[nodiscard]] std::string serialize_entry(
             const std::array<std::uint8_t, 32> &key, const Gles2ShaderCacheEntry &entry) {
@@ -291,8 +291,8 @@ namespace hyprimate::shader {
 
             std::string out;
             out.reserve(8 + 4 + 32 + 8 + 32 + payload.size());
-            for (const std::uint8_t byte : k_entry_magic) out.push_back(char(byte));
-            append_u32(out, Gles2ShaderCache::schema_version);
+            for (const std::uint8_t byte : K_ENTRY_MAGIC) out.push_back(char(byte));
+            append_u32(out, Gles2ShaderCache::SCHEMA_VERSION);
             out.append(reinterpret_cast<const char *>(key.data()), key.size());
             append_u64(out, static_cast<std::uint64_t>(payload.size()));
             out.append(reinterpret_cast<const char *>(checksum.data()), checksum.size());
@@ -305,9 +305,9 @@ namespace hyprimate::shader {
         //   payload: per stage -- source length u64 + source, extension
         //            count + extensions, binding count + records (nine
         //            u32 fields, then the name and source strings).
-        constexpr std::array<std::uint8_t, 8> k_pair_entry_magic{
+        constexpr std::array<std::uint8_t, 8> K_PAIR_ENTRY_MAGIC{
             'H', 'Y', 'P', 'G', '2', 'P', 'C', '1'};
-        constexpr std::array<std::uint8_t, 8> k_mrt_entry_magic{
+        constexpr std::array<std::uint8_t, 8> K_MRT_ENTRY_MAGIC{
             'H', 'Y', 'P', 'G', '2', 'M', 'C', '1'};
 
         void append_pair_stage(std::string &payload, const Gles2PairStageEntry &stage) {
@@ -343,8 +343,8 @@ namespace hyprimate::shader {
 
             std::string out;
             out.reserve(8 + 4 + 32 + 8 + 32 + payload.size());
-            for (const std::uint8_t byte : k_pair_entry_magic) out.push_back(char(byte));
-            append_u32(out, Gles2PairSourceCache::schema_version);
+            for (const std::uint8_t byte : K_PAIR_ENTRY_MAGIC) out.push_back(char(byte));
+            append_u32(out, Gles2PairSourceCache::SCHEMA_VERSION);
             out.append(reinterpret_cast<const char *>(key.data()), key.size());
             append_u64(out, static_cast<std::uint64_t>(payload.size()));
             out.append(reinterpret_cast<const char *>(checksum.data()), checksum.size());
@@ -367,8 +367,8 @@ namespace hyprimate::shader {
 
             std::string out;
             out.reserve(8 + 4 + 32 + 8 + 32 + payload.size());
-            for (const std::uint8_t byte : k_mrt_entry_magic) out.push_back(char(byte));
-            append_u32(out, Gles2MrtSourceCache::schema_version);
+            for (const std::uint8_t byte : K_MRT_ENTRY_MAGIC) out.push_back(char(byte));
+            append_u32(out, Gles2MrtSourceCache::SCHEMA_VERSION);
             out.append(reinterpret_cast<const char *>(key.data()), key.size());
             append_u64(out, static_cast<std::uint64_t>(payload.size()));
             out.append(reinterpret_cast<const char *>(checksum.data()), checksum.size());
@@ -526,7 +526,7 @@ namespace hyprimate::shader {
             const std::string path = entry_path(hex);
             std::error_code error;
             const auto size = std::filesystem::file_size(path, error);
-            if (error || size > static_cast<std::uintmax_t>(max_entry_bytes)) return std::nullopt;
+            if (error || size > static_cast<std::uintmax_t>(MAX_ENTRY_BYTES)) return std::nullopt;
 
             std::ifstream file(path, std::ios::binary);
             if (!file) return std::nullopt;
@@ -543,11 +543,11 @@ namespace hyprimate::shader {
 
             std::string magic(8, '\0');
             if (!reader.read_bytes(8, magic) ||
-                std::memcmp(magic.data(), k_entry_magic.data(), k_entry_magic.size()) != 0)
+                std::memcmp(magic.data(), K_ENTRY_MAGIC.data(), K_ENTRY_MAGIC.size()) != 0)
                 return std::nullopt;
 
             std::uint32_t schema = 0;
-            if (!reader.read_u32(schema) || schema != schema_version) return std::nullopt;
+            if (!reader.read_u32(schema) || schema != SCHEMA_VERSION) return std::nullopt;
 
             std::string stored_key_raw(32, '\0');
             if (!reader.read_bytes(32, stored_key_raw)) return std::nullopt;
@@ -559,7 +559,7 @@ namespace hyprimate::shader {
             if (!reader.read_u64(payload_length)) return std::nullopt;
             std::string checksum(32, '\0');
             if (!reader.read_bytes(32, checksum)) return std::nullopt;
-            if (payload_length > max_entry_bytes) return std::nullopt;
+            if (payload_length > MAX_ENTRY_BYTES) return std::nullopt;
             const std::span<const std::uint8_t> payload = bytes.subspan(reader.offset());
             if (payload.size() != payload_length) return std::nullopt;
             std::array<std::uint8_t, 32> stored_digest{};
@@ -604,9 +604,9 @@ namespace hyprimate::shader {
             const auto digest = key_digest(key);
             const std::string hex = to_hex(digest);
             const std::string serialized = serialize_entry(digest, entry);
-            if (serialized.size() > max_entry_bytes)
+            if (serialized.size() > MAX_ENTRY_BYTES)
                 return std::unexpected(
-                    "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");
+                    "cache entry exceeds the " + std::to_string(MAX_ENTRY_BYTES) + "-byte cap");
 
             const std::filesystem::path finalPath = entry_path(hex);
             return write_entry_atomically(finalPath.parent_path(), hex, finalPath, serialized);
@@ -686,7 +686,7 @@ namespace hyprimate::shader {
             const std::string path = entry_path(hex);
             std::error_code error;
             const auto size = std::filesystem::file_size(path, error);
-            if (error || size > static_cast<std::uintmax_t>(max_entry_bytes)) return std::nullopt;
+            if (error || size > static_cast<std::uintmax_t>(MAX_ENTRY_BYTES)) return std::nullopt;
 
             std::ifstream file(path, std::ios::binary);
             if (!file) return std::nullopt;
@@ -703,12 +703,12 @@ namespace hyprimate::shader {
 
             std::string magic(8, '\0');
             if (!reader.read_bytes(8, magic) ||
-                std::memcmp(magic.data(), k_pair_entry_magic.data(), k_pair_entry_magic.size()) !=
+                std::memcmp(magic.data(), K_PAIR_ENTRY_MAGIC.data(), K_PAIR_ENTRY_MAGIC.size()) !=
                     0)
                 return std::nullopt;
 
             std::uint32_t schema = 0;
-            if (!reader.read_u32(schema) || schema != schema_version) return std::nullopt;
+            if (!reader.read_u32(schema) || schema != SCHEMA_VERSION) return std::nullopt;
 
             std::string stored_key_raw(32, '\0');
             if (!reader.read_bytes(32, stored_key_raw)) return std::nullopt;
@@ -720,7 +720,7 @@ namespace hyprimate::shader {
             if (!reader.read_u64(payload_length)) return std::nullopt;
             std::string checksum(32, '\0');
             if (!reader.read_bytes(32, checksum)) return std::nullopt;
-            if (payload_length > max_entry_bytes) return std::nullopt;
+            if (payload_length > MAX_ENTRY_BYTES) return std::nullopt;
             const std::span<const std::uint8_t> payload = bytes.subspan(reader.offset());
             if (payload.size() != payload_length) return std::nullopt;
             std::array<std::uint8_t, 32> stored_digest{};
@@ -744,9 +744,9 @@ namespace hyprimate::shader {
             const auto digest = key_digest(key);
             const std::string hex = to_hex(digest);
             const std::string serialized = serialize_pair_entry(digest, entry);
-            if (serialized.size() > max_entry_bytes)
+            if (serialized.size() > MAX_ENTRY_BYTES)
                 return std::unexpected(
-                    "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");
+                    "cache entry exceeds the " + std::to_string(MAX_ENTRY_BYTES) + "-byte cap");
             const std::filesystem::path finalPath = entry_path(hex);
             return write_entry_atomically(finalPath.parent_path(), hex, finalPath, serialized);
         } catch (const std::exception &error) {
@@ -773,7 +773,7 @@ namespace hyprimate::shader {
             const std::string path = entry_path(hex);
             std::error_code error;
             const auto size = std::filesystem::file_size(path, error);
-            if (error || size > static_cast<std::uintmax_t>(max_entry_bytes)) return std::nullopt;
+            if (error || size > static_cast<std::uintmax_t>(MAX_ENTRY_BYTES)) return std::nullopt;
 
             std::ifstream file(path, std::ios::binary);
             if (!file) return std::nullopt;
@@ -790,11 +790,11 @@ namespace hyprimate::shader {
 
             std::string magic(8, '\0');
             if (!reader.read_bytes(8, magic) ||
-                std::memcmp(magic.data(), k_mrt_entry_magic.data(), k_mrt_entry_magic.size()) != 0)
+                std::memcmp(magic.data(), K_MRT_ENTRY_MAGIC.data(), K_MRT_ENTRY_MAGIC.size()) != 0)
                 return std::nullopt;
 
             std::uint32_t schema = 0;
-            if (!reader.read_u32(schema) || schema != schema_version) return std::nullopt;
+            if (!reader.read_u32(schema) || schema != SCHEMA_VERSION) return std::nullopt;
 
             std::string stored_key_raw(32, '\0');
             if (!reader.read_bytes(32, stored_key_raw)) return std::nullopt;
@@ -806,7 +806,7 @@ namespace hyprimate::shader {
             if (!reader.read_u64(payload_length)) return std::nullopt;
             std::string checksum(32, '\0');
             if (!reader.read_bytes(32, checksum)) return std::nullopt;
-            if (payload_length > max_entry_bytes) return std::nullopt;
+            if (payload_length > MAX_ENTRY_BYTES) return std::nullopt;
             const std::span<const std::uint8_t> payload = bytes.subspan(reader.offset());
             if (payload.size() != payload_length) return std::nullopt;
             std::array<std::uint8_t, 32> stored_digest{};
@@ -840,9 +840,9 @@ namespace hyprimate::shader {
             const auto digest = Gles2PairSourceCache::key_digest(key);
             const std::string hex = to_hex(digest);
             const std::string serialized = serialize_mrt_entry(digest, entry);
-            if (serialized.size() > max_entry_bytes)
+            if (serialized.size() > MAX_ENTRY_BYTES)
                 return std::unexpected(
-                    "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");
+                    "cache entry exceeds the " + std::to_string(MAX_ENTRY_BYTES) + "-byte cap");
             const std::filesystem::path finalPath = entry_path(hex);
             return write_entry_atomically(finalPath.parent_path(), hex, finalPath, serialized);
         } catch (const std::exception &error) {

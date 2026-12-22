@@ -17,8 +17,8 @@ namespace {
     alignas(Model) std::byte storage[sizeof(Model)];
     Model *model = nullptr;
     Header header{};
-    Point points[MaxPoints]{};
-    Face faces[MaxFaces]{};
+    Point points[MAX_POINTS]{};
+    Face faces[MAX_FACES_VALUE]{};
 
     int publish(bool pose) {
         if (!model) return -1;
@@ -27,7 +27,7 @@ namespace {
         const auto pending = model->solver.pending_open_steps();
         if (!pose && (!pending || !s.points.empty() || !s.faces.empty() || s.opacity != 0))
             return -1;
-        if (pose && (pending || s.points.size() > MaxPoints || s.faces.size() > MaxFaces))
+        if (pose && (pending || s.points.size() > MAX_POINTS || s.faces.size() > MAX_FACES_VALUE))
             return -1;
         header = {};
         header.state = pending ? Pending : model->solver.active() ? Pose : Complete;
@@ -75,7 +75,7 @@ extern "C" HYPRIMATE_ENTRY("setup") std::int32_t setup() {
 extern "C" HYPRIMATE_ENTRY("prepare_quantum") std::int32_t prepare_quantum() {
     if (!model || !model->solver.pending_open_steps() || *model->solver.pending_open_steps() == 0)
         return -1;
-    model->solver.resume_open(PrepStepsPerCall);
+    model->solver.resume_open(PREP_STEPS_PER_CALL);
     return publish(false);
 }
 extern "C" HYPRIMATE_ENTRY("finalize") std::int32_t finalize() {

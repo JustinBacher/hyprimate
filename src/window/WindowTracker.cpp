@@ -55,7 +55,7 @@ namespace hyprimate::animation {
             return std::nullopt;
         }
         const bool moved = oldBody.x != newBody.x || oldBody.y != newBody.y;
-        const bool RESIZED = oldBody.w != newBody.w || oldBody.h != newBody.h;
+        const bool resizedValue = oldBody.w != newBody.w || oldBody.h != newBody.h;
         const bool captureChanged = !same_box(oldCapture, newCapture);
         const double largest =
             std::max({previous.body.w, previous.body.h, current.body.w, current.body.h});
@@ -63,7 +63,7 @@ namespace hyprimate::animation {
         // All other styles rebaseline teleports; workspace slides can be arbitrarily large.
         if ((!sweep_large_moves && std::hypot(current.body.x - previous.body.x,
                                        current.body.y - previous.body.y) > 1.5 * largest) ||
-            (!moved && !RESIZED && !captureChanged)) {
+            (!moved && !resizedValue && !captureChanged)) {
             return std::nullopt;
         }
         return Motion{.from_body = oldBody,
@@ -71,7 +71,7 @@ namespace hyprimate::animation {
             .body = newBody,
             .capture = newCapture,
             .translated = moved,
-            .resized = RESIZED,
+            .resized = resizedValue,
             .capture_changed = captureChanged,
             .layout_animated = current.layout_animated,
             .workspace_moving = workspace_movement && current.workspace_moving,

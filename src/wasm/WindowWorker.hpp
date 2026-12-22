@@ -6,14 +6,14 @@
 #include "window/ContinuationFacts.hpp"
 
 namespace hyprimate::wasm {
-    inline constexpr std::size_t WindowWorkerMaxParameters = 64;
+    inline constexpr std::size_t WINDOW_WORKER_MAX_PARAMETERS = 64;
     // One Wasmtime async fiber stack is reserved for each admitted worker.
-    inline constexpr std::size_t WindowWorkerFiberStackBytes = std::size_t{2} * 1024 * 1024;
-    inline constexpr std::size_t WindowWorkerStagingBytes =
-        WindowWorkerFiberStackBytes + std::size_t{17} * 128 * 1024;
+    inline constexpr std::size_t WINDOW_WORKER_FIBER_STACK_BYTES = std::size_t{2} * 1024 * 1024;
+    inline constexpr std::size_t WINDOW_WORKER_STAGING_BYTES =
+        WINDOW_WORKER_FIBER_STACK_BYTES + std::size_t{17} * 128 * 1024;
     // Includes the adapter's bounded handoff copies as well as receipt metadata.
-    inline constexpr std::size_t WindowWorkerAdapterBytes = 64 * 1024;
-    inline constexpr std::size_t WindowWorkerContinuationMetadataBytes =
+    inline constexpr std::size_t WINDOW_WORKER_ADAPTER_BYTES = 64 * 1024;
+    inline constexpr std::size_t WINDOW_WORKER_CONTINUATION_METADATA_BYTES =
         4 * WORKER_MAX_CONTINUATIONS * sizeof(std::vector<std::byte>);
 
     // One pool per plugin lifetime; only its lanes touch Stores. Admission, offers,
@@ -41,7 +41,7 @@ namespace hyprimate::wasm {
             Pin &operator=(Pin &&) noexcept;
 
             [[nodiscard]] explicit operator bool() const noexcept {
-                return bool(run_);
+                return bool(m_run);
             }
             // Require a nonempty pin. Its data remain valid even after lease revocation.
             [[nodiscard]] std::uint64_t serial() const noexcept;
@@ -54,8 +54,8 @@ namespace hyprimate::wasm {
             friend class Lease;
             Pin(const std::shared_ptr<Run> &run, std::size_t slot) noexcept;
             void release() noexcept;
-            std::shared_ptr<Run> run_;
-            std::size_t slot_{};
+            std::shared_ptr<Run> m_run;
+            std::size_t m_slot_value2{};
         };
 
         class Lease {
@@ -68,7 +68,7 @@ namespace hyprimate::wasm {
             Lease &operator=(Lease &&) noexcept;
 
             [[nodiscard]] explicit operator bool() const noexcept {
-                return bool(run_);
+                return bool(m_run);
             }
             // Queue BEGIN first (zero advance), then ADVANCE with strictly increasing
             // serials. Unpublished intermediate jobs are still fully validated;
@@ -128,7 +128,7 @@ namespace hyprimate::wasm {
             [[nodiscard]] BatchOffer offer_impl(std::span<const HyprimateWindowWorkerJobV1> jobs,
                 bool publish,
                 WorkerSourceReservation source) noexcept;
-            std::shared_ptr<Run> run_;
+            std::shared_ptr<Run> m_run;
         };
 
         // Private scheduling witnesses supplied only by tests. The context must
@@ -167,6 +167,6 @@ namespace hyprimate::wasm {
         void stop() noexcept;  // Shutdown only; revokes all runs and joins the lanes.
 
       private:
-        std::unique_ptr<State> state_;
+        std::unique_ptr<State> m_state_value2;
     };
 }  // namespace hyprimate::wasm

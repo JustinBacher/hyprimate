@@ -1198,7 +1198,7 @@ int main(int argc, char **argv) try {
         std::ifstream file(replay_path, std::ios::binary | std::ios::ate);
         require(bool(file), "cannot open synthetic playback");
         const auto length = file.tellg();
-        require(length > 0 && length <= static_cast<std::streamoff>(rec::MaxBytes),
+        require(length > 0 && length <= static_cast<std::streamoff>(rec::MAX_BYTES),
             "invalid playback size");
         std::string text(static_cast<std::size_t>(length), '\0');
         file.seekg(0);

@@ -30,7 +30,7 @@
 using namespace hyprimate::wasm;
 
 namespace {
-    constexpr std::array<std::string_view, 15> GuestExports{
+    constexpr std::array<std::string_view, 15> GUEST_EXPORTS{
         "counter",
         "bad_range",
         "bad_alignment",
@@ -1431,7 +1431,7 @@ namespace {
             for (unsigned signature = 0; signature <= 4; ++signature) {
                 const std::array mathImport{
                     FixtureImport{"hyprimate_math_v1", field, arity, signature}};
-                const auto math_bytes = fixture(mathImport, noop);
+                const auto mathBytes = fixture(mathImport, noop);
                 for (auto profile : {ImportProfile::Legacy,
                          ImportProfile::WindowLifecycleV1,
                          ImportProfile::WindowLifecycleEdgeSidesV1,
@@ -1450,18 +1450,18 @@ namespace {
                                               || profile == ImportProfile::PaperOpenFiberProbe
 #endif
                                           );
-                    expect(candidate.prepare(std::as_bytes(std::span(math_bytes)), exports, profile)
+                    expect(candidate.prepare(std::as_bytes(std::span(mathBytes)), exports, profile)
                                    .has_value() == accepted,
                         "math profile and exact signature");
                 }
             }
             const std::array wrongArity{
                 FixtureImport{"hyprimate_math_v1", field, arity == 1 ? 2U : 1U, 1}};
-            const auto math_bytes = fixture(wrongArity, noop);
+            const auto mathBytes = fixture(wrongArity, noop);
             for (const auto profile :
                 {ImportProfile::WindowLifecycleV1, ImportProfile::WindowWorkerV1}) {
                 Module candidate;
-                expect(!candidate.prepare(std::as_bytes(std::span(math_bytes)), exports, profile),
+                expect(!candidate.prepare(std::as_bytes(std::span(mathBytes)), exports, profile),
                     "math wrong arity rejected");
             }
         }
@@ -2242,7 +2242,7 @@ namespace {
     }
 
     void worker_v3_handoff_is_exact_and_bounded() {
-        constexpr std::size_t payloadBytes = hyprimate::paper_interaction_handoff::V3Bytes;
+        constexpr std::size_t payloadBytes = hyprimate::paper_interaction_handoff::V3_BYTES;
         constexpr std::int32_t handoffAddress = 1024;
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array<WorkerOutputSpec, 1> specs{
@@ -2841,7 +2841,7 @@ int main(int argc, char **argv) {
     stack_and_direct_memory_traps();
     compilation_and_live_caps();
     Module module;
-    const auto prepared = module.prepare(bytes, GuestExports);
+    const auto prepared = module.prepare(bytes, GUEST_EXPORTS);
     expect(prepared.has_value(), "valid guest module prepares");
     if (prepared) {
         per_instance_state_and_callback_bounds(module);

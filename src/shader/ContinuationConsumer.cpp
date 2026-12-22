@@ -92,14 +92,14 @@ namespace hyprimate::shader {
 
     ContinuationConsumer::ContinuationConsumer(
         ContinuationHost &host, animation::ScopedContinuation scope)
-        : m_host(host), m_scope(scope) {
+        : m_host(host), M_SCOPE(scope) {
     }
     ContinuationConsumer::~ContinuationConsumer() {
         abandon();
     }
 
     bool ContinuationConsumer::matching(const animation::SubmissionWitness &w) const noexcept {
-        return m_tick && w == m_witness && w.output == m_scope.key.output &&
+        return m_tick && w == m_witness && w.output == M_SCOPE.key.output &&
                w.serial == m_tick->submission;
     }
 
@@ -109,9 +109,9 @@ namespace hyprimate::shader {
         const std::uint64_t bytes = std::uint64_t{image.width} * image.height * 4;
         if (!m_instance.fits_ancillary(m_bytes, bytes)) return std::nullopt;
         auto layer = m_host.acquire_layer(
-            m_witness, m_scope, m_tick->revision, token, image.width, image.height, geometry);
+            m_witness, M_SCOPE, m_tick->revision, token, image.width, image.height, geometry);
         if (!layer) return std::nullopt;
-        if (m_revoke || !layer->lease || layer->generation != m_scope.key.prepared_generation ||
+        if (m_revoke || !layer->lease || layer->generation != M_SCOPE.key.prepared_generation ||
             layer->context_owner != m_witness.context || layer->revision != m_tick->revision ||
             layer->placement != token || layer->width != image.width ||
             layer->height != image.height || layer->state != ContinuationLayerState::Candidate ||
@@ -151,7 +151,7 @@ namespace hyprimate::shader {
         }
         release_layers(m_layers[0]);
         release_layers(m_layers[1]);
-        m_host.retire_scope(m_scope);
+        m_host.retire_scope(M_SCOPE);
         if (m_abandon)
             m_instance.abandon();
         else
@@ -184,7 +184,7 @@ namespace hyprimate::shader {
         if (target && (!target->framebuffer || !target->texture)) return false;
         if (!m_initialized) {
             if (!m_instance.initialize_continuation(program,
-                    m_scope.key.declaration,
+                    M_SCOPE.key.declaration,
                     m_witness.width,
                     m_witness.height,
                     error,
@@ -197,7 +197,7 @@ namespace hyprimate::shader {
             tick.notices > 3 * animation::ContinuationBroker::MAX_PRODUCERS)
             return false;
         std::uint32_t scope_tag = 0;
-        switch (m_scope.scope.kind) {
+        switch (M_SCOPE.scope.kind) {
             case animation::ScopeKind::Regular:
                 if (!facts.regular_scope || facts.special_scope) return false;
                 scope_tag = facts.regular_scope;
@@ -212,7 +212,7 @@ namespace hyprimate::shader {
             default:
                 return false;
         }
-        const auto &decl = program.package().continuations[m_scope.key.declaration];
+        const auto &decl = program.package().continuations[M_SCOPE.key.declaration];
         const hyprimate::ScopeExit scratchGuard{[&] noexcept {
             m_inputs.clear();
             m_packet_sizes.clear();
@@ -231,9 +231,9 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < tick.packets; ++i) {
             const auto packet = m_host.packet(tick, i);
             if (m_revoke || !packet ||
-                packet->producer.prepared_generation != m_scope.key.prepared_generation)
+                packet->producer.prepared_generation != M_SCOPE.key.prepared_generation)
                 return false;
-            const auto token = m_host.resolve_producer_token(m_scope, packet->producer);
+            const auto token = m_host.resolve_producer_token(M_SCOPE, packet->producer);
             if (m_revoke || !token || !*token ||
                 packet->bytes != std::size_t{packet->records} * decl.limits.stride)
                 return false;
@@ -242,11 +242,11 @@ namespace hyprimate::shader {
         }
         for (std::size_t i = 0; i < tick.notices; ++i) {
             const auto notice = m_host.notice(tick, i);
-            if (m_revoke || !notice || notice->declaration != m_scope.key.declaration ||
-                notice->scope != m_scope.scope ||
-                notice->producer.prepared_generation != m_scope.key.prepared_generation)
+            if (m_revoke || !notice || notice->declaration != M_SCOPE.key.declaration ||
+                notice->scope != M_SCOPE.scope ||
+                notice->producer.prepared_generation != M_SCOPE.key.prepared_generation)
                 return false;
-            const auto token = m_host.resolve_producer_token(m_scope, notice->producer);
+            const auto token = m_host.resolve_producer_token(M_SCOPE, notice->producer);
             if (m_revoke || !token || !*token) return false;
             m_notices.push_back({*token,
                 notice->revision.value,
@@ -342,15 +342,15 @@ namespace hyprimate::shader {
         Call call(*this);
         if (!call) return false;
         if (m_tick) return false;
-        if (w.output != m_scope.key.output || !m_scope.key.prepared_generation ||
-            m_scope.key.declaration >= program.package().continuations.size() || !w.width ||
+        if (w.output != M_SCOPE.key.output || !M_SCOPE.key.prepared_generation ||
+            M_SCOPE.key.declaration >= program.package().continuations.size() || !w.width ||
             !w.height || w.width > compute::MAX_EXTENT || w.height > compute::MAX_EXTENT)
             return false;
-        m_wallpaper_original = program.package().continuations[m_scope.key.declaration].wallpaper ==
+        m_wallpaper_original = program.package().continuations[M_SCOPE.key.declaration].wallpaper ==
                                ContinuationWallpaper::Original;
-        const auto facts = m_host.output_facts(m_scope, w);
+        const auto facts = m_host.output_facts(M_SCOPE, w);
         if (!facts || m_revoke) return false;
-        m_tick = m_host.begin_output_tick(m_scope, w, w.time, visible);
+        m_tick = m_host.begin_output_tick(M_SCOPE, w, w.time, visible);
         if (!m_tick) return false;
         m_witness = w;
         m_accepted = m_composed = false;
@@ -496,8 +496,8 @@ namespace hyprimate::shader {
     ContinuationConsumer::Layers *ContinuationConsumer::select(
         Paint mode, const animation::SubmissionWitness &w) noexcept {
         if (mode == Paint::Candidate) return matching(w) && !m_composed ? &candidate() : nullptr;
-        if (mode != Paint::Replay || m_tick || w.output != m_scope.key.output) return nullptr;
-        const auto revision = m_host.replay(m_scope, w);
+        if (mode != Paint::Replay || m_tick || w.output != M_SCOPE.key.output) return nullptr;
+        const auto revision = m_host.replay(M_SCOPE, w);
         if (!revision || m_revoke || revision->evidence != w.evidence ||
             revision->revision != committed().revision || !committed().revision.value)
             return nullptr;

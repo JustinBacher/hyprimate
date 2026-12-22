@@ -301,7 +301,7 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
             model.advance(progress, size);
             hyprimate::BubbleFrame frame{};
             frame.size = size;
-            model.writeFrame(frame);
+            model.write_frame(frame);
             auto bubbles = std::span(frame.formation).first(frame.formation_count);
             for (const auto &b : bubbles)
                 if (b.visibility > 0 && b.radius > 0) {

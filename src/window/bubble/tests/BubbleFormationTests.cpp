@@ -282,12 +282,12 @@ namespace {
         std::array<BubbleFormationParams, 20> cases{};
         std::get<0>(cases).count = 0;
         std::get<1>(cases).count = 1;
-        std::get<2>(cases).birthRate = .25;
-        std::get<3>(cases).birthRate = 2;
-        std::get<4>(cases).sizeVariation = 0;
-        std::get<5>(cases).sizeVariation = 1;
-        std::get<6>(cases).growthVariation = 0;
-        std::get<7>(cases).growthVariation = 1;
+        std::get<2>(cases).birth_rate = .25;
+        std::get<3>(cases).birth_rate = 2;
+        std::get<4>(cases).size_variation = 0;
+        std::get<5>(cases).size_variation = 1;
+        std::get<6>(cases).growth_variation = 0;
+        std::get<7>(cases).growth_variation = 1;
         std::get<8>(cases).interaction = .25;
         std::get<9>(cases).interaction = 2;
         std::get<10>(cases).damping = .5;
@@ -297,33 +297,33 @@ namespace {
         std::get<14>(cases).linger = 0;
         std::get<15>(cases).linger = 1;
         std::get<16>(cases) = {.count = 4,
-            .birthRate = .25,
-            .sizeVariation = 0,
-            .growthVariation = 0,
+            .birth_rate = .25,
+            .size_variation = 0,
+            .growth_variation = 0,
             .interaction = .25,
             .damping = .5,
             .buoyancy = 0,
             .linger = 0};
         std::get<17>(cases) = {.count = 32,
-            .birthRate = 2,
-            .sizeVariation = 1,
-            .growthVariation = 1,
+            .birth_rate = 2,
+            .size_variation = 1,
+            .growth_variation = 1,
             .interaction = 2,
             .damping = 2,
             .buoyancy = 2,
             .linger = 1};
         std::get<18>(cases) = {.count = 32,
-            .birthRate = 2,
-            .sizeVariation = 1,
-            .growthVariation = 1,
+            .birth_rate = 2,
+            .size_variation = 1,
+            .growth_variation = 1,
             .interaction = 2,
             .damping = .5,
             .buoyancy = 2,
             .linger = 1};
         std::get<19>(cases) = {.count = 32,
-            .birthRate = .25,
-            .sizeVariation = 0,
-            .growthVariation = 0,
+            .birth_rate = .25,
+            .size_variation = 0,
+            .growth_variation = 0,
             .interaction = .25,
             .damping = 2,
             .buoyancy = 0,
@@ -367,20 +367,20 @@ namespace {
     // The final foam slot must not prevent the window bubble from emerging.
     void single_companion_cannot_block_emergence() {
         constexpr int deadlineTick = 245;  // first simulation tick at or after .68
-        const BubbleFormationParams params{.count = 1, .birthRate = 2, .linger = 1};
+        const BubbleFormationParams params{.count = 1, .birth_rate = 2, .linger = 1};
         BubbleFormation formation;
         // Before reserving a slot, seed 255 stranded the only film away from the inlet.
         formation.begin(SIZE, 255, params);
         formation.advance(deadlineTick / 360.0, SIZE);
         BubbleFrame deadline{.size = SIZE};
-        formation.writeFrame(deadline);
+        formation.write_frame(deadline);
         // At emergence the window membrane fades in from zero; geometry, rather than
         // incidental companion films, identifies the primary at the deadline.
         CHECK(deadline.window.half_size.x > 0 && deadline.window.half_size.y > 0);
 
         formation.advance(.78, SIZE);
         BubbleFrame visible{.size = SIZE};
-        formation.writeFrame(visible);
+        formation.write_frame(visible);
         CHECK(visible.window.visibility > 0 && visible.window.content > 0);
     }
 
@@ -398,9 +398,9 @@ namespace {
         BubbleFrame expected{.size = SIZE};
         BubbleFrame actual{.size = SIZE};
         BubbleFrame other{.size = SIZE};
-        direct.writeFrame(expected);
-        deferred.writeFrame(actual);
-        zero_seed.writeFrame(other);
+        direct.write_frame(expected);
+        deferred.write_frame(actual);
+        zero_seed.write_frame(other);
         // Before emergence the inlet position is exposed as the window's carry.
         // Also show that this observation distinguishes the requested seed from zero.
         CHECK(expected.window.motion.carry.x != other.window.motion.carry.x ||
@@ -419,7 +419,7 @@ namespace {
             formation.begin({.x = side, .y = 100}, 42, {.count = 0});
             formation.advance(.2, {.x = 100, .y = 100});
             BubbleFrame frame{.size = {.x = 100, .y = 100}};
-            formation.writeFrame(frame);
+            formation.write_frame(frame);
             CHECK(std::isfinite(frame.window.half_size.x));
             CHECK(std::isfinite(frame.window.half_size.y));
             CHECK(std::isfinite(frame.window.motion.carry.x));
@@ -429,7 +429,7 @@ namespace {
             sampled.begin(SIZE, 42, {.count = 0});
             sampled.advance(.2, SIZE);
             BubbleFrame unusual{.size = {.x = side, .y = 100}};
-            sampled.writeFrame(unusual);
+            sampled.write_frame(unusual);
             CHECK(std::isfinite(unusual.window.half_size.x));
             CHECK(std::isfinite(unusual.window.half_size.y));
             CHECK(std::isfinite(unusual.window.motion.carry.x));
@@ -458,7 +458,7 @@ namespace {
             const auto sample = bubble.formation_sample();
             guest.advance(sample.progress(), sample.size);
             BubbleFrame expected{.size = SIZE};
-            guest.writeFrame(expected);
+            guest.write_frame(expected);
             const auto &actual = bubble.frame(SIZE);
             CHECK(actual.formation_count == expected.formation_count);
             for (std::size_t i = 0; i < actual.formation_count; ++i) {

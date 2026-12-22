@@ -336,7 +336,7 @@ namespace {
                 interaction.advance(surface, params, native_step(job.observation, job.advance_s));
         }
         WorkerExchange exchange{};
-        exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
+        exchange.handoff_bytes = paper_interaction_handoff::V3_BYTES;
         const auto result = instance.run_worker(job,
             worker_parameters,
             OUTPUT_SPECS,
@@ -351,7 +351,7 @@ namespace {
             "worker status agrees with native PaperInteraction completion");
         if (native_active) {
             const auto offset = packet.outputs[packet.output_count - 1].end;
-            require(packet.handoff_end == offset + paper_interaction_handoff::V3Bytes &&
+            require(packet.handoff_end == offset + paper_interaction_handoff::V3_BYTES &&
                         packet.handoff_end <= storage.size(),
                 "worker publishes bounded handoff");
             if (packet.handoff_end <= storage.size() && packet.handoff_end >= offset) {
@@ -434,14 +434,14 @@ namespace {
             require(initialized.has_value(), "worker instance initializes");
             if (!initialized) return 1;
             // Parameter bank is alphabetically ordered: friction, shading, weight.
-            const std::array worker_parameters{
+            const std::array workerParameters{
                 floating(scenario.friction), floating(.7F), floating(scenario.weight)};
             PaperInteraction interaction;
             PaperSurface surface, initial;
             PaperInteractionParams params{};
             params.move = {.weight = scenario.weight, .friction = scenario.friction};
             std::array<std::byte,
-                VERTEX_BYTES + MATERIAL_BYTES + paper_interaction_handoff::V3Bytes>
+                VERTEX_BYTES + MATERIAL_BYTES + paper_interaction_handoff::V3_BYTES>
                 storage{};
             WorkerPacket packet{};
             double maximum_position_error = 0;
@@ -455,7 +455,7 @@ namespace {
                     interaction,
                     surface,
                     params,
-                    worker_parameters,
+                    workerParameters,
                     trace[i],
                     capture,
                     i == 0,
@@ -488,7 +488,7 @@ namespace {
                     interaction,
                     surface,
                     params,
-                    worker_parameters,
+                    workerParameters,
                     idle,
                     capture,
                     false,
@@ -535,14 +535,14 @@ namespace {
                 "invalid-case worker initializes");
             WorkerPacket invalid_packet{};
             std::array<std::byte,
-                VERTEX_BYTES + MATERIAL_BYTES + paper_interaction_handoff::V3Bytes>
+                VERTEX_BYTES + MATERIAL_BYTES + paper_interaction_handoff::V3_BYTES>
                 invalid_storage{};
-            const std::array worker_parameters{floating(.55F), floating(.7F), floating(.45F)};
+            const std::array workerParametersValue{floating(.55F), floating(.7F), floating(.45F)};
             WorkerExchange exchange{};
-            exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
+            exchange.handoff_bytes = paper_interaction_handoff::V3_BYTES;
             auto begin_job = make_job(trace[0], capture, true);
             const auto beginResult = invalid_instance.run_worker(begin_job,
-                worker_parameters,
+                workerParametersValue,
                 OUTPUT_SPECS,
                 invalid_packet,
                 invalid_storage,
@@ -554,7 +554,7 @@ namespace {
             auto resized = make_job(trace[1], capture, false);
             resized.observation.capture[2] += 1.0;
             const auto invalidResult = invalid_instance.run_worker(resized,
-                worker_parameters,
+                workerParametersValue,
                 OUTPUT_SPECS,
                 invalid_packet,
                 invalid_storage,

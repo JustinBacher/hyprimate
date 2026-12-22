@@ -197,10 +197,10 @@ namespace hyprimate::compute {
     }
 
     Backend Kernel::backend() const noexcept {
-        return program_ ? program_->backend : Backend::Auto;
+        return m_program ? m_program->backend : Backend::Auto;
     }
     std::string_view Kernel::fallback_reason() const noexcept {
-        return program_ ? std::string_view(program_->fallback) : std::string_view{};
+        return m_program ? std::string_view(m_program->fallback) : std::string_view{};
     }
 
     Batch::Batch() noexcept = default;
@@ -211,31 +211,31 @@ namespace hyprimate::compute {
     Batch &Batch::operator=(Batch &&other) noexcept {
         if (this != &other) {
             reset();
-            state_ = std::move(other.state_);
+            m_state = std::move(other.m_state);
         }
         return *this;
     }
     void Batch::reset() noexcept {
-        if (const auto state = state_.lock()) {
+        if (const auto state = m_state.lock()) {
             if (state->current())
                 state->end_batch();
             else
                 state->stranded_batch.store(true, std::memory_order_relaxed);
         }
-        state_.reset();
+        m_state.reset();
     }
     Result<void> Batch::dispatch(const Kernel &kernel,
         FieldsIn inputs,
         FieldsOut outputs,
         std::span<const ParameterValue> parameters) {
-        const auto state = state_.lock();
+        const auto state = m_state.lock();
         if (!state) return std::unexpected("expired compute batch");
         if (auto entered = state->enter(true); !entered) return entered;
         auto &scope = state->scope;
         if (scope.faulted) return std::unexpected("compute batch has faulted");
-        if (!kernel.program_ || kernel.state_.lock() != state)
+        if (!kernel.m_program || kernel.m_state.lock() != state)
             return std::unexpected("kernel belongs to another device generation");
-        const auto &program = *kernel.program_;
+        const auto &program = *kernel.m_program;
         const auto fail = [&](std::string_view reason) -> Result<void> {
             return std::unexpected("kernel '" + program.desc.name + "': " + std::string(reason));
         };
@@ -248,20 +248,20 @@ namespace hyprimate::compute {
             outputs.size() > (native ? scope.native_outputs : scope.raster_outputs))
             return fail("bindings exceed the declared batch limits");
         const auto validField = [&](const Field *field, Type type) {
-            return field && field->storage_ && !field->storage_->faulted &&
-                   field->desc_.type == type && field->state_.lock() == state;
+            return field && field->m_storage && !field->m_storage->faulted &&
+                   field->m_desc.type == type && field->m_state.lock() == state;
         };
         GLbitfield barriers{};
         for (std::size_t i = 0; i < inputs.size(); ++i) {
             if (!validField(inputs[i], program.desc.inputs[i].type))
                 return fail("invalid input field type, ownership or liveness");
             if (program.gles2 || program.inputs[i].sampler >= 0)
-                barriers |= state->write_hazard(*inputs[i]->storage_, FETCH_BARRIER);
+                barriers |= state->write_hazard(*inputs[i]->m_storage, FETCH_BARRIER);
             if (program.gles2) {
-                scope.gles2_inputs[i] = {inputs[i]->storage_->name,
-                    inputs[i]->storage_->width,
-                    inputs[i]->storage_->height,
-                    inputs[i]->desc_.domain};
+                scope.gles2_inputs[i] = {inputs[i]->m_storage->name,
+                    inputs[i]->m_storage->width,
+                    inputs[i]->m_storage->height,
+                    inputs[i]->m_desc.domain};
             } else if (program.inputs[i].sampler >= 0 && !scope.units[i].used) {
                 return fail("sampler was not declared by the batch");
             }
@@ -270,15 +270,15 @@ namespace hyprimate::compute {
             const auto *field = outputs[i];
             if (!validField(field, program.desc.outputs[i].type))
                 return fail("invalid output field type, ownership or liveness");
-            if (i && field->desc_.domain != outputs[0]->desc_.domain)
+            if (i && field->m_desc.domain != outputs[0]->m_desc.domain)
                 return fail("outputs must have an equal logical domain");
             if (std::ranges::find(inputs, field) != inputs.end() ||
                 std::find(outputs.begin(), outputs.begin() + i, field) != outputs.begin() + i)
                 return fail("read/write alias or duplicate output");
-            barriers |= native ? state->image_hazard(*field->storage_)
-                               : state->write_hazard(*field->storage_, FRAMEBUFFER_BARRIER);
-            scope.outputs[i] = {field->storage_->name, field->storage_->format};
-            if (program.gles2) scope.gles2_outputs[i] = field->storage_->name;
+            barriers |= native ? state->image_hazard(*field->m_storage)
+                               : state->write_hazard(*field->m_storage, FRAMEBUFFER_BARRIER);
+            scope.outputs[i] = {field->m_storage->name, field->m_storage->format};
+            if (program.gles2) scope.gles2_outputs[i] = field->m_storage->name;
         }
         for (std::size_t i = 0; i < parameters.size(); ++i)
             if (parameters[i].type() != program.desc.parameters[i].type)
@@ -290,63 +290,63 @@ namespace hyprimate::compute {
                 std::span(scope.gles2_inputs).first(inputs.size()),
                 std::span(scope.gles2_outputs).first(outputs.size()),
                 parameters,
-                outputs[0]->desc_.domain,
-                outputs[0]->layout_.width,
-                outputs[0]->layout_.height);
+                outputs[0]->m_desc.domain,
+                outputs[0]->m_layout.width,
+                outputs[0]->m_layout.height);
             if (!submitted) {
                 scope.faulted = true;
-                for (auto *field : outputs) field->storage_->faulted = true;
+                for (auto *field : outputs) field->m_storage->faulted = true;
                 return fail(submitted.error());
             }
         } else {
             glUseProgram(program.name);
-            set_domain(program.domain, outputs[0]->desc_.domain, state->stats);
+            set_domain(program.domain, outputs[0]->m_desc.domain, state->stats);
             if (program.width >= 0) {
-                glUniform1i(program.width, static_cast<GLint>(outputs[0]->layout_.width));
+                glUniform1i(program.width, static_cast<GLint>(outputs[0]->m_layout.width));
                 ++state->stats.uniform_updates;
             }
             for (std::size_t i = 0; i < inputs.size(); ++i) {
                 const auto [sampler, size] = program.inputs[i];
                 if (sampler >= 0) {
                     glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
-                    glBindTexture(GL_TEXTURE_2D, inputs[i]->storage_->name);
+                    glBindTexture(GL_TEXTURE_2D, inputs[i]->m_storage->name);
                     glBindSampler(static_cast<GLuint>(i), 0);
                     glUniform1i(sampler, static_cast<GLint>(i));
                     ++state->stats.uniform_updates;
                 }
-                set_domain(size, inputs[i]->desc_.domain, state->stats);
+                set_domain(size, inputs[i]->m_desc.domain, state->stats);
             }
             for (std::size_t i = 0; i < parameters.size(); ++i)
                 set_parameter(program.parameters[i], parameters[i], state->stats);
             const auto bindings = std::span(scope.outputs).first(outputs.size());
-            const auto layout = outputs[0]->layout_;
+            const auto layout = outputs[0]->m_layout;
             Result<void> submitted = native ? state->native.submit(layout, bindings, state->caps)
                                             : submit_raster(*state->raster, layout, bindings);
             if (!submitted) {
                 scope.faulted = true;
-                for (auto *field : outputs) field->storage_->faulted = true;
+                for (auto *field : outputs) field->m_storage->faulted = true;
                 return fail(submitted.error());
             }
             if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
                 scope.faulted = true;
-                for (auto *field : outputs) field->storage_->faulted = true;
+                for (auto *field : outputs) field->m_storage->faulted = true;
                 return fail("GLES error " + std::to_string(error) + " during dispatch");
             }
         }
         const auto serial = ++state->serial;
         for (std::size_t i = 0; i < inputs.size(); ++i)
             if (program.gles2 || program.inputs[i].sampler >= 0)
-                inputs[i]->storage_->access = serial;
+                inputs[i]->m_storage->access = serial;
         for (auto *field : outputs) {
-            field->storage_->access = serial;
-            field->storage_->image_write = native ? serial : 0;
+            field->m_storage->access = serial;
+            field->m_storage->image_write = native ? serial : 0;
         }
         ++(native ? state->stats.native_dispatches : state->stats.slibs_dispatches);
         return {};
     }
 
     Device::~Device() {
-        if (state_ && state_->current())
+        if (m_state && m_state->current())
             (void)release();
         else
             abandon();
@@ -354,16 +354,16 @@ namespace hyprimate::compute {
     Device::Device(Device &&) noexcept = default;
     Device &Device::operator=(Device &&other) noexcept {
         if (this != &other) {
-            if (state_ && state_->current())
+            if (m_state && m_state->current())
                 (void)release();
             else
                 abandon();
-            state_ = std::move(other.state_);
+            m_state = std::move(other.m_state);
         }
         return *this;
     }
     Result<void> Device::initialize(GlResolver resolver, Backend preference) {
-        if (state_)
+        if (m_state)
             return std::unexpected(
                 "release or abandon the current device before initializing a new generation");
         if (!resolver.is_current || !resolver.is_current(resolver.owner))
@@ -493,53 +493,53 @@ namespace hyprimate::compute {
         scope.images.resize(native ? caps.native.outputs : 0);
         scope.outputs.resize(
             std::max(native ? caps.native.outputs : 0, slibs ? caps.slibs.outputs : 0));
-        state_ = std::move(state);
+        m_state = std::move(state);
         return {};
     }
     const Capabilities &Device::capabilities() const noexcept {
-        static const Capabilities empty;
-        return state_ ? state_->caps : empty;
+        static const Capabilities EMPTY;
+        return m_state ? m_state->caps : EMPTY;
     }
     Statistics Device::statistics() const noexcept {
-        if (!state_) return {};
-        auto stats = state_->stats;
+        if (!m_state) return {};
+        auto stats = m_state->stats;
         // Logical held bytes update atomically when Field ownership ends off-thread; physical
         // pool accounting settles on owner-thread drain.
-        stats.live_bytes = state_->held_bytes.load(std::memory_order_relaxed);
+        stats.live_bytes = m_state->held_bytes.load(std::memory_order_relaxed);
         return stats;
     }
     bool Device::owns_texture(unsigned name) const noexcept {
-        return state_ && state_->names.contains(name);
+        return m_state && m_state->names.contains(name);
     }
     Result<void> Device::release() {
-        if (!state_) return {};
-        if (!state_->current())
+        if (!m_state) return {};
+        if (!m_state->current())
             return std::unexpected(
                 "release requires the owner context and thread; abandon on context loss");
-        state_->drain_retirements();
-        state_->release_gl();
+        m_state->drain_retirements();
+        m_state->release_gl();
         abandon();
         return {};
     }
     void Device::abandon() noexcept {
-        if (!state_) return;
-        for (auto &kernel : state_->kernels)
+        if (!m_state) return;
+        for (auto &kernel : m_state->kernels)
             if (kernel->gles2_executor) kernel->gles2_executor->abandon();
-        state_->alive = false;
-        state_.reset();
+        m_state->alive = false;
+        m_state.reset();
     }
 
     Result<Kernel> Device::prepare(const KernelDesc &desc) {
-        if (!state_) return std::unexpected("compute device is not initialized");
-        auto &state = *state_;
+        if (!m_state) return std::unexpected("compute device is not initialized");
+        auto &state = *m_state;
         if (auto entered = state.enter(); !entered)
             return std::unexpected(std::move(entered.error()));
         const auto find = std::ranges::find_if(
             state.kernels, [&](const auto &kernel) { return kernel->desc == desc; });
         if (find != state.kernels.end()) {
             Kernel result;
-            result.state_ = state_;
-            result.program_ = *find;
+            result.m_state = m_state;
+            result.m_program = *find;
             return result;
         }
         if (auto common = validate_kernel(desc); !common)
@@ -579,8 +579,8 @@ namespace hyprimate::compute {
             state.kernels.push_back(program);
             ++state.stats.compiles;
             Kernel result;
-            result.state_ = state_;
-            result.program_ = std::move(program);
+            result.m_state = m_state;
+            result.m_program = std::move(program);
             return result;
         }
         std::string error;
@@ -633,13 +633,13 @@ namespace hyprimate::compute {
         state.kernels.push_back(program);
         ++state.stats.compiles;
         Kernel result;
-        result.state_ = state_;
-        result.program_ = std::move(program);
+        result.m_state = m_state;
+        result.m_program = std::move(program);
         return result;
     }
     Result<Batch> Device::begin(KernelSet kernels) {
-        if (!state_) return std::unexpected("compute device is not initialized");
-        auto &state = *state_;
+        if (!m_state) return std::unexpected("compute device is not initialized");
+        auto &state = *m_state;
         if (auto entered = state.enter(); !entered)
             return std::unexpected(std::move(entered.error()));
         if (kernels.empty())
@@ -649,9 +649,9 @@ namespace hyprimate::compute {
         scope.uses_samplers = false;
         for (auto &unit : scope.units) unit.used = false;
         for (const Kernel &kernel : kernels) {
-            if (!kernel.program_ || kernel.state_.lock() != state_)
+            if (!kernel.m_program || kernel.m_state.lock() != m_state)
                 return std::unexpected("batch kernel belongs to another device generation");
-            const auto &program = *kernel.program_;
+            const auto &program = *kernel.m_program;
             const auto inputCount =
                 program.gles2 ? program.desc.inputs.size() : program.inputs.size();
             scope.samplers = std::max(scope.samplers, static_cast<unsigned>(inputCount));
@@ -697,7 +697,7 @@ namespace hyprimate::compute {
         scope.active = true;
         scope.faulted = false;
         Batch result;
-        result.state_ = state_;
+        result.m_state = m_state;
         return result;
     }
 }  // namespace hyprimate::compute

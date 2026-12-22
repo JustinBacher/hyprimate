@@ -82,7 +82,7 @@ namespace hyprimate::construction {
     }
 
     animation::Frame MotionSite::advance(const animation::Step &step) noexcept {
-        if (m_done || m_variant == TransportVariant::Native) return {};
+        if (m_done || M_VARIANT == TransportVariant::Native) return {};
         const auto finish = [this](bool interrupted = false) noexcept {
             m_done = true;
             m_batch.count = 0;
@@ -123,7 +123,7 @@ namespace hyprimate::construction {
             // transport can follow the new size; a cut load has incompatible source geometry.
             if (step.resize_held && previous != Kind::Resize) return finish();
             if (!step.resize_held) {
-                switch (m_variant) {
+                switch (M_VARIANT) {
                     case TransportVariant::Crane:
                         next = Kind::Crane;
                         break;
@@ -172,7 +172,7 @@ namespace hyprimate::construction {
             if (previous != Kind::Resize) {
                 // Seed the previous local rectangle without advancing the roster/clock. EdgeStretch
                 // then separates common translation from near/far edge work from these exact facts.
-                m_model.emplace<studies::EdgeStretch>(m_seed, m_worker_size)
+                m_model.emplace<studies::EdgeStretch>(M_SEED, M_WORKER_SIZE)
                     .step({.body = from, .work_area = area});
             }
             auto &model = std::get<studies::EdgeStretch>(m_model);
@@ -186,14 +186,14 @@ namespace hyprimate::construction {
             auto *model = std::get_if<studies::PieceRelocation>(&m_model);
             if (!model) {
                 model = &m_model.emplace<studies::PieceRelocation>();
-                model->reset(from, m_seed, m_worker_size);
+                model->reset(from, M_SEED, M_WORKER_SIZE);
             }
             model->step(step.body, step.elapsed, movingGrab);
             active = model->active();
         } else if (next == Kind::Crane) {
             auto *model = std::get_if<studies::CraneTransport>(&m_model);
             if (!model) {
-                model = &m_model.emplace<studies::CraneTransport>(m_seed, m_worker_size);
+                model = &m_model.emplace<studies::CraneTransport>(M_SEED, M_WORKER_SIZE);
                 auto acquisition = step;
                 acquisition.motion->from_body = from;
                 acquisition.motion->body = step.body;
@@ -208,7 +208,7 @@ namespace hyprimate::construction {
         } else {
             auto *model = std::get_if<studies::CrewCarryTransport>(&m_model);
             if (!model) {
-                model = &m_model.emplace<studies::CrewCarryTransport>(m_seed, m_worker_size);
+                model = &m_model.emplace<studies::CrewCarryTransport>(M_SEED, M_WORKER_SIZE);
                 auto acquisition = step;
                 acquisition.motion->from_body = from;
                 acquisition.motion->body = step.body;

@@ -117,8 +117,8 @@ namespace planet_renderer_tests {
         double y = std::clamp(world_y, -1., 1.);
         constexpr double step = 1.0e-5;
         for (int iteration = 0; iteration < 20; ++iteration) {
-            const auto P = chart_xy(x, y, bend, aspect);
-            const double ex = world_x - P[0], ey = world_y - P[1];
+            const auto p = chart_xy(x, y, bend, aspect);
+            const double ex = world_x - p[0], ey = world_y - p[1];
             if (std::hypot(ex, ey) < 1.0e-10) break;
             const auto east = chart_xy(x + step, y, bend, aspect);
             const auto west = chart_xy(x - step, y, bend, aspect);
@@ -136,8 +136,8 @@ namespace planet_renderer_tests {
             x = std::clamp(x + (yy * ex - xy * ey) / det, -1., 1.);
             y = std::clamp(y + (xx * ey - yx * ex) / det, -1., 1.);
         }
-        const auto P = chart_xy(x, y, bend, aspect);
-        return {x, y, std::hypot(world_x - P[0], world_y - P[1])};
+        const auto pValue = chart_xy(x, y, bend, aspect);
+        return {x, y, std::hypot(world_x - pValue[0], world_y - pValue[1])};
     }
 
     template <typename Read>
@@ -200,15 +200,15 @@ namespace planet_renderer_tests {
         PlanetFrameTextures &textures,
         PlanetRenderSettings &settings,
         const std::array<GLuint, 3> &images) {
-        const auto [WALL, PREVIEW, WINDOWS] = images;
+        const auto [wall, preview, windowsValue] = images;
         planet_hop::Frame frame;
         const auto journey =
             planet_hop::make_journey({.identity = 1, .numbered = 1, .logical_order = 1},
                 {.identity = 5, .numbered = 5, .logical_order = 5});
         settings.overlay_mode = 1;
-        textures.source.bottom = textures.source.top = {.image = PREVIEW};
-        textures.destination.bottom = textures.destination.top = {.image = PREVIEW};
-        textures.source.windows = textures.destination.windows = {.image = WINDOWS};
+        textures.source.bottom = textures.source.top = {.image = preview};
+        textures.destination.bottom = textures.destination.top = {.image = preview};
+        textures.source.windows = textures.destination.windows = {.image = windowsValue};
         const auto native = [&](double progress) {
             frame = planet_hop::evaluate(journey, progress, static_cast<double>(WIDTH) / HEIGHT);
             CHECK(renderer.draw_raw(textures, frame, progress, settings));
@@ -217,7 +217,7 @@ namespace planet_renderer_tests {
             return pixels;
         };
         const std::array<PlanetFloatingTextures, 1> floatingValue{
-            {{.layer = {.image = WALL}, .rect = {.1F, .15F, .3F, .25F}}}};
+            {{.layer = {.image = wall}, .rect = {.1F, .15F, .3F, .25F}}}};
         textures.source.floating = textures.destination.floating = floatingValue;
         for (const bool topFirst : {false, true}) {
             textures.top_first = topFirst;
@@ -240,8 +240,8 @@ namespace planet_renderer_tests {
         textures.source.bottom = textures.source.top = {};
         textures.destination.bottom = textures.destination.top = {};
         CHECK(native(.35) == hudExcluded);
-        textures.source.bottom = textures.source.top = {.image = PREVIEW};
-        textures.destination.bottom = textures.destination.top = {.image = PREVIEW};
+        textures.source.bottom = textures.source.top = {.image = preview};
+        textures.destination.bottom = textures.destination.top = {.image = preview};
         textures.native_hud = false;
         CHECK(native(.35) != hudExcluded);
         CHECK(glGetError() == GL_NO_ERROR);
@@ -637,17 +637,17 @@ namespace planet_renderer_tests {
                         if (!planet_hop::scene_member(endpoint, from, to, layout)) {
                             continue;
                         }
-                        const auto POSITION =
+                        const auto position =
                             planet_hop::layout_position(endpoint, options, renderAspect);
-                        const planet_hop::Vec3 CENTER{POSITION.x - sceneValue.world_origin.x,
-                            POSITION.y - sceneValue.world_origin.y,
-                            POSITION.z - sceneValue.world_origin.z};
+                        const planet_hop::Vec3 centerValue{position.x - sceneValue.world_origin.x,
+                            position.y - sceneValue.world_origin.y,
+                            position.z - sceneValue.world_origin.z};
                         const double ownerBound =
                             .75 * std::max(1., endpoint.monitor_width / endpoint.monitor_height) /
                             std::max(1., sceneValue.aspect);
-                        if (planet_hop::neighbor_visible(sceneValue, CENTER, ownerBound)) {
+                        if (planet_hop::neighbor_visible(sceneValue, centerValue, ownerBound)) {
                             neighbors.push_back({.endpoint = endpoint,
-                                .center = CENTER,
+                                .center = centerValue,
                                 .image = preview,
                                 .shared_wallpaper = false});
                         }
@@ -665,21 +665,22 @@ namespace planet_renderer_tests {
                             endpoint.monitor_width = 1280;
                             endpoint.monitor_height = 720;
                         }
-                        const auto POSITION =
+                        const auto positionValue =
                             planet_hop::layout_position(endpoint, options, renderAspect);
-                        const planet_hop::Vec3 CENTER{POSITION.x - sceneValue.world_origin.x,
-                            POSITION.y - sceneValue.world_origin.y,
-                            POSITION.z - sceneValue.world_origin.z};
+                        const planet_hop::Vec3 centerValue2{
+                            positionValue.x - sceneValue.world_origin.x,
+                            positionValue.y - sceneValue.world_origin.y,
+                            positionValue.z - sceneValue.world_origin.z};
                         const double bound =
                             .75 * std::max(1., endpoint.monitor_width / endpoint.monitor_height) /
                             std::max(1., sceneValue.aspect);
                         std::array<PlanetNeighborTextures, 1> body{{{.endpoint = endpoint,
-                            .center = CENTER,
+                            .center = centerValue2,
                             .image = preview,
                             .shared_wallpaper = false}}};
                         const bool eligible =
                             planet_hop::scene_member(endpoint, from, to, layout) &&
-                            planet_hop::neighbor_visible(sceneValue, CENTER, bound);
+                            planet_hop::neighbor_visible(sceneValue, centerValue2, bound);
                         const auto pixelsValue = read(sceneValue,
                             progressValue,
                             eligible ? std::span<const PlanetNeighborTextures>{body}

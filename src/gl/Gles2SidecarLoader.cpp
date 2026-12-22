@@ -201,32 +201,32 @@ namespace hyprimate::shader {
     };
 
     Gles2SidecarLoader::Gles2SidecarLoader(std::string path, std::int32_t expected_abi)
-        : path_(path.empty() ? resolve_default_path() : std::move(path)),
-          expected_abi_(expected_abi) {
+        : m_path(path.empty() ? resolve_default_path() : std::move(path)),
+          m_expected_abi(expected_abi) {
     }
 
     Gles2SidecarLoader::~Gles2SidecarLoader() {
-        delete abi_;
+        delete m_abi;
     }
 
     void Gles2SidecarLoader::translate_impl() {
-        if (path_.empty()) {
-            cached_load_failure_ = load_failure(Gles2SidecarStatus::LibraryAbsent,
+        if (m_path.empty()) {
+            cached_load_failure = load_failure(Gles2SidecarStatus::LibraryAbsent,
                 "cannot resolve the sidecar path next to hyprimate.so");
             return;
         }
-        void *handle = dlopen(path_.c_str(), RTLD_NOW | RTLD_LOCAL);
+        void *handle = dlopen(m_path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!handle) {
             const char *error = dlerror();
-            cached_load_failure_ = load_failure(Gles2SidecarStatus::LibraryAbsent,
-                std::string{"cannot open sidecar '"} + path_ +
+            cached_load_failure = load_failure(Gles2SidecarStatus::LibraryAbsent,
+                std::string{"cannot open sidecar '"} + m_path +
                     "': " + (error ? error : "unknown error"));
             return;
         }
         auto *abi = new (std::nothrow) Abi;
         if (!abi) {
             dlclose(handle);
-            cached_load_failure_ =
+            cached_load_failure =
                 load_failure(Gles2SidecarStatus::LibraryAbsent, "sidecar allocation failed");
             return;
         }
@@ -258,24 +258,24 @@ namespace hyprimate::shader {
                                                             : "hyprimate_gles2_mrt_result_"
                                                               "destroy"))));
             delete abi;
-            cached_load_failure_ = load_failure(Gles2SidecarStatus::SymbolMissing,
-                "sidecar '" + path_ + "' does not export " + missing);
+            cached_load_failure = load_failure(Gles2SidecarStatus::SymbolMissing,
+                "sidecar '" + m_path + "' does not export " + missing);
             return;
         }
         const std::int32_t reported = abi->abi_version();
-        if (reported != expected_abi_) {
+        if (reported != m_expected_abi) {
             delete abi;
-            cached_load_failure_ = load_failure(Gles2SidecarStatus::AbiMismatch,
-                "sidecar '" + path_ + "' reports ABI version " + std::to_string(reported) +
-                    ", host requires " + std::to_string(expected_abi_));
+            cached_load_failure = load_failure(Gles2SidecarStatus::AbiMismatch,
+                "sidecar '" + m_path + "' reports ABI version " + std::to_string(reported) +
+                    ", host requires " + std::to_string(m_expected_abi));
             return;
         }
-        abi_ = abi;
+        m_abi = abi;
     }
 
     Gles2SidecarOutcome Gles2SidecarLoader::translate(const Gles2SidecarRequest &request) {
-        std::call_once(load_once_, [this] { translate_impl(); });
-        if (!abi_) return cached_load_failure_;
+        std::call_once(m_load_once, [this] { translate_impl(); });
+        if (!m_abi) return cached_load_failure;
         try {
             const std::string pass(request.pass);
             const std::string source(request.source);
@@ -302,15 +302,15 @@ namespace hyprimate::shader {
 
             hyprimate_gles2_result abi_result{};
             abi_result.struct_size = sizeof(abi_result);
-            const std::int32_t status = abi_->translate(&abi_request, &abi_result);
+            const std::int32_t status = m_abi->translate(&abi_request, &abi_result);
             if (status != HYPRIMATE_GLES2_OK) {
-                abi_->destroy(&abi_result);
+                m_abi->destroy(&abi_result);
                 return load_failure(Gles2SidecarStatus::CallFailed,
                     "hyprimate_gles2_translate returned " + std::to_string(status));
             }
 
             Gles2SidecarOutcome outcome = outcome_from_result(abi_result);
-            abi_->destroy(&abi_result);
+            m_abi->destroy(&abi_result);
             return outcome;
         } catch (...) {
             return load_failure(
@@ -320,8 +320,8 @@ namespace hyprimate::shader {
 
     std::pair<Gles2SidecarOutcome, Gles2SidecarOutcome> Gles2SidecarLoader::translate_sources(
         const Gles2SidecarSourceRequest &request) {
-        std::call_once(load_once_, [this] { translate_impl(); });
-        if (!abi_) return {cached_load_failure_, cached_load_failure_};
+        std::call_once(m_load_once, [this] { translate_impl(); });
+        if (!m_abi) return {cached_load_failure, cached_load_failure};
         const auto marshalled = marshal_source_request(request);
         if (!marshalled) {
             const auto failure = load_failure(Gles2SidecarStatus::CallFailed, marshalled.error());
@@ -334,25 +334,25 @@ namespace hyprimate::shader {
         fragment_result.struct_size = sizeof(fragment_result);
 
         try {
-            const std::int32_t status = abi_->translate_sources(
+            const std::int32_t status = m_abi->translate_sources(
                 &(*marshalled)->abi_request, &vertex_result, &fragment_result);
             if (status != HYPRIMATE_GLES2_OK) {
-                abi_->destroy(&vertex_result);
-                abi_->destroy(&fragment_result);
+                m_abi->destroy(&vertex_result);
+                m_abi->destroy(&fragment_result);
                 const auto failure = load_failure(Gles2SidecarStatus::CallFailed,
                     "hyprimate_gles2_translate_sources returned " + std::to_string(status));
                 return {failure, failure};
             }
             auto vertex = outcome_from_result(vertex_result);
             auto fragment = outcome_from_result(fragment_result);
-            abi_->destroy(&vertex_result);
-            abi_->destroy(&fragment_result);
+            m_abi->destroy(&vertex_result);
+            m_abi->destroy(&fragment_result);
             return {std::move(vertex), std::move(fragment)};
         } catch (...) {
             // Parsing or the call threw: release whatever the sidecar allocated
             // so neither result leaks, and report a uniform failure for the pair.
-            abi_->destroy(&vertex_result);
-            abi_->destroy(&fragment_result);
+            m_abi->destroy(&vertex_result);
+            m_abi->destroy(&fragment_result);
             const auto failure = load_failure(
                 Gles2SidecarStatus::CallFailed, "sidecar translation failed in the host loader");
             return {failure, failure};
@@ -361,10 +361,10 @@ namespace hyprimate::shader {
 
     Gles2SidecarMrtOutcome Gles2SidecarLoader::translate_mrt_sources(
         const Gles2SidecarSourceRequest &request) {
-        std::call_once(load_once_, [this] { translate_impl(); });
+        std::call_once(m_load_once, [this] { translate_impl(); });
         Gles2SidecarMrtOutcome outcome;
-        if (!abi_) {
-            outcome.vertex = cached_load_failure_;
+        if (!m_abi) {
+            outcome.vertex = cached_load_failure;
             return outcome;
         }
         const auto marshalled = marshal_source_request(request);
@@ -377,9 +377,9 @@ namespace hyprimate::shader {
         abi_result.struct_size = sizeof(abi_result);
         try {
             const std::int32_t status =
-                abi_->translate_mrt_sources(&(*marshalled)->abi_request, &abi_result);
+                m_abi->translate_mrt_sources(&(*marshalled)->abi_request, &abi_result);
             if (status != HYPRIMATE_GLES2_OK) {
-                abi_->mrt_destroy(&abi_result);
+                m_abi->mrt_destroy(&abi_result);
                 outcome.vertex = load_failure(Gles2SidecarStatus::CallFailed,
                     "hyprimate_gles2_translate_mrt_sources returned " + std::to_string(status));
                 return outcome;
@@ -393,12 +393,12 @@ namespace hyprimate::shader {
                     .fragment = outcome_from_result(record.fragment),
                 });
             }
-            abi_->mrt_destroy(&abi_result);
+            m_abi->mrt_destroy(&abi_result);
             return outcome;
         } catch (...) {
             // The call or the deep copy threw: release whatever the sidecar
             // allocated and report a uniform failure with no variants.
-            abi_->mrt_destroy(&abi_result);
+            m_abi->mrt_destroy(&abi_result);
             Gles2SidecarMrtOutcome failed;
             failed.vertex = load_failure(
                 Gles2SidecarStatus::CallFailed, "sidecar translation failed in the host loader");

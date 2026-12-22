@@ -167,25 +167,25 @@ namespace hyprimate {
         const bool freezeMotion = direction == Transition::Close && m_motion.stirred() &&
                                   (!fromOpening || m_formation.landed());
         const bool inherit = fromOpening || freezeMotion;
-        BubbleSurface START_WINDOW{};
-        double START_SEED = 0;
+        BubbleSurface start_window{};
+        double start_seed = 0;
         if (inherit) {
             BubbleFrame start_frame{};
             frame(size, start_frame);
-            START_WINDOW = start_frame.window;
-            START_SEED = start_frame.seed;
+            start_window = start_frame.window;
+            start_seed = start_frame.seed;
         } else {
-            START_WINDOW.half_size = {.x = size.x * .5, .y = size.y * .5};
-            START_WINDOW.visibility = 1;
+            start_window.half_size = {.x = size.x * .5, .y = size.y * .5};
+            start_window.visibility = 1;
         }
-        const double materialSeed = fromOpening ? START_SEED : unit_draw(seed);
+        const double materialSeed = fromOpening ? start_seed : unit_draw(seed);
         // Sequence draws explicitly: evaluating two stateful draws as operands of one
         // multiplication is unsequenced and differs between native and WASI compilers.
         const double spotXMagnitude = .16 + (.12 * unit_draw(seed));
         const double spotX = spotXMagnitude * (unit_draw(seed) < .5 ? -1 : 1);
         const double spotYMagnitude = .12 + (.12 * unit_draw(seed));
         const double spotY = spotYMagnitude * (unit_draw(seed) < .5 ? -1 : 1);
-        m_close_window = direction == Transition::Close ? START_WINDOW : BubbleSurface{};
+        m_close_window = direction == Transition::Close ? start_window : BubbleSurface{};
         m_close_from_opening = direction == Transition::Close && fromOpening;
         m_close_motion_frozen = direction == Transition::Close && freezeMotion;
         m_size = size;

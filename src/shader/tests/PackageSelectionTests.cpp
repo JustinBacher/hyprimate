@@ -257,7 +257,7 @@ namespace {
                       lifecycle->continue_open_to_close == transition,
                 "sheet package retains worker and continuation capabilities");
             if (name == "paper-crumple")
-                check(lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3Bytes,
+                check(lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3_BYTES,
                     "installed Paper retains its handoff worker contract");
         }
 

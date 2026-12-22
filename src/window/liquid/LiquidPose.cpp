@@ -314,16 +314,16 @@ namespace hyprimate {
         if (surface) {
             *surface = {.x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y};
         }
-        if (const auto &MENISCUS = geometry.meniscus) {
-            min_x = std::min(min_x, MENISCUS->x);
-            min_y = std::min(min_y, MENISCUS->y);
-            max_x = std::max(max_x, MENISCUS->x + MENISCUS->w);
-            max_y = std::max(max_y, MENISCUS->y + MENISCUS->h);
+        if (const auto &meniscus_value = geometry.meniscus) {
+            min_x = std::min(min_x, meniscus_value->x);
+            min_y = std::min(min_y, meniscus_value->y);
+            max_x = std::max(max_x, meniscus_value->x + meniscus_value->w);
+            max_y = std::max(max_y, meniscus_value->y + meniscus_value->h);
         }
 
         Box extents{.x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y};
-        if (const auto &VISIBLE = geometry.visible) {
-            extents = intersect_boxes(extents, *VISIBLE);
+        if (const auto &visible_value = geometry.visible) {
+            extents = intersect_boxes(extents, *visible_value);
             if (empty_box(extents)) {
                 // Nothing visible yet: a 1 px sliver on the screen side of the edge keeps the
                 // damage path valid.

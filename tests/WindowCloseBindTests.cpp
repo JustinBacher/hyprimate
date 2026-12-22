@@ -8,10 +8,10 @@ using namespace hyprimate;
 using namespace hyprimate::animation;
 
 namespace {
-    constexpr auto kStyle = static_cast<config::Style>(1);
-    constexpr WindowId kWindow = 42;
-    constexpr MonitorId kMonitor = 3;
-    constexpr WorkspaceId kWorkspace = 5;
+    constexpr auto K_STYLE_VALUE = static_cast<config::Style>(1);
+    constexpr WindowId K_WINDOW = 42;
+    constexpr MonitorId K_MONITOR = 3;
+    constexpr WorkspaceId K_WORKSPACE = 5;
 
     struct Fixture {
         PendingCloseBindFacts facts;
@@ -30,14 +30,14 @@ namespace {
         Fixture() {
             const auto now = Clock::now();
             Observation observation;
-            observation.window = kWindow;
-            observation.monitor = kMonitor;
-            observation.workspace = kWorkspace;
+            observation.window = K_WINDOW;
+            observation.monitor = K_MONITOR;
+            observation.workspace = K_WORKSPACE;
             observation.scale = 1;
             facts.fadeout.now = now;
             facts.fadeout.fadeout = 77;
-            facts.fadeout.monitor = kMonitor;
-            facts.fadeout.workspace = kWorkspace;
+            facts.fadeout.monitor = K_MONITOR;
+            facts.fadeout.workspace = K_WORKSPACE;
             facts.fadeout.workspace_bound = true;
             facts.fadeout.native_box = {0, 0, 100, 80};
             facts.fadeout.image_size = {100, 80};
@@ -46,10 +46,10 @@ namespace {
             facts.fadeout.image_available = true;
             facts.fadeout.alpha = 1;
             facts.observation = observation;
-            facts.origin = kWindow;
-            facts.handle = {.style = kStyle, .index = 2, .generation = 9};
-            facts.monitor = kMonitor;
-            facts.workspace = kWorkspace;
+            facts.origin = K_WINDOW;
+            facts.handle = {.style = K_STYLE_VALUE, .index = 2, .generation = 9};
+            facts.monitor = K_MONITOR;
+            facts.workspace = K_WORKSPACE;
             facts.since = now;
             facts.source_device = {10, 10, 30, 20};
             facts.captured_scale = 1;
@@ -108,13 +108,13 @@ namespace {
         FadeoutFacts fadeout;
         fadeout.fadeout = 77;
         WindowAnimationCore::DyingState dying{.close = std::move(pending.close),
-            .fadeout = 77,
+            .FADEOUT = 77,
             .fadeout_info = fadeout,
             .close_revision = 4};
-        WindowAnimationCore::Record record{.origin = kWindow,
-            .monitor = kMonitor,
-            .workspace = kWorkspace,
-            .handle = handle,
+        WindowAnimationCore::Record record{.ORIGIN = K_WINDOW,
+            .monitor = K_MONITOR,
+            .workspace = K_WORKSPACE,
+            .identity_handle = handle,
             .phase = WindowAnimationCore::DyingOwnedPhase{
                 .state = std::move(dying), .captured_alpha = 1, .blank_open = false}};
         record.window_lifecycle = true;
@@ -210,7 +210,7 @@ int main() {
     {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
-        const Handle handle{.style = kStyle, .index = 4, .generation = 3};
+        const Handle handle{.style = K_STYLE_VALUE, .index = 4, .generation = 3};
         admit_dying(core, handle, true);
         const auto view = WindowAnimationCore::dying_view(*core.record(handle));
         bool geometry_called = false;
@@ -231,7 +231,7 @@ int main() {
     {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
-        const Handle handle{.style = kStyle, .index = 5, .generation = 6};
+        const Handle handle{.style = K_STYLE_VALUE, .index = 5, .generation = 6};
         admit_dying(core, handle, true);
         const auto view = WindowAnimationCore::dying_view(*core.record(handle));
         const auto allowed = [](const WindowAnimationCore::Record &, const DyingView &) {
@@ -246,7 +246,7 @@ int main() {
     {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
-        const Handle handle{.style = kStyle, .index = 6, .generation = 2};
+        const Handle handle{.style = K_STYLE_VALUE, .index = 6, .generation = 2};
         admit_dying(core, handle, true);
         const auto ticket = lifetime.ticket();
         lifetime.invalidate();
@@ -265,7 +265,7 @@ int main() {
     {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
-        const Handle handle{.style = kStyle, .index = 7, .generation = 1};
+        const Handle handle{.style = K_STYLE_VALUE, .index = 7, .generation = 1};
         admit_dying(core, handle, false);
         bool geometry_called = false;
         const auto allowed = [&](const WindowAnimationCore::Record &, const DyingView &) {
@@ -282,7 +282,7 @@ int main() {
     {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
-        const Handle handle{.style = kStyle, .index = 8, .generation = 2};
+        const Handle handle{.style = K_STYLE_VALUE, .index = 8, .generation = 2};
         admit_dying(core, handle, true);
         const auto ticket = lifetime.ticket();
         const auto allowed = [&](const WindowAnimationCore::Record &, const DyingView &) {
@@ -299,7 +299,7 @@ int main() {
     {
         WindowAnimationCore core;
         CallbackLifetime lifetime;
-        const Handle handle{.style = kStyle, .index = 9, .generation = 2};
+        const Handle handle{.style = K_STYLE_VALUE, .index = 9, .generation = 2};
         admit_dying(core, handle, true);
         const auto ticket = lifetime.ticket();
         const auto view = WindowAnimationCore::dying_view(*core.record(handle));

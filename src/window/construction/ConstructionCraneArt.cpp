@@ -52,12 +52,12 @@ namespace hyprimate::construction {
             stroke(paint, collar, nose, 5, gold);
             stroke(paint, nose, sheave, 6, outline);
             stroke(paint, nose, sheave, 3, steel);
-            const Vec3 ram_base = flat(rig.ram_base), ram_tip = flat(rig.ram_tip),
-                       ramRod = mix(ram_base, ram_tip, .57);
-            stroke(paint, ram_base, ram_tip, 4, outline);
-            stroke(paint, ram_base, ramRod, 6, outline);
-            stroke(paint, ram_base, ramRod, 3.5, gold);
-            stroke(paint, ramRod, ram_tip, 2, steel);
+            const Vec3 ramBase = flat(rig.ram_base), ramTip = flat(rig.ram_tip),
+                       ramRod = mix(ramBase, ramTip, .57);
+            stroke(paint, ramBase, ramTip, 4, outline);
+            stroke(paint, ramBase, ramRod, 6, outline);
+            stroke(paint, ramBase, ramRod, 3.5, gold);
+            stroke(paint, ramRod, ramTip, 2, steel);
         }
 
         template <typename Crane>

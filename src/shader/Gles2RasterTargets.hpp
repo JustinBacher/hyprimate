@@ -112,17 +112,17 @@ namespace hyprimate::shader {
 
         // Indexed by package texture index; 0 marks no intermediate storage.
         // The second name exists only for ping-pong textures.
-        std::vector<std::array<GLuint, 2>> texture_names_;
-        std::vector<std::uint8_t> read_side_;
-        std::vector<std::pair<unsigned, unsigned>> texture_extents_;
+        std::vector<std::array<GLuint, 2>> m_texture_names;
+        std::vector<std::uint8_t> m_read_side;
+        std::vector<std::pair<unsigned, unsigned>> texture_extents;
         // Flattened (pass, variant) leases with one offset per pass, the
         // attachments each lease draws and the ping-pong textures per pass.
-        std::vector<Gles2RasterTarget> targets_;
-        std::vector<std::vector<std::pair<GLenum, Ref>>> attachments_;
-        std::vector<std::vector<std::size_t>> pass_ping_pong_writes_;
-        std::vector<std::size_t> pass_offsets_;
+        std::vector<Gles2RasterTarget> m_targets;
+        std::vector<std::vector<std::pair<GLenum, Ref>>> m_attachments_value2;
+        std::vector<std::vector<std::size_t>> pass_ping_pong_writes;
+        std::vector<std::size_t> pass_offsets;
         // Indexed by authored pass; 0 marks no depth storage for that pass.
-        std::vector<GLuint> depth_names_;
-        std::size_t bytes_ = 0, allocations_ = 0;
+        std::vector<GLuint> depth_names;
+        std::size_t m_bytes_value2 = 0, m_allocations = 0;
     };
 }  // namespace hyprimate::shader

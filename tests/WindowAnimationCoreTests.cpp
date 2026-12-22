@@ -81,7 +81,7 @@ int main() {
             .scale = 1,
             .alive = true,
             .image_available = true};
-        WindowAnimationCore::Record entry{.origin = 1,
+        WindowAnimationCore::Record entry{.ORIGIN = 1,
             .monitor = 1,
             .workspace = 2,
             .last_frame = 7,
@@ -91,13 +91,13 @@ int main() {
                 .bounds = {0, 0, 100, 80},
                 .owner_pending = true,
                 .close_bridge_serial = 123},
-            .handle = Handle{},
+            .identity_handle = Handle{},
             .phase =
                 WindowAnimationCore::DyingOwnedPhase{
-                    .state = WindowAnimationCore::DyingState{.fadeout = 42, .fadeout_info = frozen},
+                    .state = WindowAnimationCore::DyingState{.FADEOUT = 42, .fadeout_info = frozen},
                     .captured_alpha = 1},
             .window_lifecycle = true};
-        const auto handle = entry.handle;
+        const auto handle = entry.identity_handle;
         retained.admit(std::move(entry));
         const auto *admitted = retained.record(handle);
         CHECK(admitted != nullptr);
@@ -107,8 +107,8 @@ int main() {
         if (bridge) {
             enum class Reentry { None, Invalidate, Retire };
             Reentry reentry = Reentry::None;
-            const auto geometry_supported = [&](const WindowAnimationCore::Record &,
-                                                const DyingView &) {
+            const auto geometrySupported = [&](const WindowAnimationCore::Record &,
+                                               const DyingView &) {
                 if (reentry == Reentry::Invalidate) {
                     lifetimes.invalidate();
                 } else if (reentry == Reentry::Retire) {
@@ -119,14 +119,14 @@ int main() {
                 }
                 return true;
             };
-            const auto read_fadeout = [&](std::uint64_t) {
+            const auto readFadeout = [&](std::uint64_t) {
                 return std::optional<FadeoutFacts>{frozen};
             };
             WindowAnimationCore::RetainedCloseReceiptHooks hooks{
                 .revoked = +[](WindowAnimationCore::Record &) { return false; },
                 .allowed_workspace = +[](MonitorId) { return true; },
-                .geometry_supported = geometry_supported,
-                .read_fadeout = read_fadeout};
+                .geometry_supported = geometrySupported,
+                .read_fadeout = readFadeout};
             CHECK(retained.close_bridge_receipt_valid(
                 handle, 42, *bridge, lifetimes.ticket(), hooks));
             reentry = Reentry::Invalidate;

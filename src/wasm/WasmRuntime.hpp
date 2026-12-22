@@ -202,11 +202,11 @@ namespace hyprimate::wasm {
         StoreReservation &operator=(StoreReservation &&other) noexcept;
         [[nodiscard]] static StoreReservation try_acquire();
         [[nodiscard]] explicit operator bool() const noexcept {
-            return held_;
+            return m_held;
         }
 
       private:
-        bool held_{};
+        bool m_held{};
         friend class Instance;
     };
 
@@ -228,7 +228,7 @@ namespace hyprimate::wasm {
 
       private:
         struct Impl;
-        std::unique_ptr<Impl> impl_;
+        std::unique_ptr<Impl> m_impl;
         friend class Instance;
     };
 
@@ -311,6 +311,6 @@ namespace hyprimate::wasm {
         struct Impl;
         [[nodiscard]] std::expected<void, std::string> initialize_reserved(
             const Module &, StoreReservation &, bool consumer_store = false);
-        std::unique_ptr<Impl> impl_;
+        std::unique_ptr<Impl> m_impl;
     };
 }  // namespace hyprimate::wasm

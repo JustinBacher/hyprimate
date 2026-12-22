@@ -345,7 +345,7 @@ namespace hyprimate::shader::gles_detail {
 
 namespace hyprimate::shader {
     struct Program::Impl {
-        const Package package;
+        const Package PACKAGE;
         Values values;
         gles_detail::Limits limits;
         gles_detail::IndexedColor color;
@@ -472,11 +472,11 @@ namespace hyprimate::shader {
              closing_requested = false;
         PresentationTracker presentation;
     };
-    static_assert(sizeof(WorkerWindowState) <= wasm::WindowWorkerAdapterBytes,
+    static_assert(sizeof(WorkerWindowState) <= wasm::WINDOW_WORKER_ADAPTER_BYTES,
         "worker adapter exceeds its reserved staging envelope");
     namespace gles_detail {
         inline constexpr std::size_t window_worker_staging_bytes() noexcept {
-            return wasm::WindowWorkerStagingBytes;
+            return wasm::WINDOW_WORKER_STAGING_BYTES;
         }
     }  // namespace gles_detail
     struct WindowState {

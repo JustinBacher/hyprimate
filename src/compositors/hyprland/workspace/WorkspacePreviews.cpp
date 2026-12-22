@@ -97,13 +97,13 @@ CWorkspaceAnimation::Impl::InventoryPort::workspaces() const {
             continue;
         }
         const auto monitorValue = workspaceValue->m_monitor.lock();
-        const bool SPECIAL = workspaceValue->type() == Workspace::eWorkspaceType::SPECIAL;
+        const bool specialValue = workspaceValue->type() == Workspace::eWorkspaceType::SPECIAL;
         hyprimate::workspace::InventoryWorkspaceFact fact{
             .workspace = owner->association_for(workspaceValue),
-            .endpoint = {.identity = SPECIAL ? owner->m_compositions.get({}, workspaceValue)
-                                             : owner->m_compositions.get(workspaceValue, {}),
+            .endpoint = {.identity = specialValue ? owner->m_compositions.get({}, workspaceValue)
+                                                  : owner->m_compositions.get(workspaceValue, {}),
                 .numbered = numbered(workspaceValue),
-                .special = SPECIAL,
+                .special = specialValue,
                 .owner = monitorValue ? static_cast<std::uint64_t>(monitorValue->m_id) : UINT64_MAX,
                 .monitor_x = monitorValue ? monitorValue->m_position.x : 0,
                 .monitor_y = monitorValue ? monitorValue->m_position.y : 0,
@@ -148,7 +148,7 @@ std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::local_wallpaper(
     if (!allowed()) {
         return {};
     }
-    auto CAPTURE_SCOPE = owner->m_capture_activity.preview_depth();
+    auto capture_scope = owner->m_capture_activity.preview_depth();
     const auto wallpaperValue = entry->destination_frame.wallpaper;
     const auto image = preview_target(owner, monitor, side);
     if (!write_thumbnail(owner, wallpaperValue, image, [&] { return allowed(); })) {

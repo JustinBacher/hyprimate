@@ -58,10 +58,10 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
     // those resources; the geometry pointer is checked again at fadeout creation.
     const bool blocked_read_only = ctx.readOnlyEffects() && !ctx.m_snapshotGeometry;
 #else
-    const bool blocked_read_only = ctx.readOnlyEffects();
+    const bool blockedReadOnly = ctx.readOnlyEffects();
 #endif
     if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_FULL_FAKE || !ctx.m_renderingSnapshot ||
-        ctx.m_renderingCapture || blocked_read_only || WorkspaceCaptureScope::for_context(ctx) ||
+        ctx.m_renderingCapture || blockedReadOnly || WorkspaceCaptureScope::for_context(ctx) ||
         WorkspaceCaptureScope::is_destination_live(ctx) || !monitor ||
         ctx.m_data.pMonitor.lock() != monitor || !ctx.m_data.outFB || !m_port.session_unlocked()) {
         return;
@@ -132,19 +132,19 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     }
     const auto callback = callback_ticket();
     const auto model = m_animations.callback_ticket();
-    const auto WINDOW_ID = m_port.identity(PHLWINDOWREF{window});
+    const auto windowId = m_port.identity(PHLWINDOWREF{window});
     prune_records();
     if (!callback.valid() || !model.valid() || pending_for(window) != pending) {
         return;
     }
-    const auto FADEOUT = created ? m_port.register_fadeout(created) : 0;
+    const auto fadeoutValue = created ? m_port.register_fadeout(created) : 0;
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (FADEOUT && hyprimate::smoke_evidence::lifecycle_enabled() &&
+    if (fadeoutValue && hyprimate::smoke_evidence::lifecycle_enabled() &&
         std::ranges::none_of(m_state.fadeout_receipts,
-            [&](const FadeoutReceipt &receipt) { return receipt.fadeout == FADEOUT; })) {
+            [&](const FadeoutReceipt &receipt) { return receipt.fadeout == fadeoutValue; })) {
         try {
-            m_state.fadeout_receipts.push_back({.owner = WINDOW_ID,
-                .fadeout = FADEOUT,
+            m_state.fadeout_receipts.push_back({.owner = windowId,
+                .fadeout = fadeoutValue,
                 .address = created.get(),
                 .owner_address = window.get(),
                 .native = WP<Desktop::IFadeout>{created},
@@ -152,8 +152,8 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
             std::fprintf(stderr,
                 "[hyprimate] native fadeout tracked owner=%llu fadeout=%llu address=%p "
                 "owner_address=%p\n",
-                static_cast<unsigned long long>(WINDOW_ID),
-                static_cast<unsigned long long>(FADEOUT),
+                static_cast<unsigned long long>(windowId),
+                static_cast<unsigned long long>(fadeoutValue),
                 static_cast<void *>(created.get()),
                 static_cast<void *>(window.get()));
         } catch (const std::bad_alloc &) {
@@ -161,56 +161,56 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
         }
     }
 #endif
-    auto facts =
-        FADEOUT != 0 ? m_port.fadeout_facts(FADEOUT).value_or(FadeoutFacts{}) : FadeoutFacts{};
+    auto facts = fadeoutValue != 0 ? m_port.fadeout_facts(fadeoutValue).value_or(FadeoutFacts{})
+                                   : FadeoutFacts{};
     facts.now = Clock::now();
     const auto fadeoutMonitor = created ? created->monitor().lock() : PHLMONITOR{};
     facts.window_rounding = hyprimate::hyprland::corner_radii(window->presentation().rounding()) *
                             (fadeoutMonitor ? fadeoutMonitor->m_scale : 1.0);
     facts.window_rounding_power = window->presentation().roundingPower();
-    const auto IMAGE = created ? created->framebuffer(Render::eSceneMode::MONITOR) : nullptr;
+    const auto image = created ? created->framebuffer(Render::eSceneMode::MONITOR) : nullptr;
     WP<Render::IFramebuffer> verified_producer;
     std::uint32_t verified_transform = 0;
-    if (const auto EXPECTED = m_animations.pending_public_close(pending)) {
+    if (const auto expected = m_animations.pending_public_close(pending)) {
         const auto foundValue = std::ranges::find(m_state.snapshots, pending, &Snapshot::pending);
-        const auto SNAPSHOT = foundValue == m_state.snapshots.end() ? std::optional<Snapshot>{}
+        const auto snapshot = foundValue == m_state.snapshots.end() ? std::optional<Snapshot>{}
                                                                     : std::optional{*foundValue};
         if (foundValue != m_state.snapshots.end()) {
             m_state.snapshots.erase(foundValue);
         }
-        const auto MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
-        if (!SNAPSHOT || !MONITOR || SNAPSHOT->monitor.lock() != MONITOR ||
-            !same_box(SNAPSHOT->screen, monitor_box(MONITOR)) ||
-            SNAPSHOT->transform != static_cast<std::uint32_t>(MONITOR->m_transform) ||
-            SNAPSHOT->transform != EXPECTED->place.output_transform ||
-            !same_extent(MONITOR->m_transformedSize, SNAPSHOT->extent) ||
-            SNAPSHOT->producer.lock() != IMAGE || !usable_monitor_image(IMAGE, SNAPSHOT->extent) ||
-            !supports_snapshot(*IMAGE) || !m_port.session_unlocked() || facts.no_screen_share ||
-            facts.workspace != EXPECTED->place.workspace ||
+        const auto monitorValue = created ? created->monitor().lock() : PHLMONITOR{};
+        if (!snapshot || !monitorValue || snapshot->monitor.lock() != monitorValue ||
+            !same_box(snapshot->screen, monitor_box(monitorValue)) ||
+            snapshot->transform != static_cast<std::uint32_t>(monitorValue->m_transform) ||
+            snapshot->transform != expected->place.output_transform ||
+            !same_extent(monitorValue->m_transformedSize, snapshot->extent) ||
+            snapshot->producer.lock() != image || !usable_monitor_image(image, snapshot->extent) ||
+            !supports_snapshot(*image) || !m_port.session_unlocked() || facts.no_screen_share ||
+            facts.workspace != expected->place.workspace ||
             created->source().type != Desktop::eFadeoutSource::WINDOW ||
             !supported_close_effects(created->effects())) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (hyprimate::smoke_evidence::enabled())
                 std::fprintf(stderr,
                     "[hyprimate] close association rejected snapshot=%d monitor=%d image=%d\n",
-                    SNAPSHOT.has_value(),
-                    static_cast<bool>(MONITOR),
-                    static_cast<bool>(IMAGE));
+                    snapshot.has_value(),
+                    static_cast<bool>(monitorValue),
+                    static_cast<bool>(image));
 #endif
             LOG(Log::WARN, "[hyprimate] shader close snapshot association denied");
             m_animations.interrupt_public_close(pending);
             return;
         }
-        verified_producer = SNAPSHOT->producer;
-        verified_transform = SNAPSHOT->transform;
+        verified_producer = snapshot->producer;
+        verified_transform = snapshot->transform;
         facts.continuation_owner = m_port.associate_continuation_fadeout(
-            FADEOUT, pending, WINDOW_ID, EXPECTED->place, IMAGE);
+            fadeoutValue, pending, windowId, expected->place, image);
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
         // The capable host clears a monitor-sized target and reports its final
         // composition paint extent. Its snapshot may otherwise contain sampled
         // desktop backdrop from another plugin; until the host certifies that
         // provenance, grant exterior transparency only with no other plugin.
-        const auto &place = EXPECTED->place;
+        const auto &place = expected->place;
         const hyprimate::Box anchor{place.body.x - place.screen.x,
             place.body.y - place.screen.y,
             place.body.w,
@@ -222,26 +222,26 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
         const auto native_paint = created->paintBox();
         const hyprimate::Box native_bounds{
             native_paint.x, native_paint.y, native_paint.w, native_paint.h};
-        if (SNAPSHOT->isolated && SNAPSHOT->geometry == &geometry && g_pPluginSystem &&
+        if (snapshot->isolated && snapshot->geometry == &geometry && g_pPluginSystem &&
             g_pPluginSystem->pluginCount() == 1 && g_pPluginSystem->getPluginByHandle(m_handle) &&
             same_box(anchor, observed_anchor) && same_box(paint, native_bounds) &&
             hyprimate::is_usable(paint)) {
-            facts.snapshot_paint = m_port.certify_snapshot_paint(FADEOUT,
-                IMAGE,
-                CloseSnapshotPaint{EXPECTED->source_device,
-                    {paint.x * EXPECTED->scale,
-                        paint.y * EXPECTED->scale,
-                        paint.w * EXPECTED->scale,
-                        paint.h * EXPECTED->scale}},
+            facts.snapshot_paint = m_port.certify_snapshot_paint(fadeoutValue,
+                image,
+                CloseSnapshotPaint{expected->source_device,
+                    {paint.x * expected->scale,
+                        paint.y * expected->scale,
+                        paint.w * expected->scale,
+                        paint.h * expected->scale}},
                 native_bounds,
                 facts);
         }
 #endif
-        if (EXPECTED->window_lifecycle && EXPECTED->recenter_close && !facts.snapshot_paint) {
-            auto presentation = EXPECTED->source_device;
+        if (expected->window_lifecycle && expected->recenter_close && !facts.snapshot_paint) {
+            auto presentation = expected->source_device;
             presentation.x = facts.native_box.x + (facts.native_box.w - presentation.w) / 2;
             presentation.y = facts.native_box.y + (facts.native_box.h - presentation.h) / 2;
-            if (!close_sampling_interior(EXPECTED->source_device, presentation)) {
+            if (!close_sampling_interior(expected->source_device, presentation)) {
                 LOG(Log::WARN,
                     "[hyprimate] shader close declined: recentered snapshot exterior is not "
                     "certified; "
@@ -251,13 +251,13 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     }
     // Publish before binding can suppress native drawing or call back into this renderer.
     // No vector reference or iterator survives bind_fadeout; nested creation may grow it.
-    const bool inserted = created && FADEOUT != 0 &&
+    const bool inserted = created && fadeoutValue != 0 &&
                           std::ranges::none_of(m_state.records,
-                              [&](const Record &record) { return record.fadeout == FADEOUT; });
+                              [&](const Record &record) { return record.fadeout == fadeoutValue; });
     if (inserted) {
         const SP<Desktop::IFadeout> base = created;
         const auto workspaceValue = created->workspace();
-        m_state.records.push_back(Record{.fadeout = FADEOUT,
+        m_state.records.push_back(Record{.fadeout = fadeoutValue,
             .monitor = created->monitor(),
             .native = WP<Desktop::IFadeout>{base},
             .workspace = workspaceValue,
@@ -275,20 +275,20 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
         if (!inserted || !callback.valid() || !model.valid()) {
             return;
         }
-        const auto found = std::ranges::find(m_state.records, FADEOUT, &Record::fadeout);
+        const auto found = std::ranges::find(m_state.records, fadeoutValue, &Record::fadeout);
         if (found == m_state.records.end()) {
             return;
         }
         found->binding_renderer = {};
         found->binding_model = {};
         // A failed association must not make this plane eligible or leak its provisional record.
-        if (!m_animations.dying_view_for(FADEOUT) && !m_animations.suppresses(FADEOUT)) {
+        if (!m_animations.dying_view_for(fadeoutValue) && !m_animations.suppresses(fadeoutValue)) {
             m_state.records.erase(found);
         }
     };
     try {
         const hyprimate::perf::OutsideOutputScope acquisition{facts.monitor, "close-bind"};
-        m_animations.bind_fadeout(WINDOW_ID, facts, IMAGE);
+        m_animations.bind_fadeout(windowId, facts, image);
     } catch (...) {
         finishBinding();
         throw;

@@ -62,7 +62,7 @@ namespace {
         }
         CHECK(samples >= expected);
     }
-#define drain(expected) drain_impl((expected), __LINE__)
+#define DRAIN(expected) drain_impl((expected), __LINE__)
 }  // namespace
 
 namespace hyprimate::perf {
@@ -134,7 +134,7 @@ int main() {
     // Repeated polling exercises the pending path without reading unavailable results.
     poll_gpu();
     if (status == GpuStatus::Disjoint) draw();
-    drain(1);
+    DRAIN(1);
 
     const auto gen = reinterpret_cast<PFNGLGENQUERIESEXTPROC>(eglGetProcAddress("glGenQueriesEXT"));
     const auto begin =
@@ -174,7 +174,7 @@ int main() {
         glClear(GL_COLOR_BUFFER_BIT);
     }
     CHECK(drops == beforeNested + 1);
-    drain(samples + 1);
+    DRAIN(samples + 1);
 
     // Generation changes must reject an outstanding old-session result, even if
     // availability becomes true during the following poll.
@@ -185,7 +185,7 @@ int main() {
     CHECK(samples == beforeReset);
     CHECK(stale == 0);
     draw();
-    drain(beforeReset + 1);
+    DRAIN(beforeReset + 1);
     // Also reset while an elapsed query is still active.
     {
         GpuScope old(KEY);
@@ -232,7 +232,7 @@ int main() {
         target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
         CHECK(active == 0);
         draw();
-        drain(samples + 1);
+        DRAIN(samples + 1);
         std::binary_semaphore occupied(0), relinquish(0);
         bool worker_bound = false, retained = false;
         std::thread worker([&] {
@@ -271,12 +271,12 @@ int main() {
         CHECK(!force_disjoint_read);
         draw();
         CHECK(status == GpuStatus::Disjoint);
-        drain(beforeDisjoint + 2);
+        DRAIN(beforeDisjoint + 2);
         ++session;
         status = GpuStatus::NoContext;
         draw();
         CHECK(status == GpuStatus::Available || status == GpuStatus::Disjoint);
-        drain(samples + 1);
+        DRAIN(samples + 1);
     }
     // Status-transition regression: losing the context must not strand the generation
     // at NoContext after re-entering the already-discovered context, and repeated
@@ -314,19 +314,19 @@ int main() {
         const EGLint lostAttributes[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
         const EGLint pbufferAttributes[]{EGL_WIDTH, 32, EGL_HEIGHT, 32, EGL_NONE};
         std::array<EGLContext, 3> alternates{EGL_NO_CONTEXT, EGL_NO_CONTEXT, EGL_NO_CONTEXT};
-        for (auto &alternate_context : alternates) {
-            alternate_context =
+        for (auto &alternateContext : alternates) {
+            alternateContext =
                 eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lostAttributes);
-            CHECK(alternate_context != EGL_NO_CONTEXT);
-            if (alternate_context == EGL_NO_CONTEXT) continue;
-            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate_context));
+            CHECK(alternateContext != EGL_NO_CONTEXT);
+            if (alternateContext == EGL_NO_CONTEXT) continue;
+            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternateContext));
             draw();
         }
         // Original plus three alternates now occupy all four bounded slots.
         CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
-        for (const auto alternate_context : alternates) {
-            if (alternate_context == EGL_NO_CONTEXT) continue;
-            CHECK(eglDestroyContext(display, alternate_context));
+        for (const auto alternateContext : alternates) {
+            if (alternateContext == EGL_NO_CONTEXT) continue;
+            CHECK(eglDestroyContext(display, alternateContext));
         }
         const EGLContext replacement =
             eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lostAttributes);
@@ -338,7 +338,7 @@ int main() {
             CHECK(eglMakeCurrent(display, replacementSurface, replacementSurface, replacement));
             const auto beforeReplacement = samples;
             draw();
-            drain(beforeReplacement + 1);
+            DRAIN(beforeReplacement + 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
             CHECK(eglDestroySurface(display, replacementSurface));
             CHECK(eglDestroyContext(display, replacement));
@@ -358,7 +358,7 @@ int main() {
             CHECK(eglMakeCurrent(display, freshSurface, freshSurface, fresh));
             const auto beforeFresh = samples;
             draw();
-            drain(beforeFresh + 1);
+            DRAIN(beforeFresh + 1);
             CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
             CHECK(eglDestroySurface(display, freshSurface));
             CHECK(eglDestroyContext(display, fresh));

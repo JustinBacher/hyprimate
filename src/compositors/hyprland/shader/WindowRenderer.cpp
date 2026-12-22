@@ -149,8 +149,8 @@ namespace hyprimate::shader {
     WindowRenderer::Impl::Impl(
         std::shared_ptr<WindowProgram> prepared, std::uint64_t seed, ShaderWallpaper *wallpaper)
         : program(std::move(prepared)),
-          wallpaper(wallpaper),
-          receipt_id(next_compute_instance_id()),
+          WALLPAPER(wallpaper),
+          RECEIPT_ID(next_compute_instance_id()),
           diagnostic_seed(seed),
           diagnostic_tracked(ownership_diagnostics::enabled()) {
         if (diagnostic_tracked) {
@@ -174,7 +174,7 @@ namespace hyprimate::shader {
     WindowRenderer::~WindowRenderer() {
         if (m_impl->program->has_compute && m_impl->size)
             m_impl->program->log_compute_instance_retirement(
-                m_impl->receipt_id, m_impl->instance.compute_statistics(), "window");
+                m_impl->RECEIPT_ID, m_impl->instance.compute_statistics(), "window");
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         if (m_impl->program->has_compute && m_impl->size)
             if (const auto iterations = m_impl->instance.benchmark_cpu_dispatches(); iterations > 0)
@@ -790,12 +790,12 @@ namespace hyprimate::shader {
         }
         request.input = input;
         request.image = image;
-        const bool mapped_pair = draw.canvas->mapped_blur_requested();
+        const bool mappedPair = draw.canvas->mapped_blur_requested();
         const auto &lifecycle = program->program.package().window_lifecycle;
-        const auto worker_version = lifecycle ? lifecycle->worker_version.value_or(0) : 0;
+        const auto workerVersion = lifecycle ? lifecycle->worker_version.value_or(0) : 0;
         const bool profile = request.renderer->uses_window_lifecycle();
         const bool live = draw.real_pass && !draw.canvas->captures_pixels();
-        const bool physical_owner = live && draw.canvas->pass() == animation::PassKind::Live;
+        const bool physicalOwner = live && draw.canvas->pass() == animation::PassKind::Live;
         const bool bridge = request.predecessor != nullptr;
         const bool capture = request.capture_input && request.capture_frame && !bridge &&
                              lifecycle && lifecycle->capture_projection &&
@@ -804,28 +804,28 @@ namespace hyprimate::shader {
         if ((request.capture_input || request.capture_frame) && !capture)
             return fail(error, "invalid isolated capture projection");
         // A package that declares no blur mask has the alpha of its color raster as coverage.
-        const bool alpha_coverage = mapped_pair && !program->program.package().blur_mask;
-        request.mapped_pair = mapped_pair;
-        request.worker_version = worker_version;
+        const bool alphaCoverage = mappedPair && !program->program.package().blur_mask;
+        request.mapped_pair = mappedPair;
+        request.worker_version = workerVersion;
         request.profile = profile;
         request.live = live;
-        request.physical_owner = physical_owner;
+        request.physical_owner = physicalOwner;
         request.bridge = bridge;
         request.capture = capture;
-        request.alpha_coverage = alpha_coverage;
+        request.alpha_coverage = alphaCoverage;
         const auto *queued = draw.queued_source;
         // A secondary live output can replay the lifecycle's committed
         // color/matte pair but never acquire the owner pose. The queued source comes
         // from the isolated native window pass.
         const bool secondaryMappedPair =
-            mapped_pair && !physical_owner && !closing && lifecycle &&
+            mappedPair && !physicalOwner && !closing && lifecycle &&
             !draw.canvas->captures_pixels() && draw.canvas->pass() == animation::PassKind::Live &&
             !draw.includes_desktop_pixels && queued && queued->window == draw.window &&
             queued->monitor && draw.monitor && queued->monitor != draw.monitor &&
             input == ctx.m_data.currentFB;
         // A plain package pairs only mapped presentation; its Close has no retained posed shape.
-        if (mapped_pair &&
-            ((!physical_owner && !secondaryMappedPair) || bridge || capture ||
+        if (mappedPair &&
+            ((!physicalOwner && !secondaryMappedPair) || bridge || capture ||
                 (lifecycle ? (closing ? lifecycle->close_blur.value_or(WindowCloseBlur::Posed) !=
                                             WindowCloseBlur::Posed
                                       : !lifecycle->maps_blur() ||
@@ -846,12 +846,12 @@ namespace hyprimate::shader {
             if (!same_box(draw.source, local))
                 return fail(error, "secondary mapped blur source differs from queued placement");
         }
-        if (mapped_pair && closing && close_snapshot.source.snapshot_sampling)
+        if (mappedPair && closing && close_snapshot.source.snapshot_sampling)
             return fail(error, "posed Close requires an isolated fixed source");
         // Discards the staged capture unless the route clears the flag; the guard
         // spans the whole draw, exactly as the monolithic draw's local guard did.
         request.capture_guard.emplace(instance);
-        if (bridge && (!closing || !draw.close_bridge_serial || !physical_owner ||
+        if (bridge && (!closing || !draw.close_bridge_serial || !physicalOwner ||
                           draw.includes_desktop_pixels || draw.scale != 1 ||
                           close_snapshot.source.snapshot_sampling ||
                           !same_box(draw.source, close_snapshot.box) ||
@@ -865,7 +865,7 @@ namespace hyprimate::shader {
         const bool normalized = bridge ? request.predecessor->uses_normalized_worker()
                                        : request.renderer->uses_normalized_worker();
         request.normalized = normalized;
-        if (normalized && !physical_owner)
+        if (normalized && !physicalOwner)
             return fail(error, "normalized worker permits only the physical owner");
         if (normalized && !bridge &&
             (worker_source_tick == 0 || !same_box(draw.source, worker_source)))
@@ -873,9 +873,9 @@ namespace hyprimate::shader {
         if (profile) {
             if (draw.includes_desktop_pixels)
                 return fail(error, "window lifecycle source is not isolated");
-            if (physical_owner && (!std::isfinite(draw.scale) || draw.scale != initial_scale))
+            if (physicalOwner && (!std::isfinite(draw.scale) || draw.scale != initial_scale))
                 return fail(error, "window lifecycle owner scale changed");
-            if (physical_owner) {
+            if (physicalOwner) {
                 pose = bridge ? request.predecessor->retired_window_pose(draw.close_bridge_serial)
                               : request.renderer->window_pose(WindowPoseSelection::Staged);
                 staged = !bridge && pose != nullptr;
@@ -942,7 +942,7 @@ namespace hyprimate::shader {
                 return fail(error, "incompatible mapped window raster extent");
             }
             source = {image->m_texID, size->width, size->height, relative(draw.source, backing)};
-            if (mapped_worker_isolated_sampling(profile, worker_version, false)) {
+            if (mapped_worker_isolated_sampling(profile, workerVersion, false)) {
                 source.snapshot_sampling =
                     IsolatedSnapshotSampling{.backing_size = {static_cast<GLint>(size->width),
                                                  static_cast<GLint>(size->height)},
@@ -962,7 +962,7 @@ namespace hyprimate::shader {
         const bool &continuation_original = request.continuation_original;
         const auto &env_request = package.environment;
         request.environment_request = &env_request;
-        if (wallpaper && !bridge && !continuation_original && env_request.used() &&
+        if (WALLPAPER && !bridge && !continuation_original && env_request.used() &&
             draw.canvas->captures_pixels())
             return fail(error,
                 "environment-aware window presentation is not available in a workspace capture");
@@ -1002,12 +1002,12 @@ namespace hyprimate::shader {
             return fail(error, "window lifecycle capture changed after projection");
         }
         const auto &canvas = draw.canvas_box;
-        const auto output_size = extent(canvas.w, canvas.h);
-        if (!output_size) return fail(error, "shader output dimensions exceed limits");
-        request.output_size = output_size;
+        const auto outputSize = extent(canvas.w, canvas.h);
+        if (!outputSize) return fail(error, "shader output dimensions exceed limits");
+        request.output_size = outputSize;
         auto domain = relative(canvas, pose_source);
         std::optional<Clip> viewport;
-        if (bridge || canonical_receipt_viewport(profile, closing, worker_version)) {
+        if (bridge || canonical_receipt_viewport(profile, closing, workerVersion)) {
             // A selected pose keeps the same raster domain across mapped and
             // v3 worker Close even when their backing canvases differ.
             const auto &bounds = pose->pose.bounds;
@@ -1046,8 +1046,8 @@ namespace hyprimate::shader {
         }
         request.domain = domain;
         request.viewport = viewport;
-        if (wallpaper && !bridge && !continuation_original && env_request.used()) {
-            request.environment = wallpaper->window_environment(ctx,
+        if (WALLPAPER && !bridge && !continuation_original && env_request.used()) {
+            request.environment = WALLPAPER->window_environment(ctx,
                 env_request,
                 {float(draw.source.x),
                     float(draw.source.y),
@@ -1064,9 +1064,9 @@ namespace hyprimate::shader {
         const bool closing = request.closing;
         const bool profile = request.profile;
         const bool bridge = request.bridge;
-        const bool physical_owner = request.physical_owner;
-        const bool mapped_pair = request.mapped_pair;
-        const bool alpha_coverage = request.alpha_coverage;
+        const bool physicalOwner = request.physical_owner;
+        const bool mappedPair = request.mapped_pair;
+        const bool alphaCoverage = request.alpha_coverage;
         const bool normalized = request.normalized;
         const WindowPose *pose = request.pose;
         const auto &input = request.input;
@@ -1091,16 +1091,16 @@ namespace hyprimate::shader {
         const unsigned bytesPerPixel = drm_bytes_per_pixel(format);
         const auto targetBytes =
             image_bytes(output_size->width, output_size->height, bytesPerPixel);
-        if (mapped_pair && !extent(source.width, source.height))
+        if (mappedPair && !extent(source.width, source.height))
             return fail(error, "mapped blur source dimensions exceed limits");
         const auto matteEstimate =
-            mapped_pair ? targetBytes + image_bytes(source.width, source.height, bytesPerPixel) : 0;
+            mappedPair ? targetBytes + image_bytes(source.width, source.height, bytesPerPixel) : 0;
         const auto ancillary = close_snapshot.bytes + targetBytes + matteEstimate;
         if (profile
                 ? !instance.fits_window_output(output_size->width, output_size->height, ancillary)
                 : !instance.fits_ancillary(ancillary))
             return fail(error, "window output and simulation exceed the shader storage budget");
-        if (mapped_pair) {
+        if (mappedPair) {
             const auto closeCrop = closing ? std::optional{CBox{std::floor(close_snapshot.box.x),
                                                  std::floor(close_snapshot.box.y),
                                                  double(source.width),
@@ -1155,7 +1155,7 @@ namespace hyprimate::shader {
                 float(pose_source.h)}};
         target->window_rounding = draw.window_rounding;
         target->window_rounding_power = draw.window_rounding_power;
-        if (mapped_pair) {
+        if (mappedPair) {
             if (mapped_shape == layer || matte_layer == layer ||
                 matte_target->texture == target->texture ||
                 matte_target->framebuffer == target->framebuffer)
@@ -1166,7 +1166,7 @@ namespace hyprimate::shader {
         if (profile) {
             std::uint64_t scene_bytes = 0;
             const SStockLowerScene *stock_scene = nullptr;
-            if (!bridge && !closing && physical_owner && draw.scale == 1 &&
+            if (!bridge && !closing && physicalOwner && draw.scale == 1 &&
                 draw.output_transform == 0) {
                 if (auto *provider = draw.canvas->lower_scene_provider()) {
                     if (const auto crop = provider->lower_scene(
@@ -1201,7 +1201,7 @@ namespace hyprimate::shader {
             };
             if (stock_scene) scene_bytes = allocationBytes(stock_scene->framebuffer);
             const auto matteBytes =
-                mapped_pair ? allocationBytes(matte_layer) + allocationBytes(mapped_shape) : 0;
+                mappedPair ? allocationBytes(matte_layer) + allocationBytes(mapped_shape) : 0;
             const auto actualAncillary =
                 close_snapshot.bytes + scene_bytes + allocationBytes(layer) + matteBytes;
             if (!instance.fits_window_output(
@@ -1239,9 +1239,9 @@ namespace hyprimate::shader {
                     static_cast<GLsizei>(bottom - top)};
             }
             request.receipt_tick = normalized ? worker_source_tick : pose->tick;
-            if (!bridge && !closing && physical_owner && request.renderer->uses_window_worker())
+            if (!bridge && !closing && physicalOwner && request.renderer->uses_window_worker())
                 instance.note_owner_frame(draw.monitor, draw.frame);
-            if (mapped_pair && !alpha_coverage)
+            if (mappedPair && !alphaCoverage)
                 request.matte_request = {
                     matte_target->framebuffer, matte_target->texture, &*shape_source};
         }
@@ -1255,8 +1255,8 @@ namespace hyprimate::shader {
         const bool bridge = request.bridge;
         const bool capture = request.capture;
         const bool live = request.live;
-        const bool mapped_pair = request.mapped_pair;
-        const bool alpha_coverage = request.alpha_coverage;
+        const bool mappedPair = request.mapped_pair;
+        const bool alphaCoverage = request.alpha_coverage;
         const auto &input = request.input;
         auto &ctx = *request.ctx;
         Source &source = request.source;
@@ -1315,7 +1315,7 @@ namespace hyprimate::shader {
                         *request.target,
                         mode,
                         request.receipt_tick,
-                        mapped_pair && !alpha_coverage ? &request.matte_request : nullptr,
+                        mappedPair && !alphaCoverage ? &request.matte_request : nullptr,
                         error))
                     return false;
             }
@@ -1332,9 +1332,9 @@ namespace hyprimate::shader {
         const bool profile = request.profile;
         const bool bridge = request.bridge;
         const bool capture = request.capture;
-        const bool physical_owner = request.physical_owner;
-        const bool mapped_pair = request.mapped_pair;
-        const bool alpha_coverage = request.alpha_coverage;
+        const bool physicalOwner = request.physical_owner;
+        const bool mappedPair = request.mapped_pair;
+        const bool alphaCoverage = request.alpha_coverage;
         const bool normalized = request.normalized;
         const bool staged = request.staged;
         const WindowPose *pose = request.pose;
@@ -1345,27 +1345,27 @@ namespace hyprimate::shader {
         const auto &matte_target = request.matte_target;
         const auto &shape_source = request.shape_source;
         auto &layer = request.layer;
-        const auto receipt_tick = request.receipt_tick;
+        const auto receiptTick = request.receipt_tick;
         if (profile) {
             if (!bridge && !capture) {
-                if (alpha_coverage &&
+                if (alphaCoverage &&
                     !draw_alpha_matte(
                         target->texture, matte_target->framebuffer, *output_size, error))
                     return false;
-                if (mapped_pair) {
+                if (mappedPair) {
                     draw.canvas->matte_layer() = std::move(matte_layer);
                     draw.canvas->paired_event() = static_cast<unsigned>(pose->frame.event);
-                    draw.canvas->paired_tick() = receipt_tick;
+                    draw.canvas->paired_tick() = receiptTick;
                 }
             }
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (!bridge && smoke_evidence::enabled() && smoke_evidence::current && physical_owner &&
+            if (!bridge && smoke_evidence::enabled() && smoke_evidence::current && physicalOwner &&
                 !request.renderer->uses_window_worker()) {
                 smoke_evidence::raster({.renderer = request.renderer,
                     .window = draw.window,
                     .monitor = draw.monitor,
                     .model_frame = draw.frame,
-                    .tick = receipt_tick,
+                    .tick = receiptTick,
                     .acquisition = pose->frame.seed,
                     .event = static_cast<unsigned>(pose->frame.event),
                     .source = draw.source,
@@ -1373,27 +1373,27 @@ namespace hyprimate::shader {
                     .valid = true});
             }
 #endif
-            if (!bridge && !closing && physical_owner && staged &&
+            if (!bridge && !closing && physicalOwner && staged &&
                 pose->frame.event == Event::Open && request.renderer->uses_window_worker())
                 LOG(Log::DEBUG,
                     "[hyprimate] shader worker open pose serial={} tick={} capture={}x{}",
                     instance.window_worker_serial(false),
-                    receipt_tick,
+                    receiptTick,
                     static_cast<int>(pose->frame.width),
                     static_cast<int>(pose->frame.height));
-            if (!bridge && closing && physical_owner && staged &&
+            if (!bridge && closing && physicalOwner && staged &&
                 pose->frame.event == Event::Close && request.renderer->uses_window_worker())
                 LOG(Log::DEBUG,
                     "[hyprimate] shader worker close pose serial={} tick={} capture={}x{}",
                     instance.window_worker_serial(false),
-                    receipt_tick,
+                    receiptTick,
                     static_cast<int>(pose->frame.width),
                     static_cast<int>(pose->frame.height));
             if (!bridge && normalized && hyprimate::diagnostics::cloth_resize_trace_enabled())
                 LOG(Log::INFO,
                     "[hyprimate] cloth resize raster tick={} serial={} receipt={}x{} "
                     "source={},{},{},{}",
-                    receipt_tick,
+                    receiptTick,
                     instance.window_worker_serial(false),
                     pose->frame.width,
                     pose->frame.height,
@@ -1402,7 +1402,7 @@ namespace hyprimate::shader {
                     draw.source.w,
                     draw.source.h);
         } else {
-            if (alpha_coverage) {
+            if (alphaCoverage) {
                 if (!draw_alpha_matte(
                         target->texture, matte_target->framebuffer, *output_size, error))
                     return false;
@@ -1410,7 +1410,7 @@ namespace hyprimate::shader {
                 draw.canvas->paired_event() =
                     static_cast<unsigned>(closing ? Event::Close : Event::Open);
                 draw.canvas->paired_tick() = draw.frame;
-            } else if (mapped_pair) {
+            } else if (mappedPair) {
                 // Replay the same pass over the host's rounded shape with hypr_blur_mask set.
                 // It reads the state just committed and never advances the simulation again.
                 auto mask_source = source;
@@ -1435,9 +1435,9 @@ namespace hyprimate::shader {
     }
 
     void WindowRenderer::Impl::emit_window_environment(WindowDrawRequest &request) {
-        if (wallpaper && !request.bridge && !request.continuation_original && request.live &&
+        if (WALLPAPER && !request.bridge && !request.continuation_original && request.live &&
             request.environment_request->emit) {
-            wallpaper->emit_environment(*request.ctx,
+            WALLPAPER->emit_environment(*request.ctx,
                 *request.environment_request,
                 request.draw->window,
                 instance.exported_texture(*request.environment_request->emit));

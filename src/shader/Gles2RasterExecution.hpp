@@ -210,26 +210,26 @@ namespace hyprimate::shader {
             bool borrows_sampling_scope = false;
         };
 
-        gl::Gles2Capabilities capabilities_;
-        bool vertex_array_path_ = false;
-        GLuint program_ = 0, buffer_ = 0, vertex_array_ = 0;
-        GLint vertex_id_location_ = -1;
-        bool blend_enabled_ = false;
-        GLenum blend_equation_ = GL_FUNC_ADD;
-        GLenum blend_source_ = GL_ONE;
-        GLenum blend_destination_ = GL_ZERO;
+        gl::Gles2Capabilities m_capabilities;
+        bool m_vertex_array_path = false;
+        GLuint m_program_value2 = 0, m_buffer_value2 = 0, m_vertex_array_value2 = 0;
+        GLint vertex_id_location = -1;
+        bool blend_enabled = false;
+        GLenum blend_equation = GL_FUNC_ADD;
+        GLenum m_blend_source = GL_ONE;
+        GLenum m_blend_destination = GL_ZERO;
         // Mesh draw contract (primitive mode, vertex count) and depth contract
         // (test, clear, write) captured from the pass at prepare so draw()
         // reproduces the admitted geometry and restores every state it touches.
-        GLenum primitive_ = GL_TRIANGLE_STRIP;
-        GLsizei vertex_count_ = 4;
-        DepthTest depth_test_ = DepthTest::Disabled;
-        bool depth_clear_ = false;
-        bool depth_write_ = true;
-        bool uses_environment_ = false;
-        std::size_t parameter_count_ = 0;
-        std::vector<UniformSlot> uniforms_;
-        std::vector<SamplerSlot> samplers_;
-        std::vector<SampledFieldView> field_views_;
+        GLenum m_primitive = GL_TRIANGLE_STRIP;
+        GLsizei m_vertex_count_value2 = 4;
+        DepthTest m_depth_test = DepthTest::Disabled;
+        bool m_depth_clear = false;
+        bool m_depth_write = true;
+        bool m_uses_environment = false;
+        std::size_t m_parameter_count = 0;
+        std::vector<UniformSlot> m_uniforms_value2;
+        std::vector<SamplerSlot> m_samplers_value2;
+        std::vector<SampledFieldView> m_field_views;
     };
 }  // namespace hyprimate::shader

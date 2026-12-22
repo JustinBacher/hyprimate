@@ -67,11 +67,11 @@ namespace hyprimate::gl {
 
             const auto *const end = version.data() + version.size();
             GLint parsed_major = 0, parsed_minor = 0;
-            const auto [major_end, major_error] =
+            const auto [majorEnd, majorError] =
                 std::from_chars(version.data() + start, end, parsed_major);
-            if (major_error != std::errc{} || major_end == end || *major_end != '.') return false;
-            const auto [minor_end, minor_error] = std::from_chars(major_end + 1, end, parsed_minor);
-            if (minor_error != std::errc{}) return false;
+            if (majorError != std::errc{} || majorEnd == end || *majorEnd != '.') return false;
+            const auto [minorEnd, minorError] = std::from_chars(majorEnd + 1, end, parsed_minor);
+            if (minorError != std::errc{}) return false;
             major = parsed_major;
             minor = parsed_minor;
             return true;

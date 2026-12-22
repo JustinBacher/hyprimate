@@ -11,10 +11,10 @@
 namespace hyprimate::animation {
     namespace detail {
         template <class T>
-        inline char TypeTagStorage;
+        inline char type_tag_storage;
         template <class T>
         inline const void *type_tag() noexcept {
-            return &TypeTagStorage<T>;
+            return &type_tag_storage<T>;
         }
         struct TypeOps {
             void (*copy_construct)(void *, const void *);
@@ -23,7 +23,7 @@ namespace hyprimate::animation {
         };
         template <class T>
         struct TypeOpsHolder {
-            static constexpr TypeOps value{
+            static constexpr TypeOps VALUE{
                 .copy_construct =
                     [](void *dst, const void *src) {
                         new (dst) T(*std::launder(reinterpret_cast<const T *>(src)));
@@ -50,7 +50,7 @@ namespace hyprimate::animation {
                 using U = std::remove_cvref_t<T>;
                 new (data) U(std::forward<T>(value));
                 tag = type_tag<U>();
-                ops = &TypeOpsHolder<U>::value;
+                ops = &TypeOpsHolder<U>::VALUE;
             }
             InlineStorage(const InlineStorage &other) {
                 if (other.ops) {

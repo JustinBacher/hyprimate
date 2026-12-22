@@ -107,9 +107,9 @@ namespace hyprimate::workspace {
         const NColorManagement::PImageDescription &description,
         std::string_view label) {
         CaptureAllocation result;
-        const bool wide_color =
+        const bool wideColor =
             hyprimate::shader::hyprland::drm_bytes_per_pixel(static_cast<DRMFormat>(format)) == 8;
-        const auto bytesValue = capture_extent_bytes(size.x, size.y, wide_color);
+        const auto bytesValue = capture_extent_bytes(size.x, size.y, wideColor);
         if (!bytesValue) {
             result.outcome = CaptureAllocationOutcome::InvalidExtent;
             return result;
@@ -138,7 +138,7 @@ namespace hyprimate::workspace {
         if (!capture_allocation_allowed({.bytes = *bytesValue,
                 .monitor_bytes = monitor_total,
                 .total_bytes = grand_total,
-                .wide_color = wide_color})) {
+                .wide_color = wideColor})) {
             result.outcome = CaptureAllocationOutcome::BudgetExceeded;
             return result;
         }

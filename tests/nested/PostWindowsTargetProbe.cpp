@@ -51,9 +51,9 @@ namespace {
     constexpr int DAMAGE_X = 600, DAMAGE_Y = 400, DAMAGE_SIZE = 8;
     constexpr int FOOTPRINT_X = 120, FOOTPRINT_Y = 80, FOOTPRINT_WIDTH = 180, FOOTPRINT_HEIGHT = 90;
     using Footprint = std::array<GLubyte, FOOTPRINT_WIDTH * FOOTPRINT_HEIGHT * 4>;
-    enum class EraseMode { none, baseline, no_repair, repair };
+    enum class EraseMode { NoErase, Baseline, NoRepair, Repair };
 
-    enum class Phase { empty, collecting, issued, sealed, consumed, invalid };
+    enum class Phase { Empty, Collecting, Issued, Sealed, Consumed, Invalid };
 
     struct Witness {
         std::uint64_t serial = 0;
@@ -78,7 +78,7 @@ namespace {
         Vector2D position, size, scene_size, output_size;
         float scale = 0;
         wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
-        Phase phase = Phase::empty;
+        Phase phase = Phase::Empty;
         bool patch_damaged = false;
     };
 
@@ -96,7 +96,7 @@ namespace {
         std::vector<Witness> seeds;
         Witness pending_witness;
         bool pending_seed = false, pending_observed = false, pending_baseline = false;
-        EraseMode erase_mode = EraseMode::none;
+        EraseMode erase_mode = EraseMode::NoErase;
         Footprint baseline{}, retained_pixels{};
         Witness baseline_witness;
         bool baseline_valid = false, pipeline_seen = false;
@@ -106,7 +106,7 @@ namespace {
     constexpr int MIRROR_X = 234, MIRROR_Y = 240, MIRROR_WIDTH = 35, MIRROR_HEIGHT = 33;
     using MirrorGlyph = std::array<GLubyte, MIRROR_WIDTH * MIRROR_HEIGHT * 4>;
     using MirrorSentinel = std::array<GLubyte, DAMAGE_SIZE * DAMAGE_SIZE * 4>;
-    enum class MirrorStep { idle, baseline, seed, clean, source, destination, done, failed };
+    enum class MirrorStep { Idle, Baseline, Seed, Clean, Source, Destination, Done, Failed };
 
     struct MirrorFrame {
         std::uint64_t serial = 0;
@@ -120,7 +120,7 @@ namespace {
     };
 
     struct MirrorProbe {
-        MirrorStep step = MirrorStep::idle;
+        MirrorStep step = MirrorStep::Idle;
         CHyprSignalListener source_commit, destination_commit;
         PHLMONITORREF source, destination;
         WP<Aquamarine::IOutput> source_output, destination_output;
@@ -430,7 +430,7 @@ namespace {
         w.output_size = monitor->m_pixelSize;
         w.scale = monitor->m_scale;
         w.transform = monitor->m_transform;
-        w.phase = Phase::collecting;
+        w.phase = Phase::Collecting;
         if (state.retained && w.scale == 1.F && w.transform == WL_OUTPUT_TRANSFORM_NORMAL) {
             CRegion remaining{PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE};
             remaining.subtract(ctx.m_data.damage);
@@ -490,7 +490,7 @@ namespace {
     // Called only at RENDER_BEGIN, before any pass can repaint the acquired output.
     void observe_retained(Render::CRenderContext &ctx) {
         auto &w = state.witness;
-        if (w.phase != Phase::collecting || w.scale != 1.F ||
+        if (w.phase != Phase::Collecting || w.scale != 1.F ||
             w.transform != WL_OUTPUT_TRANSFORM_NORMAL || w.scene_size != w.output_size)
             return;
         const auto buffer = w.buffer.lock();
@@ -512,7 +512,7 @@ namespace {
         if (!damaged_patch.empty() || !final_patch.empty() || !requested.empty() ||
             ctx.m_data.damage.empty() || extent.w > 128 || extent.h > 128)
             return;
-        if (state.erase_mode != EraseMode::none) {
+        if (state.erase_mode != EraseMode::NoErase) {
             CRegion footprint{FOOTPRINT_X, FOOTPRINT_Y, FOOTPRINT_WIDTH, FOOTPRINT_HEIGHT};
             if (!footprint.copy().intersect(ctx.m_data.damage).empty() ||
                 !footprint.copy().intersect(ctx.m_data.finalDamage).empty())
@@ -610,11 +610,11 @@ namespace {
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             auto &w = state.witness;
-            if (w.serial != m_serial || w.phase != Phase::sealed) {
+            if (w.serial != m_serial || w.phase != Phase::Sealed) {
                 receipt("physical-denied", m_serial, "unsealed-or-stale");
                 return {};
             }
-            w.phase = Phase::consumed;
+            w.phase = Phase::Consumed;
             if (const auto reason = identity(ctx, w)) {
                 receipt("physical-denied", m_serial, reason);
                 return {};
@@ -682,7 +682,7 @@ namespace {
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             auto &w = state.witness;
-            if (w.serial != m_serial || w.phase != Phase::consumed) {
+            if (w.serial != m_serial || w.phase != Phase::Consumed) {
                 receipt("sample-denied", m_serial, "post-windows-pass-not-run");
                 return {};
             }
@@ -824,7 +824,7 @@ namespace {
             return true;
         }
         bool requiresFullDamage(Render::CRenderContext &ctx) override {
-            return state.erase_mode == EraseMode::repair && state.observed &&
+            return state.erase_mode == EraseMode::Repair && state.observed &&
                    state.witness.serial == m_serial && !identity(ctx, state.witness);
         }
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
@@ -916,7 +916,7 @@ namespace {
             receipt("erase-post-denied", w.serial, "output-read-unsupported");
             return;
         }
-        if (state.erase_mode == EraseMode::baseline) {
+        if (state.erase_mode == EraseMode::Baseline) {
             state.baseline = pixels;
             state.baseline_witness = w;
             state.baseline_serial = w.serial;
@@ -957,7 +957,7 @@ namespace {
             static_cast<unsigned long long>(state.baseline_serial),
             static_cast<void *>(w.buffer.lock().get()),
             w.out_name,
-            state.erase_mode == EraseMode::repair ? "repair" : "no-repair",
+            state.erase_mode == EraseMode::Repair ? "repair" : "no-repair",
             FOOTPRINT_WIDTH * FOOTPRINT_HEIGHT,
             retained_equal,
             baseline_equal,
@@ -972,15 +972,15 @@ namespace {
 
     const char *mirror_phase(MirrorStep step) {
         switch (step) {
-            case MirrorStep::baseline:
+            case MirrorStep::Baseline:
                 return "baseline";
-            case MirrorStep::seed:
+            case MirrorStep::Seed:
                 return "seed";
-            case MirrorStep::clean:
+            case MirrorStep::Clean:
                 return "clean";
-            case MirrorStep::source:
+            case MirrorStep::Source:
                 return "source";
-            case MirrorStep::destination:
+            case MirrorStep::Destination:
                 return "destination";
             default:
                 return "invalid";
@@ -993,7 +993,7 @@ namespace {
             static_cast<unsigned long long>(serial),
             reason);
         std::fflush(stderr);
-        mirror.step = MirrorStep::failed;
+        mirror.step = MirrorStep::Failed;
     }
 
     bool mirror_monitors_valid() {
@@ -1220,7 +1220,7 @@ namespace {
             return true;
         }
         bool requiresFullDamage(Render::CRenderContext &ctx) override {
-            return !m_destination && mirror.step == MirrorStep::source && mirror.activated &&
+            return !m_destination && mirror.step == MirrorStep::Source && mirror.activated &&
                    mirror.repair && mirror.frame.context == &ctx && mirror_monitors_valid() &&
                    mirror_backing_valid();
         }
@@ -1241,7 +1241,7 @@ namespace {
                 frame.serial,
                 ctx.m_data.finalDamage.copy());
             if (m_destination) {
-                if (mirror.step != MirrorStep::destination ||
+                if (mirror.step != MirrorStep::Destination ||
                     !mirror_covers(
                         ctx.m_data.damage, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT) ||
                     !mirror_covers(
@@ -1267,7 +1267,7 @@ namespace {
                     mirror_denied(frame.serial, "destination-draw-damage-or-pixels");
                     return {};
                 }
-            } else if (mirror.step != MirrorStep::source || !mirror.activated ||
+            } else if (mirror.step != MirrorStep::Source || !mirror.activated ||
                        !mirror_covers(
                            ctx.m_data.damage, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE) ||
                        !mirror_covers(
@@ -1318,9 +1318,9 @@ namespace {
         if (!(pending.committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_BUFFER) ||
             pending.buffer != buffer)
             return;
-        const auto phase = destination ? MirrorStep::destination : mirror.step;
-        if (destination ? (mirror.step != MirrorStep::destination || !mirror.destination_read)
-                        : !(mirror.snapshot_pending || (mirror.step == MirrorStep::source &&
+        const auto phase = destination ? MirrorStep::Destination : mirror.step;
+        if (destination ? (mirror.step != MirrorStep::Destination || !mirror.destination_read)
+                        : !(mirror.snapshot_pending || (mirror.step == MirrorStep::Source &&
                                                            (mirror.source_read || mirror.retry))))
             return;
         std::fprintf(stderr,
@@ -1333,11 +1333,11 @@ namespace {
         if (destination) {
             mirror.destination_committed = true;
         } else if (mirror.snapshot_pending) {
-            if (mirror.step == MirrorStep::baseline) mirror.baseline_valid = true;
-            if (mirror.step == MirrorStep::seed) mirror.seed_valid = true;
-            if (mirror.step == MirrorStep::clean) mirror.clean_valid = true;
+            if (mirror.step == MirrorStep::Baseline) mirror.baseline_valid = true;
+            if (mirror.step == MirrorStep::Seed) mirror.seed_valid = true;
+            if (mirror.step == MirrorStep::Clean) mirror.clean_valid = true;
             mirror.snapshot_pending = false;
-            mirror.step = MirrorStep::idle;
+            mirror.step = MirrorStep::Idle;
         } else if (mirror.retry) {
             mirror.retry_committed = true;
         } else {
@@ -1360,7 +1360,7 @@ namespace {
             mirror_denied(frame.serial, "snapshot-backing");
             return;
         }
-        if (mirror.step == MirrorStep::baseline) {
+        if (mirror.step == MirrorStep::Baseline) {
             mirror.backing = fb;
             mirror.texture = tex;
             mirror.backing_name = gl->getFBID();
@@ -1376,13 +1376,13 @@ namespace {
             mirror_denied(frame.serial, "snapshot-read");
             return;
         }
-        if (mirror.step == MirrorStep::baseline) {
+        if (mirror.step == MirrorStep::Baseline) {
             if (mirror_marker(backing, false) < 100 || !mirror_equal(backing, output)) {
                 mirror_denied(frame.serial, "baseline-not-native-copy");
                 return;
             }
             mirror.baseline = backing;
-        } else if (mirror.step == MirrorStep::seed) {
+        } else if (mirror.step == MirrorStep::Seed) {
             if (mirror_marker(backing, true) < 100 || mirror_equal(backing, mirror.baseline) ||
                 !mirror_equal(backing, output)) {
                 mirror_denied(frame.serial, "seed-not-native-copy");
@@ -1507,10 +1507,10 @@ namespace {
 
     void mirror_stage(const Event::SRenderStageEvent &event) {
         const auto source = mirror.source.lock(), destination = mirror.destination.lock();
-        const bool snapshot = mirror.step == MirrorStep::baseline ||
-                              mirror.step == MirrorStep::seed || mirror.step == MirrorStep::clean;
+        const bool snapshot = mirror.step == MirrorStep::Baseline ||
+                              mirror.step == MirrorStep::Seed || mirror.step == MirrorStep::Clean;
         if (event.stage == RENDER_BEGIN && event.context) {
-            if (event.monitor == source && (snapshot || mirror.step == MirrorStep::source)) {
+            if (event.monitor == source && (snapshot || mirror.step == MirrorStep::Source)) {
                 auto &ctx = event.context->get();
                 mirror.frame = {};
                 mirror.admitted = false;
@@ -1524,7 +1524,7 @@ namespace {
                 }
                 if (snapshot) {
                     const bool copying = source->needsACopyFB();
-                    if ((mirror.step == MirrorStep::clean ? copying : !copying) ||
+                    if ((mirror.step == MirrorStep::Clean ? copying : !copying) ||
                         !mirror_covers(ctx.m_data.finalDamage,
                             MIRROR_X,
                             MIRROR_Y,
@@ -1602,7 +1602,7 @@ namespace {
                 mirror.admitted = true;
                 return;
             }
-            if (event.monitor == destination && mirror.step == MirrorStep::destination) {
+            if (event.monitor == destination && mirror.step == MirrorStep::Destination) {
                 if (mirror.frame.serial || !mirror_monitors_valid() || !mirror_backing_valid() ||
                     destination->m_mirrorOf.lock() != source ||
                     !mirror_frame(event.context->get(), destination, mirror.frame)) {
@@ -1611,12 +1611,12 @@ namespace {
                 }
                 return;
             }
-            if (event.monitor == source && mirror.step == MirrorStep::destination)
+            if (event.monitor == source && mirror.step == MirrorStep::Destination)
                 mirror_denied(mirror.source_frame.serial, "intervening-source-frame");
             return;
         }
         if (event.stage == RENDER_LAST_MOMENT && event.context && event.monitor == source &&
-            mirror.step == MirrorStep::source && mirror.admitted) {
+            mirror.step == MirrorStep::Source && mirror.admitted) {
             auto &ctx = event.context->get();
             if (!mirror_frame_identity(ctx, mirror.frame) || !mirror_monitors_valid() ||
                 !mirror_backing_valid() || source->needsACopyFB() || source->isMirror() ||
@@ -1643,7 +1643,7 @@ namespace {
             return;
         }
         if (event.stage == RENDER_POST_MIRROR && event.context && event.monitor == destination &&
-            mirror.step == MirrorStep::destination) {
+            mirror.step == MirrorStep::Destination) {
             auto &ctx = event.context->get();
             if (!mirror_frame_identity(ctx, mirror.frame) || mirror.pass_seen ||
                 destination->m_mirrorOf.lock() != source || !mirror_monitors_valid() ||
@@ -1659,46 +1659,46 @@ namespace {
             return;
         if (snapshot && mirror.admitted)
             mirror_snapshot_post(event.monitor);
-        else if (mirror.step == MirrorStep::source && mirror.retry) {
+        else if (mirror.step == MirrorStep::Source && mirror.retry) {
             if (!mirror_post_frame(mirror.frame, event.monitor) || !mirror_backing_valid() ||
                 event.monitor->needsACopyFB()) {
                 mirror_denied(mirror.frame.serial, "retry-post-identity");
                 return;
             }
             mirror.source_frame = mirror.frame;
-        } else if (mirror.step == MirrorStep::source && mirror.admitted && mirror.activated)
+        } else if (mirror.step == MirrorStep::Source && mirror.admitted && mirror.activated)
             mirror_source_post(event.monitor);
-        else if (mirror.step == MirrorStep::destination)
+        else if (mirror.step == MirrorStep::Destination)
             mirror_destination_post(event.monitor);
     }
 
-    int mirror_arm(lua_State *L) {
-        if (lua_gettop(L) != 3 || lua_type(L, 1) != LUA_TSTRING || lua_type(L, 2) != LUA_TSTRING ||
-            lua_type(L, 3) != LUA_TSTRING)
-            return luaL_error(L, "mirror_arm expects source, destination and phase strings");
-        if (state.armed || state.pending_witness.serial || mirror.step != MirrorStep::idle ||
+    int mirror_arm(lua_State *l) {
+        if (lua_gettop(l) != 3 || lua_type(l, 1) != LUA_TSTRING || lua_type(l, 2) != LUA_TSTRING ||
+            lua_type(l, 3) != LUA_TSTRING)
+            return luaL_error(l, "mirror_arm expects source, destination and phase strings");
+        if (state.armed || state.pending_witness.serial || mirror.step != MirrorStep::Idle ||
             mirror.snapshot_pending)
-            return luaL_error(L, "probe busy or mirror session already consumed");
-        const std::string phase = lua_tostring(L, 3);
-        const MirrorStep step = phase == "baseline" ? MirrorStep::baseline
-                                : phase == "seed"   ? MirrorStep::seed
-                                : phase == "clean"  ? MirrorStep::clean
-                                                    : MirrorStep::failed;
-        if (step == MirrorStep::failed || (step == MirrorStep::seed && !mirror.baseline_valid) ||
-            (step == MirrorStep::clean && !mirror.seed_valid) ||
-            (step == MirrorStep::baseline && mirror.baseline_valid))
-            return luaL_error(L, "mirror phases must be baseline, seed, clean in order");
-        if (!State::monitorState()) return luaL_error(L, "monitor state unavailable");
+            return luaL_error(l, "probe busy or mirror session already consumed");
+        const std::string phase = lua_tostring(l, 3);
+        const MirrorStep step = phase == "baseline" ? MirrorStep::Baseline
+                                : phase == "seed"   ? MirrorStep::Seed
+                                : phase == "clean"  ? MirrorStep::Clean
+                                                    : MirrorStep::Failed;
+        if (step == MirrorStep::Failed || (step == MirrorStep::Seed && !mirror.baseline_valid) ||
+            (step == MirrorStep::Clean && !mirror.seed_valid) ||
+            (step == MirrorStep::Baseline && mirror.baseline_valid))
+            return luaL_error(l, "mirror phases must be baseline, seed, clean in order");
+        if (!State::monitorState()) return luaL_error(l, "monitor state unavailable");
         PHLMONITOR source, destination;
-        const std::string sourceName = lua_tostring(L, 1), destinationName = lua_tostring(L, 2);
+        const std::string sourceName = lua_tostring(l, 1), destinationName = lua_tostring(l, 2);
         for (const auto &monitor : State::monitorState()->allMonitors()) {
             if (!monitor) continue;
             if (monitor->m_name == sourceName) {
-                if (source) return luaL_error(L, "ambiguous source output");
+                if (source) return luaL_error(l, "ambiguous source output");
                 source = monitor;
             }
             if (monitor->m_name == destinationName) {
-                if (destination) return luaL_error(L, "ambiguous destination output");
+                if (destination) return luaL_error(l, "ambiguous destination output");
                 destination = monitor;
             }
         }
@@ -1711,8 +1711,8 @@ namespace {
             destination->m_commitCoordinator->asyncEnabled() ||
             source->m_commitCoordinator->hasPendingCommit() ||
             destination->m_commitCoordinator->hasPendingCommit())
-            return luaL_error(L, "mirror outputs or synchronous commit preconditions unavailable");
-        if (step == MirrorStep::baseline) {
+            return luaL_error(l, "mirror outputs or synchronous commit preconditions unavailable");
+        if (step == MirrorStep::Baseline) {
             mirror.source = source;
             mirror.destination = destination;
             mirror.source_output = source->m_output;
@@ -1730,24 +1730,24 @@ namespace {
             mirror.destination_commit =
                 destination->m_output->events.commit.listen([] { mirror_commit(true); });
         } else if (source != mirror.source.lock() || destination != mirror.destination.lock()) {
-            return luaL_error(L, "mirror output changed");
+            return luaL_error(l, "mirror output changed");
         }
         if (!mirror_monitors_valid() || source->m_transformedSize.x < DAMAGE_X + DAMAGE_SIZE ||
             source->m_transformedSize.y < DAMAGE_Y + DAMAGE_SIZE)
-            return luaL_error(L, "mirror geometry, workspace or content policy invalid");
+            return luaL_error(l, "mirror geometry, workspace or content policy invalid");
         mirror.frame = {};
         mirror.source_frame = {};
         mirror.step = step;
-        lua_pushboolean(L, true);
+        lua_pushboolean(l, true);
         return 1;
     }
 
-    int mirror_run(lua_State *L) {
-        if (lua_gettop(L) != 1 || !lua_isboolean(L, 1))
-            return luaL_error(L, "mirror_run expects a repair boolean");
+    int mirror_run(lua_State *l) {
+        if (lua_gettop(l) != 1 || !lua_isboolean(l, 1))
+            return luaL_error(l, "mirror_run expects a repair boolean");
         const auto source = mirror.source.lock(), destination = mirror.destination.lock();
         static CConfigValue<Config::INTEGER> staged{"render:new_render_scheduling"};
-        if (mirror.step != MirrorStep::idle || !mirror.baseline_valid || !mirror.seed_valid ||
+        if (mirror.step != MirrorStep::Idle || !mirror.baseline_valid || !mirror.seed_valid ||
             !mirror.clean_valid || !source || !destination || !source->m_frameScheduler ||
             !destination->m_frameScheduler || !source->m_commitCoordinator ||
             !destination->m_commitCoordinator || !staged.good() || *staged ||
@@ -1757,10 +1757,10 @@ namespace {
             destination->m_commitCoordinator->hasPendingCommit() || !mirror_monitors_valid() ||
             !mirror_backing_valid() || source->isMirror() || destination->isMirror()) {
             mirror_denied(0, "run-precondition");
-            lua_pushstring(L, "failed");
+            lua_pushstring(l, "failed");
             return 1;
         }
-        mirror.repair = lua_toboolean(L, 1);
+        mirror.repair = lua_toboolean(l, 1);
         mirror.retry = mirror.retry_committed = mirror.activated = mirror.admitted =
             mirror.pass_seen = false;
         mirror.source_read = mirror.source_committed = mirror.destination_read =
@@ -1768,90 +1768,90 @@ namespace {
         mirror.frame = {};
         mirror.source_frame = {};
         mirror.destination_frame = {};
-        mirror.step = MirrorStep::source;
+        mirror.step = MirrorStep::Source;
         source->m_frameScheduler->onFrame();
         if (mirror.retry && mirror.retry_committed && !mirror.activated &&
-            mirror.step == MirrorStep::source) {
+            mirror.step == MirrorStep::Source) {
             std::fprintf(stderr,
                 "post-windows-target-probe mirror-retry serial=%llu reason=candidate-damage\n",
                 static_cast<unsigned long long>(mirror.frame.serial));
             std::fflush(stderr);
-            mirror.step = MirrorStep::idle;
-            lua_pushstring(L, "retry");
+            mirror.step = MirrorStep::Idle;
+            lua_pushstring(l, "retry");
             return 1;
         }
-        if (mirror.step != MirrorStep::source || !mirror.activated || !mirror.source_read ||
+        if (mirror.step != MirrorStep::Source || !mirror.activated || !mirror.source_read ||
             !mirror.source_committed) {
-            if (mirror.step != MirrorStep::failed)
+            if (mirror.step != MirrorStep::Failed)
                 mirror_denied(mirror.frame.serial, "source-frame-or-commit-missing");
-            lua_pushstring(L, "failed");
+            lua_pushstring(l, "failed");
             return 1;
         }
-        mirror.step = MirrorStep::destination;
+        mirror.step = MirrorStep::Destination;
         mirror.frame = {};
         mirror.pass_seen = false;
         destination->m_frameScheduler->onFrame();
-        if (mirror.step != MirrorStep::destination || !mirror.destination_read ||
+        if (mirror.step != MirrorStep::Destination || !mirror.destination_read ||
             !mirror.destination_committed) {
-            if (mirror.step != MirrorStep::failed)
+            if (mirror.step != MirrorStep::Failed)
                 mirror_denied(mirror.frame.serial, "destination-frame-or-commit-missing");
-            lua_pushstring(L, "failed");
+            lua_pushstring(l, "failed");
             return 1;
         }
-        mirror.step = MirrorStep::done;
-        lua_pushstring(L, "complete");
+        mirror.step = MirrorStep::Done;
+        lua_pushstring(l, "complete");
         return 1;
     }
 
-    int arm(lua_State *L) {
-        const int argc = lua_gettop(L);
-        if ((argc != 1 && argc != 3 && argc != 4) || !lua_isboolean(L, 1) ||
-            (argc >= 3 && (!lua_isboolean(L, 2) || !lua_isboolean(L, 3))) ||
-            (argc == 4 && lua_type(L, 4) != LUA_TSTRING))
+    int arm(lua_State *l) {
+        const int argc = lua_gettop(l);
+        if ((argc != 1 && argc != 3 && argc != 4) || !lua_isboolean(l, 1) ||
+            (argc >= 3 && (!lua_isboolean(l, 2) || !lua_isboolean(l, 3))) ||
+            (argc == 4 && lua_type(l, 4) != LUA_TSTRING))
             return luaL_error(
-                L, "arm expects wrong target, optional retained/seed booleans and erase mode");
-        if (state.armed || state.pending_witness.serial || state.witness.phase == Phase::issued ||
-            state.witness.phase == Phase::sealed)
-            return luaL_error(L, "probe already armed, queued or awaiting output commit");
-        if (!Desktop::windowState()) return luaL_error(L, "window state unavailable");
+                l, "arm expects wrong target, optional retained/seed booleans and erase mode");
+        if (state.armed || state.pending_witness.serial || state.witness.phase == Phase::Issued ||
+            state.witness.phase == Phase::Sealed)
+            return luaL_error(l, "probe already armed, queued or awaiting output commit");
+        if (!Desktop::windowState()) return luaL_error(l, "window state unavailable");
         PHLWINDOW target;
         for (const auto &window : Desktop::windowState()->windows()) {
             if (!window || !window->mapped() || window->metadata().title() != TARGET_TITLE)
                 continue;
-            if (target) return luaL_error(L, "multiple target marker windows");
+            if (target) return luaL_error(l, "multiple target marker windows");
             target = window;
         }
-        if (!target) return luaL_error(L, "mapped target marker window not found");
+        if (!target) return luaL_error(l, "mapped target marker window not found");
         const auto monitor = target->m_monitor.lock();
         if (!monitor || !monitor->m_enabled || !monitor->m_output)
-            return luaL_error(L, "marker has no enabled output");
-        const bool retained = argc >= 3 && lua_toboolean(L, 2);
-        const bool seed_step = retained && lua_toboolean(L, 3);
-        EraseMode mode = EraseMode::none;
+            return luaL_error(l, "marker has no enabled output");
+        const bool retained = argc >= 3 && lua_toboolean(l, 2);
+        const bool seedStep = retained && lua_toboolean(l, 3);
+        EraseMode mode = EraseMode::NoErase;
         if (argc == 4) {
-            const std::string value = lua_tostring(L, 4);
+            const std::string value = lua_tostring(l, 4);
             if (value == "baseline")
-                mode = EraseMode::baseline;
+                mode = EraseMode::Baseline;
             else if (value == "no-repair")
-                mode = EraseMode::no_repair;
+                mode = EraseMode::NoRepair;
             else if (value == "repair")
-                mode = EraseMode::repair;
+                mode = EraseMode::Repair;
             else
-                return luaL_error(L, "unknown erase mode");
-            if (!retained || (mode == EraseMode::baseline && !seed_step))
-                return luaL_error(L, "erase mode requires retained; baseline requires seed_step");
-            if (mode != EraseMode::baseline &&
+                return luaL_error(l, "unknown erase mode");
+            if (!retained || (mode == EraseMode::Baseline && !seedStep))
+                return luaL_error(l, "erase mode requires retained; baseline requires seed_step");
+            if (mode != EraseMode::Baseline &&
                 (!state.baseline_valid || state.target_monitor.lock() != monitor ||
                     state.target_output.lock() != monitor->m_output))
-                return luaL_error(L, "committed baseline on the same output required");
+                return luaL_error(l, "committed baseline on the same output required");
         }
-        if (retained && lua_toboolean(L, 1))
-            return luaL_error(L, "retained mode does not use the wrong-target fixture");
-        if (retained && !seed_step &&
+        if (retained && lua_toboolean(l, 1))
+            return luaL_error(l, "retained mode does not use the wrong-target fixture");
+        if (retained && !seedStep &&
             (state.target_monitor.lock() != monitor ||
                 state.target_output.lock() != monitor->m_output))
-            return luaL_error(L, "retained output changed or seed step missing");
-        if (seed_step) {
+            return luaL_error(l, "retained output changed or seed step missing");
+        if (seedStep) {
             state.seeds.clear();
             state.output_commit.reset();
             state.output_commit = monitor->m_output->events.commit.listen([] {
@@ -1903,12 +1903,12 @@ namespace {
         state.target = target;
         state.target_monitor = monitor;
         state.target_output = monitor->m_output;
-        state.wrong_target = lua_toboolean(L, 1);
+        state.wrong_target = lua_toboolean(l, 1);
         state.retained = retained;
-        state.seed_step = seed_step;
+        state.seed_step = seedStep;
         state.erase_mode = mode;
         state.pipeline_seen = false;
-        if (mode == EraseMode::baseline) {
+        if (mode == EraseMode::Baseline) {
             state.baseline_valid = false;
             state.baseline_serial = 0;
         }
@@ -1917,16 +1917,16 @@ namespace {
         state.armed = true;
         receipt("armed",
             0,
-            retained             ? (seed_step ? "retained-seed" : "retained-step")
+            retained             ? (seedStep ? "retained-seed" : "retained-step")
             : state.wrong_target ? "wrong-draw-target"
                                  : "normal");
-        if (!retained || seed_step)
+        if (!retained || seedStep)
             monitor->addDamage(
                 CBox{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y});
         else
             monitor->addDamage(CBox{DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE});
         monitor->scheduleFrame();
-        lua_pushboolean(L, true);
+        lua_pushboolean(l, true);
         return 1;
     }
 
@@ -1947,13 +1947,13 @@ namespace {
             (event.monitor == w.monitor.lock() ||
                 (state.armed && event.monitor == state.target_monitor.lock()))) {
             auto &ctx = event.context->get();
-            if (w.phase == Phase::issued) {
-                w.phase = Phase::invalid;
+            if (w.phase == Phase::Issued) {
+                w.phase = Phase::Invalid;
                 receipt("collection-denied", w.serial, "duplicate-traversal");
                 return;
             }
             if (!state.armed || event.monitor != state.target_monitor.lock()) return;
-            if (state.retained && (state.observed || state.erase_mode == EraseMode::baseline)) {
+            if (state.retained && (state.observed || state.erase_mode == EraseMode::Baseline)) {
                 state.armed = false;
                 return;
             }
@@ -1963,7 +1963,7 @@ namespace {
                 receipt("collection-denied", state.next_serial, "marker-retired");
                 return;
             }
-            if (w.phase != Phase::collecting) {
+            if (w.phase != Phase::Collecting) {
                 receipt("collection-denied", state.next_serial, "no-anchor");
                 return;
             }
@@ -1971,7 +1971,7 @@ namespace {
                 receipt("collection-denied", w.serial, reason);
                 return;
             }
-            w.phase = Phase::issued;
+            w.phase = Phase::Issued;
             state.armed = false;
             Render::IHyprRenderer::addPassElement(
                 ctx, makeUnique<CTargetPass>(w.serial, state.wrong_target));
@@ -1980,9 +1980,9 @@ namespace {
         }
         if (event.stage == RENDER_LAST_MOMENT && event.context &&
             event.monitor == w.monitor.lock() && &event.context->get() == w.context &&
-            w.phase == Phase::collecting &&
-            (state.erase_mode == EraseMode::baseline ||
-                (state.erase_mode != EraseMode::none && state.observed))) {
+            w.phase == Phase::Collecting &&
+            (state.erase_mode == EraseMode::Baseline ||
+                (state.erase_mode != EraseMode::NoErase && state.observed))) {
             auto &ctx = event.context->get();
             if (const auto reason = identity(ctx, w)) {
                 receipt("erase-queue-denied", w.serial, reason);
@@ -1991,36 +1991,36 @@ namespace {
             Render::IHyprRenderer::addPassElement(ctx, makeUnique<CEraseReceiptPass>(w.serial));
             receipt("erase-queued",
                 w.serial,
-                state.erase_mode == EraseMode::baseline ? "baseline"
-                : state.erase_mode == EraseMode::repair ? "late-disable-repair"
+                state.erase_mode == EraseMode::Baseline ? "baseline"
+                : state.erase_mode == EraseMode::Repair ? "late-disable-repair"
                                                         : "late-disable-no-repair");
             return;
         }
         if (event.stage == RENDER_LAST_MOMENT && event.context &&
             event.monitor == w.monitor.lock() && &event.context->get() == w.context &&
-            w.phase == Phase::issued) {
+            w.phase == Phase::Issued) {
             auto &ctx = event.context->get();
             if (const auto reason = identity(ctx, w)) {
-                w.phase = Phase::invalid;
+                w.phase = Phase::Invalid;
                 receipt("sample-queue-denied", w.serial, reason);
                 return;
             }
-            w.phase = Phase::sealed;
+            w.phase = Phase::Sealed;
             Render::IHyprRenderer::addPassElement(
                 ctx, makeUnique<CTargetSamplePass>(w.serial, state.wrong_target));
             receipt("sealed", w.serial, "last-moment-after-top-shell");
             return;
         }
         if (event.stage == RENDER_POST && event.monitor == w.monitor.lock()) {
-            if (state.erase_mode == EraseMode::baseline ||
-                (state.erase_mode != EraseMode::none && state.observed))
+            if (state.erase_mode == EraseMode::Baseline ||
+                (state.erase_mode != EraseMode::NoErase && state.observed))
                 read_post_output(w, event.monitor);
             if (state.retained && w.serial && w.buffer.lock()) {
                 state.pending_witness = w;
                 state.pending_seed = state.seed_candidate;
                 state.pending_observed = state.observed;
                 state.pending_baseline =
-                    state.erase_mode == EraseMode::baseline && state.baseline_serial == w.serial;
+                    state.erase_mode == EraseMode::Baseline && state.baseline_serial == w.serial;
             }
             w = {};
         }
@@ -2051,7 +2051,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     mirror.source_commit.reset();
     mirror.destination_commit.reset();
     state.armed = false;
-    state.witness.phase = Phase::invalid;
+    state.witness.phase = Phase::Invalid;
     if (g_pHyprRenderer) {
         auto &ctx = g_pHyprRenderer->context();
         auto &current = Render::IHyprRenderer::currentPass(ctx);

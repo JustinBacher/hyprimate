@@ -150,24 +150,24 @@ namespace hyprimate {
         const auto count = static_cast<int>(m_agents.size());
         if (m_rows == 0) {
             // Clamp in floating point, before lround/int conversion (also on 32-bit long).
-            const double ROWS =
+            const double rows =
                 std::clamp(std::sqrt(count * m_body.h / m_body.w), 1.0, static_cast<double>(count));
-            m_rows = static_cast<int>(std::lround(ROWS));
+            m_rows = static_cast<int>(std::lround(rows));
         }
-        const int ROWS = m_rows;
+        const int rowsValue = m_rows;
         const double area = m_body.w * m_body.h;
         m_spacing = std::isfinite(area) ? std::sqrt(area / count)
                                         : std::sqrt(m_body.w / count) * std::sqrt(m_body.h);
 
         // Rows share the agents as evenly as integers allow, so every row's tiles are near square.
         const auto columnsOf = [&](int row) {
-            return ((row + 1) * count / ROWS) - (row * count / ROWS);
+            return ((row + 1) * count / rowsValue) - (row * count / rowsValue);
         };
         auto agent_it = m_agents.begin();
-        for (int tile_row = 0; tile_row < ROWS; ++tile_row) {
+        for (int tile_row = 0; tile_row < rowsValue; ++tile_row) {
             const int columns = columnsOf(tile_row);
-            const double top = m_body.y + partition(m_body.h, tile_row, ROWS);
-            const double bottom = m_body.y + partition(m_body.h, tile_row + 1, ROWS);
+            const double top = m_body.y + partition(m_body.h, tile_row, rowsValue);
+            const double bottom = m_body.y + partition(m_body.h, tile_row + 1, rowsValue);
             for (int col = 0; col < columns; ++col) {
                 const double left = m_body.x + partition(m_body.w, col, columns);
                 const double right = m_body.x + partition(m_body.w, col + 1, columns);
@@ -176,7 +176,7 @@ namespace hyprimate {
                 const double tX0 = col == 0 ? 0.0 : left;
                 const double tX1 = col == columns - 1 ? m_size.x : right;
                 const double tY0 = tile_row == 0 ? 0.0 : top;
-                const double tY1 = tile_row == ROWS - 1 ? m_size.y : bottom;
+                const double tY1 = tile_row == rowsValue - 1 ? m_size.y : bottom;
                 agent.tile = {.x = tX0, .y = tY0, .w = tX1 - tX0, .h = tY1 - tY0};
                 agent.home = {.x = midpoint(left, right), .y = midpoint(top, bottom)};
                 agent.fit = 0.5 * std::min(right - left, bottom - top);
@@ -332,9 +332,9 @@ namespace hyprimate {
                 continue;
             }
             if (!closing) {
-                const double WALK = waiting_agent.due;
+                const double walk = waiting_agent.due;
                 waiting_agent.due = (LEAD * longest) + (m_params.stagger * unit_draw(m_rng));
-                waiting_agent.delay = std::max(0.0, waiting_agent.due - WALK);
+                waiting_agent.delay = std::max(0.0, waiting_agent.due - walk);
             }
             first = std::min(first, waiting_agent.delay);
         }
@@ -349,10 +349,11 @@ namespace hyprimate {
                 scheduled_agent.due -= first;
             }
             if (m_requested_ms > 0.0) {
-                const double WALK = length((closing ? scheduled_agent.exit : scheduled_agent.home) -
-                                           scheduled_agent.position) /
-                                    (cruise * scheduled_agent.pace);
-                const double finish = scheduled_agent.delay + (WALK / SPEED_CAP) +
+                const double walkValue =
+                    length((closing ? scheduled_agent.exit : scheduled_agent.home) -
+                           scheduled_agent.position) /
+                    (cruise * scheduled_agent.pace);
+                const double finish = scheduled_agent.delay + (walkValue / SPEED_CAP) +
                                       (closing ? SPLIT_TIME : MERGE_MIN + CORNER_TIME);
                 route_seconds = std::max(route_seconds, finish);
             }
@@ -464,14 +465,14 @@ namespace hyprimate {
         const bool timed = m_requested_ms > 0.0;
         double delta_time = elapsed;
         if (timed) {
-            const double BEFORE = m_elapsed_ms;
+            const double before = m_elapsed_ms;
             m_elapsed_ms = std::min(m_requested_ms, m_elapsed_ms + (elapsed * 1000.0));
             if (m_elapsed_ms == m_requested_ms) {
                 guide_transition(1.0);
                 m_phase = opening() ? Phase::Idle : Phase::Closed;
                 return false;
             }
-            delta_time = ((m_elapsed_ms - BEFORE) / m_requested_ms) * m_simulation_seconds;
+            delta_time = ((m_elapsed_ms - before) / m_requested_ms) * m_simulation_seconds;
         }
         const double deltaTime = delta_time;
         if (!(deltaTime > 0.0)) {
@@ -524,10 +525,11 @@ namespace hyprimate {
             step(wandering);
             ++steps;
             if (timed) {
-                const double BEFORE = smoothstep(0.5, 1.0, (m_time - STEP) / m_simulation_seconds);
-                const double NOW = smoothstep(0.5, 1.0, m_time / m_simulation_seconds);
-                if (NOW > BEFORE && NOW < 1.0) {
-                    guide_transition((NOW - BEFORE) / (1.0 - BEFORE));
+                const double beforeValue =
+                    smoothstep(0.5, 1.0, (m_time - STEP) / m_simulation_seconds);
+                const double now = smoothstep(0.5, 1.0, m_time / m_simulation_seconds);
+                if (now > beforeValue && now < 1.0) {
+                    guide_transition((now - beforeValue) / (1.0 - beforeValue));
                 }
             }
             m_accumulator = std::max(0.0, m_accumulator - STEP);
@@ -549,12 +551,12 @@ namespace hyprimate {
                         release_agent(agent);
                     }
                 }
-                const double BEFORE = smoothstep(0.5, 1.0, m_time / m_simulation_seconds);
-                const double NOW = std::min(
+                const double beforeValue2 = smoothstep(0.5, 1.0, m_time / m_simulation_seconds);
+                const double nowValue = std::min(
                     smoothstep(0.5, 1.0, m_elapsed_ms / m_requested_ms), std::nextafter(1.0, 0.0));
-                if (NOW > BEFORE && BEFORE < 1.0) {
-                    guide_transition(
-                        std::min((NOW - BEFORE) / (1.0 - BEFORE), std::nextafter(1.0, 0.0)));
+                if (nowValue > beforeValue2 && beforeValue2 < 1.0) {
+                    guide_transition(std::min((nowValue - beforeValue2) / (1.0 - beforeValue2),
+                        std::nextafter(1.0, 0.0)));
                 }
                 m_time = scheduled;
                 m_accumulator = 0.0;

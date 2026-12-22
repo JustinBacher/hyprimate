@@ -83,8 +83,8 @@ class CBurnResources {
     CBurnResources(CBurnResources &&) = delete;
     CBurnResources &operator=(CBurnResources &&) = delete;
     bool accept(hyprimate::gl::ContextOwnerState state) noexcept {
-        if (state == hyprimate::gl::ContextOwnerState::unavailable) return false;
-        if (state == hyprimate::gl::ContextOwnerState::replaced) abandon();
+        if (state == hyprimate::gl::ContextOwnerState::Unavailable) return false;
+        if (state == hyprimate::gl::ContextOwnerState::Replaced) abandon();
         return true;
     }
     void abandon() noexcept {
@@ -102,10 +102,10 @@ class CBurnResources {
         if (m_program) return true;
         GLuint candidate = 0;
         try {
-            const auto VERTEX = burn_shader::vertex();
-            const auto FRAGMENT = burn_shader::fragment();
-            candidate =
-                hyprimate::gl::build_program(VERTEX.c_str(), FRAGMENT.c_str(), "Burn", report);
+            const auto vertexValue = burn_shader::vertex();
+            const auto fragmentValue = burn_shader::fragment();
+            candidate = hyprimate::gl::build_program(
+                vertexValue.c_str(), fragmentValue.c_str(), "Burn", report);
             if (candidate && m_material.initialize(candidate)) {
                 m_program = candidate;
                 return true;

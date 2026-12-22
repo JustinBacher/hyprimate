@@ -54,8 +54,8 @@ namespace hyprimate {
             if (m_free == INVALID_HANDLE.index) {
                 grow();
             }
-            const auto INDEX = m_free;
-            auto &slot = slot_at(INDEX);
+            const auto indexValue = m_free;
+            auto &slot = slot_at(indexValue);
             // Constructors may enter this pool synchronously. Reserve this slot
             // before invoking user code, but do not expose it until it is built.
             m_free = slot.next;
@@ -63,13 +63,13 @@ namespace hyprimate {
                 slot.value.emplace(std::forward<Args>(args)...);
             } catch (...) {
                 slot.next = m_free;
-                m_free = INDEX;
+                m_free = indexValue;
                 throw;
             }
             slot.occupied = true;
-            mark_occupied(INDEX);
+            mark_occupied(indexValue);
             ++m_size;
-            return {INDEX, slot.generation};
+            return {indexValue, slot.generation};
         }
 
         T *get(SHandle handle) {
@@ -214,10 +214,10 @@ namespace hyprimate {
             const auto count =
                 std::min(BLOCK_SIZE, static_cast<std::size_t>(INVALID_HANDLE.index) - m_capacity);
             for (std::size_t i = count; i > 0; --i) {
-                const auto INDEX = static_cast<std::uint32_t>(m_capacity + i - 1);
-                auto &slot = slot_at(INDEX);
+                const auto indexValue = static_cast<std::uint32_t>(m_capacity + i - 1);
+                auto &slot = slot_at(indexValue);
                 slot.next = m_free;
-                m_free = INDEX;
+                m_free = indexValue;
             }
             m_capacity += count;
         }

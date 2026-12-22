@@ -23,7 +23,7 @@ namespace hyprimate::animation {
             return result;
         }
         // Copy origin before any hook; never dereference the pre-hook record again.
-        const WindowId origin = entry->origin;
+        const WindowId origin = entry->ORIGIN;
         const auto tracked = hooks.borrow();
         entry = borrow_record();
         if (!entry || !tracked || tracked->origin != origin) {
@@ -69,17 +69,17 @@ namespace hyprimate::animation {
 
         entry = borrow_record();
         if (!entry || !entry->is_mapped()) return stale();
-        const bool window_lifecycle = entry->window_lifecycle;
+        const bool windowLifecycle = entry->window_lifecycle;
         const bool publishProjected = entry->current.publish_projected_work;
         const MonitorId entryMonitor = entry->monitor;
-        const double captured_scale = entry->captured_scale;
-        const WindowId entryOrigin = entry->origin;
+        const double capturedScale = entry->captured_scale;
+        const WindowId entryOrigin = entry->ORIGIN;
         const FrameId entryFrame = entry->last_frame;
         const auto superseded = [&] {
             auto *now = borrow_record();
             return !now || !now->is_mapped() || now->monitor != entryMonitor ||
-                   now->captured_scale != captured_scale || now->last_frame != entryFrame ||
-                   now->origin != entryOrigin;
+                   now->captured_scale != capturedScale || now->last_frame != entryFrame ||
+                   now->ORIGIN != entryOrigin;
         };
 
         // Handoff probe: the previous owner is only replaying the last
@@ -88,11 +88,11 @@ namespace hyprimate::animation {
         // A lifecycle without a motion of its own (an Open still running
         // while the window is dragged) hands off the same way.
         const auto motion = entry->mapped().mapped_motion;
-        if (window_lifecycle && (!motion || *motion == MotionKind::Move) &&
+        if (windowLifecycle && (!motion || *motion == MotionKind::Move) &&
             !entry->current.owner_pending && facts.real_pass && !facts.includes_desktop_pixels &&
             facts.window == entryOrigin && facts.monitor == entryMonitor && previous &&
             previous->monitor == facts.monitor && observation->monitor != 0 &&
-            observation->monitor != facts.monitor && captured_scale == facts.scale &&
+            observation->monitor != facts.monitor && capturedScale == facts.scale &&
             facts.scale == observation->scale && previous->scale == facts.scale &&
             previous->output_transform == facts.output_transform &&
             facts.output_transform == observation->output_transform && facts.queued_source &&
@@ -119,7 +119,7 @@ namespace hyprimate::animation {
                 }
             }
         }
-        if (window_lifecycle && publishProjected &&
+        if (windowLifecycle && publishProjected &&
             (observation->monitor != entryMonitor || !previous ||
                 observation->workspace != previous->workspace)) {
             result.observation = observation;
@@ -129,7 +129,7 @@ namespace hyprimate::animation {
         }
 
         bool profile_owner = false;
-        if (window_lifecycle && facts.real_pass) {
+        if (windowLifecycle && facts.real_pass) {
             const bool captures = hooks.canvas_captures_pixels();
             if (!check() || superseded()) return stale();
             profile_owner = !captures && facts.monitor != 0 && facts.monitor == entryMonitor;
@@ -147,7 +147,7 @@ namespace hyprimate::animation {
         };
         const bool allowed =
             !profile_owner ||
-            (observation->monitor == entryMonitor && observation->scale == captured_scale &&
+            (observation->monitor == entryMonitor && observation->scale == capturedScale &&
                 previous &&
                 (detail::same_box(facts.source, detail::source_device(*observation)) ||
                     queuedMatches()) &&
@@ -175,8 +175,7 @@ namespace hyprimate::animation {
             return result;
         }
         if (!facts.includes_desktop_pixels && previous && observation->monitor == entryMonitor &&
-            observation->scale == captured_scale &&
-            (!facts.window || facts.window == entryOrigin) &&
+            observation->scale == capturedScale && (!facts.window || facts.window == entryOrigin) &&
             facts.monitor == observation->monitor && facts.scale == observation->scale &&
             facts.output_transform == observation->output_transform &&
             previous->output_transform == observation->output_transform &&

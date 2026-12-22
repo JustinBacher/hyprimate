@@ -684,8 +684,8 @@ namespace hyprimate::shader {
         // slot/format, before uploading immutable assets or sizing any instance.
         struct FormatProbe {
             static constexpr auto FORMATS = static_cast<unsigned>(Format::RGBA32F) + 1;
-            const GLint prior_framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
-            const GLint prior_texture = integer(GL_TEXTURE_BINDING_2D);
+            const GLint PRIOR_FRAMEBUFFER = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            const GLint PRIOR_TEXTURE = integer(GL_TEXTURE_BINDING_2D);
             std::array<std::array<GLuint, FORMATS>, MAX_TEXTURES> textures{};
             std::array<GLuint, MAX_TEXTURES> attached{};
             GLuint framebuffer = 0;
@@ -693,8 +693,8 @@ namespace hyprimate::shader {
 
             ~FormatProbe() {
                 if (framebuffer != 0) {
-                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prior_framebuffer);
-                    glBindTexture(GL_TEXTURE_2D, prior_texture);
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, PRIOR_FRAMEBUFFER);
+                    glBindTexture(GL_TEXTURE_2D, PRIOR_TEXTURE);
                     glDeleteFramebuffers(1, &framebuffer);
                     for (const auto &row : textures) {
                         glDeleteTextures(FORMATS, row.data());
@@ -895,7 +895,7 @@ namespace hyprimate::shader {
                     return std::unexpected("mesh '" + mesh.name +
                                            "': instanced meshes are outside the GLES 2.0 direct "
                                            "raster path");
-                if (mesh.drawCountParameter >= 0 || mesh.drawInstancesParameter >= 0)
+                if (mesh.draw_count_parameter >= 0 || mesh.draw_instances_parameter >= 0)
                     return std::unexpected("mesh '" + mesh.name +
                                            "': draw-count meshes are outside the GLES 2.0 direct "
                                            "raster path");
@@ -940,9 +940,9 @@ namespace hyprimate::shader {
                 return fail(error,
                     "bound field '" + name + "' extent or lanes do not match the declaration");
         }
-        const gl::EglContextId owner_context{eglGetCurrentDisplay(), eglGetCurrentContext()};
+        const gl::EglContextId ownerContext{eglGetCurrentDisplay(), eglGetCurrentContext()};
         if (compute_resolver.is_current ? !compute_resolver.is_current(compute_resolver.owner)
-                                        : !owner_context.valid()) {
+                                        : !ownerContext.valid()) {
             return fail(error, "GLES 2.0 preparation requires a live owner context");
         }
         const auto caps = gl::current_gles2_capabilities();
@@ -966,34 +966,34 @@ namespace hyprimate::shader {
             return false;
 
         auto impl = std::make_shared<Impl>(std::move(package), values, std::move(compute_owner));
-        impl->owner_context = owner_context;
+        impl->owner_context = ownerContext;
         impl->owner_resolver = compute_resolver;
-        impl->non_egl_owner_proved = !owner_context.valid();
+        impl->non_egl_owner_proved = !ownerContext.valid();
         impl->limits = limits;
-        if (impl->package.window_lifecycle) {
-            auto wasm = prepare_package_wasm(impl->package);
+        if (impl->PACKAGE.window_lifecycle) {
+            auto wasm = prepare_package_wasm(impl->PACKAGE);
             if (!wasm) return fail(error, wasm.error());
             impl->cpu_module = std::move(wasm->module);
             impl->capture_export_index = wasm->capture_export;
-            for (std::size_t i = 0; i < impl->package.passes.size(); ++i)
+            for (std::size_t i = 0; i < impl->PACKAGE.passes.size(); ++i)
                 impl->passes[i].cpu_function = wasm->pass_exports[i];
         }
         UploadVolume upload_volume = nullptr;
-        if (impl->package.window_lifecycle) {
+        if (impl->PACKAGE.window_lifecycle) {
             const auto *raw = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
             const std::string_view extensions = raw ? raw : "";
             if (!gl::has_extension(extensions, "GL_EXT_texture_rg") &&
-                std::ranges::any_of(impl->package.textures, [](const Texture &t) {
+                std::ranges::any_of(impl->PACKAGE.textures, [](const Texture &t) {
                     return t.format == Format::R16F || t.format == Format::RG16F;
                 }))
                 return fail(
                     error, "GLES 2.0 single and dual channel targets require GL_EXT_texture_rg");
             if (gl::has_extension(extensions, "GL_OES_texture_3D")) {
-                const auto max_size = static_cast<unsigned>(integer(GL_MAX_3D_TEXTURE_SIZE));
-                if (std::ranges::all_of(impl->package.textures, [&](const Texture &t) {
+                const auto maxSizeValue = static_cast<unsigned>(integer(GL_MAX_3D_TEXTURE_SIZE));
+                if (std::ranges::all_of(impl->PACKAGE.textures, [&](const Texture &t) {
                         return !t.image_depth ||
-                               (t.image_width <= max_size && t.image_height <= max_size &&
-                                   t.image_depth <= max_size &&
+                               (t.image_width <= maxSizeValue && t.image_height <= maxSizeValue &&
+                                   t.image_depth <= maxSizeValue &&
                                    (caps.texture_npot.available ||
                                        (std::has_single_bit(t.image_width) &&
                                            std::has_single_bit(t.image_height) &&
@@ -1006,7 +1006,7 @@ namespace hyprimate::shader {
         auto &raster = impl->gles2_raster.emplace();
         raster.capabilities = caps;
         raster.bound_fields.assign(field_bindings.begin(), field_bindings.end());
-        raster.variants.reserve(impl->package.passes.size());
+        raster.variants.reserve(impl->PACKAGE.passes.size());
         std::array<std::optional<gl::Gles2TextureAtlasLayout>, MAX_TEXTURES> volume_layouts;
         std::vector<Gles2SidecarVolumeBinding> volume_bindings;
         bool native_volume_uploaded = false;
@@ -1015,8 +1015,8 @@ namespace hyprimate::shader {
                 return binding.kind == Gles2SidecarBindingKind::Sampler && binding.name == name;
             });
         };
-        for (std::size_t i = 0; i < impl->package.passes.size(); ++i) {
-            const auto &pass = impl->package.passes[i];
+        for (std::size_t i = 0; i < impl->PACKAGE.passes.size(); ++i) {
+            const auto &pass = impl->PACKAGE.passes[i];
             if (!pass.cpu.empty()) {
                 raster.variant_counts[i] = 0;
                 continue;
@@ -1025,7 +1025,7 @@ namespace hyprimate::shader {
             for (const auto &binding : pass.inputs) {
                 if (binding.resource.kind != ResourceKind::Texture) continue;
                 const auto index = binding.resource.index;
-                const auto &texture = impl->package.textures[index];
+                const auto &texture = impl->PACKAGE.textures[index];
                 if (!texture.image_depth) continue;
                 const auto wrap =
                     texture.repeat ? gl::Gles2VolumeWrap::Repeat : gl::Gles2VolumeWrap::ClampToEdge;
@@ -1052,9 +1052,9 @@ namespace hyprimate::shader {
                 if (binding.resource.kind != ResourceKind::Field) continue;
                 packed_names.push_back(packed_field_sampler_name(binding.name));
                 packed_bindings.push_back({std::string_view{packed_names.back()},
-                    impl->package.fields[binding.resource.index].type.lanes});
+                    impl->PACKAGE.fields[binding.resource.index].type.lanes});
             }
-            const auto sources = raster_sources(impl->package, pass);
+            const auto sources = raster_sources(impl->PACKAGE, pass);
             Gles2SidecarSourceRequest request;
             request.volume_atlases = volume_bindings;
             request.packed_fields = packed_bindings;
@@ -1093,7 +1093,7 @@ namespace hyprimate::shader {
                         }
                     }
                 }
-                if (impl->package.window_lifecycle && !volume_bindings.empty()) {
+                if (impl->PACKAGE.window_lifecycle && !volume_bindings.empty()) {
                     for (auto *stage : {&vertex, &fragment}) {
                         if (!stage->source.contains("#ifdef HYPRIMATE_NATIVE_VOLUME")) continue;
                         if (!upload_volume) {
@@ -1117,7 +1117,7 @@ namespace hyprimate::shader {
                     const auto index = binding.resource.index;
                     auto &name = impl->assets[index];
                     if (name) continue;
-                    const auto &texture = impl->package.textures[index];
+                    const auto &texture = impl->PACKAGE.textures[index];
                     if (upload_volume) {
                         native_volume_uploaded = true;
                         const auto bytes = texture.image.size();
@@ -1154,7 +1154,7 @@ namespace hyprimate::shader {
                 std::vector<SampledFieldView> field_views;
                 for (const auto &binding : pass.inputs) {
                     if (binding.resource.kind != ResourceKind::Field) continue;
-                    const auto &field = impl->package.fields[binding.resource.index];
+                    const auto &field = impl->PACKAGE.fields[binding.resource.index];
                     const auto name = packed_field_sampler_name(binding.name);
                     const auto record = std::ranges::find_if(field_bindings,
                         [&](const auto &entry) { return entry.first == binding.name; });
@@ -1168,11 +1168,11 @@ namespace hyprimate::shader {
                         field.type.lanes});
                 }
                 auto prepared = Gles2RasterPass::prepare(caps,
-                    impl->package,
+                    impl->PACKAGE,
                     pass,
                     vertex,
                     fragment,
-                    std::span<const GLuint>{impl->assets}.first(impl->package.textures.size()),
+                    std::span<const GLuint>{impl->assets}.first(impl->PACKAGE.textures.size()),
                     std::span<const SampledFieldView>{field_views});
                 if (!prepared) {
                     (void)gl::clear_preexisting_gl_errors();
@@ -1209,7 +1209,7 @@ namespace hyprimate::shader {
         }
         if (!gl_ok(error, "restoring caller state after GLES 2.0 program preparation"))
             return false;
-        const auto &last = impl->package.passes.back();
+        const auto &last = impl->PACKAGE.passes.back();
         const auto builtin = default_vertex();
         const bool fullscreen = last.vertex == builtin ||
                                 (last.vertex.size() == builtin.size() + 1 &&
@@ -1224,12 +1224,12 @@ namespace hyprimate::shader {
     }
 
     bool Program::Impl::direct() const noexcept {
-        return !package.window_lifecycle &&
-               package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
+        return !PACKAGE.window_lifecycle &&
+               PACKAGE.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
                final_draws > 0 && final_is_last && final_source_over && !uses_frag_coord;
     }
     Program::Impl::Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner)
-        : package(std::move(spec)), values(resolved_values), compute_owner(std::move(owner)) {
+        : PACKAGE(std::move(spec)), values(resolved_values), compute_owner(std::move(owner)) {
     }
     bool Program::Impl::owner_context_is_current() const noexcept {
         // A resolver can veto EGL identity, but it cannot substitute a different EGL context.
@@ -1249,8 +1249,8 @@ namespace hyprimate::shader {
             return;
         }
         if (gles2_raster) {
-            if (!package.textures.empty())
-                glDeleteTextures(static_cast<GLsizei>(package.textures.size()), assets.data());
+            if (!PACKAGE.textures.empty())
+                glDeleteTextures(static_cast<GLsizei>(PACKAGE.textures.size()), assets.data());
             // The prepared ES2 variants release their own program and vertex data.
             return;
         }
@@ -1285,7 +1285,7 @@ namespace hyprimate::shader {
                 return false;
             }
         }
-        const auto &spec = package;
+        const auto &spec = PACKAGE;
         std::array<bool, MAX_TEXTURES> requires_alpha{};
         for (const auto &pass : spec.passes) {
             if (pass.blend < BlendMode::DestinationIn || pass.clear) continue;
@@ -1328,7 +1328,7 @@ namespace hyprimate::shader {
             const auto &mesh = spec.meshes[mesh_index];
             if (!mesh.indices.empty()) {
                 auto &prefix = prefix_max_indices[mesh_index];
-                if (spec.window_lifecycle && mesh.drawCountParameter >= 0) {
+                if (spec.window_lifecycle && mesh.draw_count_parameter >= 0) {
                     prefix.reserve(mesh.indices.size());
                     std::uint32_t maximum = 0;
                     for (const auto index : mesh.indices) {
@@ -1505,15 +1505,15 @@ namespace hyprimate::shader {
         return true;
     }
     bool Program::Impl::preflight_formats(std::string &error) {
-        if (!std::ranges::any_of(package.passes, [](const Pass &pass) {
+        if (!std::ranges::any_of(PACKAGE.passes, [](const Pass &pass) {
                 return !pass.outputs.empty() && pass.outputs.front().kind == ResourceKind::Texture;
             })) {
             return true;
         }
         FormatProbe probe;
-        for (const auto &pass : package.passes) {
+        for (const auto &pass : PACKAGE.passes) {
             if (!pass.outputs.empty() && pass.outputs.front().kind == ResourceKind::Texture &&
-                !probe.check(package, pass, stats, error)) {
+                !probe.check(PACKAGE, pass, stats, error)) {
                 return false;
             }
         }
@@ -1521,11 +1521,11 @@ namespace hyprimate::shader {
     }
     bool Program::Impl::upload(std::string &error) {
         const bool hasVolumes = std::ranges::any_of(
-            package.textures, [](const Texture &texture) { return texture.image_depth != 0; });
+            PACKAGE.textures, [](const Texture &texture) { return texture.image_depth != 0; });
         const UploadState pixels(hasVolumes);
         const auto arrayBuffer = integer(GL_ARRAY_BUFFER_BINDING);
-        for (std::size_t i = 0; i < package.meshes.size(); ++i) {
-            const auto &indices = package.meshes[i].indices;
+        for (std::size_t i = 0; i < PACKAGE.meshes.size(); ++i) {
+            const auto &indices = PACKAGE.meshes[i].indices;
             if (indices.empty()) {
                 continue;
             }
@@ -1542,8 +1542,8 @@ namespace hyprimate::shader {
             immutable_asset_bytes += bytes;
         }
         glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
-        for (std::size_t i = 0; i < package.textures.size(); ++i) {
-            const auto &desc = package.textures[i];
+        for (std::size_t i = 0; i < PACKAGE.textures.size(); ++i) {
+            const auto &desc = PACKAGE.textures[i];
             if (desc.image.empty()) {
                 continue;
             }
@@ -1606,7 +1606,7 @@ namespace hyprimate::shader {
             glSamplerParameteri(source_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glSamplerParameteri(source_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
-        if (package.workspace_capture.scene == WorkspaceScene::ItemCards) {
+        if (PACKAGE.workspace_capture.scene == WorkspaceScene::ItemCards) {
             glGenSamplers(1, &workspace_mip_sampler);
             if (workspace_mip_sampler == 0)
                 return fail(error, "cannot create workspace mip sampler");
@@ -1744,7 +1744,7 @@ namespace hyprimate::shader {
     }
 
     const Package &Program::package() const {
-        return m_impl->package;
+        return m_impl->PACKAGE;
     }
 
     bool Program::can_composite_direct() const noexcept {

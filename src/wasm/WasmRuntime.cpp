@@ -70,7 +70,8 @@ namespace hyprimate::wasm {
         constexpr std::string_view MATH_IMPORT_MODULE = "hyprimate_math_v1";
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
         // The private fiber witness advances four 1/240s solver steps per call.
-        constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WORKER_MATH_CALLS_PER_QUANTUM;
+        constexpr std::size_t PAPER_PROBE_MATH_CALLS_PER_INVOCATION =
+            4 * WORKER_MATH_CALLS_PER_QUANTUM;
 #endif
 
         struct Reservations {
@@ -94,7 +95,7 @@ namespace hyprimate::wasm {
                 constexpr auto limit = MAX_MODULES;
                 if (count < limit) {
                     ++count;
-                    held_ = true;
+                    m_held = true;
                 }
             }
             ~Reservation() {
@@ -102,28 +103,28 @@ namespace hyprimate::wasm {
             }
             Reservation(const Reservation &) = delete;
             Reservation &operator=(const Reservation &) = delete;
-            Reservation(Reservation &&other) noexcept : held_(std::exchange(other.held_, false)) {
+            Reservation(Reservation &&other) noexcept : m_held(std::exchange(other.m_held, false)) {
             }
             Reservation &operator=(Reservation &&other) noexcept {
                 if (this != &other) {
                     release();
-                    held_ = std::exchange(other.held_, false);
+                    m_held = std::exchange(other.m_held, false);
                 }
                 return *this;
             }
             [[nodiscard]] explicit operator bool() const noexcept {
-                return held_;
+                return m_held;
             }
 
           private:
             void release() noexcept {
-                if (!held_) return;
+                if (!m_held) return;
                 auto &r = reservations();
                 std::lock_guard lock(r.mutex);
                 --r.modules;
-                held_ = false;
+                m_held = false;
             }
-            bool held_{};
+            bool m_held{};
         };
         // The process-global trap handler has no C teardown; RTLD_NODELETE keeps it mapped after
         // engine and store RAII destruction.
@@ -682,16 +683,16 @@ namespace hyprimate::wasm {
 
         class CallbackTimer {
           public:
-            explicit CallbackTimer(std::uint64_t *total) noexcept : total_(total) {
-                if (total_) start_ = SteadyClock::now();
+            explicit CallbackTimer(std::uint64_t *total) noexcept : m_total(total) {
+                if (m_total) m_start = SteadyClock::now();
             }
             ~CallbackTimer() {
-                if (total_) *total_ += elapsed_ns(start_, SteadyClock::now());
+                if (m_total) *m_total += elapsed_ns(m_start, SteadyClock::now());
             }
 
           private:
-            std::uint64_t *total_{};
-            SteadyClock::time_point start_{};
+            std::uint64_t *m_total{};
+            SteadyClock::time_point m_start{};
         };
 
         wasm_trap_t *callback_trap(std::string_view message) noexcept {
@@ -772,7 +773,7 @@ namespace hyprimate::wasm {
                                     : WORKER_MATH_CALLS_PER_QUANTUM;
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
             if (state.import_profile == ImportProfile::PaperOpenFiberProbe)
-                limit = PaperProbeMathCallsPerInvocation;
+                limit = PAPER_PROBE_MATH_CALLS_PER_INVOCATION;
 #endif
 #ifdef WASMTIME_FEATURE_ASYNC
             if (worker_profile(state.import_profile)) limit *= MAX_WORKER_QUANTA;
@@ -1179,25 +1180,25 @@ namespace hyprimate::wasm {
         }
     };
 
-    Module::Module() : impl_(std::make_unique<Impl>()) {
+    Module::Module() : m_impl(std::make_unique<Impl>()) {
     }
     Module::~Module() = default;
 
     std::optional<std::uint64_t> Module::declared_max_memory_bytes() const noexcept {
-        return impl_ ? impl_->declared_max_memory_bytes : std::nullopt;
+        return m_impl ? m_impl->declared_max_memory_bytes : std::nullopt;
     }
 
     StoreReservation::~StoreReservation() {
-        if (!held_) return;
+        if (!m_held) return;
         reservations().instances.fetch_sub(1, std::memory_order_relaxed);
     }
     StoreReservation::StoreReservation(StoreReservation &&other) noexcept
-        : held_(std::exchange(other.held_, false)) {
+        : m_held(std::exchange(other.m_held, false)) {
     }
     StoreReservation &StoreReservation::operator=(StoreReservation &&other) noexcept {
         if (this != &other) {
-            if (held_) reservations().instances.fetch_sub(1, std::memory_order_relaxed);
-            held_ = std::exchange(other.held_, false);
+            if (m_held) reservations().instances.fetch_sub(1, std::memory_order_relaxed);
+            m_held = std::exchange(other.m_held, false);
         }
         return *this;
     }
@@ -1208,7 +1209,7 @@ namespace hyprimate::wasm {
         while (current < MAX_INSTANCES) {
             if (count.compare_exchange_weak(
                     current, current + 1, std::memory_order_relaxed, std::memory_order_relaxed)) {
-                result.held_ = true;
+                result.m_held = true;
                 break;
             }
         }
@@ -1219,7 +1220,7 @@ namespace hyprimate::wasm {
         std::span<const std::string_view> exports,
         ImportProfile profile,
         bool continuations) {
-        if (!impl_) return std::unexpected("Module state is unavailable");
+        if (!m_impl) return std::unexpected("Module state is unavailable");
         if (bytes.empty() || bytes.size() > MAX_MODULE_BYTES)
             return std::unexpected("Module size must be between 1 byte and 512 KiB");
         if (exports.empty()) return std::unexpected("At least one entry-point export is required");
@@ -1247,7 +1248,7 @@ namespace hyprimate::wasm {
 #endif
         const auto scanError = detail::scan_module(bytes);
         if (!scanError.empty()) return std::unexpected(std::string(scanError));
-        if (impl_->module) return std::unexpected("Module is already prepared");
+        if (m_impl->module) return std::unexpected("Module is already prepared");
         Reservation reservation(true);
         if (!reservation) return std::unexpected("Live module limit (16) reached");
         auto &runtime = engine_for(profile);
@@ -1276,12 +1277,12 @@ namespace hyprimate::wasm {
             std::vector<std::string> saved;
             saved.reserve(exports.size());
             for (const auto name : exports) saved.emplace_back(name);
-            impl_->exports = std::move(saved);
-            impl_->profile = profile;
-            impl_->continuations = continuations;
-            impl_->declared_max_memory_bytes = declared_max_memory_bytes;
-            impl_->module = compiled.release();
-            impl_->reservation = std::move(reservation);
+            m_impl->exports = std::move(saved);
+            m_impl->profile = profile;
+            m_impl->continuations = continuations;
+            m_impl->declared_max_memory_bytes = declared_max_memory_bytes;
+            m_impl->module = compiled.release();
+            m_impl->reservation = std::move(reservation);
             return {};
         } catch (const std::exception &error) {
             return std::unexpected(error.what());
@@ -1290,19 +1291,19 @@ namespace hyprimate::wasm {
         }
     }
 
-    Instance::Instance() : impl_(std::make_unique<Impl>()) {
+    Instance::Instance() : m_impl(std::make_unique<Impl>()) {
     }
     Instance::~Instance() = default;
 
     std::expected<void, std::string> Instance::initialize(const Module &module) {
         auto reservation = StoreReservation::try_acquire();
         if (!reservation) return std::unexpected("Live instance limit (16) reached");
-        if (module.impl_ && worker_profile(module.impl_->profile))
+        if (module.m_impl && worker_profile(module.m_impl->profile))
             return std::unexpected("Worker instances require a pre-acquired reservation");
         return initialize_reserved(module, reservation);
     }
     std::expected<void, std::string> Instance::initialize_continuation(const Module &module) {
-        if (!module.impl_ || !module.impl_->continuations)
+        if (!module.m_impl || !module.m_impl->continuations)
             return std::unexpected("Module does not declare continuations");
         auto reservation = StoreReservation::try_acquire();
         if (!reservation) return std::unexpected("Live instance limit (16) reached");
@@ -1311,19 +1312,19 @@ namespace hyprimate::wasm {
 
     std::expected<void, std::string> Instance::initialize_worker(
         const Module &module, StoreReservation &&reservation) {
-        if (!module.impl_ || !worker_profile(module.impl_->profile))
+        if (!module.m_impl || !worker_profile(module.m_impl->profile))
             return std::unexpected("Module does not have the worker import profile");
         return initialize_reserved(module, reservation);
     }
 
     std::expected<void, std::string> Instance::initialize_reserved(
         const Module &module, StoreReservation &reservation, bool consumer_store) {
-        if (!impl_ || impl_->initialized)
+        if (!m_impl || m_impl->initialized)
             return std::unexpected("Instance is unavailable or already initialized");
-        if (!module.impl_ || !module.impl_->module)
+        if (!module.m_impl || !module.m_impl->module)
             return std::unexpected("Module is not prepared");
         if (!reservation) return std::unexpected("A live instance reservation is required");
-        auto &runtime = engine_for(module.impl_->profile);
+        auto &runtime = engine_for(module.m_impl->profile);
         if (!runtime.value) return std::unexpected(runtime.error);
         struct StoreDelete {
             void operator()(wasmtime_store_t *p) const noexcept {
@@ -1343,7 +1344,7 @@ namespace hyprimate::wasm {
 
             for (std::size_t i = 0; i < IMPORT_SPECS.size(); ++i) {
                 const auto &spec = IMPORT_SPECS[i];
-                if (!allowed(spec, module.impl_->profile, module.impl_->continuations)) continue;
+                if (!allowed(spec, module.m_impl->profile, module.m_impl->continuations)) continue;
                 wasm_functype_t *type =
                     make_host_type(spec.arity, spec.kind(), spec.math == MathOperation::Batch);
                 if (!type) return std::unexpected("Host function type allocation failed");
@@ -1359,7 +1360,7 @@ namespace hyprimate::wasm {
                     spec.name.size(),
                     type,
                     callback,
-                    deny ? nullptr : &impl_->bindings[i],
+                    deny ? nullptr : &m_impl->bindings[i],
                     nullptr);
                 wasm_functype_delete(type);
                 if (error) return std::unexpected(error_message(error));
@@ -1370,9 +1371,9 @@ namespace hyprimate::wasm {
             wasmtime_error_t *error{};
 #ifdef WASMTIME_FEATURE_ASYNC
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
-            if (module.impl_->profile == ImportProfile::PaperOpenFiberProbe) {
+            if (module.m_impl->profile == ImportProfile::PaperOpenFiberProbe) {
                 auto *future = wasmtime_linker_instantiate_async(
-                    linker.get(), context, module.impl_->module, &instance, &trap, &error);
+                    linker.get(), context, module.m_impl->module, &instance, &trap, &error);
                 if (!future) return std::unexpected("Wasmtime async instantiation failed");
                 const bool completed = wasmtime_call_future_poll(future);
                 wasmtime_call_future_delete(future);
@@ -1385,7 +1386,7 @@ namespace hyprimate::wasm {
 #endif
 #endif
                 error = wasmtime_linker_instantiate(
-                    linker.get(), context, module.impl_->module, &instance, &trap);
+                    linker.get(), context, module.m_impl->module, &instance, &trap);
             if (error) return std::unexpected(error_message(error));
             if (trap) return std::unexpected(trap_message(trap));
             wasmtime_extern_t memory_export{};
@@ -1396,12 +1397,12 @@ namespace hyprimate::wasm {
                 wasmtime_extern_delete(&memory_export);
                 return std::unexpected("Instantiated module memory export has an invalid kind");
             }
-            impl_->state.memory = memory_export.of.memory;
+            m_impl->state.memory = memory_export.of.memory;
             wasmtime_extern_delete(&memory_export);
 
             std::vector<wasmtime_func_t> functions;
-            functions.reserve(module.impl_->exports.size());
-            for (const auto &name : module.impl_->exports) {
+            functions.reserve(module.m_impl->exports.size());
+            for (const auto &name : module.m_impl->exports) {
                 wasmtime_extern_t item{};
                 if (!wasmtime_instance_export_get(
                         context, &instance, name.data(), name.size(), &item))
@@ -1413,15 +1414,15 @@ namespace hyprimate::wasm {
                 functions.push_back(item.of.func);
                 wasmtime_extern_delete(&item);
             }
-            impl_->state.store = store.release();
-            impl_->state.context = context;
-            impl_->state.instance = instance;
-            impl_->state.import_profile = module.impl_->profile;
-            impl_->state.continuation_enabled = module.impl_->continuations;
-            impl_->state.consumer_store = consumer_store;
-            impl_->state.functions = std::move(functions);
-            impl_->reservation = std::move(reservation);
-            impl_->initialized = true;
+            m_impl->state.store = store.release();
+            m_impl->state.context = context;
+            m_impl->state.instance = instance;
+            m_impl->state.import_profile = module.m_impl->profile;
+            m_impl->state.continuation_enabled = module.m_impl->continuations;
+            m_impl->state.consumer_store = consumer_store;
+            m_impl->state.functions = std::move(functions);
+            m_impl->reservation = std::move(reservation);
+            m_impl->initialized = true;
             return {};
         } catch (const std::exception &error) {
             return std::unexpected(error.what());
@@ -1433,19 +1434,19 @@ namespace hyprimate::wasm {
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
     std::expected<void, std::string> Instance::begin_paper_fiber_budget(
         std::uint64_t total_fuel, std::uint64_t yield_interval) {
-        if (!impl_ || !impl_->initialized ||
-            impl_->state.import_profile != ImportProfile::PaperOpenFiberProbe)
+        if (!m_impl || !m_impl->initialized ||
+            m_impl->state.import_profile != ImportProfile::PaperOpenFiberProbe)
             return std::unexpected("Instance is not a Paper fiber probe");
-        auto &state = impl_->state;
-        if (state.busy || impl_->fiber_budget_started || impl_->fiber_faulted || !total_fuel)
+        auto &state = m_impl->state;
+        if (state.busy || m_impl->fiber_budget_started || m_impl->fiber_faulted || !total_fuel)
             return std::unexpected("Paper fiber budget is unavailable");
 #ifdef WASMTIME_FEATURE_ASYNC
         if (auto *error = wasmtime_context_fuel_async_yield_interval(state.context, yield_interval))
             return std::unexpected(error_message(error));
         if (auto *error = wasmtime_context_set_fuel(state.context, total_fuel))
             return std::unexpected(error_message(error));
-        impl_->fiber_budget = total_fuel;
-        impl_->fiber_budget_started = true;
+        m_impl->fiber_budget = total_fuel;
+        m_impl->fiber_budget_started = true;
         return {};
 #else
         (void)yield_interval;
@@ -1455,11 +1456,11 @@ namespace hyprimate::wasm {
 
     std::expected<void, std::string> Instance::start_paper_fiber(
         std::size_t export_index, WindowHost host, void *context) {
-        if (!impl_ || !impl_->initialized ||
-            impl_->state.import_profile != ImportProfile::PaperOpenFiberProbe)
+        if (!m_impl || !m_impl->initialized ||
+            m_impl->state.import_profile != ImportProfile::PaperOpenFiberProbe)
             return std::unexpected("Instance is not a Paper fiber probe");
-        auto &state = impl_->state;
-        if (state.busy || !impl_->fiber_budget_started || impl_->fiber_faulted)
+        auto &state = m_impl->state;
+        if (state.busy || !m_impl->fiber_budget_started || m_impl->fiber_faulted)
             return std::unexpected("Paper fiber Store is unavailable");
         if (!host || export_index >= state.functions.size())
             return std::unexpected("Invalid Paper fiber invocation");
@@ -1472,23 +1473,23 @@ namespace hyprimate::wasm {
         state.window_host = host;
         state.host_context = context;
         state.tick_active = state.busy = true;
-        impl_->fiber_result = {};
-        impl_->fiber_trap = nullptr;
-        impl_->fiber_error = nullptr;
-        impl_->fiber_thread = std::this_thread::get_id();
-        impl_->future = wasmtime_func_call_async(state.context,
+        m_impl->fiber_result = {};
+        m_impl->fiber_trap = nullptr;
+        m_impl->fiber_error = nullptr;
+        m_impl->fiber_thread = std::this_thread::get_id();
+        m_impl->future = wasmtime_func_call_async(state.context,
             &state.functions[export_index],
             nullptr,
             0,
-            &impl_->fiber_result,
+            &m_impl->fiber_result,
             1,
-            &impl_->fiber_trap,
-            &impl_->fiber_error);
-        if (!impl_->future) {
+            &m_impl->fiber_trap,
+            &m_impl->fiber_error);
+        if (!m_impl->future) {
             state.busy = state.tick_active = false;
             state.window_host = nullptr;
             state.host_context = nullptr;
-            impl_->fiber_faulted = true;
+            m_impl->fiber_faulted = true;
             return std::unexpected("Wasmtime async call allocation failed");
         }
         return {};
@@ -1500,46 +1501,46 @@ namespace hyprimate::wasm {
 
     std::expected<Instance::FiberPoll, std::string> Instance::poll_paper_fiber() {
 #ifdef WASMTIME_FEATURE_ASYNC
-        if (!impl_ || !impl_->future) return std::unexpected("No Paper fiber is in flight");
-        if (impl_->fiber_thread != std::this_thread::get_id())
+        if (!m_impl || !m_impl->future) return std::unexpected("No Paper fiber is in flight");
+        if (m_impl->fiber_thread != std::this_thread::get_id())
             return std::unexpected("Paper fiber must be polled on its starting thread");
-        if (!wasmtime_call_future_poll(impl_->future)) return FiberPoll::Pending;
-        wasmtime_call_future_delete(impl_->future);
-        impl_->future = nullptr;
-        auto &state = impl_->state;
+        if (!wasmtime_call_future_poll(m_impl->future)) return FiberPoll::Pending;
+        wasmtime_call_future_delete(m_impl->future);
+        m_impl->future = nullptr;
+        auto &state = m_impl->state;
         state.busy = state.tick_active = false;
         state.window_host = nullptr;
         state.host_context = nullptr;
-        if (impl_->fiber_error) {
-            impl_->fiber_faulted = true;
-            return std::unexpected(error_message(std::exchange(impl_->fiber_error, nullptr)));
+        if (m_impl->fiber_error) {
+            m_impl->fiber_faulted = true;
+            return std::unexpected(error_message(std::exchange(m_impl->fiber_error, nullptr)));
         }
-        if (impl_->fiber_trap) {
+        if (m_impl->fiber_trap) {
             wasmtime_trap_code_t code{};
-            const bool exhausted = wasmtime_trap_code(impl_->fiber_trap, &code) &&
+            const bool exhausted = wasmtime_trap_code(m_impl->fiber_trap, &code) &&
                                    code == WASMTIME_TRAP_CODE_OUT_OF_FUEL;
-            impl_->fiber_faulted = true;
-            auto *trap = std::exchange(impl_->fiber_trap, nullptr);
+            m_impl->fiber_faulted = true;
+            auto *trap = std::exchange(m_impl->fiber_trap, nullptr);
             if (exhausted) {
                 wasm_trap_delete(trap);
                 return FiberPoll::FuelExhausted;
             }
             return std::unexpected(trap_message(trap));
         }
-        const auto kind = impl_->fiber_result.kind;
-        const auto status = kind == WASMTIME_I32 ? impl_->fiber_result.of.i32 : 0;
-        wasmtime_val_unroot(&impl_->fiber_result);
+        const auto kind = m_impl->fiber_result.kind;
+        const auto status = kind == WASMTIME_I32 ? m_impl->fiber_result.of.i32 : 0;
+        wasmtime_val_unroot(&m_impl->fiber_result);
         std::uint64_t remaining{};
         if (auto *error = wasmtime_context_get_fuel(state.context, &remaining)) {
-            impl_->fiber_faulted = true;
+            m_impl->fiber_faulted = true;
             return std::unexpected(error_message(error));
         }
         if (!remaining) {
-            impl_->fiber_faulted = true;
+            m_impl->fiber_faulted = true;
             return FiberPoll::FuelExhausted;
         }
         if (kind != WASMTIME_I32 || status != 0) {
-            impl_->fiber_faulted = true;
+            m_impl->fiber_faulted = true;
             return std::unexpected("Paper fiber entry point failed");
         }
         state.readable = true;
@@ -1551,14 +1552,14 @@ namespace hyprimate::wasm {
 
     std::expected<void, std::string> Instance::cancel_paper_fiber() {
 #ifdef WASMTIME_FEATURE_ASYNC
-        if (!impl_ || !impl_->future) return std::unexpected("No Paper fiber is in flight");
-        if (impl_->fiber_thread != std::this_thread::get_id())
+        if (!m_impl || !m_impl->future) return std::unexpected("No Paper fiber is in flight");
+        if (m_impl->fiber_thread != std::this_thread::get_id())
             return std::unexpected("Paper fiber must be cancelled on its starting thread");
-        wasmtime_call_future_delete(impl_->future);
-        impl_->future = nullptr;
-        impl_->fiber_cancelled = true;
-        impl_->fiber_faulted = true;
-        auto &state = impl_->state;
+        wasmtime_call_future_delete(m_impl->future);
+        m_impl->future = nullptr;
+        m_impl->fiber_cancelled = true;
+        m_impl->fiber_faulted = true;
+        auto &state = m_impl->state;
         state.busy = state.tick_active = state.readable = false;
         state.staged_count = 0;
         state.window_host = nullptr;
@@ -1570,40 +1571,40 @@ namespace hyprimate::wasm {
     }
 
     std::expected<std::uint64_t, std::string> Instance::paper_fuel_consumed() const {
-        if (!impl_ || !impl_->initialized || !impl_->fiber_budget_started ||
-            impl_->fiber_cancelled || impl_->state.busy)
+        if (!m_impl || !m_impl->initialized || !m_impl->fiber_budget_started ||
+            m_impl->fiber_cancelled || m_impl->state.busy)
             return std::unexpected("Paper fuel is unavailable");
         std::uint64_t remaining{};
-        if (auto *error = wasmtime_context_get_fuel(impl_->state.context, &remaining))
+        if (auto *error = wasmtime_context_get_fuel(m_impl->state.context, &remaining))
             return std::unexpected(error_message(error));
-        if (remaining > impl_->fiber_budget) return std::unexpected("Invalid Paper fuel balance");
-        return impl_->fiber_budget - remaining;
+        if (remaining > m_impl->fiber_budget) return std::unexpected("Invalid Paper fuel balance");
+        return m_impl->fiber_budget - remaining;
     }
 #endif
 
     std::expected<void, std::string> Instance::begin_tick(std::uint64_t fuel) {
-        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
-        if (worker_profile(impl_->state.import_profile) && !impl_->state.consumer_store)
+        if (!m_impl || !m_impl->initialized) return std::unexpected("Instance is not initialized");
+        if (worker_profile(m_impl->state.import_profile) && !m_impl->state.consumer_store)
             return std::unexpected("Worker ticks are managed by run_worker");
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
-        if (impl_->state.import_profile == ImportProfile::PaperOpenFiberProbe)
+        if (m_impl->state.import_profile == ImportProfile::PaperOpenFiberProbe)
             return std::unexpected("Paper probe ticks are managed by its fiber budget");
 #endif
-        if (impl_->state.busy) return std::unexpected("Instance Store is already in use");
+        if (m_impl->state.busy) return std::unexpected("Instance Store is already in use");
         if (!fuel || fuel > MAX_WORKER_FUEL_PER_QUANTUM)
             return std::unexpected("Invalid lifecycle fuel quantum");
-        impl_->state.readable = false;
-        impl_->state.staged_count = 0;
-        wasmtime_error_t *error = wasmtime_context_set_fuel(impl_->state.context, fuel);
+        m_impl->state.readable = false;
+        m_impl->state.staged_count = 0;
+        wasmtime_error_t *error = wasmtime_context_set_fuel(m_impl->state.context, fuel);
         if (error) return std::unexpected(error_message(error));
-        impl_->state.calls = 0;
-        impl_->state.math_calls = 0;
-        impl_->state.math_host_calls = 0;
-        impl_->state.transferred = 0;
-        impl_->state.host = nullptr;
-        impl_->state.window_host = nullptr;
-        impl_->state.host_context = nullptr;
-        impl_->state.tick_active = true;
+        m_impl->state.calls = 0;
+        m_impl->state.math_calls = 0;
+        m_impl->state.math_host_calls = 0;
+        m_impl->state.transferred = 0;
+        m_impl->state.host = nullptr;
+        m_impl->state.window_host = nullptr;
+        m_impl->state.host_context = nullptr;
+        m_impl->state.tick_active = true;
         return {};
     }
 
@@ -1679,14 +1680,14 @@ namespace hyprimate::wasm {
 
     std::expected<void, std::string> Instance::run(
         std::size_t export_index, Host host, void *context, ExecutionStatistics *profile) {
-        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
-        return invoke(impl_->state, export_index, host, nullptr, context, profile);
+        if (!m_impl || !m_impl->initialized) return std::unexpected("Instance is not initialized");
+        return invoke(m_impl->state, export_index, host, nullptr, context, profile);
     }
 
     std::expected<void, std::string> Instance::run_window(
         std::size_t export_index, WindowHost host, void *context, ExecutionStatistics *profile) {
-        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
-        return invoke(impl_->state, export_index, nullptr, host, context, profile);
+        if (!m_impl || !m_impl->initialized) return std::unexpected("Instance is not initialized");
+        return invoke(m_impl->state, export_index, nullptr, host, context, profile);
     }
 
     std::expected<void, std::string> Instance::run_continuation(std::size_t export_index,
@@ -1694,9 +1695,9 @@ namespace hyprimate::wasm {
         void *context,
         const ContinuationInvocation &invocation,
         ExecutionStatistics *profile) {
-        if (!impl_ || !impl_->initialized || !impl_->state.continuation_enabled)
+        if (!m_impl || !m_impl->initialized || !m_impl->state.continuation_enabled)
             return std::unexpected("Continuation capability is not enabled");
-        auto &state = impl_->state;
+        auto &state = m_impl->state;
         if (state.busy || state.continuation ||
             (!lifecycle_profile(state.import_profile) && !state.consumer_store) ||
             (state.consumer_store != (invocation.phase == ContinuationPhase::ConsumerUpdate)) ||
@@ -2026,12 +2027,12 @@ namespace hyprimate::wasm {
         std::uint64_t fuel_per_quantum,
         const WorkerExchange *exchange) {
         packet = {};
-        if (!impl_ || !impl_->initialized || impl_->state.consumer_store ||
-            !worker_profile(impl_->state.import_profile))
+        if (!m_impl || !m_impl->initialized || m_impl->state.consumer_store ||
+            !worker_profile(m_impl->state.import_profile))
             return std::unexpected("Worker instance is not initialized");
-        auto &state = impl_->state;
+        auto &state = m_impl->state;
 #ifdef WASMTIME_FEATURE_ASYNC
-        const bool resuming = impl_->worker && impl_->future;
+        const bool resuming = m_impl->worker && m_impl->future;
 #else
         const bool resuming = false;
 #endif
@@ -2044,8 +2045,8 @@ namespace hyprimate::wasm {
                         job.observation.event == HyprimateClose))))
             return std::unexpected("Worker is no longer runnable");
         const auto fault = [&](std::string message) -> std::expected<WorkerStatus, std::string> {
-            if (impl_->worker && impl_->worker->call.exchange) {
-                const auto &call = impl_->worker->call;
+            if (m_impl->worker && m_impl->worker->call.exchange) {
+                const auto &call = m_impl->worker->call;
                 for (std::size_t i = 0;
                     i < call.continuations.size() && i < call.exchange->publication_receipts.size();
                     ++i)
@@ -2055,18 +2056,18 @@ namespace hyprimate::wasm {
                             animation::PublicationResult::Rejected);
             }
 #ifdef WASMTIME_FEATURE_ASYNC
-            if (impl_->future) {
-                if (impl_->fiber_thread != std::this_thread::get_id()) std::terminate();
-                wasmtime_call_future_delete(impl_->future);
-                impl_->future = nullptr;
+            if (m_impl->future) {
+                if (m_impl->fiber_thread != std::this_thread::get_id()) std::terminate();
+                wasmtime_call_future_delete(m_impl->future);
+                m_impl->future = nullptr;
             }
-            if (impl_->fiber_trap) {
-                wasm_trap_delete(impl_->fiber_trap);
-                impl_->fiber_trap = nullptr;
+            if (m_impl->fiber_trap) {
+                wasm_trap_delete(m_impl->fiber_trap);
+                m_impl->fiber_trap = nullptr;
             }
-            if (impl_->fiber_error) {
-                wasmtime_error_delete(impl_->fiber_error);
-                impl_->fiber_error = nullptr;
+            if (m_impl->fiber_error) {
+                wasmtime_error_delete(m_impl->fiber_error);
+                m_impl->fiber_error = nullptr;
             }
 #endif
             state.busy = false;
@@ -2077,7 +2078,7 @@ namespace hyprimate::wasm {
             state.host_ns = nullptr;
             state.worker_publication_bytes = 0;
             state.continuation = nullptr;
-            impl_->worker.reset();
+            m_impl->worker.reset();
             state.worker_faulted = true;
             return std::unexpected(std::move(message));
         };
@@ -2193,16 +2194,16 @@ namespace hyprimate::wasm {
             pending->continuation = {ContinuationPhase::ProducerProject,
                 {pending->continuation_strides.data(),
                     exchange ? exchange->continuation_specs.size() : 0}};
-            impl_->worker = std::move(pending);
-            state.continuation = impl_->worker->continuation.strides.empty()
+            m_impl->worker = std::move(pending);
+            state.continuation = m_impl->worker->continuation.strides.empty()
                                      ? nullptr
-                                     : &impl_->worker->continuation;
+                                     : &m_impl->worker->continuation;
 #ifdef WASMTIME_FEATURE_ASYNC
             if (auto *error =
                     wasmtime_context_fuel_async_yield_interval(state.context, fuel_per_quantum))
                 return fault(error_message(error));
 #endif
-            if (auto *error = wasmtime_context_set_fuel(state.context, impl_->worker->fuel_limit))
+            if (auto *error = wasmtime_context_set_fuel(state.context, m_impl->worker->fuel_limit))
                 return fault(error_message(error));
             // Counters describe this invocation only: reset here, then accumulate
             // state.* directly at completion (never subtract a prior invocation).
@@ -2218,75 +2219,75 @@ namespace hyprimate::wasm {
                              : sizeof(HyprimateWindowWorkerPublicationV3Prefix))
                    : 0;
             state.window_host = worker_callback;
-            state.host_context = &impl_->worker->call;
+            state.host_context = &m_impl->worker->call;
             state.host_ns = profile ? &profile->host_ns : nullptr;
 #ifdef WASMTIME_FEATURE_ASYNC
-            impl_->fiber_thread = std::this_thread::get_id();
-            impl_->fiber_result = {};
-            impl_->fiber_trap = nullptr;
-            impl_->fiber_error = nullptr;
-            impl_->worker->deadline = SteadyClock::now() + std::chrono::milliseconds{750};
-            impl_->future = wasmtime_func_call_async(state.context,
+            m_impl->fiber_thread = std::this_thread::get_id();
+            m_impl->fiber_result = {};
+            m_impl->fiber_trap = nullptr;
+            m_impl->fiber_error = nullptr;
+            m_impl->worker->deadline = SteadyClock::now() + std::chrono::milliseconds{750};
+            m_impl->future = wasmtime_func_call_async(state.context,
                 &state.functions[0],
                 nullptr,
                 0,
-                &impl_->fiber_result,
+                &m_impl->fiber_result,
                 1,
-                &impl_->fiber_trap,
-                &impl_->fiber_error);
-            if (!impl_->future) return fault("Wasmtime async worker call allocation failed");
+                &m_impl->fiber_trap,
+                &m_impl->fiber_error);
+            if (!m_impl->future) return fault("Wasmtime async worker call allocation failed");
 #else
             return fault("Worker profiles require Wasmtime async support");
 #endif
         }
 #ifdef WASMTIME_FEATURE_ASYNC
-        if (impl_->fiber_thread != std::this_thread::get_id())
+        if (m_impl->fiber_thread != std::this_thread::get_id())
             return fault("Worker future must be polled on its owning lane");
-        if (SteadyClock::now() >= impl_->worker->deadline)
+        if (SteadyClock::now() >= m_impl->worker->deadline)
             return fault("Worker wall deadline exceeded");
-        if (!wasmtime_call_future_poll(impl_->future)) return WorkerStatus::Pending;
-        wasmtime_call_future_delete(impl_->future);
-        impl_->future = nullptr;
+        if (!wasmtime_call_future_poll(m_impl->future)) return WorkerStatus::Pending;
+        wasmtime_call_future_delete(m_impl->future);
+        m_impl->future = nullptr;
         state.busy = false;
         state.window_host = nullptr;
         state.host_context = nullptr;
         state.host_ns = nullptr;
         state.worker_publication_bytes = 0;
-        if (impl_->worker->profile) {
-            auto *stats = impl_->worker->profile;
+        if (m_impl->worker->profile) {
+            auto *stats = m_impl->worker->profile;
             stats->entry_calls += 1;
             stats->host_calls += static_cast<std::uint64_t>(state.calls);
             stats->math_calls += static_cast<std::uint64_t>(state.math_calls);
             stats->math_host_calls += static_cast<std::uint64_t>(state.math_host_calls);
             stats->transfer_bytes += static_cast<std::uint64_t>(state.transferred);
-            stats->inclusive_ns += elapsed_ns(impl_->worker->started, SteadyClock::now());
+            stats->inclusive_ns += elapsed_ns(m_impl->worker->started, SteadyClock::now());
         }
-        if (impl_->fiber_error) {
-            const auto message = error_message(std::exchange(impl_->fiber_error, nullptr));
+        if (m_impl->fiber_error) {
+            const auto message = error_message(std::exchange(m_impl->fiber_error, nullptr));
             return fault(message);
         }
-        if (impl_->fiber_trap) {
-            const auto message = trap_message(std::exchange(impl_->fiber_trap, nullptr));
+        if (m_impl->fiber_trap) {
+            const auto message = trap_message(std::exchange(m_impl->fiber_trap, nullptr));
             return fault(message);
         }
-        if (impl_->fiber_result.kind != WASMTIME_I32 || impl_->fiber_result.of.i32 != 0) {
-            wasmtime_val_unroot(&impl_->fiber_result);
+        if (m_impl->fiber_result.kind != WASMTIME_I32 || m_impl->fiber_result.of.i32 != 0) {
+            wasmtime_val_unroot(&m_impl->fiber_result);
             return fault("WebAssembly worker entry point failed");
         }
-        wasmtime_val_unroot(&impl_->fiber_result);
+        wasmtime_val_unroot(&m_impl->fiber_result);
 #endif
-        auto &call = impl_->worker->call;
+        auto &call = m_impl->worker->call;
         const auto &active_job = call.job;
         const auto activeExchange = call.exchange;
         const auto activeSpecs = call.specs;
-        const auto activeStorage = impl_->worker->storage;
-        auto &active_packet = *impl_->worker->packet;
-        if (impl_->worker->profile) {
+        const auto activeStorage = m_impl->worker->storage;
+        auto &active_packet = *m_impl->worker->packet;
+        if (m_impl->worker->profile) {
             std::uint64_t remaining{};
             if (auto *error = wasmtime_context_get_fuel(state.context, &remaining))
                 return fault(error_message(error));
-            if (remaining > impl_->worker->fuel_limit) return fault("Invalid worker fuel balance");
-            impl_->worker->profile->worker_fuel += impl_->worker->fuel_limit - remaining;
+            if (remaining > m_impl->worker->fuel_limit) return fault("Invalid worker fuel balance");
+            m_impl->worker->profile->worker_fuel += m_impl->worker->fuel_limit - remaining;
         }
         state.tick_active = false;
         state.readable = false;
@@ -2306,7 +2307,7 @@ namespace hyprimate::wasm {
             state.worker_started = true;
             state.worker_serial = active_job.serial;
             state.worker_complete = true;
-            impl_->worker.reset();
+            m_impl->worker.reset();
             return WorkerStatus::Complete;
         }
         const auto expected = (std::uint32_t{1} << activeSpecs.size()) - 1;
@@ -2364,27 +2365,27 @@ namespace hyprimate::wasm {
         active_packet = candidate;
         state.worker_started = true;
         state.worker_serial = active_job.serial;
-        impl_->worker.reset();
+        m_impl->worker.reset();
         return WorkerStatus::Pose;
     }
 
     bool Instance::worker_pending() const noexcept {
 #ifdef WASMTIME_FEATURE_ASYNC
-        return impl_ && impl_->worker && impl_->future;
+        return m_impl && m_impl->worker && m_impl->future;
 #else
         return false;
 #endif
     }
 
     std::expected<void, std::string_view> Instance::cancel_worker() noexcept {
-        if (!impl_) return {};
+        if (!m_impl) return {};
 #ifdef WASMTIME_FEATURE_ASYNC
-        if (impl_->future && impl_->fiber_thread != std::this_thread::get_id())
+        if (m_impl->future && m_impl->fiber_thread != std::this_thread::get_id())
             return std::unexpected("Worker future must be cancelled on its owning lane");
 #endif
-        auto &state = impl_->state;
-        if (impl_->worker && impl_->worker->call.exchange) {
-            const auto &call = impl_->worker->call;
+        auto &state = m_impl->state;
+        if (m_impl->worker && m_impl->worker->call.exchange) {
+            const auto &call = m_impl->worker->call;
             for (std::size_t i = 0;
                 i < call.continuations.size() && i < call.exchange->publication_receipts.size();
                 ++i)
@@ -2393,17 +2394,17 @@ namespace hyprimate::wasm {
                         call.continuations[i].correlation, animation::PublicationResult::Revoked);
         }
 #ifdef WASMTIME_FEATURE_ASYNC
-        if (impl_->future) {
-            wasmtime_call_future_delete(impl_->future);
-            impl_->future = nullptr;
+        if (m_impl->future) {
+            wasmtime_call_future_delete(m_impl->future);
+            m_impl->future = nullptr;
         }
-        if (impl_->fiber_trap) {
-            wasm_trap_delete(impl_->fiber_trap);
-            impl_->fiber_trap = nullptr;
+        if (m_impl->fiber_trap) {
+            wasm_trap_delete(m_impl->fiber_trap);
+            m_impl->fiber_trap = nullptr;
         }
-        if (impl_->fiber_error) {
-            wasmtime_error_delete(impl_->fiber_error);
-            impl_->fiber_error = nullptr;
+        if (m_impl->fiber_error) {
+            wasmtime_error_delete(m_impl->fiber_error);
+            m_impl->fiber_error = nullptr;
         }
 #endif
         state.busy = false;
@@ -2415,14 +2416,14 @@ namespace hyprimate::wasm {
         state.host_ns = nullptr;
         state.worker_publication_bytes = 0;
         state.continuation = nullptr;
-        impl_->worker.reset();
+        m_impl->worker.reset();
         return {};
     }
 
     std::expected<void, std::string> Instance::with_read_range(
         std::uint32_t offset, std::uint32_t size, ReadRange read, void *context) {
-        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
-        auto &state = impl_->state;
+        if (!m_impl || !m_impl->initialized) return std::unexpected("Instance is not initialized");
+        auto &state = m_impl->state;
         if (state.busy) return std::unexpected("Instance Store is already in use");
         bool window_read_profile = lifecycle_profile(state.import_profile);
 #ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE

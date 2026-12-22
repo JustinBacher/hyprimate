@@ -145,9 +145,9 @@ namespace hyprimate {
             return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
         };
         m_params.count = std::clamp(requested.count, 0, static_cast<int>(BUBBLE_FOAM_CAPACITY));
-        m_params.birthRate = bounded(requested.birthRate, 1, .25, 2);
-        m_params.sizeVariation = bounded(requested.sizeVariation, .75, 0, 1);
-        m_params.growthVariation = bounded(requested.growthVariation, .6, 0, 1);
+        m_params.birth_rate = bounded(requested.birth_rate, 1, .25, 2);
+        m_params.size_variation = bounded(requested.size_variation, .75, 0, 1);
+        m_params.growth_variation = bounded(requested.growth_variation, .6, 0, 1);
         m_params.interaction = bounded(requested.interaction, 1, .25, 2);
         m_params.damping = bounded(requested.damping, 1, .5, 2);
         m_params.buoyancy = bounded(requested.buoyancy, 1, 0, 2);
@@ -244,7 +244,7 @@ namespace hyprimate {
                 .y = (plume.offset.x * std::sin(turn)) + (plume.offset.y * std::cos(turn))};
             total += plume.strength;
         }
-        const double rate = 1100 * m_params.birthRate * smoothstep(0, .03, progress) *
+        const double rate = 1100 * m_params.birth_rate * smoothstep(0, .03, progress) *
                             (1 - smoothstep(.5, .8, progress)) * (m_exists ? .55 : 1) * total /
                             static_cast<double>(m_plumes.size());
         m_birth_hazard += rate * step;
@@ -258,7 +258,7 @@ namespace hyprimate {
             m_birth_hazard -= m_birth_threshold;
             m_birth_threshold = -std::log(1 - unit_draw(m_random));
             const double radiusValue = std::clamp(
-                .011 * std::exp((.15 + (.6 * m_params.sizeVariation)) * gaussian(m_random)),
+                .011 * std::exp((.15 + (.6 * m_params.size_variation)) * gaussian(m_random)),
                 .004,
                 .06);
             double pick = unit_draw(m_random) * total;
@@ -306,7 +306,7 @@ namespace hyprimate {
                 --free_slots;
             }
             m_foam.formation_film(slot).surface_rate *=
-                std::exp(1.4 * m_params.growthVariation * (unit_draw(m_random) - .5));
+                std::exp(1.4 * m_params.growth_variation * (unit_draw(m_random) - .5));
         }
     }
 
@@ -443,7 +443,7 @@ namespace hyprimate {
         m_feed_clock -= TIME_STEP * (m_exists ? m_pace : 1);
         if (m_feed_clock <= 0) {
             m_feed_target =
-                1.625 + (.95 * m_params.growthVariation * ((2 * unit_draw(m_random)) - 1));
+                1.625 + (.95 * m_params.growth_variation * ((2 * unit_draw(m_random)) - 1));
             m_feed_clock += .045 + (.09 * unit_draw(m_random));
         }
         m_pump_rate += (m_feed_target - m_pump_rate) *
@@ -470,7 +470,7 @@ namespace hyprimate {
         // The liquid: outflow from where air enters, two slowly turning eddies, calming late.
         BubbleFoamFlow flow;
         flow.source = m_inlet;
-        flow.outflow = .012 * std::sqrt(m_params.birthRate) * (1 - smoothstep(.55, .9, progress));
+        flow.outflow = .012 * std::sqrt(m_params.birth_rate) * (1 - smoothstep(.55, .9, progress));
         flow.confine = {.x = width * .5, .y = height * .5};
         const double calm = 1 - smoothstep(.7, 1, progress);
         for (int i = 0; i < 2; ++i) {
@@ -572,7 +572,7 @@ namespace hyprimate {
         return m_landed;
     }
 
-    void BubbleFormation::writeFrame(BubbleFrame &frame) const {
+    void BubbleFormation::write_frame(BubbleFrame &frame) const {
         if (!usable(frame.size) || !usable(m_size)) {
             return;
         }

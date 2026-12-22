@@ -30,10 +30,10 @@ namespace {
             CHECK(near(forward.destination_angle, step * (1 - progress)));
             for (const auto &matrix :
                 {forward.source, forward.destination, backward.source, backward.destination}) {
-                const auto FIRST = apply(matrix, 100, 100);
+                const auto first = apply(matrix, 100, 100);
                 const auto secondValue = apply(matrix, 400, 500);
                 CHECK(near(
-                    std::hypot(FIRST[0] - secondValue[0], FIRST[1] - secondValue[1]), 500, 0.001));
+                    std::hypot(first[0] - secondValue[0], first[1] - secondValue[1]), 500, 0.001));
                 const auto center =
                     apply(matrix, widthValue / 2.0, heightValue + (2.0 * widthValue));
                 CHECK(near(center[0], widthValue / 2.0, 0.001));
@@ -66,11 +66,11 @@ namespace {
                 }
             }
         }
-        const auto FIRST =
+        const auto first =
             make_frame({.width = widthValue, .height = heightValue}, 0, Direction::Forward);
         const auto last =
             make_frame({.width = widthValue, .height = heightValue}, 1, Direction::Forward);
-        const auto start = apply(FIRST.source, 123, 456);
+        const auto start = apply(first.source, 123, 456);
         const auto end = apply(last.destination, 123, 456);
         CHECK(near(start[0], 123) && near(start[1], 456));
         CHECK(near(end[0], 123) && near(end[1], 456));

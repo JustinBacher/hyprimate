@@ -456,13 +456,13 @@ namespace {
             .transparency = .88};
         // Scenario 4 hands a landed opening to motion before interrupting it with Close.
         if (extreme == 0) {
-            formation.birthRate = .25;
+            formation.birth_rate = .25;
             formation.buoyancy = 0;
             formation.damping = .5;
-            formation.growthVariation = 0;
+            formation.growth_variation = 0;
             formation.interaction = .25;
             formation.linger = 0;
-            formation.sizeVariation = 0;
+            formation.size_variation = 0;
             movement.strength = .5;
             movement.microbubbles = 0;
             movement.trail = 0;
@@ -470,13 +470,13 @@ namespace {
             movement.shape_speed = 6000;
             movement.transparency = 0;
         } else if (extreme == 1) {
-            formation.birthRate = 2;
+            formation.birth_rate = 2;
             formation.buoyancy = 2;
             formation.damping = 2;
-            formation.growthVariation = 1;
+            formation.growth_variation = 1;
             formation.interaction = 2;
             formation.linger = 1;
-            formation.sizeVariation = 1;
+            formation.size_variation = 1;
             movement.strength = 1.5;
             movement.microbubbles = 1;
             movement.trail = 1;

@@ -115,7 +115,7 @@ static int32_t extent_set_int(uint32_t slot, int32_t number) {
 HYPRIMATE_ENTRY("indexed_prefix_project")
 int32_t indexed_prefix_project(void) {
     HyprimateWindowObservationV1 observation = {0};
-    static const float vertices[12] = {
+    static const float VERTICES[12] = {
         -0.75f, -0.75f, 0.75f, -0.75f, 0.0f, 0.75f,
         -0.75f, -0.75f, 0.75f, -0.75f, 0.0f, 0.75f,
     };
@@ -125,7 +125,7 @@ int32_t indexed_prefix_project(void) {
         step_count == 1 ? 9 : step_count == 2 ? 0 : step_count == 3 ? 3 : 6;
     const uint32_t vertexCount = step_count == 1 ? 6 : step_count == 2 ? 0 : 3;
     if (extent_set_int(0, count) != 0 ||
-        hyprimate_window_stage_output(0, vertexCount ? vertices : 0,
+        hyprimate_window_stage_output(0, vertexCount ? VERTICES : 0,
             vertexCount * 2 * sizeof(float)) != 0 ||
         hyprimate_window_stage_output(1, vertexCount ? COLORS : 0,
             vertexCount * 4 * sizeof(float)) != 0) return 1;

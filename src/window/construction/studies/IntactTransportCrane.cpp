@@ -313,7 +313,7 @@ namespace hyprimate::construction::studies {
         pose.departing = departing;
         pose.lever = .5 + .47 * std::tanh(side * crane.base_v.x / 160);
         const double tread = side * crane.base.x / 6.8 +
-                             static_cast<double>(m_seed % 17) * std::numbers::pi * 2 / 17;
+                             static_cast<double>(M_SEED % 17) * std::numbers::pi * 2 / 17;
         const Vec2 tick{side * 3.4 * std::cos(tread), 3.4 * std::sin(tread)};
         for (std::size_t i = 0; i < pose.wheels.size(); ++i)
             pose.tread_marks[i] = pose.wheels[i] + tick;

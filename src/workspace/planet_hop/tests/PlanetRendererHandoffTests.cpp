@@ -297,11 +297,11 @@ namespace planet_renderer_tests {
         std::vector<unsigned char> pattern(std::size_t{WIDTH} * HEIGHT * 4);
         for (int y = 0; y < HEIGHT; ++y) {
             for (int x = 0; x < WIDTH; ++x) {
-                const auto OFFSET = static_cast<std::size_t>(y * WIDTH + x) * 4;
-                pattern[OFFSET] = static_cast<unsigned char>(64 + 128 * x / WIDTH);
-                pattern[OFFSET + 1] = static_cast<unsigned char>(64 + 128 * y / HEIGHT);
-                pattern[OFFSET + 2] = 80;
-                pattern[OFFSET + 3] = 255;
+                const auto offset = static_cast<std::size_t>(y * WIDTH + x) * 4;
+                pattern[offset] = static_cast<unsigned char>(64 + 128 * x / WIDTH);
+                pattern[offset + 1] = static_cast<unsigned char>(64 + 128 * y / HEIGHT);
+                pattern[offset + 2] = 80;
+                pattern[offset + 3] = 255;
             }
         }
         const GLuint wall = texture(WIDTH, HEIGHT, pattern.data());
@@ -337,21 +337,21 @@ namespace planet_renderer_tests {
         frame.destination_center = {};
         for (int quality = 0; quality < 3; ++quality) {
             settings.quality = quality;
-            for (const double BEND : {.25, .5, .75, 1.0}) {
-                frame.destination_curvature = BEND;
-                const auto PIXELS = read();
+            for (const double bend : {.25, .5, .75, 1.0}) {
+                frame.destination_curvature = bend;
+                const auto pixelsValue = read();
                 dump_frame(
-                    "closed-surface-q" + std::to_string(quality), BEND, WIDTH, HEIGHT, PIXELS);
+                    "closed-surface-q" + std::to_string(quality), bend, WIDTH, HEIGHT, pixelsValue);
                 const double pixelX = .4 * WIDTH / 2, pixelY = .6 * HEIGHT / 2;
                 for (int y = 0; y < HEIGHT; ++y) {
                     for (int x = 0; x < WIDTH; ++x) {
                         const double wx = (x + .5 - WIDTH / 2) / pixelX;
                         const double wy = -(y + .5 - HEIGHT / 2) / pixelY;
-                        const auto inverse = inverse_chart(wx, wy, BEND, frame.aspect);
-                        const auto OFFSET = static_cast<std::size_t>(y * WIDTH + x) * 4;
-                        const bool same = std::equal(PIXELS.begin() + OFFSET,
-                            PIXELS.begin() + OFFSET + 4,
-                            sky.begin() + OFFSET);
+                        const auto inverse = inverse_chart(wx, wy, bend, frame.aspect);
+                        const auto offsetValue = static_cast<std::size_t>(y * WIDTH + x) * 4;
+                        const bool same = std::equal(pixelsValue.begin() + offsetValue,
+                            pixelsValue.begin() + offsetValue + 4,
+                            sky.begin() + offsetValue);
                         // Check actual boundary support and all safe interior
                         // pixels against meaningful desktop texture coordinates.
                         if (inverse[2] < 1.0e-7 &&
@@ -359,13 +359,14 @@ namespace planet_renderer_tests {
                             CHECK(!same);
                             const double uValue = (1 + inverse[0]) / 2;
                             const double vValue = (1 - inverse[1]) / 2;
-                            CHECK(std::abs(PIXELS[OFFSET] - (64 + 128 * uValue)) < 12);
-                            CHECK(std::abs(PIXELS[OFFSET + 1] - (64 + 128 * vValue)) < 12);
+                            CHECK(std::abs(pixelsValue[offsetValue] - (64 + 128 * uValue)) < 12);
+                            CHECK(
+                                std::abs(pixelsValue[offsetValue + 1] - (64 + 128 * vValue)) < 12);
                         }
                         if (!same) {
-                            CHECK(PIXELS[OFFSET] >= 64);
-                            CHECK(PIXELS[OFFSET + 1] >= 64);
-                            CHECK(PIXELS[OFFSET + 2] == 80);
+                            CHECK(pixelsValue[offsetValue] >= 64);
+                            CHECK(pixelsValue[offsetValue + 1] >= 64);
+                            CHECK(pixelsValue[offsetValue + 2] == 80);
                         }
                         if (inverse[2] * std::min(pixelX, pixelY) > 1.5) CHECK(same);
                     }
@@ -376,8 +377,8 @@ namespace planet_renderer_tests {
         // unrolling, not just when every surface is already a round globe.
         std::array<PlanetNeighborTextures, 1> neighbors{
             {{.endpoint = {.identity = 3, .placement = 3}, .center = {.z = -2}, .image = wall}}};
-        for (const double BEND : {.25, .5, .75, 1.0}) {
-            frame.destination_curvature = BEND;
+        for (const double bendValue : {.25, .5, .75, 1.0}) {
+            frame.destination_curvature = bendValue;
             neighbors[0].center.z = -2;
             const auto primary = read();
             CHECK(read(neighbors) == primary);
@@ -391,23 +392,25 @@ namespace planet_renderer_tests {
         frame.view_projection[5] = .75F;
         frame.inverse_view_projection[0] = 2;
         frame.inverse_view_projection[5] = 1 / .75F;
-        for (const double BEND : {.1, .3, .6, 1.0}) {
-            frame.destination_curvature = BEND;
-            const auto PIXELS = read();
-            for (const auto UV : {std::array{.2, .35}, std::array{.5, .5}, std::array{.8, .65}}) {
-                const auto POINT = planet_hop::project_surface({.u = UV[0],
-                    .v = UV[1],
+        for (const double bendValue : {.1, .3, .6, 1.0}) {
+            frame.destination_curvature = bendValue;
+            const auto pixelsValue2 = read();
+            for (const auto uv : {std::array{.2, .35}, std::array{.5, .5}, std::array{.8, .65}}) {
+                const auto point = planet_hop::project_surface({.u = uv[0],
+                    .v = uv[1],
                     .aspect = frame.aspect,
                     .radius = 1,
                     .coverage = .7,
-                    .curvature = BEND,
+                    .curvature = bendValue,
                     .rotation = frame.destination_rotation});
-                const int X = static_cast<int>((.5 + .25 * POINT.position.x) * WIDTH);
-                const int Y = static_cast<int>((.5 - .375 * POINT.position.y) * HEIGHT);
-                const auto OFFSET = static_cast<std::size_t>(Y * WIDTH + X) * 4;
-                CHECK(std::abs(static_cast<int>(PIXELS[OFFSET]) - (64 + 128 * UV[0])) < 12);
-                CHECK(std::abs(static_cast<int>(PIXELS[OFFSET + 1]) - (64 + 128 * UV[1])) < 12);
-                CHECK(PIXELS[OFFSET + 2] == 80);
+                const int xValue = static_cast<int>((.5 + .25 * point.position.x) * WIDTH);
+                const int yValue = static_cast<int>((.5 - .375 * point.position.y) * HEIGHT);
+                const auto offsetValue2 = static_cast<std::size_t>(yValue * WIDTH + xValue) * 4;
+                CHECK(std::abs(static_cast<int>(pixelsValue2[offsetValue2]) - (64 + 128 * uv[0])) <
+                      12);
+                CHECK(std::abs(static_cast<int>(pixelsValue2[offsetValue2 + 1]) -
+                               (64 + 128 * uv[1])) < 12);
+                CHECK(pixelsValue2[offsetValue2 + 2] == 80);
             }
         }
         // Conspicuous edge colours must reach the geometric perimeter itself.
@@ -416,48 +419,49 @@ namespace planet_renderer_tests {
         constexpr std::array<unsigned char, 4> leftEdge{20, 200, 220, 255};
         for (int y = 0; y < HEIGHT; ++y) {
             for (int x = 0; x < WIDTH; ++x) {
-                const auto OFFSET = static_cast<std::size_t>(y * WIDTH + x) * 4;
+                const auto offsetValue3 = static_cast<std::size_t>(y * WIDTH + x) * 4;
                 const auto color = x >= WIDTH * 5 / 6 ? rightEdge
                                    : x < WIDTH / 6
                                        ? leftEdge
                                        : ((x / 8 + y / 8) % 2 == 0
                                                  ? std::array<unsigned char, 4>{235, 190, 30, 255}
                                                  : std::array<unsigned char, 4>{35, 60, 130, 255});
-                std::ranges::copy(color, std::span{pattern}.subspan(OFFSET).begin());
+                std::ranges::copy(color, std::span{pattern}.subspan(offsetValue3).begin());
             }
         }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, wall);
         glTexSubImage2D(
             GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pattern.data());
-        for (const double BEND : {.15, .3, .6, 1.}) {
-            frame.destination_curvature = BEND;
+        for (const double bendValue : {.15, .3, .6, 1.}) {
+            frame.destination_curvature = bendValue;
             const auto edge = planet_hop::project_surface({.u = 1,
                 .v = .5,
                 .aspect = 1.5,
                 .radius = 1,
                 .coverage = .7,
-                .curvature = BEND,
+                .curvature = bendValue,
                 .rotation = frame.destination_rotation});
             for (const double scale : {.9, 1., 1.1}) {
                 frame.view_projection[0] = static_cast<float>(scale / edge.position.x);
                 frame.inverse_view_projection[0] = 1 / frame.view_projection[0];
-                const auto PIXELS = read();
-                dump_frame("textured-material-perimeter-" + std::to_string(BEND),
+                const auto pixelsValue3 = read();
+                dump_frame("textured-material-perimeter-" + std::to_string(bendValue),
                     scale,
                     WIDTH,
                     HEIGHT,
-                    PIXELS);
+                    pixelsValue3);
                 const double perimeter = (.5 + .5 * scale) * WIDTH;
                 const int inside = std::min(WIDTH - 3, static_cast<int>(perimeter) - 3);
-                const auto OFFSET = static_cast<std::size_t>((HEIGHT / 2) * WIDTH + inside) * 4;
+                const auto offsetValue4 =
+                    static_cast<std::size_t>((HEIGHT / 2) * WIDTH + inside) * 4;
                 for (std::size_t channel = 0; channel < 4; ++channel)
-                    CHECK(std::abs(static_cast<int>(PIXELS[OFFSET + channel]) -
+                    CHECK(std::abs(static_cast<int>(pixelsValue3[offsetValue4 + channel]) -
                                    rightEdge[channel]) <= 1);
                 for (int x = static_cast<int>(std::ceil(perimeter)) + 1; x < WIDTH; ++x) {
                     const auto outside = static_cast<std::size_t>((HEIGHT / 2) * WIDTH + x) * 4;
-                    CHECK(std::equal(PIXELS.begin() + outside,
-                        PIXELS.begin() + outside + 4,
+                    CHECK(std::equal(pixelsValue3.begin() + outside,
+                        pixelsValue3.begin() + outside + 4,
                         sky.begin() + outside));
                 }
             }
@@ -467,13 +471,13 @@ namespace planet_renderer_tests {
         auto windows = pattern;
         for (int y = 0; y < HEIGHT; ++y) {
             for (int x = 0; x < WIDTH; ++x) {
-                const auto OFFSET = static_cast<std::size_t>(y * WIDTH + x) * 4;
+                const auto offsetValue5 = static_cast<std::size_t>(y * WIDTH + x) * 4;
                 const bool window =
                     x >= WIDTH / 8 && x < WIDTH * 3 / 8 && y >= HEIGHT / 8 && y < HEIGHT * 3 / 8;
-                windows[OFFSET] = window ? 220 : 0;
-                windows[OFFSET + 1] = window ? 20 : 0;
-                windows[OFFSET + 2] = window ? 30 : 0;
-                windows[OFFSET + 3] = window ? 255 : 0;
+                windows[offsetValue5] = window ? 220 : 0;
+                windows[offsetValue5 + 1] = window ? 20 : 0;
+                windows[offsetValue5 + 2] = window ? 30 : 0;
+                windows[offsetValue5 + 3] = window ? 255 : 0;
             }
         }
         const GLuint windowsValue = texture(WIDTH, HEIGHT, windows.data());
@@ -487,25 +491,25 @@ namespace planet_renderer_tests {
         // native-HUD path does; a wallpaper-only composite would fake a jump.
         textures.native_hud = true;
         settings.elevation = 0;
-        for (const double BEND : {.1, .3, .6, 1.0}) {
-            frame.destination_curvature = BEND;
-            const auto PIXELS = read();
-            for (const auto UV : {std::array{.25, .25}, std::array{.7, .35}}) {
-                const auto POINT = planet_hop::project_surface({.u = UV[0],
-                    .v = UV[1],
+        for (const double bendValue : {.1, .3, .6, 1.0}) {
+            frame.destination_curvature = bendValue;
+            const auto pixelsValue4 = read();
+            for (const auto uvValue : {std::array{.25, .25}, std::array{.7, .35}}) {
+                const auto pointValue = planet_hop::project_surface({.u = uvValue[0],
+                    .v = uvValue[1],
                     .aspect = 1.5,
                     .radius = 1,
                     .coverage = .7,
-                    .curvature = BEND,
+                    .curvature = bendValue,
                     .rotation = frame.destination_rotation});
-                const int X = static_cast<int>((.5 + .25 * POINT.position.x) * WIDTH);
-                const int Y = static_cast<int>((.5 - .375 * POINT.position.y) * HEIGHT);
-                const auto OFFSET = static_cast<std::size_t>(Y * WIDTH + X) * 4;
-                CHECK(PIXELS[OFFSET] == (UV[0] < .5 ? 220 : 20));
-                CHECK(PIXELS[OFFSET + 1] == (UV[0] < .5 ? 20 : 220));
-                CHECK(PIXELS[OFFSET + 2] == 30);
+                const int xValue2 = static_cast<int>((.5 + .25 * pointValue.position.x) * WIDTH);
+                const int yValue2 = static_cast<int>((.5 - .375 * pointValue.position.y) * HEIGHT);
+                const auto offsetValue6 = static_cast<std::size_t>(yValue2 * WIDTH + xValue2) * 4;
+                CHECK(pixelsValue4[offsetValue6] == (uvValue[0] < .5 ? 220 : 20));
+                CHECK(pixelsValue4[offsetValue6 + 1] == (uvValue[0] < .5 ? 20 : 220));
+                CHECK(pixelsValue4[offsetValue6 + 2] == 30);
             }
-            dump_frame("attached-windows", BEND, WIDTH, HEIGHT, PIXELS);
+            dump_frame("attached-windows", bendValue, WIDTH, HEIGHT, pixelsValue4);
         }
         const auto journey =
             planet_hop::make_journey({.identity = 1, .numbered = 1, .logical_order = 1},

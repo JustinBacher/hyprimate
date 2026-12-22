@@ -107,10 +107,10 @@ namespace hyprimate {
         if (m_opening && !m_route.edge) {
             // Gather a visible head before its density starts resolving into the window.
             const double grow = smoothstep(0.0, 0.6, p);
-            const double FILL = smoothstep(0.30, 0.94, p);
-            half = blend(blend(Vec2{.x = tiny, .y = tiny}, massValue.half, grow), window, FILL);
+            const double fill = smoothstep(0.30, 0.94, p);
+            half = blend(blend(Vec2{.x = tiny, .y = tiny}, massValue.half, grow), window, fill);
             radius = std::min(half.x, half.y) * (1.0 - smoothstep(0.5, 0.95, p));
-            head = add(blend(inside, {}, FILL), mul(wander, 0.05 * shortest * (1.0 - FILL)));
+            head = add(blend(inside, {}, fill), mul(wander, 0.05 * shortest * (1.0 - fill)));
             transit = 1.0 - smoothstep(0.9, 1.0, p);
             smoke = blend(m_start_smoke, 0.0, std::clamp((p - 0.35) / 0.65, 0.0, 1.0));
             presence = blend(m_start_presence, 1.0, smoothstep(0.0, 0.40, p));
@@ -130,10 +130,10 @@ namespace hyprimate {
             const double bow =
                 centred(m_draw[1]) * 0.18 * std::min(m_route.reach, 900.0) * variationValue;
             head = add(blend(entry, {}, travel), mul(side, std::sin(PI * travel) * bow));
-            const double FILL = smoothstep(0.46, 0.94, p);
+            const double fill = smoothstep(0.46, 0.94, p);
             half = blend(blend(mul(massValue.half, 0.5), massValue.half, smoothstep(0.05, 0.5, p)),
                 window,
-                FILL);
+                fill);
             radius = std::min(half.x, half.y) * (1.0 - smoothstep(0.6, 0.95, p));
             transit = 1.0 - smoothstep(0.9, 1.0, p);
             smoke = blend(m_start_smoke, 0.0, std::clamp((p - 0.42) / 0.58, 0.0, 1.0));

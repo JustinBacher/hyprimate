@@ -91,12 +91,12 @@ namespace hyprimate {
             auto *velocity = velocities.begin();
             for (Vec3 &position : positions) {
                 const Vec3 startPos = *start++;
-                const Vec3 SPEED = *speed++;
+                const Vec3 speedValue = *speed++;
                 Vec3 &current_velocity = *velocity;
                 ++velocity;
-                position = add(
-                    startPos, mul(SPEED, FALLBACK_LENGTH * (progress - (0.5 * progressSquared))));
-                current_velocity = mul(SPEED, 1 - progress);
+                position = add(startPos,
+                    mul(speedValue, FALLBACK_LENGTH * (progress - (0.5 * progressSquared))));
+                current_velocity = mul(speedValue, 1 - progress);
             }
             return;
         }

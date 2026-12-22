@@ -50,11 +50,11 @@ namespace {
         WorkspaceView::BeforeWindows,
         WorkspaceView::AfterWindows,
         WorkspaceView::AfterShell};
-    bool BENCH = false;
-    bool QUICK_WIDE = false;
+    bool bench = false;
+    bool quickWide = false;
     double bench_native_ms = 0, bench_package_ms = 0;
     long bench_native_frames = 0, bench_package_frames = 0;
-    std::string DEPTH_PNG = "effects/planet-hop/depth.png";
+    std::string depthPng = "effects/planet-hop/depth.png";
 
     shader::GlProc resolver(const char *name) {
         return reinterpret_cast<shader::GlProc>(eglGetProcAddress(name));
@@ -375,7 +375,7 @@ namespace {
             return false;
         }
         PlanetTestRenderer renderer;
-        if (!renderer.initialize_raw() || !renderer.prepare_depth(depth_png ? DEPTH_PNG : "")) {
+        if (!renderer.initialize_raw() || !renderer.prepare_depth(depth_png ? depthPng : "")) {
             std::fprintf(stderr, "native Planet renderer initialization failed\n");
             return false;
         }
@@ -431,7 +431,7 @@ namespace {
                             auto native_textures = fixture.native(mixes[0], mixes[1], reversed);
                             native_textures.native_hud = hud;
                             fixture.clear();
-                            const auto bench_start = std::chrono::steady_clock::now();
+                            const auto benchStart = std::chrono::steady_clock::now();
                             if (!renderer.draw_raw(native_textures,
                                     planet::evaluate(journey, phase, double(WIDTH) / HEIGHT),
                                     phase,
@@ -442,22 +442,22 @@ namespace {
                                     phase);
                                 return false;
                             }
-                            if (BENCH) {
+                            if (bench) {
                                 glFinish();
                                 bench_native_ms += std::chrono::duration<double, std::milli>(
-                                    std::chrono::steady_clock::now() - bench_start)
+                                    std::chrono::steady_clock::now() - benchStart)
                                                        .count();
                                 ++bench_native_frames;
                             }
                             native = fixture.read();
                         }
-                        const auto bench_start = std::chrono::steady_clock::now();
+                        const auto benchStart = std::chrono::steady_clock::now();
                         const bool benchOk =
                             renderPackage(phase, direction, mixes[0], mixes[1], reversed, true);
-                        if (BENCH) {
+                        if (bench) {
                             glFinish();
                             bench_package_ms += std::chrono::duration<double, std::milli>(
-                                std::chrono::steady_clock::now() - bench_start)
+                                std::chrono::steady_clock::now() - benchStart)
                                                     .count();
                             ++bench_package_frames;
                         }
@@ -570,7 +570,7 @@ namespace {
         Fixture fixture(hud);
         PlanetTestRenderer renderer;
         if (!fixture.valid() || !renderer.initialize_raw() ||
-            !renderer.prepare_depth(depth_png ? DEPTH_PNG : ""))
+            !renderer.prepare_depth(depth_png ? depthPng : ""))
             return false;
         PlanetRenderSettings settings{};
         if (material) settings = *material;
@@ -607,7 +607,7 @@ namespace {
                     planet::make_journey(from, to, options, double(WIDTH) / HEIGHT);
                 for (bool descending : {false, true}) {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
-                        if (QUICK_WIDE && (descending || phase_index != 4)) continue;
+                        if (quickWide && (descending || phase_index != 4)) continue;
                         const float phase =
                             PHASES[descending ? PHASES.size() - 1 - phase_index : phase_index];
                         const auto frame = planet::evaluate(journey, phase, double(WIDTH) / HEIGHT);
@@ -1170,7 +1170,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "Mesa lane requires genuine GLES 3.0\n");
         return 1;
     }
-    DEPTH_PNG = (std::filesystem::path(argv[1]).parent_path() / "depth.png").string();
+    depthPng = (std::filesystem::path(argv[1]).parent_path() / "depth.png").string();
     const auto package = shader::load_package(argv[1]);
     if (!package) {
         std::fprintf(stderr, "Planet package load failed: %s\n", package.error().c_str());
@@ -1197,7 +1197,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && std::string_view(argv[2]) == "--micro") return micro(*package) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[2]) == "--marker") return marker_test() ? 0 : 1;
     if (argc == 3 && std::string_view(argv[2]) == "--wide-depth") {
-        QUICK_WIDE = true;
+        quickWide = true;
         const auto wide = shader::load_package(
             (std::filesystem::path(argv[1]).parent_path() / "effect-wide.json").string());
         if (!wide) {
@@ -1247,7 +1247,7 @@ int main(int argc, char **argv) {
                    : 1;
     }
     if (argc == 3 && std::string_view(argv[2]) == "--bench") {
-        BENCH = true;
+        bench = true;
         std::vector<double> native_means, package_means;
         for (int rep = 0; rep < 5; ++rep) {
             bench_native_ms = bench_package_ms = 0;

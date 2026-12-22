@@ -726,7 +726,7 @@ void main() { uv = vec2(0.0); gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
         Gles2Options options;
         // uvec2 fetch translates and reflects.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -737,7 +737,7 @@ void main() { uvec2 v = texelFetch(hypr_packed, ivec2(0, 0), 0).xy; color = vec4
             const auto vertex = translate_gles2(compile_vertex(vertexSource), Gles2Stage::Vertex);
             check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
             const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+                translate_gles2(compile_fragment(fragmentSource), Gles2Stage::Fragment, options);
             check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
 
             check(fragment->source.find("highp sampler2D hypr_packed;") != std::string::npos,
@@ -758,7 +758,7 @@ void main() { uvec2 v = texelFetch(hypr_packed, ivec2(0, 0), 0).xy; color = vec4
         }
         // uvec4 fetch translates.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSourceValue = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -766,15 +766,15 @@ out vec4 color;
 void main() { uvec4 v = texelFetch(hypr_packed, ivec2(0, 0), 0); color = vec4(float(v.x), float(v.y), float(v.z), float(v.w)); }
 )";
             options.packed_fields = {{"hypr_packed", 4}};
-            const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+            const auto fragment = translate_gles2(
+                compile_fragment(fragmentSourceValue), Gles2Stage::Fragment, options);
             check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
             check(fragment->source.find("hypr_texsize_hypr_packed") != std::string::npos,
                 "the 4-lane packed field exposes its logical size");
         }
         // An unregistered usampler declines.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSourceValue2 = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -782,12 +782,12 @@ out vec4 color;
 void main() { color = vec4(float(texelFetch(hypr_packed, ivec2(0, 0), 0).x)); }
 )";
             const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment);
+                translate_gles2(compile_fragment(fragmentSourceValue2), Gles2Stage::Fragment);
             check(!static_cast<bool>(fragment), "an unregistered usampler declines");
         }
         // texture() on a packed sampler declines naming texelFetch.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSourceValue3 = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -795,15 +795,15 @@ out vec4 color;
 void main() { color = vec4(float(texture(hypr_packed, vec2(0.5)).x)); }
 )";
             options.packed_fields = {{"hypr_packed", 1}};
-            const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+            const auto fragment = translate_gles2(
+                compile_fragment(fragmentSourceValue3), Gles2Stage::Fragment, options);
             check(!static_cast<bool>(fragment), "texture() on a packed sampler declines");
             check(fragment.error().find("texelFetch") != std::string::npos,
                 "the texture() decline names texelFetch");
         }
         // Dref (shadow) sample on a packed sampler declines naming texelFetch.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSourceValue4 = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -811,15 +811,15 @@ out vec4 color;
 void main() { color = vec4(float(texture(hypr_packed, vec2(0.5), 0.5).x)); }
 )";
             options.packed_fields = {{"hypr_packed", 1}};
-            const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+            const auto fragment = translate_gles2(
+                compile_fragment(fragmentSourceValue4), Gles2Stage::Fragment, options);
             check(!static_cast<bool>(fragment), "Dref sample on a packed sampler declines");
             check(fragment.error().find("texelFetch") != std::string::npos,
                 "the Dref decline names texelFetch");
         }
         // textureGather on a packed sampler declines naming texelFetch.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSourceValue5 = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -827,15 +827,15 @@ out vec4 color;
 void main() { color = vec4(float(textureGather(hypr_packed, vec2(0.5)).x)); }
 )";
             options.packed_fields = {{"hypr_packed", 1}};
-            const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+            const auto fragment = translate_gles2(
+                compile_fragment(fragmentSourceValue5), Gles2Stage::Fragment, options);
             check(!static_cast<bool>(fragment), "textureGather on a packed sampler declines");
             check(fragment.error().find("texelFetch") != std::string::npos,
                 "the textureGather decline names texelFetch");
         }
         // A nonzero LOD declines.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSourceValue6 = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -843,13 +843,13 @@ out vec4 color;
 void main() { color = vec4(float(texelFetch(hypr_packed, ivec2(0, 0), 1).x)); }
 )";
             options.packed_fields = {{"hypr_packed", 1}};
-            const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+            const auto fragment = translate_gles2(
+                compile_fragment(fragmentSourceValue6), Gles2Stage::Fragment, options);
             check(!static_cast<bool>(fragment), "a nonzero LOD declines");
         }
         // Explicit LOD 0 admits.
         {
-            constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+            constexpr const char *fragmentSourceValue7 = R"(#version 310 es
 precision highp float;
 precision highp usampler2D;
 uniform usampler2D hypr_packed;
@@ -857,8 +857,8 @@ out vec4 color;
 void main() { color = vec4(float(texelFetch(hypr_packed, ivec2(0, 0), 0).x)); }
 )";
             options.packed_fields = {{"hypr_packed", 1}};
-            const auto fragment =
-                translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+            const auto fragment = translate_gles2(
+                compile_fragment(fragmentSourceValue7), Gles2Stage::Fragment, options);
             check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
         }
     }

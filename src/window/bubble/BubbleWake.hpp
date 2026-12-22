@@ -98,7 +98,7 @@ namespace hyprimate {
             EmitBubble &&emit_bubble) const noexcept {
             const Box box = bounds();
             ViewFacts facts{.bounds = box, .size = {.x = box.w, .y = box.h}, .seed = seed};
-            const Vec2 CENTRE{.x = box.x + (box.w * .5), .y = box.y + (box.h * .5)};
+            const Vec2 centreValue{.x = box.x + (box.w * .5), .y = box.y + (box.h * .5)};
             std::size_t base = 0;
             for (const auto &item : strands) {
                 if (item.count < 2) {
@@ -116,17 +116,18 @@ namespace hyprimate {
                     arcs[i] = arc;
                     const auto &before = active[i > 0 ? i - 1 : i].position;
                     const auto &after = active[std::min(i + 1, item.count - 1)].position;
-                    const Vec2 SPAN{.x = after.x - before.x, .y = after.y - before.y};
-                    const double length = std::hypot(SPAN.x, SPAN.y);
-                    emit_node(BubbleWakeView::Node{.position = {.x = node.position.x - CENTRE.x,
-                                                       .y = node.position.y - CENTRE.y},
-                        .direction = length > 1e-6
-                                         ? Vec2{.x = SPAN.x / length, .y = SPAN.y / length}
-                                         : Vec2{.x = 1, .y = 0},
-                        .half_width = node.half_width,
-                        .arc = arc,
-                        .thickness = node.thickness,
-                        .evaporated = node.evaporated});
+                    const Vec2 spanValue{.x = after.x - before.x, .y = after.y - before.y};
+                    const double length = std::hypot(spanValue.x, spanValue.y);
+                    emit_node(
+                        BubbleWakeView::Node{.position = {.x = node.position.x - centreValue.x,
+                                                 .y = node.position.y - centreValue.y},
+                            .direction = length > 1e-6 ? Vec2{.x = spanValue.x / length,
+                                                             .y = spanValue.y / length}
+                                                       : Vec2{.x = 1, .y = 0},
+                            .half_width = node.half_width,
+                            .arc = arc,
+                            .thickness = node.thickness,
+                            .evaporated = node.evaporated});
                 }
                 // Runs of film between breaks and fully dried patches.
                 const auto close = [&](std::size_t first,
@@ -143,15 +144,15 @@ namespace hyprimate {
                 double from = arcs.front() + item.tail;
                 for (std::size_t i = 1; i < item.count; ++i) {
                     const auto &node = active[i];
-                    const double ARC = arcs[i];
+                    const double arcValue = arcs[i];
                     if (dry(node) && !node.provisional) {
-                        close(first, i, from, ARC);
+                        close(first, i, from, arcValue);
                         first = i;
-                        from = ARC;
+                        from = arcValue;
                     } else if (node.cut > 0 && i + 1 < item.count) {
-                        close(first, i, from, ARC - node.cut);
+                        close(first, i, from, arcValue - node.cut);
                         first = i;
-                        from = ARC + node.cut;
+                        from = arcValue + node.cut;
                     }
                 }
                 close(first, item.count - 1, from, arcs[item.count - 1] - item.head);
@@ -163,10 +164,12 @@ namespace hyprimate {
             for (std::size_t i = 0; i < count; ++i) {
                 auto &micro = bubbles[i];
                 if (micro.visibility > 0) {
-                    micro.centre = {.x = micro.centre.x - CENTRE.x, .y = micro.centre.y - CENTRE.y};
-                    micro.anchor = necks[i].attach > 0 ? Vec2{.x = necks[i].anchor.x - CENTRE.x,
-                                                             .y = necks[i].anchor.y - CENTRE.y}
-                                                       : micro.centre;
+                    micro.centre = {
+                        .x = micro.centre.x - centreValue.x, .y = micro.centre.y - centreValue.y};
+                    micro.anchor = necks[i].attach > 0
+                                       ? Vec2{.x = necks[i].anchor.x - centreValue.x,
+                                             .y = necks[i].anchor.y - centreValue.y}
+                                       : micro.centre;
                     micro.attach = necks[i].attach;
                 }
                 emit_bubble(micro);

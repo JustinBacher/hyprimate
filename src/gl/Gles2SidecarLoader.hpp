@@ -195,14 +195,14 @@ namespace hyprimate::shader {
       private:
         struct Abi;
         void translate_impl();
-        std::string path_;
-        std::int32_t expected_abi_;
-        std::once_flag load_once_;
-        // Valid once load_once_ has run: either the loaded ABI or the cached
+        std::string m_path;
+        std::int32_t m_expected_abi;
+        std::once_flag m_load_once;
+        // Valid once m_load_once has run: either the loaded ABI or the cached
         // load failure outcome (status one of LibraryAbsent/SymbolMissing/
         // AbiMismatch, reason set).
-        Abi *abi_ = nullptr;
-        Gles2SidecarOutcome cached_load_failure_;
+        Abi *m_abi = nullptr;
+        Gles2SidecarOutcome cached_load_failure;
     };
 
     // Process-wide default loader (sidecar next to hyprimate.so, header ABI).

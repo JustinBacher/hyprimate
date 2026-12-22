@@ -158,11 +158,11 @@ namespace hyprimate::animation {
             if (!owner) return;
             const auto traitsValue = backend.traits();
             const auto handleValue = prepared.handle;
-            m_core.admit(Record{.origin = originValue,
+            m_core.admit(Record{.ORIGIN = originValue,
                 .monitor = monitorValue,
                 .workspace = workspaceValue,
                 .continuation_event_seed = seed,
-                .handle = handleValue,
+                .identity_handle = handleValue,
                 .phase = MappedPhase{.public_mapped_only = traitsValue.public_mapped_only,
                     .allows_mapped_blur = traitsValue.draws_mapped_under_blur.value_or(true)},
                 .preserve_on_reload = traitsValue.preserve_on_reload,
@@ -182,8 +182,8 @@ namespace hyprimate::animation {
     }
 
     void WindowAnimationRuntime::finish_retirement(const Record &item, End why) {
-        const auto handleValue = item.handle;
-        const auto originValue = item.origin;
+        const auto handleValue = item.identity_handle;
+        const auto originValue = item.ORIGIN;
         const auto monitorValue = item.monitor;
         const auto fadeoutValue = item.fadeout();
         const bool mapped = item.is_mapped();
@@ -334,7 +334,7 @@ namespace hyprimate::animation {
                 std::fprintf(stderr,
                     "[hyprimate] smoke-lifecycle terminal branch=policy-reconfigure window=%llu "
                     "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
-                    static_cast<unsigned long long>(entry->origin),
+                    static_cast<unsigned long long>(entry->ORIGIN),
                     handle.index,
                     handle.generation,
                     static_cast<unsigned long long>(entry->monitor),
@@ -399,7 +399,7 @@ namespace hyprimate::animation {
         if (window->handle) {
             const auto *entry = record(*window->handle);
             if (entry != nullptr && entry->is_mapped()) {
-                end(entry->handle, End::Interrupted);
+                end(entry->identity_handle, End::Interrupted);
             }
         }
         if (!ticket.valid()) return;
@@ -489,7 +489,7 @@ namespace hyprimate::animation {
             if (window->handle) {
                 const auto *entry = record(*window->handle);
                 if (entry != nullptr && entry->is_mapped()) {
-                    end(entry->handle, End::Interrupted);
+                    end(entry->identity_handle, End::Interrupted);
                 }
             }
             if (auto *current = tracked(idValue);
@@ -519,15 +519,15 @@ namespace hyprimate::animation {
                 if (entry->monitor == stamp.monitor) {
                     if (entry->mapped().mapped_motion)
                         window->admission.reject(entry->mapped().mapped_motion);
-                    end(entry->handle, End::Interrupted);
+                    end(entry->identity_handle, End::Interrupted);
                     if (reborrowValue()) (void)usable_observation(*window, observation);
                 }
                 return std::nullopt;
             }
             if (observation->monitor != stamp.monitor) {
                 if (entry->monitor == stamp.monitor) {
-                    if (supports_output_geometry_changes(entry->handle)) {
-                        const auto handleValue = entry->handle;
+                    if (supports_output_geometry_changes(entry->identity_handle)) {
+                        const auto handleValue = entry->identity_handle;
                         const auto footprintValue = entry->footprint;
                         const auto oldMonitor = entry->monitor;
                         if (public_mapped_source_allowed(*window, *observation) &&
@@ -542,7 +542,7 @@ namespace hyprimate::animation {
                             end(handleValue, End::Interrupted);
                         }
                     } else if (entry->current.publish_projected_work) {
-                        fail_mapped_lifecycle(entry->handle, entry->monitor);
+                        fail_mapped_lifecycle(entry->identity_handle, entry->monitor);
                     }
                 }
                 return std::nullopt;
@@ -665,13 +665,13 @@ namespace hyprimate::animation {
                     std::fprintf(stderr,
                         "[hyprimate] smoke-lifecycle terminal branch=monitor-changed window=%llu "
                         "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
-                        static_cast<unsigned long long>(entry.origin),
-                        entry.handle.index,
-                        entry.handle.generation,
+                        static_cast<unsigned long long>(entry.ORIGIN),
+                        entry.identity_handle.index,
+                        entry.identity_handle.generation,
                         static_cast<unsigned long long>(entry.monitor),
                         static_cast<unsigned long long>(entry.fadeout()));
 #endif
-                end(entry.handle, End::Interrupted);
+                end(entry.identity_handle, End::Interrupted);
             }
         });
         for (auto *backend : m_backends) backend->screen_clear(monitor);
@@ -683,10 +683,10 @@ namespace hyprimate::animation {
         monitor_changed(monitor);
         for_each_entry_reverse([&](const Record &entry) {
             if (!entry.is_mapped() || entry.monitor != monitor ||
-                !supports_output_geometry_changes(entry.handle))
+                !supports_output_geometry_changes(entry.identity_handle))
                 return;
-            const auto handleValue = entry.handle;
-            const auto id = entry.origin;
+            const auto handleValue = entry.identity_handle;
+            const auto id = entry.ORIGIN;
             const auto footprintValue = entry.footprint;
             const auto *window = tracked(id);
             if (!window) {
@@ -748,13 +748,13 @@ namespace hyprimate::animation {
                 std::fprintf(stderr,
                     "[hyprimate] smoke-lifecycle terminal branch=stop-cleanup window=%llu "
                     "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
-                    static_cast<unsigned long long>(entry.origin),
-                    entry.handle.index,
-                    entry.handle.generation,
+                    static_cast<unsigned long long>(entry.ORIGIN),
+                    entry.identity_handle.index,
+                    entry.identity_handle.generation,
                     static_cast<unsigned long long>(entry.monitor),
                     static_cast<unsigned long long>(entry.fadeout()));
 #endif
-            end(entry.handle, End::Interrupted);
+            end(entry.identity_handle, End::Interrupted);
         };
         // Clear bindings iterate the actual backends; no heap storage when no
         // backend is screen-capable, lexical stable storage when screens act.

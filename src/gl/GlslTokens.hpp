@@ -78,119 +78,119 @@ namespace hyprimate::gl {
         Lexer() = default;
         explicit Lexer(std::string_view source) : Lexer(source, Options{}) {
         }
-        Lexer(std::string_view source, Options options) : source_(source), options_(options) {
+        Lexer(std::string_view source, Options options) : m_source(source), m_options(options) {
         }
 
         Token next() {
-            if (error_ != Error::None) return {};
-            while (!source_.empty()) {
-                if (options_.skip_splices_between_tokens) {
-                    if (const auto n = splice_length(source_); n) {
-                        source_.remove_prefix(n);
-                        ++line_;
+            if (m_error != Error::None) return {};
+            while (!m_source.empty()) {
+                if (m_options.skip_splices_between_tokens) {
+                    if (const auto n = splice_length(m_source); n) {
+                        m_source.remove_prefix(n);
+                        ++m_line_value2;
                         continue;
                     }
                 }
-                const char c = source_.front();
+                const char c = m_source.front();
                 if (c == ' ' || c == '\t' || c == '\v' || c == '\f') {
-                    source_.remove_prefix(1);
+                    m_source.remove_prefix(1);
                     continue;
                 }
                 if (is_newline_char(c)) {
                     consume_logical_newline();
                     continue;
                 }
-                if (source_.starts_with("//")) {
-                    const unsigned start_line = line_;
-                    const auto end = source_.find_first_of("\r\n");
+                if (m_source.starts_with("//")) {
+                    const unsigned startLine = m_line_value2;
+                    const auto end = m_source.find_first_of("\r\n");
                     const auto comment =
-                        end == std::string_view::npos ? source_ : source_.substr(0, end);
+                        end == std::string_view::npos ? m_source : m_source.substr(0, end);
                     if (!comment.empty() && comment.back() == '\\')
-                        record_comment_splice(start_line);
-                    source_.remove_prefix(end == std::string_view::npos ? source_.size() : end);
+                        record_comment_splice(startLine);
+                    m_source.remove_prefix(end == std::string_view::npos ? m_source.size() : end);
                     continue;
                 }
-                if (source_.starts_with("/*")) {
-                    const unsigned start_line = line_;
-                    const unsigned spliceBefore = comment_splice_line_;
-                    source_.remove_prefix(2);
+                if (m_source.starts_with("/*")) {
+                    const unsigned startLine = m_line_value2;
+                    const unsigned spliceBefore = m_comment_splice_line;
+                    m_source.remove_prefix(2);
                     bool closed = false;
-                    while (!source_.empty()) {
-                        if (source_.starts_with("*/")) {
-                            source_.remove_prefix(2);
+                    while (!m_source.empty()) {
+                        if (m_source.starts_with("*/")) {
+                            m_source.remove_prefix(2);
                             closed = true;
                             break;
                         }
-                        if (comment_splice_at(source_)) record_comment_splice(line_);
-                        if (is_newline_char(source_.front()))
+                        if (comment_splice_at(m_source)) record_comment_splice(m_line_value2);
+                        if (is_newline_char(m_source.front()))
                             consume_logical_newline();
                         else
-                            source_.remove_prefix(1);
+                            m_source.remove_prefix(1);
                     }
                     if (!closed) {
-                        comment_splice_line_ = spliceBefore;
-                        error_ = Error::UnterminatedComment;
-                        error_line_ = start_line;
-                        source_ = {};
+                        m_comment_splice_line = spliceBefore;
+                        m_error = Error::UnterminatedComment;
+                        m_error_line = startLine;
+                        m_source = {};
                         return {};
                     }
                     continue;
                 }
                 break;
             }
-            if (source_.empty()) return {};
-            const unsigned tokenLine = line_;
-            const bool tokenLineStart = line_start_;
+            if (m_source.empty()) return {};
+            const unsigned tokenLine = m_line_value2;
+            const bool tokenLineStart = m_line_start;
             std::size_t length = 1;
             unsigned extra_lines = 0;
-            if (is_word_char(source_.front())) {
+            if (is_word_char(m_source.front())) {
                 length = 1;
-                while (length < source_.size()) {
-                    if (options_.join_splices_in_tokens) {
-                        if (const auto n = splice_length(source_.substr(length)); n) {
+                while (length < m_source.size()) {
+                    if (m_options.join_splices_in_tokens) {
+                        if (const auto n = splice_length(m_source.substr(length)); n) {
                             ++extra_lines;
                             length += n;
                             continue;
                         }
                     }
-                    if (!is_word_char(source_[length])) break;
+                    if (!is_word_char(m_source[length])) break;
                     ++length;
                 }
             }
-            const auto text = source_.substr(0, length);
-            source_.remove_prefix(length);
-            line_ += extra_lines;
-            line_start_ = false;
+            const auto text = m_source.substr(0, length);
+            m_source.remove_prefix(length);
+            m_line_value2 += extra_lines;
+            m_line_start = false;
             return Token{text, tokenLine, tokenLineStart};
         }
 
         // Returns the rest of the current line and advances past its newline.
         std::string_view consume_line() {
-            if (error_ != Error::None || source_.empty()) return {};
-            const auto end = source_.find_first_of("\r\n");
+            if (m_error != Error::None || m_source.empty()) return {};
+            const auto end = m_source.find_first_of("\r\n");
             if (end == std::string_view::npos) {
-                const auto text = source_;
-                source_ = {};
+                const auto text = m_source;
+                m_source = {};
                 return text;
             }
-            const auto text = source_.substr(0, end);
-            source_.remove_prefix(end);
+            const auto text = m_source.substr(0, end);
+            m_source.remove_prefix(end);
             consume_logical_newline();
             return text;
         }
 
         bool valid() const noexcept {
-            return error_ == Error::None;
+            return m_error == Error::None;
         }
         Error error() const noexcept {
-            return error_;
+            return m_error;
         }
         unsigned error_line() const noexcept {
-            return error_line_;
+            return m_error_line;
         }
-        // Description of error_; empty when valid().
+        // Description of m_error; empty when valid().
         constexpr std::string_view error_text() const noexcept {
-            switch (error_) {
+            switch (m_error) {
                 case Error::None:
                     return {};
                 case Error::UnterminatedComment:
@@ -199,16 +199,16 @@ namespace hyprimate::gl {
             return {};
         }
         bool has_comment_splice() const noexcept {
-            return comment_splice_line_ != 0;
+            return m_comment_splice_line != 0;
         }
         unsigned comment_splice_line() const noexcept {
-            return comment_splice_line_;
+            return m_comment_splice_line;
         }
         unsigned line() const noexcept {
-            return line_;
+            return m_line_value2;
         }
         std::string_view remaining() const noexcept {
-            return source_;
+            return m_source;
         }
 
       private:
@@ -220,21 +220,21 @@ namespace hyprimate::gl {
             return s.size() >= 2 && s[0] == '\\' && is_newline_char(s[1]);
         }
         void consume_logical_newline() {
-            source_.remove_prefix(logical_newline_length(source_));
-            ++line_;
-            line_start_ = true;
+            m_source.remove_prefix(logical_newline_length(m_source));
+            ++m_line_value2;
+            m_line_start = true;
         }
         void record_comment_splice(unsigned at) noexcept {
-            if (comment_splice_line_ == 0) comment_splice_line_ = at;
+            if (m_comment_splice_line == 0) m_comment_splice_line = at;
         }
 
-        std::string_view source_{};
-        Options options_{};
-        unsigned line_ = 1;
-        bool line_start_ = true;
-        Error error_ = Error::None;
-        unsigned error_line_ = 1;
-        unsigned comment_splice_line_ = 0;
+        std::string_view m_source{};
+        Options m_options{};
+        unsigned m_line_value2 = 1;
+        bool m_line_start = true;
+        Error m_error = Error::None;
+        unsigned m_error_line = 1;
+        unsigned m_comment_splice_line = 0;
     };
 
 }  // namespace hyprimate::gl

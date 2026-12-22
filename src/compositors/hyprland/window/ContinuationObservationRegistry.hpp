@@ -53,7 +53,7 @@ namespace hyprimate::hyprland {
                 std::size_t chunk = 0;
                 std::size_t slot = 0;
                 [[nodiscard]] bool at_end() const noexcept {
-                    return !store || (slot == 0 && chunk >= store->chunks_.size());
+                    return !store || (slot == 0 && chunk >= store->m_chunks.size());
                 }
 
               public:
@@ -75,12 +75,12 @@ namespace hyprimate::hyprland {
                 }
                 Iterator &operator++() noexcept {
                     if (!store) return *this;
-                    if (chunk >= store->chunks_.size()) {
-                        chunk = store->chunks_.size();
+                    if (chunk >= store->m_chunks.size()) {
+                        chunk = store->m_chunks.size();
                         slot = 0;
                         return *this;
                     }
-                    if (++slot >= store->chunks_[chunk]->count) {
+                    if (++slot >= store->m_chunks[chunk]->count) {
                         ++chunk;
                         slot = 0;
                     }
@@ -107,10 +107,10 @@ namespace hyprimate::hyprland {
                 return {this, 0, 0};
             }
             Iterator<false> end() noexcept {
-                return {this, chunks_.size(), 0};
+                return {this, m_chunks.size(), 0};
             }
             Iterator<true> end() const noexcept {
-                return {this, chunks_.size(), 0};
+                return {this, m_chunks.size(), 0};
             }
             // First vacant entry in slot order, reusing a vacant entry before
             // allocating; appends one chunk only when every existing entry is
@@ -122,15 +122,15 @@ namespace hyprimate::hyprland {
                     *entry = {};
                     return entry;
                 }
-                if (capacity_ >= MaxEntries) return nullptr;
-                const auto count = std::min(CHUNK_ENTRIES, MaxEntries - capacity_);
+                if (m_capacity_value2 >= MaxEntries) return nullptr;
+                const auto count = std::min(CHUNK_ENTRIES, MaxEntries - m_capacity_value2);
                 try {
                     auto chunk = std::make_unique<Chunk>();
                     chunk->count = count;
                     T *entry = &chunk->entries.front();
                     *entry = {};
-                    chunks_.push_back(std::move(chunk));
-                    capacity_ += count;
+                    m_chunks.push_back(std::move(chunk));
+                    m_capacity_value2 += count;
                     return entry;
                 } catch (...) {
                     return nullptr;
@@ -143,31 +143,31 @@ namespace hyprimate::hyprland {
             template <class Vacant>
             [[nodiscard]] std::size_t occupied(Vacant vacant) const noexcept {
                 std::size_t count = 0;
-                for (const auto &chunk : chunks_)
+                for (const auto &chunk : m_chunks)
                     for (std::size_t i = 0; i < chunk->count; ++i)
                         if (!vacant(chunk->entries[i])) ++count;
                 return count;
             }
             [[nodiscard]] std::size_t capacity() const noexcept {
-                return capacity_;
+                return m_capacity_value2;
             }
 
           private:
             template <class Vacant>
             T *find_vacant(Vacant vacant) noexcept {
-                for (auto &chunk : chunks_)
+                for (auto &chunk : m_chunks)
                     for (std::size_t i = 0; i < chunk->count; ++i)
                         if (vacant(chunk->entries[i])) return &chunk->entries[i];
                 return nullptr;
             }
             T &entry_at(std::size_t chunk, std::size_t slot) noexcept {
-                return chunks_[chunk]->entries[slot];
+                return m_chunks[chunk]->entries[slot];
             }
             const T &entry_at(std::size_t chunk, std::size_t slot) const noexcept {
-                return chunks_[chunk]->entries[slot];
+                return m_chunks[chunk]->entries[slot];
             }
-            std::vector<std::unique_ptr<Chunk>> chunks_;
-            std::size_t capacity_ = 0;
+            std::vector<std::unique_ptr<Chunk>> m_chunks;
+            std::size_t m_capacity_value2 = 0;
         };
     }  // namespace detail
     // Owns prepaint staging/approvals and accepted current-output observation proofs.

@@ -252,19 +252,19 @@ namespace hyprimate {
             Vec2 texture_origin,
             Vec2 texture_size) {
             const Box box = layer_box(source);
-            const double scale_x = source.w / size.x;
-            const double scale_y = source.h / size.y;
-            const double atlas_width = (frames + SHAPE_CELLS) * CELL_PX;
+            const double scaleX = source.w / size.x;
+            const double scaleY = source.h / size.y;
+            const double atlasWidth = (frames + SHAPE_CELLS) * CELL_PX;
             return {
                 .box = box,
                 .output = output,
-                .scale_x = scale_x,
-                .scale_y = scale_y,
-                .unit = std::min(scale_x, scale_y),
+                .scale_x = scaleX,
+                .scale_y = scaleY,
+                .unit = std::min(scaleX, scaleY),
                 .width = (2.0 * box.w) + LAYER_GAP,
                 .standing_at = box.w + LAYER_GAP,
-                .atlas_width = atlas_width,
-                .solid_u = (frames + 0.5) * CELL_PX / atlas_width,
+                .atlas_width = atlasWidth,
+                .solid_u = (frames + 0.5) * CELL_PX / atlasWidth,
                 .left_u = (box.x - texture_origin.x) / texture_size.x,
                 .right_u = (box.x + box.w - texture_origin.x) / texture_size.x,
                 .top_v = (box.y - texture_origin.y) / texture_size.y,
@@ -311,88 +311,88 @@ namespace hyprimate {
             meshes.smoothing_radius = 0.0;
             meshes.corner_radius = 0.0;
 
-            const auto AGENTS = swarm.agents();
-            const Vec2 SIZE = swarm.size();
-            const int FRAMES = static_cast<int>(frames.size());
-            if (AGENTS.empty() || FRAMES == 0 || !(SIZE.x > 0.0) || !(SIZE.y > 0.0) ||
-                source.empty() || output.empty()) {
+            const auto agentsValue = swarm.agents();
+            const Vec2 sizeValue = swarm.size();
+            const int framesValue = static_cast<int>(frames.size());
+            if (agentsValue.empty() || framesValue == 0 || !(sizeValue.x > 0.0) ||
+                !(sizeValue.y > 0.0) || source.empty() || output.empty()) {
                 return;
             }
 
-            const LayerFrame FRAME =
-                layer_frame(source, SIZE, output, FRAMES, texture_origin, texture_size);
-            const Box BOX = FRAME.box;
-            const double scaleX = FRAME.scale_x;
-            const double scaleY = FRAME.scale_y;
-            const double UNIT = FRAME.unit;
+            const LayerFrame frameValue =
+                layer_frame(source, sizeValue, output, framesValue, texture_origin, texture_size);
+            const Box boxValue = frameValue.box;
+            const double scaleX = frameValue.scale_x;
+            const double scaleY = frameValue.scale_y;
+            const double unitValue = frameValue.unit;
             // The layer: walking creatures in its left half, everything standing in the window in
             // its right.
-            const double WIDTH = FRAME.width;
-            const double standingAt = FRAME.standing_at;
-            const double atlasW = FRAME.atlas_width;
-            const double solidU = FRAME.solid_u;
+            const double widthValue = frameValue.width;
+            const double standingAt = frameValue.standing_at;
+            const double atlasW = frameValue.atlas_width;
+            const double solidU = frameValue.solid_u;
             meshes.standing_at = standingAt;
 
             // Layer and output coordinates of a device-px point.
             const auto layerX = [&](double pos_x, bool standing) {
-                return FRAME.layer_x(pos_x, standing);
+                return frameValue.layer_x(pos_x, standing);
             };
-            const auto layerY = [&](double pos_y) { return FRAME.layer_y(pos_y); };
-            const auto outputX = [&](double pos_x) { return FRAME.output_x(pos_x); };
-            const auto outputY = [&](double pos_y) { return FRAME.output_y(pos_y); };
+            const auto layerY = [&](double pos_y) { return frameValue.layer_y(pos_y); };
+            const auto outputX = [&](double pos_x) { return frameValue.output_x(pos_x); };
+            const auto outputY = [&](double pos_y) { return frameValue.output_y(pos_y); };
 
             // The window, once under each half.
             push_rect(meshes.content,
                 0.0,
                 0.0,
-                BOX.w / WIDTH,
+                boxValue.w / widthValue,
                 1.0,
-                FRAME.left_u,
-                FRAME.top_v,
-                FRAME.right_u,
-                FRAME.bottom_v);
+                frameValue.left_u,
+                frameValue.top_v,
+                frameValue.right_u,
+                frameValue.bottom_v);
             push_rect(meshes.content,
-                standingAt / WIDTH,
+                standingAt / widthValue,
                 0.0,
                 1.0,
                 1.0,
-                FRAME.left_u,
-                FRAME.top_v,
-                FRAME.right_u,
-                FRAME.bottom_v);
+                frameValue.left_u,
+                frameValue.top_v,
+                frameValue.right_u,
+                frameValue.bottom_v);
 
             // An agent stands in the window once it is home and has swung round; until then it is a
             // walking piece.
-            const bool hasStanding = std::ranges::any_of(AGENTS, visible_standing);
+            const bool hasStanding = std::ranges::any_of(agentsValue, visible_standing);
             if (hasStanding && swarm.rounding() > 0.0) {
                 const auto smallest =
-                    std::ranges::min_element(AGENTS, {}, &hyprimate::SwarmAgent::fit);
+                    std::ranges::min_element(agentsValue, {}, &hyprimate::SwarmAgent::fit);
                 // Keep joins smooth from the first detachment. Only the outer rounding relaxes;
                 // shrinking the union length would briefly cut square holes around departing
                 // agents.
-                meshes.smoothing_radius = std::min(20.0, 0.4 * smallest->fit * UNIT);
+                meshes.smoothing_radius = std::min(20.0, 0.4 * smallest->fit * unitValue);
                 meshes.corner_radius = hyprimate::K_SWARM_SURFACE_CORNER_SCALE *
                                        meshes.smoothing_radius * swarm.rounding();
-                meshes.bodies.reserve(AGENTS.size());
+                meshes.bodies.reserve(agentsValue.size());
             }
             // What stands in the window is drawn first and in one piece, so it has no seams; the
             // walkers go over it.
             if (hasStanding) {
                 push_rect(meshes.pieces,
-                    outputX(BOX.x),
-                    outputY(BOX.y),
-                    outputX(BOX.x + BOX.w),
-                    outputY(BOX.y + BOX.h),
-                    standingAt / WIDTH,
+                    outputX(boxValue.x),
+                    outputY(boxValue.y),
+                    outputX(boxValue.x + boxValue.w),
+                    outputY(boxValue.y + boxValue.h),
+                    standingAt / widthValue,
                     0.0,
                     1.0,
                     1.0);
             }
 
-            for (const hyprimate::SwarmAgent &creature_agent : AGENTS) {
+            for (const hyprimate::SwarmAgent &creature_agent : agentsValue) {
                 const auto tile = project_tile(creature_agent, source, {scaleX, scaleY});
-                const auto &[TILE_LEFT, TILE_TOP, TILE_RIGHT, TILE_BOTTOM, HOME] = tile;
-                const auto [HOME_X, HOME_Y] = HOME;
+                const auto &[tileLeft, tileTop, tileRight, tileBottom, homeValue] = tile;
+                const auto [homeX, homeY] = homeValue;
                 const bool stands = standing(creature_agent);
 
                 if (!creature_agent.visible) {
@@ -404,13 +404,13 @@ namespace hyprimate {
                 // docking.
                 const auto silhouette = [&](std::vector<Vertex> &out, double lock) {
                     const int frameIndex = hyprimate::walk_frame(
-                        creature_agent.walk, stride * 2.0 * creature_agent.fit, FRAMES);
+                        creature_agent.walk, stride * 2.0 * creature_agent.fit, framesValue);
                     const auto &frame = frames[static_cast<std::size_t>(frameIndex)];
                     const double side = sprite_size(frame,
-                        hyprimate::SpriteFit{creature_agent.fit * UNIT},
+                        hyprimate::SpriteFit{creature_agent.fit * unitValue},
                         hyprimate::SpriteCover{creature_agent.reach * std::max(scaleX, scaleY)},
                         hyprimate::SpriteLock{lock});
-                    const auto [FACING_COS, FACING_SIN] =
+                    const auto [facing_cos, facing_sin] =
                         rotations(creature_agent, RotationKind::Silhouette, forward);
                     // Where a point of the frame lands: the creature's body on the tile's home,
                     // turned about it.
@@ -418,8 +418,8 @@ namespace hyprimate {
                         const double offsetX = (frame_x - frame.centre.x) * side;
                         const double offsetY = (frame_y - frame.centre.y) * side;
                         return SMaskPoint{
-                            .x = HOME_X + (offsetX * FACING_COS) - (offsetY * FACING_SIN),
-                            .y = HOME_Y + (offsetX * FACING_SIN) + (offsetY * FACING_COS),
+                            .x = homeX + (offsetX * facing_cos) - (offsetY * facing_sin),
+                            .y = homeY + (offsetX * facing_sin) + (offsetY * facing_cos),
                             .u = ((frameIndex * CELL_PX) + GUTTER_PX + (frame_x * FRAME_PX)) /
                                  atlasW,
                             .v = (GUTTER_PX + (frame_y * FRAME_PX)) / CELL_PX,
@@ -435,10 +435,10 @@ namespace hyprimate {
                     };
                     const std::size_t points = side > 0.0 ? clip_to_box(polygon,
                                                                 PolygonPointCount{4},
-                                                                TILE_LEFT,
-                                                                TILE_TOP,
-                                                                TILE_RIGHT,
-                                                                TILE_BOTTOM)
+                                                                tileLeft,
+                                                                tileTop,
+                                                                tileRight,
+                                                                tileBottom)
                                                           : 0;
                     const auto vertex = [&](const SMaskPoint &point) {
                         return Vertex{
@@ -458,10 +458,10 @@ namespace hyprimate {
                 };
                 if (creature_agent.lock >= 1.0) {
                     push_rect(meshes.mask,
-                        layerX(TILE_LEFT, stands),
-                        layerY(TILE_TOP),
-                        layerX(TILE_RIGHT, stands),
-                        layerY(TILE_BOTTOM),
+                        layerX(tileLeft, stands),
+                        layerY(tileTop),
+                        layerX(tileRight, stands),
+                        layerY(tileBottom),
                         solidU,
                         0.5,
                         solidU,
@@ -478,9 +478,9 @@ namespace hyprimate {
                         // top until engulfed, without changing the mass's contour as their limbs
                         // move.
                         meshes.bodies.push_back(standing_body(tile,
-                            BOX,
+                            boxValue,
                             creature_agent.lock,
-                            core_share * creature_agent.fit * UNIT,
+                            core_share * creature_agent.fit * unitValue,
                             meshes.corner_radius));
                     }
                     continue;
@@ -490,9 +490,9 @@ namespace hyprimate {
                 // smoothing. This keeps a closing tile from briefly becoming a sharp rectangle
                 // before its sprite shrinks away from the tile's boundaries.
                 if (creature_agent.lock > 0.0) {
-                    const double radius = creature_agent.fit * UNIT;
+                    const double radius = creature_agent.fit * unitValue;
                     for (unsigned corner = 0; corner < 4; ++corner) {
-                        const auto cut = walking_corner(tile, corner, radius, FRAMES, atlasW);
+                        const auto cut = walking_corner(tile, corner, radius, framesValue, atlasW);
                         push_rect(meshes.walking_cut,
                             layerX(cut.left, false),
                             layerY(cut.top),
@@ -508,25 +508,25 @@ namespace hyprimate {
                 // Piece: the tile, carried to where its agent is and turned about its home.
                 const double shiftX = (creature_agent.position.x - creature_agent.home.x) * scaleX;
                 const double shiftY = (creature_agent.position.y - creature_agent.home.y) * scaleY;
-                const auto [ANGLE_COS, ANGLE_SIN] =
+                const auto [angle_cos, angle_sin] =
                     rotations(creature_agent, RotationKind::Piece, forward);
                 const auto piece = [&](double pos_x, double pos_y) {
                     return Vertex{
                         .x = static_cast<float>(
-                            outputX(HOME_X + shiftX + ((pos_x - HOME_X) * ANGLE_COS) -
-                                    ((pos_y - HOME_Y) * ANGLE_SIN))),
+                            outputX(homeX + shiftX + ((pos_x - homeX) * angle_cos) -
+                                    ((pos_y - homeY) * angle_sin))),
                         .y = static_cast<float>(
-                            outputY(HOME_Y + shiftY + ((pos_x - HOME_X) * ANGLE_SIN) +
-                                    ((pos_y - HOME_Y) * ANGLE_COS))),
+                            outputY(homeY + shiftY + ((pos_x - homeX) * angle_sin) +
+                                    ((pos_y - homeY) * angle_cos))),
                         .u = static_cast<float>(layerX(pos_x, false)),
                         .v = static_cast<float>(layerY(pos_y)),
                     };
                 };
                 push_quad(meshes.pieces,
-                    piece(TILE_LEFT, TILE_TOP),
-                    piece(TILE_LEFT, TILE_BOTTOM),
-                    piece(TILE_RIGHT, TILE_TOP),
-                    piece(TILE_RIGHT, TILE_BOTTOM));
+                    piece(tileLeft, tileTop),
+                    piece(tileLeft, tileBottom),
+                    piece(tileRight, tileTop),
+                    piece(tileRight, tileBottom));
             }
         }
     }  // namespace swarm_geometry

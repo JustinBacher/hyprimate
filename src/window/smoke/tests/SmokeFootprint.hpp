@@ -113,12 +113,12 @@ namespace smoke_footprint {
             return r;
         }
         bool enabled() const {
-            return !path_.empty();
+            return !m_path.empty();
         }
         void begin_case(const std::string &name) {
             if (!enabled()) return;
-            current_ = name;
-            auto &c = cases_[name];
+            m_current_value2 = name;
+            auto &c = m_cases[name];
             c = {};
             const auto s = take();
             c.start_kb = s.vram_kb;
@@ -128,15 +128,15 @@ namespace smoke_footprint {
                 if (nvml().memory(nvml().device, &m) == 0)
                     c.total_kb = static_cast<long long>(m.total / 1024);
             }
-            order_.push_back(name);
+            m_order_value2.push_back(name);
         }
         void end_case() {
-            if (!enabled() || current_.empty()) return;
+            if (!enabled() || m_current_value2.empty()) return;
             const auto s = take();
-            auto &c = cases_[current_];
+            auto &c = m_cases[m_current_value2];
             c.end_kb = s.vram_kb;
             c.end_heap = s.heap_bytes;
-            current_.clear();
+            m_current_value2.clear();
         }
         // Idle control: consecutive samples with no route work between them.
         void idle_control(int samples) {
@@ -146,10 +146,10 @@ namespace smoke_footprint {
                 const auto next = take();
                 if (prior.vram_kb >= 0) {
                     const long long d = prior.vram_kb - next.vram_kb;
-                    idle_min_ = std::min(idle_min_, d);
-                    idle_max_ = std::max(idle_max_, d);
+                    idle_min = std::min(idle_min, d);
+                    idle_max = std::max(idle_max, d);
                 }
-                ++idle_samples_;
+                ++m_idle_samples;
                 prior = next;
             }
         }
@@ -173,11 +173,12 @@ namespace smoke_footprint {
 
       private:
         Recorder() {
-            if (const char *p = std::getenv("HYPRIMATE_SMOKE_FOOTPRINT")) path_ = p;
+            if (const char *p = std::getenv("HYPRIMATE_SMOKE_FOOTPRINT")) m_path = p;
         }
         void record(bool package, const Sample &before, const Sample &after) {
-            if (current_.empty()) return;
-            auto &r = package ? cases_[current_].package : cases_[current_].native;
+            if (m_current_value2.empty()) return;
+            auto &r =
+                package ? m_cases[m_current_value2].package : m_cases[m_current_value2].native;
             ++r.samples;
             r.heap_net += after.heap_bytes - before.heap_bytes;
             r.heap_peak = std::max(r.heap_peak, r.heap_net);
@@ -209,19 +210,19 @@ namespace smoke_footprint {
               << ",\"rss_peak_kib_crosscheck\":" << r.rss_peak_kb << "}";
         }
         void write() {
-            if (!enabled() || written_) return;
-            written_ = true;
-            std::ofstream o(path_);
+            if (!enabled() || m_written) return;
+            m_written = true;
+            std::ofstream o(m_path);
             o << "{\"scope\":\"bracketed per-route deltas; VRAM=NVML device-global free KiB "
                  "(GL_NVX unavailable on GLES; per-process NVML empty in sandbox); heap=mallinfo2 "
                  "process-wide bytes; RSS cross-check only\","
               << "\"vram_counter_available\":" << (has_nvx() ? "true" : "false")
-              << ",\"idle_control\":{\"samples\":" << idle_samples_
-              << ",\"min_delta_kib\":" << (idle_samples_ ? idle_min_ : 0)
-              << ",\"max_delta_kib\":" << (idle_samples_ ? idle_max_ : 0) << "},\"cases\":[";
+              << ",\"idle_control\":{\"samples\":" << m_idle_samples
+              << ",\"min_delta_kib\":" << (m_idle_samples ? idle_min : 0)
+              << ",\"max_delta_kib\":" << (m_idle_samples ? idle_max : 0) << "},\"cases\":[";
             bool first = true;
-            for (const auto &name : order_) {
-                const auto &c = cases_[name];
+            for (const auto &name : m_order_value2) {
+                const auto &c = m_cases[name];
                 if (!first) o << ',';
                 first = false;
                 o << "{\"case\":\"" << name << "\",\"device_total_kib\":" << c.total_kb
@@ -236,10 +237,10 @@ namespace smoke_footprint {
             }
             o << "]}\n";
         }
-        std::string path_, current_;
-        std::map<std::string, CaseRecord> cases_;
-        std::vector<std::string> order_;
-        long long idle_min_ = 1LL << 40, idle_max_ = -(1LL << 40), idle_samples_ = 0;
-        bool written_ = false;
+        std::string m_path, m_current_value2;
+        std::map<std::string, CaseRecord> m_cases;
+        std::vector<std::string> m_order_value2;
+        long long idle_min = 1LL << 40, idle_max = -(1LL << 40), m_idle_samples = 0;
+        bool m_written = false;
     };
 }  // namespace smoke_footprint

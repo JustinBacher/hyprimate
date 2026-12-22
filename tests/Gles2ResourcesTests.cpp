@@ -540,8 +540,8 @@ void main() {
             std::uint8_t pixel[4] = {0, 0, 0, 255};
             read_pixel(samples[quadrant][0], samples[quadrant][1], pixel);
             for (int channel = 0; channel < 4; ++channel) {
-                const int ACTUAL = static_cast<int>(pixel[channel]);
-                CHECK(std::abs(ACTUAL - expected[quadrant][channel]) <= 1);
+                const int actual = static_cast<int>(pixel[channel]);
+                CHECK(std::abs(actual - expected[quadrant][channel]) <= 1);
             }
         }
 
@@ -562,8 +562,8 @@ void main() {
                                            weightNear * weightFar * texel(0, 1)[channel] +
                                            weightFar * weightNear * texel(1, 0)[channel] +
                                            weightFar * weightFar * texel(1, 1)[channel];
-                    const int ACTUAL = static_cast<int>(pixel[channel]);
-                    CHECK(std::abs(ACTUAL - static_cast<int>(blended * 255.0)) <= 2);
+                    const int actual = static_cast<int>(pixel[channel]);
+                    CHECK(std::abs(actual - static_cast<int>(blended * 255.0)) <= 2);
                 }
             }
         }

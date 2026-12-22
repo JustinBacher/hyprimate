@@ -6,7 +6,7 @@ namespace {
         using namespace smoke_package_replay;
         std::filesystem::path package_path, baseline_path, solver_baseline_path, capture, timing_json;
         bool report_only = false, skip_timing = false, es30 = false, nvidia = false;
-        std::optional<unsigned> experimental_pressure_iterations, capture_stride, solver_repetitions;
+        std::optional<unsigned> experimentalPressureIterations, capture_stride, solver_repetitions;
         std::optional<std::string> solver_state;
         for (int i = 2; i < argc; ++i) {
             const std::string_view arg(argv[i]);
@@ -50,8 +50,8 @@ namespace {
                 const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), iterations);
                 require(ec == std::errc{} && end == value.data() + value.size() && iterations > 0 && iterations <= 22,
                     "experimental pressure iterations must be an integer from 1 to 22");
-                require(!experimental_pressure_iterations, "experimental pressure iterations specified more than once");
-                experimental_pressure_iterations = iterations;
+                require(!experimentalPressureIterations, "experimental pressure iterations specified more than once");
+                experimentalPressureIterations = iterations;
             }
             else if (arg == "--report-only") report_only = true;
             else if (arg == "--skip-timing") skip_timing = true;
@@ -64,21 +64,21 @@ namespace {
         require(solver_baseline_path.empty() || solver_baseline_path.is_absolute(), "solver baseline package path must be absolute");
         require(!solver_baseline_path.empty() || (!solver_state && !solver_repetitions),
             "solver state and repetitions require --solver-baseline-package");
-        require(solver_baseline_path.empty() || (baseline_path.empty() && !experimental_pressure_iterations &&
+        require(solver_baseline_path.empty() || (baseline_path.empty() && !experimentalPressureIterations &&
             capture.empty() && !capture_stride), "solver comparison is separate from composite replay, capture and approximate schedules");
-        const std::string selected_solver_state = solver_state.value_or("all");
-        const std::array<std::string_view, 7> solver_states{"all", "open-early", "open-mid", "open-late",
+        const std::string selectedSolverState = solver_state.value_or("all");
+        const std::array<std::string_view, 7> solverStates{"all", "open-early", "open-mid", "open-late",
             "close-early", "close-mid", "close-late"};
-        require(std::ranges::find(solver_states, selected_solver_state) != solver_states.end(), "unknown solver state");
+        require(std::ranges::find(solverStates, selectedSolverState) != solverStates.end(), "unknown solver state");
         if (!solver_baseline_path.empty()) {
             require(std::getenv("HYPRIMATE_RASTER_PASS_PROFILE") == nullptr &&
                 std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS") == nullptr,
                 "solver comparison requires HYPRIMATE_RASTER_PASS_PROFILE and HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS unset from process startup");
             std::puts("Solver provenance: HYPRIMATE_RASTER_PASS_PROFILE=unset HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS=unset");
         }
-        require(!experimental_pressure_iterations || baseline_path.empty(),
+        require(!experimentalPressureIterations || baseline_path.empty(),
             "experimental pressure schedules cannot use same-state --baseline-package replay");
-        const unsigned pressure_iterations = experimental_pressure_iterations.value_or(22);
+        const unsigned pressureIterations = experimentalPressureIterations.value_or(22);
 #ifndef HYPRIMATE_SMOKE_DIAGNOSTICS
         require(baseline_path.empty() && solver_baseline_path.empty(), "baseline comparison requires HYPRIMATE_SMOKE_DIAGNOSTICS");
 #endif
@@ -96,12 +96,12 @@ namespace {
         };
         std::ofstream timings;
         bool first_record = true;
-        const auto json_string = [](std::ostream &out, std::string_view text) {
-            static constexpr char hex[] = "0123456789abcdef";
+        const auto jsonString = [](std::ostream &out, std::string_view text) {
+            static constexpr char HEX[] = "0123456789abcdef";
             out << '"';
             for (const unsigned char c : text) {
                 if (c == '"' || c == '\\') out << '\\' << char(c);
-                else if (c < 0x20) out << "\\u00" << hex[c >> 4] << hex[c & 15];
+                else if (c < 0x20) out << "\\u00" << HEX[c >> 4] << HEX[c & 15];
                 else out << char(c);
             }
             out << '"';
@@ -111,13 +111,13 @@ namespace {
             require(bool(timings), "cannot open timing JSON " + timing_json.string());
             timings.precision(17);
             timings << "{\"unit\":\"ms\",\"backend\":{\"renderer\":";
-            json_string(timings, renderer);
+            jsonString(timings, renderer);
             timings << ",\"version\":";
-            json_string(timings, version);
+            jsonString(timings, version);
             timings << "},\"cold_scope\":\"process-local; not driver-cache cold\","
                 "\"diagnostics\":\"intrusive wall and calling-thread CPU timings, not pure GPU time\","
                 "\"timing_skipped\":" << (skip_timing ? "true" : "false")
-                << ",\"package_pressure_iterations\":" << pressure_iterations;
+                << ",\"package_pressure_iterations\":" << pressureIterations;
             if (!solver_baseline_path.empty())
                 timings << ",\"solver_environment\":{\"HYPRIMATE_RASTER_PASS_PROFILE\":\"unset\","
                     "\"HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS\":\"unset\"}";
@@ -129,11 +129,11 @@ namespace {
             if (!first_record) timings << ',';
             first_record = false;
             timings << "{\"kind\":";
-            json_string(timings, kind);
+            jsonString(timings, kind);
             timings << ",\"owner\":";
-            json_string(timings, owner);
+            jsonString(timings, owner);
             timings << ",\"width\":" << width << ",\"height\":" << height << ",\"event\":";
-            json_string(timings, event);
+            jsonString(timings, event);
             timings << ",\"sample\":" << sample << ",\"elapsed_seconds\":" << progress << ",\"ms\":" << value << '}';
         };
         std::ostringstream visual_frames, lifecycle_results;
@@ -142,21 +142,21 @@ namespace {
         const auto visual = [&](std::string_view case_name, std::string_view checkpoint,
                                 std::uint64_t tick, unsigned width, unsigned height,
                                 std::string_view reference_kind, const FrameErrors &frame) {
-            const bool native_reference = reference_kind == "native";
-            const bool expected_empty = native_reference && frame.reference_nonzero_pixels == 0;
-            const bool policy = frame.visual_policy_pass(native_reference);
+            const bool nativeReference = reference_kind == "native";
+            const bool expectedEmpty = nativeReference && frame.reference_nonzero_pixels == 0;
+            const bool policy = frame.visual_policy_pass(nativeReference);
             policy_failed |= !policy;
             if (!timings.is_open()) return;
             if (!first_visual) visual_frames << ',';
             first_visual = false;
             visual_frames << "{\"case\":";
-            json_string(visual_frames, case_name);
+            jsonString(visual_frames, case_name);
             visual_frames << ",\"checkpoint\":";
             if (checkpoint.empty()) visual_frames << "null";
-            else json_string(visual_frames, checkpoint);
+            else jsonString(visual_frames, checkpoint);
             visual_frames << ",\"tick\":" << tick << ",\"width\":" << width << ",\"height\":" << height
                 << ",\"reference_kind\":";
-            json_string(visual_frames, reference_kind);
+            jsonString(visual_frames, reference_kind);
             visual_frames << ",\"channel_mean\":" << frame.mean()
                 << ",\"pixel_max_mean\":" << frame.pixel_max_mean()
                 << ",\"pixel_max_p99_9\":" << frame.percentile(999, 1000)
@@ -166,19 +166,19 @@ namespace {
                 << ",\"fraction_pixels_gt_8\":" << frame.fraction_above(8)
                 << ",\"reference_nonzero_pixels\":" << frame.reference_nonzero_pixels
                 << ",\"expected_native_empty\":";
-            if (!native_reference) visual_frames << "null,\"native_empty_exact\":null";
-            else visual_frames << (expected_empty ? "true" : "false") << ",\"native_empty_exact\":"
-                << (expected_empty && frame.maximum == 0 ? "true" : "false");
+            if (!nativeReference) visual_frames << "null,\"native_empty_exact\":null";
+            else visual_frames << (expectedEmpty ? "true" : "false") << ",\"native_empty_exact\":"
+                << (expectedEmpty && frame.maximum == 0 ? "true" : "false");
             visual_frames << ",\"legacy_gate_pass\":" << (frame.legacy_visual_pass() ? "true" : "false")
                 << ",\"visual_policy_pass\":" << (policy ? "true" : "false") << '}';
         };
-        const auto finish_json = [&] {
+        const auto finishJson = [&] {
             if (!timings.is_open()) return;
             timings << "],\"visual_error_unit\":\"byte steps (1=1/255)\",\"visual_frames\":["
                 << visual_frames.str() << "],\"lifecycle_results\":[" << lifecycle_results.str() << "]}\n";
             timings.close();
         };
-        const hyprimate::ScopeExit finish_on_exit{[&]() noexcept { finish_json(); }};
+        const hyprimate::ScopeExit finishOnExit{[&]() noexcept { finishJson(); }};
         if (!skip_timing) {
             record("process_local_cold_program_initialize", "native", 0, 0, "none", 0, 0, native_program_ms);
             record("process_local_material_initialize", "native", 0, 0, "none", 0, 0, native_material_ms);
@@ -192,21 +192,21 @@ namespace {
         if (!capture.empty()) std::filesystem::create_directories(capture);
         auto loaded = s::load_package(package_path.string());
         if (!loaded) fail("cannot load Smoke package: " + loaded.error());
-        validate_package_contract(*loaded, pressure_iterations);
+        validate_package_contract(*loaded, pressureIterations);
         auto values = s::parameter_values(*loaded);
         if (!values) fail("cannot read Smoke defaults: " + values.error());
         auto params = movement_parameters(*loaded, *values);
         s::Program program;
         std::string error;
         if (!skip_timing) glFinish();
-        const auto program_start = !skip_timing ? Clock::now() : Clock::time_point{};
+        const auto programStart = !skip_timing ? Clock::now() : Clock::time_point{};
         if (!program.initialize_window(std::move(*loaded), *values, error, eglGetProcAddress))
             fail("cannot initialize Smoke package: " + error);
         if (!skip_timing) {
             glFinish();
-            const double program_ms = milliseconds(Clock::now() - program_start);
-            record("process_local_cold_program_initialize", "package", 0, 0, "none", 0, 0, program_ms);
-            std::printf("  package process-local program initialization %.3f ms (not driver-cache cold; excludes shared fixture)\n", program_ms);
+            const double programMs = milliseconds(Clock::now() - programStart);
+            record("process_local_cold_program_initialize", "package", 0, 0, "none", 0, 0, programMs);
+            std::printf("  package process-local program initialization %.3f ms (not driver-cache cold; excludes shared fixture)\n", programMs);
         }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         s::Program baseline_program;
@@ -264,8 +264,8 @@ namespace {
             };
             for (unsigned event_index = 0; event_index < 2; ++event_index) {
                 const auto event = event_index == 0 ? s::Event::Open : s::Event::Close;
-                if (selected_solver_state != "all" &&
-                    !selected_solver_state.starts_with(event_index == 0 ? "open-" : "close-")) continue;
+                if (selectedSolverState != "all" &&
+                    !selectedSolverState.starts_with(event_index == 0 ? "open-" : "close-")) continue;
                 s::Instance canonical, control, a, b;
                 for (auto *instance : {&canonical, &control, &a}) {
                     error.clear();
@@ -309,13 +309,13 @@ namespace {
                     for (unsigned j = 0; j < 3; ++j) {
                         const unsigned index = event_index * 3 + j;
                         if (!reached[index] && progress >= thresholds[j] &&
-                            (selected_solver_state == "all" || selected_solver_state == solver_states[index + 1])) {
+                            (selectedSolverState == "all" || selectedSolverState == solverStates[index + 1])) {
                             checkpoint = static_cast<int>(index);
                             break;
                         }
                     }
                     if (checkpoint >= 0) {
-                        const auto label = solver_states[static_cast<unsigned>(checkpoint) + 1];
+                        const auto label = solverStates[static_cast<unsigned>(checkpoint) + 1];
                         std::printf("solver checkpoint=%.*s tick=%llu progress=%.6f elapsed=%.6f repetitions=%u\n",
                             int(label.size()), label.data(), static_cast<unsigned long long>(state.tick),
                             progress, state.native_local_elapsed, repetitions);
@@ -384,15 +384,15 @@ namespace {
                         read_frame(control_output, control_pixels);
                         require(frame_errors(canonical_pixels, control_pixels, width, 0, 0, width, height).maximum == 0,
                             "solver diagnostics changed canonical promotion pixels");
-                        if (selected_solver_state != "all") break;
+                        if (selectedSolverState != "all") break;
                     }
                     if (reached[event_index * 3] && reached[event_index * 3 + 1] && reached[event_index * 3 + 2]) break;
                 }
             }
             for (unsigned i = 0; i < reached.size(); ++i)
-                if (selected_solver_state == "all" || selected_solver_state == solver_states[i + 1])
-                    require(reached[i], "solver checkpoint was not reached: " + std::string(solver_states[i + 1]));
-            finish_json();
+                if (selectedSolverState == "all" || selectedSolverState == solverStates[i + 1])
+                    require(reached[i], "solver checkpoint was not reached: " + std::string(solverStates[i + 1]));
+            finishJson();
             require(!timings.fail(), "cannot write timing JSON " + timing_json.string());
             std::puts("Solver A/B is not accumulated native visual qualification; run the independent full-lifecycle qualification separately.");
             require(glGetError() == GL_NO_ERROR, "GLES error during solver comparison");
@@ -402,9 +402,9 @@ namespace {
         bool failed = false;
         std::puts("Cold timings are process-local, not driver-cache cold; shared fixture setup is excluded.");
         std::puts("Offscreen CSmokeMaterial versus package owner render: synthetic opaque source, full-output RGBA8; no compositor clipping, blending, protected content or live capture.");
-        if (experimental_pressure_iterations)
+        if (experimentalPressureIterations)
             std::printf("Experimental approximation: package pressure=%u iterations, native pressure=22; visual and timing gates unchanged.\n",
-                pressure_iterations);
+                pressureIterations);
         std::printf("Legacy aggregate limits: channel mean<=%.3f, pixel p99.9<=%u, max<=%u (RGBA8 units); per-frame policy: pixel-max mean<=0.25, max<=8, fraction >5<=0.001, native-empty exact. Fractions >2/>8 are informational. Timing: package p50<=native p50+0.10 ms and p95<=native p95; Open samples 8-15, 48-55, 80-87; other events 8-31, after 8 warmup frames.\n",
             FULL_MEAN_TOLERANCE, FULL_P99_TOLERANCE, FULL_MAX_TOLERANCE);
         const auto percentile = [](std::vector<double> samples, double q) {
@@ -421,14 +421,14 @@ namespace {
                 s::Instance instance;
                 error.clear();
                 if (!skip_timing) glFinish();
-                const auto instance_start = !skip_timing ? Clock::now() : Clock::time_point{};
+                const auto instanceStart = !skip_timing ? Clock::now() : Clock::time_point{};
                 if (!instance.initialize(program, width, height, error)) fail("cannot initialize instance: " + error);
                 if (!skip_timing) {
                     glFinish();
-                    const double instance_ms = milliseconds(Clock::now() - instance_start);
-                    record("process_local_instance_initialize", "package", width, height, name, 0, 0, instance_ms);
+                    const double instanceMs = milliseconds(Clock::now() - instanceStart);
+                    record("process_local_instance_initialize", "package", width, height, name, 0, 0, instanceMs);
                     std::printf("%ux%u %s package instance initialization %.3f ms (process-local; excludes shared fixture)\n",
-                        width, height, name, instance_ms);
+                        width, height, name, instanceMs);
                 }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
                 bool predicate_seen = false;
@@ -471,7 +471,7 @@ namespace {
                 std::optional<std::uint64_t> terminal_tick;
                 unsigned natural_native_empty_frames = 0;
                 bool lifecycle_reported = false;
-                const auto report_lifecycle = [&] {
+                const auto reportLifecycle = [&] {
                     if (lifecycle_reported) return;
                     lifecycle_reported = true;
                     const bool staged = instance.window_pose(s::WindowPoseSelection::Staged) != nullptr;
@@ -483,9 +483,9 @@ namespace {
                     if (!first_lifecycle) lifecycle_results << ',';
                     first_lifecycle = false;
                     lifecycle_results << "{\"case\":";
-                    json_string(lifecycle_results, name);
+                    jsonString(lifecycle_results, name);
                     lifecycle_results << ",\"event\":";
-                    json_string(lifecycle_results, event == s::Event::Open ? "Open" : event == s::Event::Close ? "Close" :
+                    jsonString(lifecycle_results, event == s::Event::Open ? "Open" : event == s::Event::Close ? "Close" :
                         event == s::Event::Move ? "Move" : "Resize");
                     lifecycle_results << ",\"width\":" << width << ",\"height\":" << height
                         << ",\"last_active_rendered_tick\":";
@@ -503,8 +503,8 @@ namespace {
                         << ",\"committed_pose_present\":" << (committed ? "true" : "false")
                         << ",\"natural_native_empty_frame_count\":" << natural_native_empty_frames << '}';
                 };
-                const hyprimate::ScopeExit report_lifecycle_on_exit{
-                    [&]() noexcept { report_lifecycle(); }};
+                const hyprimate::ScopeExit reportLifecycleOnExit{
+                    [&]() noexcept { reportLifecycle(); }};
                 for (unsigned sample = 0; sample < (lifecycle ? 600U : 32U); ++sample) {
                     const Box previous = box;
                     if (event == s::Event::Move) box.x += 2;
@@ -544,15 +544,15 @@ namespace {
                             wire.event_elapsed_s, rendered_frames);
                         break;
                     }
-                    const SSmokeTarget native_target{.origin = {0, 0}, .source_pos = {box.x, box.y}, .source_size = {box.w, box.h}};
+                    const SSmokeTarget nativeTarget{.origin = {0, 0}, .source_pos = {box.x, box.y}, .source_size = {box.w, box.h}};
                     const s::Source source{.texture = harness.texture,
                         .width = static_cast<unsigned>(harness.texture_size.x),
                         .height = static_cast<unsigned>(harness.texture_size.y), .uv = {0.F, 0.F, 1.F, 1.F}};
-                    const bool warm_sample = !skip_timing && (event == s::Event::Open
+                    const bool warmSample = !skip_timing && (event == s::Event::Open
                         ? ((sample >= 8 && sample < 16) || (sample >= 48 && sample < 56) ||
                            (sample >= 80 && sample < 88))
                         : (sample >= 8 && sample < 32));
-                    const bool trace_draws = !warm_sample && (sample >= 32 || (experimental_pressure_iterations && sample == 7));
+                    const bool traceDraws = !warmSample && (sample >= 32 || (experimentalPressureIterations && sample == 7));
                     const auto target = package_target(box, candidate_output);
                     double native_wall = 0, package_wall = 0;
                     unsigned native_solver_draws = 0, package_solver_draws = 0;
@@ -562,18 +562,18 @@ namespace {
                         (sample == 32 || sample == 42 || (sample >= 88 && !diagnostic_fast_seen));
                     instance.diagnostic_timing(diagnostic_sample);
 #endif
-                    const auto draw_native = [&] {
+                    const auto drawNative = [&] {
                         native_output.clear();
-                        harness.target = native_target;
+                        harness.target = nativeTarget;
                         harness.canvas = {double(width), double(height)};
                         if (!skip_timing) glFinish();
                         const auto start = !skip_timing ? Clock::now() : Clock::time_point{};
                         std::optional<DrawTrace> draws;
-                        if (trace_draws) draws.emplace(width, height);
-                        require(harness.material.simulate(field, state.native_frame, native_target, harness.images()), "native simulation failed");
+                        if (traceDraws) draws.emplace(width, height);
+                        require(harness.material.simulate(field, state.native_frame, nativeTarget, harness.images()), "native simulation failed");
                         glBindFramebuffer(GL_FRAMEBUFFER, native_output.framebuffer);
                         glViewport(0, 0, width, height);
-                        harness.material.draw(field, state.native_frame, native_target, harness.images());
+                        harness.material.draw(field, state.native_frame, nativeTarget, harness.images());
                         native_solver_draws = draws ? draws->internal_draws : 0;
                         draws.reset();
                         if (!skip_timing) {
@@ -581,15 +581,15 @@ namespace {
                             native_wall = milliseconds(Clock::now() - start);
                         }
                     };
-                    const auto draw_package = [&] {
+                    const auto drawPackage = [&] {
                         candidate_output.clear();
                         if (!skip_timing) glFinish();
                         const auto start = !skip_timing ? Clock::now() : Clock::time_point{};
                         std::optional<DrawTrace> draws;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-                        if (trace_draws && !diagnostic_sample) draws.emplace(width, height);
+                        if (traceDraws && !diagnostic_sample) draws.emplace(width, height);
 #else
-                        if (trace_draws) draws.emplace(width, height);
+                        if (traceDraws) draws.emplace(width, height);
 #endif
                         error.clear();
                         if (!instance.render_window(source, target, s::WindowDrawMode::Owner, state.tick, error)) fail("package render failed: " + error);
@@ -601,12 +601,12 @@ namespace {
                             package_wall = milliseconds(Clock::now() - start);
                         }
                     };
-                    if (sample & 1U) { draw_package(); draw_native(); }
-                    else { draw_native(); draw_package(); }
+                    if (sample & 1U) { drawPackage(); drawNative(); }
+                    else { drawNative(); drawPackage(); }
                     if (counted_package_draws) {
-                        require(native_solver_draws == 27 && package_solver_draws == pressure_iterations + 5,
+                        require(native_solver_draws == 27 && package_solver_draws == pressureIterations + 5,
                             "native/package solver draw counts differ from their schedules at tick " + std::to_string(state.tick));
-                        if (sample == 7 && experimental_pressure_iterations)
+                        if (sample == 7 && experimentalPressureIterations)
                             std::printf("%ux%u %s observed solver draws: native=%u package=%u reduction=%u\n",
                                 width, height, name, native_solver_draws, package_solver_draws, native_solver_draws - package_solver_draws);
                     }
@@ -638,8 +638,8 @@ namespace {
                                 box.w * box.h, double(width) * height - box.w * box.h);
                             if (diagnostic_sample) {
                                 const auto timing = instance.diagnostic_timing();
-                                require(native_solver_draws == 27 && timing.solver_draws == pressure_iterations + 5 &&
-                                        timing.pressure_draws == pressure_iterations && timing.other_solver_draws == 5 &&
+                                require(native_solver_draws == 27 && timing.solver_draws == pressureIterations + 5 &&
+                                        timing.pressure_draws == pressureIterations && timing.other_solver_draws == 5 &&
                                         timing.composite_draws == 1,
                                     "diagnostic owner draw counts differ from the pressure schedule, 5 other solver and one composite draws");
                                 std::printf("  split ms bookkeeping-calling-thread-cpu=%.3f solver-wall=%.3f (%llu draws)"
@@ -675,7 +675,7 @@ namespace {
                     last_rendered_tick = state.tick;
                     last_rendered_sample = sample;
                     has_rendered_frame = true;
-                    if (warm_sample) {
+                    if (warmSample) {
                         bool intrusive = false;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
                         intrusive = diagnostic_sample || (baseline_output && comparison_frame);
@@ -797,11 +797,11 @@ namespace {
                         for (std::size_t i = 0; i < original_aggregate.histogram.size(); ++i)
                             original_aggregate.histogram[i] += frame.histogram[i];
                     }
-                    const bool stride_capture = capture_stride &&
+                    const bool strideCapture = capture_stride &&
                         (sample % *capture_stride == 0 || sample == 31);
-                    const bool legacy_capture = !capture_stride &&
+                    const bool legacyCapture = !capture_stride &&
                         (sample == 31 || frame.maximum > FULL_MAX_TOLERANCE);
-                    if ((stride_capture || legacy_capture) && !capture.empty()) {
+                    if ((strideCapture || legacyCapture) && !capture.empty()) {
                         const auto dir = capture / (std::to_string(width) + "x" + std::to_string(height) + "-" + name);
                         save_pair(dir, state.tick, name, native_pixels, candidate_pixels);
                         if (capture_stride) {
@@ -854,28 +854,28 @@ namespace {
                 };
                 const double n50 = percentile(native_ms, .5), n95 = percentile(native_ms, .95), n99 = percentile(native_ms, .99);
                 const double p50 = percentile(package_ms, .5), p95 = percentile(package_ms, .95), p99 = percentile(package_ms, .99);
-                const bool original_visual_ok = original_aggregate.mean() <= FULL_MEAN_TOLERANCE &&
+                const bool originalVisualOk = original_aggregate.mean() <= FULL_MEAN_TOLERANCE &&
                     original_aggregate.percentile(999, 1000) <= FULL_P99_TOLERANCE &&
                     original_aggregate.maximum <= FULL_MAX_TOLERANCE;
-                const bool visual_ok = original_visual_ok && aggregate.mean() <= FULL_MEAN_TOLERANCE && aggregate.percentile(999, 1000) <= FULL_P99_TOLERANCE && aggregate.maximum <= FULL_MAX_TOLERANCE;
+                const bool visualOk = originalVisualOk && aggregate.mean() <= FULL_MEAN_TOLERANCE && aggregate.percentile(999, 1000) <= FULL_P99_TOLERANCE && aggregate.maximum <= FULL_MAX_TOLERANCE;
                 std::printf("  legacy_first32: max=%u mean=%.4f p99.9=%u legacy_first32_aggregate=%s %s\n",
                     original_aggregate.maximum, original_aggregate.mean(), original_aggregate.percentile(999, 1000),
-                    original_visual_ok ? "PASS" : "FAIL", original_frame_status.format().c_str());
-                const bool timing_ok = skip_timing || (p50 <= n50 + .10 && p95 <= n95);
+                    originalVisualOk ? "PASS" : "FAIL", original_frame_status.format().c_str());
+                const bool timingOk = skip_timing || (p50 <= n50 + .10 && p95 <= n95);
                 std::printf("%ux%u %s: pixels max=%u mean=%.4f p99.9=%u >2=%.6f >8=%.6f legacy_aggregate=%s %s\n", width, height, name,
                     aggregate.maximum, aggregate.mean(), aggregate.percentile(999, 1000), fraction(2), fraction(8),
-                    visual_ok ? "PASS" : "FAIL", frame_status.format().c_str());
+                    visualOk ? "PASS" : "FAIL", frame_status.format().c_str());
                 if (skip_timing) std::puts("  timing=SKIPPED");
                 else std::printf("  glFinish ms native p50=%.3f p95=%.3f p99=%.3f package p50=%.3f p95=%.3f p99=%.3f delta p50=%.3f p95=%.3f p99=%.3f timing=%s\n",
-                    n50, n95, n99, p50, p95, p99, p50 - n50, p95 - n95, p99 - n99, timing_ok ? "PASS" : "FAIL");
-                failed |= !visual_ok || !timing_ok;
-                report_lifecycle();
+                    n50, n95, n99, p50, p95, p99, p50 - n50, p95 - n95, p99 - n99, timingOk ? "PASS" : "FAIL");
+                failed |= !visualOk || !timingOk;
+                reportLifecycle();
                 instance.release();
               }
             }
         }
         program.release();
-        finish_json();
+        finishJson();
         require(!timings.fail(), "cannot write timing JSON " + timing_json.string());
         require(glGetError() == GL_NO_ERROR, "GLES error during Smoke qualification");
         return policy_failed || (failed && !report_only) ? 1 : 0;

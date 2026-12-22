@@ -399,8 +399,8 @@ namespace hyprimate::perf {
             if (request == "stop") {
                 discard_output(OutputDrop::Unmatched);
                 if (enabled()) {
-                    const gl::ScopedCompositorContext CONTEXT{};
-                    if (CONTEXT) poll_gpu();
+                    const gl::ScopedCompositorContext contextValue{};
+                    if (contextValue) poll_gpu();
                     release_gpu();
                     stop();
                 }
@@ -408,8 +408,8 @@ namespace hyprimate::perf {
             }
             if (request.empty() || request == "report") {
                 if (enabled()) {
-                    const gl::ScopedCompositorContext CONTEXT{};
-                    if (CONTEXT) poll_gpu();
+                    const gl::ScopedCompositorContext contextValue{};
+                    if (contextValue) poll_gpu();
                 }
                 return report();
             }

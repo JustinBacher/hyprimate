@@ -280,12 +280,12 @@ namespace hyprimate::shader::gles_detail {
         }
     };
     struct UploadState {
-        const gl::ClientPixelUnpack unpack;
+        const gl::ClientPixelUnpack UNPACK;
         GLint texture = integer(GL_TEXTURE_BINDING_2D);
         GLint texture3d = 0;
         bool uses_volume;
 
-        explicit UploadState(bool volume = false) : unpack(volume), uses_volume(volume) {
+        explicit UploadState(bool volume = false) : UNPACK(volume), uses_volume(volume) {
             if (uses_volume) texture3d = integer(GL_TEXTURE_BINDING_3D);
         }
 
@@ -301,12 +301,12 @@ namespace hyprimate::shader::gles_detail {
             bool blend;
         };
         const IndexedColor &api;
-        const unsigned count;
+        const unsigned COUNT;
         std::array<Slot, MAX_TEXTURES> slots;
 
         DrawColorState(const IndexedColor &color, unsigned outputs)
-            : api(color), count(color.indexed() ? outputs : 1) {
-            for (unsigned i = 0; i < count; ++i) {
+            : api(color), COUNT(color.indexed() ? outputs : 1) {
+            for (unsigned i = 0; i < COUNT; ++i) {
                 slots[i] = {api.mask(i),
                     api.get(GL_BLEND_SRC_RGB, i),
                     api.get(GL_BLEND_DST_RGB, i),
@@ -323,7 +323,7 @@ namespace hyprimate::shader::gles_detail {
         }
 
         ~DrawColorState() {
-            for (unsigned i = 0; i < count; ++i) {
+            for (unsigned i = 0; i < COUNT; ++i) {
                 const auto &slot = slots[i];
                 api.blend_slot(i, slot.blend);
                 api.factors(i, slot.src, slot.dst, slot.src_alpha, slot.dst_alpha);
@@ -344,7 +344,7 @@ namespace hyprimate::shader::gles_detail {
         std::array<bool, gl::RASTER_CAPABILITIES.size()> enabled{};
         std::array<BlockRange, MAX_BLOCK_BINDINGS> blocks{};
         const IndexedColor &state;
-        const DrawColorState color;
+        const DrawColorState COLOR;
         std::array<GLfloat, 4> indexed_viewport{};
         std::array<GLint, 4> indexed_scissor{};
         std::array<GLfloat, 2> indexed_depth_range{};
@@ -369,7 +369,7 @@ namespace hyprimate::shader::gles_detail {
             const IndexedColor &colors,
             unsigned outputs)
             : state(colors),
-              color(colors, outputs),
+              COLOR(colors, outputs),
               program(current),
               unit_count(samplers),
               block_count(uniform_blocks),
@@ -492,7 +492,7 @@ namespace hyprimate::shader::gles_detail {
         }
     };
     struct PrepareState {
-        const UploadState pixels;
+        const UploadState PIXELS;
         GLint array_buffer = integer(GL_ARRAY_BUFFER_BINDING);
         GLint vao = integer(GL_VERTEX_ARRAY_BINDING);
         GLint framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);

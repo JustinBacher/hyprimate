@@ -23,14 +23,14 @@ namespace hyprimate::gl {
     // the compositor PBO, and the pre-existing pixel-unpack state is preserved.
     class ClientPixelUnpack {
       public:
-        explicit ClientPixelUnpack(bool volume = false) : m_state(volume) {
+        explicit ClientPixelUnpack(bool volume = false) : M_STATE(volume) {
         }
         ~ClientPixelUnpack() = default;
         ClientPixelUnpack(const ClientPixelUnpack &) = delete;
         ClientPixelUnpack &operator=(const ClientPixelUnpack &) = delete;
 
       private:
-        const ClientPixelUnpackState m_state;
+        const ClientPixelUnpackState M_STATE;
     };
 
     // Hyprland's CPU texture constructor binds and unbinds on the current unit.
@@ -157,9 +157,9 @@ namespace hyprimate::gl {
         const bool complete =
             glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
         // The caller's binding may already be stale; never rebind a deleted name.
-        const auto PREVIOUS = static_cast<GLuint>(previous);
+        const auto previousValue = static_cast<GLuint>(previous);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,
-            PREVIOUS != 0 && glIsFramebuffer(PREVIOUS) == GL_TRUE ? PREVIOUS : 0);
+            previousValue != 0 && glIsFramebuffer(previousValue) == GL_TRUE ? previousValue : 0);
         glDeleteFramebuffers(1, &probe);
         return complete;
     }

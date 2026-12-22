@@ -304,7 +304,7 @@ namespace lava_renderer_tests {
         const GLuint destinationTexture = destination_texture;
         const GLuint outputValue = output;
         const GLuint fboValue = fbo;
-        const Material &BASE = base_material;
+        const Material &base = base_material;
         // Invalid calls are rejected before touching the caller's output or GL bindings/state.
         const Pixels sentinel(static_cast<std::size_t>(WIDTH) * HEIGHT * 4, 0x5a);
         glBindTexture(GL_TEXTURE_2D, outputValue);
@@ -344,7 +344,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             destinationTexture,
             outputValue,
@@ -353,7 +353,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             destinationTexture,
             outputValue,
@@ -362,7 +362,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             std::numeric_limits<double>::quiet_NaN(),
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             destinationTexture,
             outputValue,
@@ -371,7 +371,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             -0.01,
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             destinationTexture,
             outputValue,
@@ -380,7 +380,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             1.01,
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             destinationTexture,
             outputValue,
@@ -389,7 +389,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             sourceTexture,
             outputValue,
@@ -398,7 +398,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             destinationTexture,
             sourceTexture,
@@ -407,7 +407,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         expectReject(sourceTexture,
             destinationTexture,
             destinationTexture,
@@ -416,8 +416,8 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
-        Material bad_variant = BASE;
+            base);
+        Material bad_variant = base;
         bad_variant.variant = 4;
         expectReject(sourceTexture,
             destinationTexture,
@@ -440,7 +440,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         GLuint empty_fbo = 0;
         glGenFramebuffers(1, &empty_fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, empty_fbo);
@@ -453,7 +453,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         glDeleteFramebuffers(1, &empty_fbo);
         expectReject(sourceTexture,
             destinationTexture,
@@ -463,7 +463,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
 
         GLuint level_one_texture = 0;
         GLuint level_one_fbo = 0;
@@ -495,7 +495,7 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             Direction::Forward,
-            BASE);
+            base);
         CHECK(read_output(level_one_fbo, WIDTH / 2, HEIGHT / 2) == levelOneSentinel);
         glDeleteFramebuffers(1, &level_one_fbo);
         glDeleteTextures(1, &level_one_texture);
@@ -507,8 +507,8 @@ namespace lava_renderer_tests {
             HEIGHT,
             0.4,
             static_cast<Direction>(77),
-            BASE);
-        Material missing_planes_material = BASE;
+            base);
+        Material missing_planes_material = base;
         missing_planes_material.burn_up = true;
         expectReject(sourceTexture,
             destinationTexture,

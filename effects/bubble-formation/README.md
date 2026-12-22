@@ -6,7 +6,7 @@ shell, client image, compositor-positioned refraction, movement and release
 are not provided. No production output broker or lower-scene lease is enabled
 by this package. Native renderers and their defaults remain unchanged.
 
-The guest uses native `begin`, `advance` and `writeFrame` with the frame seed,
+The guest uses native `begin`, `advance` and `write_frame` with the frame seed,
 size and progress and native default formation parameters. It packs the live
 `BubbleFrame::formation` prefix in native slot order, filtering only films
 with nonpositive visibility or radius. Draw count is bounded at 161; the ABI

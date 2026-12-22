@@ -94,7 +94,7 @@ namespace hyprimate::shader::package_detail {
             for (char c : name)
                 if (!alpha(c) && !(c >= '0' && c <= '9')) return false;
             // Includes ES 3.00 keywords and reserved future keywords, not merely C++ identifiers.
-            static const std::unordered_set<std::string_view> reserved{"attribute",
+            static const std::unordered_set<std::string_view> RESERVED{"attribute",
                 "const",
                 "uniform",
                 "varying",
@@ -260,7 +260,7 @@ namespace hyprimate::shader::package_detail {
                 "dFdx",
                 "dFdy",
                 "fwidth"};
-            static const std::unordered_set<std::string_view> builtins{"radians",
+            static const std::unordered_set<std::string_view> BUILTINS{"radians",
                 "degrees",
                 "sinh",
                 "cosh",
@@ -306,7 +306,7 @@ namespace hyprimate::shader::package_detail {
                 "textureGradOffset",
                 "textureProjGrad",
                 "textureProjGradOffset"};
-            return !reserved.contains(name) && !builtins.contains(name);
+            return !RESERVED.contains(name) && !BUILTINS.contains(name);
         }
         void named(std::string_view name) {
             require(identifier(name), "invalid or reserved identifier: " + std::string(name));
@@ -320,7 +320,7 @@ namespace hyprimate::shader::package_detail {
                         !name.ends_with(".write"),
                 "reserved resource name or side suffix");
         }
-        constexpr gl::Lexer::Options kShaderOptions{true, true};
+        constexpr gl::Lexer::Options K_SHADER_OPTIONS{true, true};
         // Fully scan one stage (including any prepended helpers) so a lexer
         // error is reported with its stage and line even when the source
         // contains none of the identifiers, directives or uniforms the
@@ -329,7 +329,7 @@ namespace hyprimate::shader::package_detail {
         // helpers are prepended before the authored body, so reported line
         // numbers count from the start of that assembled text.
         void require_lexically_valid(std::string_view source, std::string_view stage) {
-            gl::Lexer lex(source, kShaderOptions);
+            gl::Lexer lex(source, K_SHADER_OPTIONS);
             for (auto tok = lex.next(); !tok.empty(); tok = lex.next()) {
             }
             if (!lex.valid())
@@ -344,14 +344,14 @@ namespace hyprimate::shader::package_detail {
                 "hypr_lower_scene",
                 "hypr_lower_scene_available",
                 "hypr_lower_scene_uv"};
-            gl::Lexer lex(source, kShaderOptions);
+            gl::Lexer lex(source, K_SHADER_OPTIONS);
             for (auto tok = lex.next(); !tok.empty(); tok = lex.next())
                 for (const auto name : legacy)
                     if (tok.equals(name)) return true;
             return false;
         }
         bool has_directive(std::string_view source, std::string_view name) {
-            gl::Lexer lex(source, kShaderOptions);
+            gl::Lexer lex(source, K_SHADER_OPTIONS);
             gl::Token previous{};
             bool have_previous = false;
             for (auto tok = lex.next(); !tok.empty(); tok = lex.next()) {
@@ -373,7 +373,7 @@ namespace hyprimate::shader::package_detail {
             return true;
         }
         bool contains_pasted_hash(std::string_view source) {
-            gl::Lexer lex(source, kShaderOptions);
+            gl::Lexer lex(source, K_SHADER_OPTIONS);
             gl::Token previous{};
             bool have_previous = false;
             for (auto tok = lex.next(); !tok.empty(); tok = lex.next()) {
@@ -390,14 +390,14 @@ namespace hyprimate::shader::package_detail {
             return false;
         }
         bool declaration_contains(std::string_view declaration, std::string_view name) {
-            gl::Lexer lex(declaration, kShaderOptions);
+            gl::Lexer lex(declaration, K_SHADER_OPTIONS);
             for (auto tok = lex.next(); !tok.empty(); tok = lex.next())
                 if (tok.equals(name)) return true;
             return false;
         }
         template <typename Handler>
         void for_each_uniform_declaration(std::string_view source, Handler &&handler) {
-            gl::Lexer lex(source, kShaderOptions);
+            gl::Lexer lex(source, K_SHADER_OPTIONS);
             for (auto tok = lex.next(); !tok.empty(); tok = lex.next()) {
                 if (!tok.equals("uniform")) continue;
                 const char *begin = tok.text.data();
@@ -885,12 +885,11 @@ namespace hyprimate::shader::package_detail {
                         "gpu_update requires extent_parameters or run_parameter");
                     if (options.extent_parameters) {
                         PathGuard extent_guard("extent_parameters");
-                        const auto [width_index, height_index] = *options.extent_parameters;
-                        require(width_index < p.parameters.size() &&
-                                    height_index < p.parameters.size() &&
-                                    width_index != height_index,
+                        const auto [widthIndex, heightIndex] = *options.extent_parameters;
+                        require(widthIndex < p.parameters.size() &&
+                                    heightIndex < p.parameters.size() && widthIndex != heightIndex,
                             "gpu_update extent parameters must be distinct declared parameters");
-                        const std::array<unsigned, 2> extent{width_index, height_index};
+                        const std::array<unsigned, 2> extent{widthIndex, heightIndex};
                         for (std::size_t extent_position = 0; extent_position < extent.size();
                             ++extent_position) {
                             const auto index = extent[extent_position];
@@ -1155,7 +1154,7 @@ namespace hyprimate::shader::package_detail {
                         std::ranges::none_of(p.meshes,
                             [&](const Mesh &mesh) {
                                 return (!profile.worker_version && mesh.index_stream.has_value()) ||
-                                       (mesh.drawCountParameter >= 0 && mesh.indices.empty() &&
+                                       (mesh.draw_count_parameter >= 0 && mesh.indices.empty() &&
                                            (mesh.primitive != Primitive::Triangles ||
                                                mesh.count % 3 != 0));
                             }),
@@ -1314,13 +1313,13 @@ namespace hyprimate::shader::package_detail {
                         "first_owner textures must be persistent mutable 2D textures");
                 bytes += size * (t.ping_pong ? 2 : 1);
             }
-            require(decoded <= 64 * MiB, "decoded texture assets exceed 64 MiB");
+            require(decoded <= 64 * MIB, "decoded texture assets exceed 64 MiB");
             if (p.window_lifecycle && p.window_lifecycle->gpu_update &&
                 p.window_lifecycle->gpu_update->extent_parameters) {
-                const auto [width_index, height_index] =
+                const auto [widthIndex, heightIndex] =
                     *p.window_lifecycle->gpu_update->extent_parameters;
-                const auto width = static_cast<std::uint64_t>(p.parameters[width_index].maximum);
-                const auto height = static_cast<std::uint64_t>(p.parameters[height_index].maximum);
+                const auto width = static_cast<std::uint64_t>(p.parameters[widthIndex].maximum);
+                const auto height = static_cast<std::uint64_t>(p.parameters[heightIndex].maximum);
                 const auto pixels = std::min<std::uint64_t>(width * height, compute::MAX_PIXELS);
                 std::size_t reservation = 0;
                 for (const auto &texture : p.textures) {
@@ -1341,7 +1340,7 @@ namespace hyprimate::shader::package_detail {
                 require(names.insert(b.name).second, "duplicate resource name");
                 require(b.lifetime == Lifetime::Persistent || b.lifetime == Lifetime::Transient,
                     "invalid buffer lifetime");
-                require(b.bytes && b.bytes <= 32 * MiB && b.initial.size() <= b.bytes,
+                require(b.bytes && b.bytes <= 32 * MIB && b.initial.size() <= b.bytes,
                     "invalid buffer size/data");
                 bytes += b.bytes * (b.ping_pong ? 2 : 1);
             }
@@ -1394,11 +1393,11 @@ namespace hyprimate::shader::package_detail {
                 require(mesh.primitive >= Primitive::Points &&
                             mesh.primitive <= Primitive::TriangleStrip,
                     "invalid mesh primitive");
-                require(mesh.count && mesh.instances && mesh.count <= MaxInvocations &&
-                            mesh.indices.size() <= MaxInvocations,
+                require(mesh.count && mesh.instances && mesh.count <= MAX_INVOCATIONS &&
+                            mesh.indices.size() <= MAX_INVOCATIONS,
                     "invalid mesh count");
                 static_indices += mesh.indices.size();
-                require(static_indices <= MaxInvocations, "static mesh indices exceed 16 MiB");
+                require(static_indices <= MAX_INVOCATIONS, "static mesh indices exceed 16 MiB");
                 bytes += mesh.indices.size() * sizeof(std::uint32_t);
                 require(bytes <= MAX_INSTANCE_BYTES, "instance storage exceeds 128 MiB");
                 if (mesh.index_stream) {
@@ -1406,11 +1405,11 @@ namespace hyprimate::shader::package_detail {
                     const auto &stream = *mesh.index_stream;
                     require(p.version == 2 && !p.wasm.empty(),
                         "mesh index stream requires manifest version 2 and WASM");
-                    require(mesh.indices.empty() && mesh.drawCountParameter == -1,
+                    require(mesh.indices.empty() && mesh.draw_count_parameter == -1,
                         "index_stream is exclusive of indices and draw_count");
                     require(stream.format == IndexFormat::U16 || stream.format == IndexFormat::U32,
                         "invalid mesh index stream format");
-                    require(stream.capacity > 0 && stream.capacity <= MaxInvocations &&
+                    require(stream.capacity > 0 && stream.capacity <= MAX_INVOCATIONS &&
                                 stream.bytes() <= wasm::TRANSFER_BYTES_PER_TICK,
                         "invalid mesh index stream capacity");
                     require(stream.format != IndexFormat::U16 || mesh.count <= 65'536,
@@ -1423,7 +1422,7 @@ namespace hyprimate::shader::package_detail {
                 const auto count = mesh.index_stream      ? mesh.index_stream->capacity
                                    : mesh.indices.empty() ? mesh.count
                                                           : mesh.indices.size();
-                require(count * static_cast<std::uint64_t>(mesh.instances) <= MaxInvocations,
+                require(count * static_cast<std::uint64_t>(mesh.instances) <= MAX_INVOCATIONS,
                     "vertex invocation budget exceeded");
                 const auto validateDrawParameter =
                     [&](int index, std::size_t capacity, std::string_view key) {
@@ -1438,9 +1437,9 @@ namespace hyprimate::shader::package_detail {
                                     parameter.maximum <= static_cast<double>(capacity),
                             "mesh count parameter must be an int with range within capacity");
                     };
-                validateDrawParameter(mesh.drawCountParameter, count, "draw_count");
+                validateDrawParameter(mesh.draw_count_parameter, count, "draw_count");
                 validateDrawParameter(
-                    mesh.drawInstancesParameter, mesh.instances, "draw_instances");
+                    mesh.draw_instances_parameter, mesh.instances, "draw_instances");
                 unsigned maximum = mesh.count - 1;
                 if (!mesh.indices.empty()) {
                     maximum = *std::max_element(mesh.indices.begin(), mesh.indices.end());
@@ -1997,7 +1996,7 @@ namespace hyprimate::shader::package_detail {
                         validate_stage(p, pass.fragment);
                     }
                 }
-                require(source_bytes <= MaxSource, "assembled shader source exceeds 4 MiB");
+                require(source_bytes <= MAX_SOURCE_BYTES, "assembled shader source exceeds 4 MiB");
                 std::vector<Ref> reads, writes = pass.outputs;
                 std::set<std::string> bindings;
                 PathGuard inputs_guard("inputs");
@@ -2077,7 +2076,7 @@ namespace hyprimate::shader::package_detail {
                     require(pass.mesh >= 0, "transform feedback requires a named mesh");
                     if (pass.mesh >= 0) {
                         const auto &mesh = p.meshes[pass.mesh];
-                        require(mesh.drawCountParameter < 0 && mesh.drawInstancesParameter < 0,
+                        require(mesh.draw_count_parameter < 0 && mesh.draw_instances_parameter < 0,
                             "transform feedback mesh cannot use dynamic counts");
                         require(mesh.indices.empty() && mesh.primitive != Primitive::TriangleStrip,
                             "transform feedback requires a non-indexed points, lines, or triangles "

@@ -479,14 +479,12 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
                     static_cast<float>(id + (4096 * static_cast<std::size_t>(q))));
             }
         }
-        const double min_x = width * (0.5 + frame.min_position.x);
-        const double min_y = height * (0.5 + frame.min_position.y);
-        const double max_x = width * (0.5 + frame.max_position.x);
-        const double max_y = height * (0.5 + frame.max_position.y);
-        pose.bounds = {min_x - 4,
-            min_y - 4,
-            std::max(1.0, max_x - min_x) + 8,
-            std::max(1.0, max_y - min_y) + 8};
+        const double minX = width * (0.5 + frame.min_position.x);
+        const double minY = height * (0.5 + frame.min_position.y);
+        const double maxX = width * (0.5 + frame.max_position.x);
+        const double maxY = height * (0.5 + frame.max_position.y);
+        pose.bounds = {
+            minX - 4, minY - 4, std::max(1.0, maxX - minX) + 8, std::max(1.0, maxY - minY) + 8};
         pose.alpha = static_cast<float>(native.opacity());
         pose.lit = params.shading > 0 ? 1.F : 0.F;
         return pose;
@@ -522,8 +520,8 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
         const auto &material = upload_of(MATERIAL_BYTES);
         const std::string where = "tick " + std::to_string(tick);
         const float shading = float_at(material, 1), shine = float_at(material, 2);
-        const float light_length = std::sqrt(.35F * .35F + .55F * .55F + .76F * .76F);
-        const float lx = -.35F / light_length, ly = -.55F / light_length, lz = .76F / light_length;
+        const float lightLength = std::sqrt(.35F * .35F + .55F * .55F + .76F * .76F);
+        const float lx = -.35F / lightLength, ly = -.55F / lightLength, lz = .76F / lightLength;
         const float depth = std::sqrt(static_cast<float>(expected.width * expected.height));
         for (std::size_t corner = 0; corner < SHEET_TRIANGLES * 3; ++corner) {
             std::uint16_t id = 0;
@@ -568,12 +566,12 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
         errors.alpha = std::max(errors.alpha, std::abs(float_at(material, 0) - expected.alpha));
         require(errors.alpha <= ALPHA_TOLERANCE, where + " opacity mismatch");
         require((shading > 0 ? 1.F : 0.F) == expected.lit, where + " lit flag mismatch");
-        const std::array<double, 4> pixel_bounds{expected.width * (.5 + bounds[0]) - 4,
+        const std::array<double, 4> pixelBounds{expected.width * (.5 + bounds[0]) - 4,
             expected.height * (.5 + bounds[1]) - 4,
             std::max(1.0, expected.width * bounds[2]) + 8,
             std::max(1.0, expected.height * bounds[3]) + 8};
         for (std::size_t i = 0; i < 4; ++i)
-            errors.bounds = std::max(errors.bounds, std::abs(pixel_bounds[i] - expected.bounds[i]));
+            errors.bounds = std::max(errors.bounds, std::abs(pixelBounds[i] - expected.bounds[i]));
         require(errors.bounds <= BOUNDS_TOLERANCE, where + " bounds mismatch");
     }
     struct RenderErrors {
@@ -646,11 +644,11 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
         require(static_cast<bool>(loaded), loaded ? "" : loaded.error());
         auto defaults = s::parameter_values(*loaded);
         require(static_cast<bool>(defaults), defaults ? "" : defaults.error());
-        const auto shade_parameter =
+        const auto shadeParameter =
             std::ranges::find(loaded->parameters, std::string_view("shading"), &s::Parameter::name);
-        require(shade_parameter != loaded->parameters.end(), "missing Cloth parameter shading");
+        require(shadeParameter != loaded->parameters.end(), "missing Cloth parameter shading");
         if (!shading_enabled) {
-            defaults->at(static_cast<std::size_t>(shade_parameter - loaded->parameters.begin()))
+            defaults->at(static_cast<std::size_t>(shadeParameter - loaded->parameters.begin()))
                 .numbers[0] = 0;
         }
         const auto parameter = [&](std::string_view name) {
@@ -671,12 +669,12 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
 
         s::Program program;
         std::string error;
-        const bool program_ready =
+        const bool programReady =
             program.initialize_window(std::move(*loaded), *defaults, error, eglGetProcAddress);
-        require(program_ready, "package initialize: " + error);
+        require(programReady, "package initialize: " + error);
         s::Instance instance;
-        const bool instance_ready = instance.initialize(program, WIDTH, HEIGHT, error);
-        require(instance_ready, "instance initialize: " + error);
+        const bool instanceReady = instance.initialize(program, WIDTH, HEIGHT, error);
+        require(instanceReady, "instance initialize: " + error);
         Targets targets;
         NativeSheetRenderer native_renderer;
         const auto source = targets.src();
@@ -774,9 +772,9 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
             if (status != s::WindowProjectStatus::Staged) continue;
             const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
             require(staged && staged->tick == tick, "pose tick mismatch before owner draw");
-            const std::uint64_t worker_tick = staged->frame.tick;
-            require(worker_tick > 0 && worker_tick <= tick &&
-                        native_poses[worker_tick].vertices.size() > 0,
+            const std::uint64_t workerTick = staged->frame.tick;
+            require(workerTick > 0 && workerTick <= tick &&
+                        native_poses[workerTick].vertices.size() > 0,
                 "worker receipt frame has no native counterpart");
             std::array<double, 4> bounds{};
             std::copy(
@@ -788,7 +786,7 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
                 instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error);
             probe::capture = false;
             require(drew, "owner render: " + error);
-            compare_pose(native_poses[worker_tick], bounds, worker_tick, errors);
+            compare_pose(native_poses[workerTick], bounds, workerTick, errors);
 
             probe::uploads.clear();
             probe::capture = true;
@@ -805,15 +803,15 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
                 !replayed && probe::uploads.empty(), "normalized worker accepted read-only replay");
 
             read_rgba(targets.framebuffer, package_pixels);
-            const NativePose &native_pose_for_tick = native_poses[worker_tick];
-            native_renderer.render(native_frames[worker_tick],
+            const NativePose &native_pose_for_tick = native_poses[workerTick];
+            native_renderer.render(native_frames[workerTick],
                 native_pose_for_tick.alpha,
                 native_pose_for_tick.lit != 0,
                 targets);
             read_rgba(targets.native_output_framebuffer, native_pixels);
             compare_rgba(native_pixels,
                 package_pixels,
-                worker_tick,
+                workerTick,
                 native_pose_for_tick.lit != 0,
                 render_errors);
             ++compared;

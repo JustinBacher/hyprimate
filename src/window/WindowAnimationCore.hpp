@@ -64,7 +64,7 @@ namespace hyprimate::animation {
         };
         struct DyingState {
             CloseState close;
-            const std::uint64_t fadeout;
+            const std::uint64_t FADEOUT;
             FadeoutFacts fadeout_info;
             std::optional<ClosePreBlur> close_blur_source;
             std::optional<ContinuationCloseIdentity> continuation_close_owner;
@@ -87,7 +87,7 @@ namespace hyprimate::animation {
             DyingState state;
         };
         struct Record {
-            const WindowId origin;
+            const WindowId ORIGIN;
             MonitorId monitor = 0;
             WorkspaceId workspace = 0;
             Clock::time_point last_step{};
@@ -99,7 +99,7 @@ namespace hyprimate::animation {
             Box source_device{};
             Box footprint{};
             Frame current{};
-            const Handle handle;
+            const Handle identity_handle;
             std::variant<MappedPhase, PendingCapturePhase, DyingOwnedPhase, DyingNativePhase> phase;
             bool stepped = false;
             bool no_screen_share = false;
@@ -152,7 +152,7 @@ namespace hyprimate::animation {
             }
             std::uint64_t fadeout() const {
                 if (is_pending()) return pending().rollback_fadeout;
-                return is_mapped() ? 0 : dying().fadeout;
+                return is_mapped() ? 0 : dying().FADEOUT;
             }
             bool blank_open() const {
                 return is_pending() ? pending().blank_open() : is_owned() && owned().blank_open;
@@ -185,7 +185,7 @@ namespace hyprimate::animation {
             DrawLease(const DrawLease &) = delete;
             DrawLease &operator=(const DrawLease &) = delete;
             [[nodiscard]] bool mesh_access(Handle handle) const {
-                return m_linked && m_use == DrawUse::Mesh && m_handle == handle && m_ticket.valid();
+                return m_linked && M_USE == DrawUse::Mesh && M_HANDLE == handle && M_TICKET.valid();
             }
 
           private:
@@ -195,11 +195,11 @@ namespace hyprimate::animation {
                 DrawCleanup cleanup,
                 DrawUse use);
             WindowAnimationCore &m_core;
-            const Handle m_handle;
-            const CallbackLifetime::Ticket m_ticket;
-            const DrawCleanup m_cleanup;
-            const DrawUse m_use;
-            DrawLease *const m_previous;
+            const Handle M_HANDLE;
+            const CallbackLifetime::Ticket M_TICKET;
+            const DrawCleanup M_CLEANUP;
+            const DrawUse M_USE;
+            DrawLease *const M_PREVIOUS;
             bool m_linked = false;
             std::optional<End> m_deferred;
         };

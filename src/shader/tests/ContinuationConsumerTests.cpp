@@ -693,7 +693,7 @@ namespace {
         spec.meshes.push_back({.name = "instanced",
             .count = 3,
             .instances = 4,
-            .drawInstancesParameter = 0,
+            .draw_instances_parameter = 0,
             .attributes = {{.location = 0,
                 .components = 1,
                 .stride = sizeof(float),

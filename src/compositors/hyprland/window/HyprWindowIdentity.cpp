@@ -59,13 +59,13 @@ std::uint64_t CHyprWindowPort::register_fadeout(const SP<Desktop::CWindowFadeout
         return 0;
     }
     const SP<Desktop::IFadeout> base = fadeout;
-    if (const auto IDENTITY = fadeout_identity(base)) {
-        return IDENTITY;
+    if (const auto identityValue2 = fadeout_identity(base)) {
+        return identityValue2;
     }
     std::erase_if(m_fadeouts, [](const auto &item) { return item.object.expired(); });
-    const auto IDENTITY = m_next_fadeout++;
-    m_fadeouts.push_back({.id = IDENTITY, .object = WP<Desktop::IFadeout>{base}});
-    return IDENTITY;
+    const auto identityValue2 = m_next_fadeout++;
+    m_fadeouts.push_back({.id = identityValue2, .object = WP<Desktop::IFadeout>{base}});
+    return identityValue2;
 }
 std::uint64_t CHyprWindowPort::fadeout_identity(const SP<Desktop::IFadeout> &fadeout) const {
     if (!fadeout) {

@@ -55,10 +55,10 @@ namespace hyprimate::gl {
             Gles2PixelTransferCaps caps, Direction direction, GLint alignment = 4) {
             const bool pack = direction == Direction::Pack;
             if (caps.pixel_buffers) {
-                buffer_target_ = pack ? GL_PIXEL_PACK_BUFFER : GL_PIXEL_UNPACK_BUFFER;
-                glGetIntegerv(
-                    pack ? GL_PIXEL_PACK_BUFFER_BINDING : GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer_);
-                if (buffer_) glBindBuffer(buffer_target_, 0);
+                buffer_target = pack ? GL_PIXEL_PACK_BUFFER : GL_PIXEL_UNPACK_BUFFER;
+                glGetIntegerv(pack ? GL_PIXEL_PACK_BUFFER_BINDING : GL_PIXEL_UNPACK_BUFFER_BINDING,
+                    &m_buffer_value2);
+                if (m_buffer_value2) glBindBuffer(buffer_target, 0);
             }
             reset(pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, alignment);
             if (pack ? caps.pack_subimage : caps.unpack_subimage) {
@@ -69,9 +69,9 @@ namespace hyprimate::gl {
             if (pack && caps.reverse_pack_rows) reset(0x93A4, GL_FALSE);
         }
         ~Gles2ClientPixelTransfer() {
-            for (std::size_t i = 0; i < count_; ++i)
-                glPixelStorei(saved_[i].token, saved_[i].value);
-            if (buffer_) glBindBuffer(buffer_target_, static_cast<GLuint>(buffer_));
+            for (std::size_t i = 0; i < m_count_value2; ++i)
+                glPixelStorei(m_saved_value2[i].token, m_saved_value2[i].value);
+            if (m_buffer_value2) glBindBuffer(buffer_target, static_cast<GLuint>(m_buffer_value2));
         }
         Gles2ClientPixelTransfer(const Gles2ClientPixelTransfer &) = delete;
         Gles2ClientPixelTransfer &operator=(const Gles2ClientPixelTransfer &) = delete;
@@ -81,16 +81,16 @@ namespace hyprimate::gl {
             GLint value = 0;
             glGetIntegerv(token, &value);
             if (value == target) return;
-            saved_[count_++] = {token, value};
+            m_saved_value2[m_count_value2++] = {token, value};
             glPixelStorei(token, target);
         }
         struct PixelStore {
             GLenum token;
             GLint value;
         };
-        std::array<PixelStore, 5> saved_{};
-        std::size_t count_ = 0;
-        GLenum buffer_target_ = 0;
-        GLint buffer_ = 0;
+        std::array<PixelStore, 5> m_saved_value2{};
+        std::size_t m_count_value2 = 0;
+        GLenum buffer_target = 0;
+        GLint m_buffer_value2 = 0;
     };
 }  // namespace hyprimate::gl

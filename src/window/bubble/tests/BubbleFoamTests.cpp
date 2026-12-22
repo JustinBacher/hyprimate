@@ -216,16 +216,17 @@ namespace {
     void foam_body_transfer_credits_projected_area() {
         BubbleFoam foam;
         foam.reset(19, {.interaction = 0, .damping = 0, .buoyancy = 0}, 1);
-        const double RADIUS = .03;
-        const int donor = foam.spawn({}, {}, RADIUS, 600, 1, 10);
+        const double radiusValue = .03;
+        const int donor = foam.spawn({}, {}, radiusValue, 600, 1, 10);
         foam.film(donor).into = BubbleFoam::INTO_BODY;
         BubbleFoamBody body{.mass = 1, .room = 1};
         foam.step(.001, {}, &body);
         const double fraction = 1 - std::exp(-45 * .001);
-        const double expectedArea = std::numbers::pi * RADIUS * RADIUS * fraction;
+        const double expectedArea = std::numbers::pi * radiusValue * radiusValue * fraction;
         CHECK(std::abs(body.absorbed - expectedArea) < expectedArea * 1e-12);
-        CHECK(std::abs(std::pow(foam.film(donor).radius, 3) -
-                       std::pow(RADIUS, 3) * (1 - fraction)) < std::pow(RADIUS, 3) * 1e-12);
+        CHECK(
+            std::abs(std::pow(foam.film(donor).radius, 3) -
+                     std::pow(radiusValue, 3) * (1 - fraction)) < std::pow(radiusValue, 3) * 1e-12);
     }
 
     void foam_small_capacity_preserves_film_type_and_slots() {

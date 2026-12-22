@@ -247,21 +247,23 @@ namespace {
         for (const double duration : {nanValue, inf, -inf, tiny, huge}) {
             Bubble bubble;
             bubble.begin(Transition::Close, BubbleDuration{duration}, 7, SIZE);
-            const auto FRAME = bubble.frame(SIZE);
-            CHECK(std::isfinite(FRAME.window.clock));
-            CHECK(std::isfinite(FRAME.window.rate));
-            CHECK(std::isfinite(FRAME.window.half_size.x));
-            for (const auto &hole : std::span(FRAME.window.holes).first(FRAME.window.hole_count)) {
+            const auto frameValue2 = bubble.frame(SIZE);
+            CHECK(std::isfinite(frameValue2.window.clock));
+            CHECK(std::isfinite(frameValue2.window.rate));
+            CHECK(std::isfinite(frameValue2.window.half_size.x));
+            for (const auto &hole :
+                std::span(frameValue2.window.holes).first(frameValue2.window.hole_count)) {
                 CHECK(std::isfinite(hole.radius) && std::isfinite(hole.rim));
             }
         }
         for (const double side : {nanValue, inf, -inf, tiny, huge}) {
             Bubble bubble;
             bubble.begin(Transition::Close, BubbleDuration{1}, 7, {.x = side, .y = 100});
-            const auto FRAME = bubble.frame({.x = 100, .y = 100});
-            CHECK(std::isfinite(FRAME.window.half_size.x));
-            CHECK(std::isfinite(FRAME.window.motion.extent.x));
-            for (const auto &hole : std::span(FRAME.window.holes).first(FRAME.window.hole_count)) {
+            const auto frameValue2 = bubble.frame({.x = 100, .y = 100});
+            CHECK(std::isfinite(frameValue2.window.half_size.x));
+            CHECK(std::isfinite(frameValue2.window.motion.extent.x));
+            for (const auto &hole :
+                std::span(frameValue2.window.holes).first(frameValue2.window.hole_count)) {
                 CHECK(std::isfinite(hole.centre.x));
             }
         }

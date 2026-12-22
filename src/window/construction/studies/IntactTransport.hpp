@@ -79,7 +79,7 @@ namespace hyprimate::construction::studies::intact_transport_detail {
         }
 
       protected:
-        explicit Episode(std::uint64_t seed) noexcept : m_seed(seed) {
+        explicit Episode(std::uint64_t seed) noexcept : M_SEED(seed) {
         }
 
         struct CarryState {
@@ -117,10 +117,10 @@ namespace hyprimate::construction::studies::intact_transport_detail {
             };
 
             static constexpr std::size_t MAX_BEARERS = 6;
-            explicit CarryState(double size) noexcept : worker_size(size) {
+            explicit CarryState(double size) noexcept : WORKER_SIZE(size) {
             }
 
-            const double worker_size;
+            const double WORKER_SIZE;
             std::array<Bearer, MAX_BEARERS> crew;
             std::array<CarryBearerPose, MAX_BEARERS> bearers;
             std::size_t crew_count = 0, bearer_count = 0;
@@ -181,7 +181,7 @@ namespace hyprimate::construction::studies::intact_transport_detail {
             bool pickup_started,
             bool resizing) noexcept;
 
-        const std::uint64_t m_seed;
+        const std::uint64_t M_SEED;
         IntactTransportFace m_face;
         Box m_shadow;
         Vec2 m_velocity;
@@ -206,7 +206,7 @@ namespace hyprimate::construction::studies {
         using Episode::load_shadow;
         bool step(const animation::Step &step) noexcept;
         [[nodiscard]] std::span<const CarryBearerPose> bearers() const noexcept {
-            return {m_state.bearers.data(), m_state.worker_size == 0 ? 0 : m_state.bearer_count};
+            return {m_state.bearers.data(), m_state.WORKER_SIZE == 0 ? 0 : m_state.bearer_count};
         }
 
       private:

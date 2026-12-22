@@ -240,8 +240,8 @@ SP<Render::IFramebuffer> CSwarmSurface::filter(Render::CRenderContext &ctx,
     const std::size_t bytes = bodies.size_bytes();
     if (bytes > m_instance_capacity) {
         // A power-of-two capacity can exceed GLsizeiptr even when BYTES itself fits.
-        constexpr auto MAX = static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
-        const auto capacity = bytes > std::bit_floor(MAX) ? bytes : std::bit_ceil(bytes);
+        constexpr auto maxValue = static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
+        const auto capacity = bytes > std::bit_floor(maxValue) ? bytes : std::bit_ceil(bytes);
         if (!hyprimate::gl::allocate_buffer(
                 GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity), nullptr, GL_STREAM_DRAW)) {
             return nullptr;

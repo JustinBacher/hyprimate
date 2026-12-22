@@ -153,58 +153,58 @@ namespace {
 
     class StateFixture {
       public:
-        StateFixture(GLint major, GLint minor) : major_(major), minor_(minor) {
+        StateFixture(GLint major, GLint minor) : m_major(major), m_minor(minor) {
             if (extension("GL_OES_viewport_array"))
-                (void)viewport_.load("OES", "GL_OES_viewport_array");
-            if (!viewport_.available() && extension("GL_NV_viewport_array"))
-                (void)viewport_.load("NV", "GL_NV_viewport_array");
-            sample_mask_ = (major_ > 3 || (major_ == 3 && minor_ >= 1)) &&
-                           proc<SampleMaskProc>("glSampleMaski");
-            sample_mask_proc_ = proc<SampleMaskProc>("glSampleMaski");
+                (void)m_viewport_value2.load("OES", "GL_OES_viewport_array");
+            if (!m_viewport_value2.available() && extension("GL_NV_viewport_array"))
+                (void)m_viewport_value2.load("NV", "GL_NV_viewport_array");
+            m_sample_mask_value2 = (m_major > 3 || (m_major == 3 && m_minor >= 1)) &&
+                                   proc<SampleMaskProc>("glSampleMaski");
+            sample_mask_proc = proc<SampleMaskProc>("glSampleMaski");
             const bool clipExt =
                 extension("GL_EXT_clip_cull_distance") || extension("GL_APPLE_clip_distance");
-            clip_supported_ = (major_ > 3 || (major_ == 3 && minor_ >= 2) || clipExt);
-            if (clip_supported_) {
+            m_clip_supported = (m_major > 3 || (m_major == 3 && m_minor >= 2) || clipExt);
+            if (m_clip_supported) {
                 GLint limit = 0;
                 glGetIntegerv(MAX_CLIP_DISTANCES, &limit);
-                clip_supported_ = limit > 0;
+                m_clip_supported = limit > 0;
             }
-            windows_supported_ = extension("GL_EXT_window_rectangles");
-            original_ = capture();
+            m_windows_supported = extension("GL_EXT_window_rectangles");
+            m_original_value2 = capture();
             install();
-            expected_ = capture();
-            if (!viewport_.available())
+            m_expected = capture();
+            if (!m_viewport_value2.available())
                 std::printf(
                     "UNVERIFIED: GL_OES_viewport_array and GL_NV_viewport_array indexed "
                     "viewport/scissor/depth state; extensions or entrypoints unavailable\n");
-            else if (viewport_.count < 2)
+            else if (m_viewport_value2.count < 2)
                 std::printf("UNVERIFIED: %s index 1; GL_MAX_VIEWPORTS=%d\n",
-                    viewport_.name,
-                    viewport_.count);
-            if (!sample_mask_)
+                    m_viewport_value2.name,
+                    m_viewport_value2.count);
+            if (!m_sample_mask_value2)
                 std::printf(
                     "UNVERIFIED: GLES 3.1 GL_SAMPLE_MASK/glSampleMaski state; context version or "
                     "procedure unavailable\n");
-            if (!clip_supported_)
+            if (!m_clip_supported)
                 std::printf(
                     "UNVERIFIED: GL_EXT_clip_cull_distance/GL_APPLE_clip_distance clip state; no "
                     "clip distance is exposed\n");
-            if (!windows_supported_)
+            if (!m_windows_supported)
                 std::printf("UNVERIFIED: GL_EXT_window_rectangles state; extension absent\n");
         }
         ~StateFixture() {
-            restore(original_);
+            restore(m_original_value2);
         }
         StateFixture(const StateFixture &) = delete;
         StateFixture &operator=(const StateFixture &) = delete;
 
         HostState capture() const {
             HostState s{};
-            s.indexed = viewport_.available();
-            s.pair = s.indexed && viewport_.count >= 2;
-            s.sample_supported = sample_mask_;
-            s.clip_supported = clip_supported_;
-            s.windows_supported = windows_supported_;
+            s.indexed = m_viewport_value2.available();
+            s.pair = s.indexed && m_viewport_value2.count >= 2;
+            s.sample_supported = m_sample_mask_value2;
+            s.clip_supported = m_clip_supported;
+            s.windows_supported = m_windows_supported;
             glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &s.draw_fbo);
             glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &s.read_fbo);
             glGetIntegerv(GL_CURRENT_PROGRAM, &s.program);
@@ -213,10 +213,10 @@ namespace {
             const unsigned n = s.pair ? 2 : 1;
             if (s.indexed) {
                 for (unsigned i = 0; i < n; ++i) {
-                    viewport_.get_float(GL_VIEWPORT, i, s.viewport[i].data());
+                    m_viewport_value2.get_float(GL_VIEWPORT, i, s.viewport[i].data());
                     glGetIntegeri_v(GL_SCISSOR_BOX, i, s.scissor[i].data());
-                    viewport_.get_float(GL_DEPTH_RANGE, i, s.depth[i].data());
-                    s.scissor_enabled[i] = viewport_.is_enabled(GL_SCISSOR_TEST, i);
+                    m_viewport_value2.get_float(GL_DEPTH_RANGE, i, s.depth[i].data());
+                    s.scissor_enabled[i] = m_viewport_value2.is_enabled(GL_SCISSOR_TEST, i);
                 }
             } else {
                 std::array<GLint, 4> v{};
@@ -227,19 +227,19 @@ namespace {
                 glGetFloatv(GL_DEPTH_RANGE, s.depth[0].data());
                 s.scissor_enabled[0] = glIsEnabled(GL_SCISSOR_TEST);
             }
-            if (sample_mask_) {
+            if (m_sample_mask_value2) {
                 glGetIntegeri_v(SAMPLE_MASK_VALUE, 0, &s.sample_value);
                 s.sample_enabled = glIsEnabled(SAMPLE_MASK);
             }
-            if (clip_supported_) s.clip_enabled = glIsEnabled(CLIP_DISTANCE0);
-            if (windows_supported_) {
+            if (m_clip_supported) s.clip_enabled = glIsEnabled(CLIP_DISTANCE0);
+            if (m_windows_supported) {
                 glGetIntegerv(WINDOW_MODE, &s.window_mode);
                 glGetIntegerv(WINDOW_COUNT, &s.window_count);
             }
             return s;
         }
         bool unchanged(const char *operation) const {
-            const bool same = capture() == expected_;
+            const bool same = capture() == m_expected;
             if (!same)
                 std::fprintf(stderr,
                     "FAIL: host viewport/scissor/depth/sample/clip state changed after %s\n",
@@ -248,23 +248,23 @@ namespace {
             return same;
         }
         const ViewportApi &viewport_api() const {
-            return viewport_;
+            return m_viewport_value2;
         }
         bool sample_supported() const {
-            return sample_mask_;
+            return m_sample_mask_value2;
         }
         bool clip_supported() const {
-            return clip_supported_;
+            return m_clip_supported;
         }
 
         void restore(const HostState &s) const {
-            if (viewport_.available()) {
+            if (m_viewport_value2.available()) {
                 const unsigned n = s.pair ? 2 : 1;
                 for (unsigned i = 0; i < n; ++i) {
-                    viewport_.viewport(i, s.viewport[i].data());
-                    viewport_.scissor(i, s.scissor[i].data());
-                    viewport_.depth(i, s.depth[i][0], s.depth[i][1]);
-                    (s.scissor_enabled[i] ? viewport_.enable : viewport_.disable)(
+                    m_viewport_value2.viewport(i, s.viewport[i].data());
+                    m_viewport_value2.scissor(i, s.scissor[i].data());
+                    m_viewport_value2.depth(i, s.depth[i][0], s.depth[i][1]);
+                    (s.scissor_enabled[i] ? m_viewport_value2.enable : m_viewport_value2.disable)(
                         GL_SCISSOR_TEST, i);
                 }
             } else {
@@ -280,14 +280,14 @@ namespace {
                 else
                     glDisable(GL_SCISSOR_TEST);
             }
-            if (sample_mask_) {
-                sample_mask_proc_(0, static_cast<GLbitfield>(s.sample_value));
+            if (m_sample_mask_value2) {
+                sample_mask_proc(0, static_cast<GLbitfield>(s.sample_value));
                 if (s.sample_enabled)
                     glEnable(SAMPLE_MASK);
                 else
                     glDisable(SAMPLE_MASK);
             }
-            if (clip_supported_) {
+            if (m_clip_supported) {
                 if (s.clip_enabled)
                     glEnable(CLIP_DISTANCE0);
                 else
@@ -301,26 +301,26 @@ namespace {
         }
 
       private:
-        GLint major_{}, minor_{};
-        bool sample_mask_{}, clip_supported_{}, windows_supported_{};
-        SampleMaskProc sample_mask_proc_{};
-        ViewportApi viewport_{};
-        HostState original_{}, expected_{};
+        GLint m_major{}, m_minor{};
+        bool m_sample_mask_value2{}, m_clip_supported{}, m_windows_supported{};
+        SampleMaskProc sample_mask_proc{};
+        ViewportApi m_viewport_value2{};
+        HostState m_original_value2{}, m_expected{};
 
         void install() {
-            if (viewport_.available()) {
+            if (m_viewport_value2.available()) {
                 const std::array<GLfloat, 4> v0{0.25F, 0.5F, 23.75F, 17.5F};
                 const std::array<GLfloat, 4> v1{2.5F, 1.25F, 11.25F, 9.5F};
                 const std::array<GLint, 4> s0{0, 0, 64, 64}, s1{7, 9, 3, 4};
-                viewport_.viewport(0, v0.data());
-                viewport_.scissor(0, s0.data());
-                viewport_.depth(0, 0.125F, 0.875F);
-                viewport_.enable(GL_SCISSOR_TEST, 0);
-                if (viewport_.count >= 2) {
-                    viewport_.viewport(1, v1.data());
-                    viewport_.scissor(1, s1.data());
-                    viewport_.depth(1, 0.25F, 0.75F);
-                    viewport_.disable(GL_SCISSOR_TEST, 1);
+                m_viewport_value2.viewport(0, v0.data());
+                m_viewport_value2.scissor(0, s0.data());
+                m_viewport_value2.depth(0, 0.125F, 0.875F);
+                m_viewport_value2.enable(GL_SCISSOR_TEST, 0);
+                if (m_viewport_value2.count >= 2) {
+                    m_viewport_value2.viewport(1, v1.data());
+                    m_viewport_value2.scissor(1, s1.data());
+                    m_viewport_value2.depth(1, 0.25F, 0.75F);
+                    m_viewport_value2.disable(GL_SCISSOR_TEST, 1);
                 }
             } else {
                 glViewport(1, 2, 24, 18);
@@ -328,11 +328,11 @@ namespace {
                 glDepthRangef(0.125F, 0.875F);
                 glEnable(GL_SCISSOR_TEST);
             }
-            if (sample_mask_) {
-                sample_mask_proc_(0, 0);
+            if (m_sample_mask_value2) {
+                sample_mask_proc(0, 0);
                 glEnable(SAMPLE_MASK);
             }
-            if (clip_supported_) glEnable(CLIP_DISTANCE0);
+            if (m_clip_supported) glEnable(CLIP_DISTANCE0);
         }
     };
 
@@ -392,22 +392,22 @@ namespace {
             GLint max_samples = 0;
             glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
             if (max_samples < 2) return;
-            glGenRenderbuffers(1, &color_);
-            glBindRenderbuffer(GL_RENDERBUFFER, color_);
+            glGenRenderbuffers(1, &m_color_value2);
+            glBindRenderbuffer(GL_RENDERBUFFER, m_color_value2);
             glRenderbufferStorageMultisample(
                 GL_RENDERBUFFER, std::min(max_samples, 4), GL_RGBA8, 8, 8);
-            glGenFramebuffers(1, &draw_fbo_);
-            glBindFramebuffer(GL_FRAMEBUFFER, draw_fbo_);
+            glGenFramebuffers(1, &m_draw_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_draw_fbo);
             glFramebufferRenderbuffer(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color_);
+                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_color_value2);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return;
-            glGenTextures(1, &texture_);
-            glBindTexture(GL_TEXTURE_2D, texture_);
+            glGenTextures(1, &m_texture_value2);
+            glBindTexture(GL_TEXTURE_2D, m_texture_value2);
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 8, 8);
-            glGenFramebuffers(1, &resolve_fbo_);
-            glBindFramebuffer(GL_FRAMEBUFFER, resolve_fbo_);
+            glGenFramebuffers(1, &resolve_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, resolve_fbo);
             glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0);
+                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_texture_value2, 0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return;
             constexpr std::string_view vertex = R"glsl(#version 300 es
 precision highp float;
@@ -421,20 +421,20 @@ precision highp float;
 layout(location=0) out vec4 color;
 void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
 )glsl";
-            program_ = gl_harness::build_program(vertex, fragment);
-            glGenVertexArrays(1, &vao_);
-            valid_ = program_ && vao_;
+            m_program_value2 = gl_harness::build_program(vertex, fragment);
+            glGenVertexArrays(1, &m_vao_value2);
+            m_valid_value2 = m_program_value2 && m_vao_value2;
         }
         ~MsaaTarget() {
-            if (program_) glDeleteProgram(program_);
-            if (vao_) glDeleteVertexArrays(1, &vao_);
-            if (resolve_fbo_) glDeleteFramebuffers(1, &resolve_fbo_);
-            if (draw_fbo_) glDeleteFramebuffers(1, &draw_fbo_);
-            if (texture_) glDeleteTextures(1, &texture_);
-            if (color_) glDeleteRenderbuffers(1, &color_);
+            if (m_program_value2) glDeleteProgram(m_program_value2);
+            if (m_vao_value2) glDeleteVertexArrays(1, &m_vao_value2);
+            if (resolve_fbo) glDeleteFramebuffers(1, &resolve_fbo);
+            if (m_draw_fbo) glDeleteFramebuffers(1, &m_draw_fbo);
+            if (m_texture_value2) glDeleteTextures(1, &m_texture_value2);
+            if (m_color_value2) glDeleteRenderbuffers(1, &m_color_value2);
         }
         bool valid() const {
-            return valid_;
+            return m_valid_value2;
         }
         Pixel render_resolve(const StateFixture &state) const {
             const auto before = state.capture();
@@ -452,20 +452,20 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
             glDisable(GL_CULL_FACE);
             glDisable(GL_RASTERIZER_DISCARD);
             if (state.clip_supported()) glDisable(CLIP_DISTANCE0);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_fbo_);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_draw_fbo);
             const GLenum attachment = GL_COLOR_ATTACHMENT0;
             glDrawBuffers(1, &attachment);
             constexpr std::array<GLfloat, 4> clear{17.F / 255, 31.F / 255, 47.F / 255, 1.F};
             glClearBufferfv(GL_COLOR, 0, clear.data());
-            glBindVertexArray(vao_);
-            glUseProgram(program_);
+            glBindVertexArray(m_vao_value2);
+            glUseProgram(m_program_value2);
             glDrawArrays(GL_TRIANGLES, 0, 3);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, draw_fbo_);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, m_draw_fbo);
             glReadBuffer(GL_COLOR_ATTACHMENT0);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fbo_);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fbo);
             glDrawBuffers(1, &attachment);
             glBlitFramebuffer(0, 0, 8, 8, 0, 0, 8, 8, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, resolve_fbo_);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, resolve_fbo);
             glReadBuffer(GL_COLOR_ATTACHMENT0);
             Pixel result{};
             glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
@@ -474,8 +474,9 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
         }
 
       private:
-        GLuint color_{}, draw_fbo_{}, texture_{}, resolve_fbo_{}, program_{}, vao_{};
-        bool valid_{};
+        GLuint m_color_value2{}, m_draw_fbo{}, m_texture_value2{}, resolve_fbo{},
+            m_program_value2{}, m_vao_value2{};
+        bool m_valid_value2{};
     };
 
     compute::Type field_type(const compute::Capabilities &caps) {

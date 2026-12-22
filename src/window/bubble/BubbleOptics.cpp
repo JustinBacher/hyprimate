@@ -147,8 +147,8 @@ namespace hyprimate {
         for (auto &matching : matching_by_wavelength) {
             matching = colour_matching(wavelength_nm(wavelength_index++));
             auto *white = equal_energy_white_xyz.begin();
-            for (const auto MATCH_VALUE : matching) {
-                *white += MATCH_VALUE;
+            for (const auto matchValue : matching) {
+                *white += matchValue;
                 ++white;
             }
         }
@@ -192,8 +192,8 @@ namespace hyprimate {
                         ((sInterference / ((sTransmission * sTransmission) + sInterference)) +
                             (pInterference / ((pTransmission * pTransmission) + pInterference)));
                     auto *reflected = reflected_xyz.begin();
-                    for (const auto MATCH_VALUE : matching) {
-                        *reflected += MATCH_VALUE * reflectance;
+                    for (const auto matchValue : matching) {
+                        *reflected += matchValue * reflectance;
                         ++reflected;
                     }
                 }

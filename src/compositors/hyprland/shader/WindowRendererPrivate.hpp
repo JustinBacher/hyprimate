@@ -114,9 +114,9 @@ namespace hyprimate::shader {
         void emit_window_environment(WindowDrawRequest &request);
 
         std::shared_ptr<WindowProgram> program;
-        ShaderWallpaper *const wallpaper;
+        ShaderWallpaper *const WALLPAPER;
         WindowLifecycleInstance instance;
-        const std::uint64_t receipt_id;
+        const std::uint64_t RECEIPT_ID;
         std::uint64_t diagnostic_seed = 0, diagnostic_owner = 0;
         bool diagnostic_tracked = false;
         std::optional<hyprland::Extent> size;

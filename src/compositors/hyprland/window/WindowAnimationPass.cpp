@@ -117,9 +117,9 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             m_data.native_monitor.lock() == ctx.m_data.pMonitor.lock();
         const hyprimate::perf::FrameScope frameProfile{
             profileKey, profileLive ? m_data.monitor : 0};
-        std::optional<hyprimate::perf::GpuScope> GPU_PROFILE;
+        std::optional<hyprimate::perf::GpuScope> gpu_profile;
         if (profileLive)
-            GPU_PROFILE.emplace(profileKey, frameProfile.token(), frameProfile.session());
+            gpu_profile.emplace(profileKey, frameProfile.token(), frameProfile.session());
         CHyprAnimationCanvas canvas{ctx, *m_data.resources};
         const bool shader = hyprimate::window::is_shader_backed_style(m_data.handle.style);
         if (shader && !(m_data.close_guard &&

@@ -81,20 +81,20 @@ namespace hyprimate::hyprland {
             // outlive the broker's staged-publication lifetime indefinitely.
             if (entry.used && entry.sample.first_close_fadeout && !entry.approved &&
                 stamp.now >= entry.expires) {
-                const auto STAGED = entry.staged;
+                const auto stagedValue2 = entry.staged;
                 entry = {};
-                broker.revoke_staged(STAGED);
+                broker.revoke_staged(stagedValue2);
                 continue;
             }
             if (entry.used && !entry.sample.first_close_fadeout &&
                 ((entry.owner_proven && stamp.now >= entry.expires) ||
                     (!entry.owner_proven && entry.sample.model_frame < stamp.frame &&
                         entry.stamp.monitor == stamp.monitor))) {
-                const auto STAGED = entry.staged;
+                const auto stagedValue2 = entry.staged;
                 const bool completedValue = entry.geometry.completed;
                 entry = {};
-                broker.discard_staged(STAGED);
-                if (completedValue) broker.revoke_producer(STAGED.producer);
+                broker.discard_staged(stagedValue2);
+                if (completedValue) broker.revoke_producer(stagedValue2.producer);
             }
         }
     }

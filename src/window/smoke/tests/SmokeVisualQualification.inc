@@ -33,12 +33,12 @@ namespace {
         require(renderer && version, "missing GL renderer/version");
         std::printf("GL_VERSION=%s GL_RENDERER=%s\n", version, renderer);
         std::ofstream timings;
-        const auto json_string = [](std::ostream &out, std::string_view text) {
-            static constexpr char hex[] = "0123456789abcdef";
+        const auto jsonString = [](std::ostream &out, std::string_view text) {
+            static constexpr char HEX[] = "0123456789abcdef";
             out << '"';
             for (const unsigned char c : text) {
                 if (c == '"' || c == '\\') out << '\\' << char(c);
-                else if (c < 0x20) out << "\\u00" << hex[c >> 4] << hex[c & 15];
+                else if (c < 0x20) out << "\\u00" << HEX[c >> 4] << HEX[c & 15];
                 else out << char(c);
             }
             out << '"';
@@ -48,9 +48,9 @@ namespace {
             require(bool(timings), "cannot open timing JSON " + timing_json.string());
             timings.precision(17);
             timings << "{\"unit\":\"ms\",\"backend\":{\"renderer\":";
-            json_string(timings, renderer);
+            jsonString(timings, renderer);
             timings << ",\"version\":";
-            json_string(timings, version);
+            jsonString(timings, version);
             timings << "},\"cold_scope\":\"not measured\","
                 "\"diagnostics\":\"visual-only; no timings collected\","
                 "\"timing_skipped\":true,\"package_pressure_iterations\":22,\"records\":[";
@@ -62,23 +62,23 @@ namespace {
         const auto visual = [&](std::string_view case_name, std::string_view checkpoint,
                                 std::uint64_t tick, unsigned width, unsigned height,
                                 std::string_view reference_kind, const FrameErrors &frame) {
-            const bool native_reference = reference_kind == "native";
-            const bool expected_empty = native_reference && frame.reference_nonzero_pixels == 0;
-            const bool policy = frame.visual_policy_pass(native_reference);
+            const bool nativeReference = reference_kind == "native";
+            const bool expectedEmpty = nativeReference && frame.reference_nonzero_pixels == 0;
+            const bool policy = frame.visual_policy_pass(nativeReference);
             policy_failed |= !policy || !frame.legacy_visual_pass();
             ++total_frames;
-            total_empty += expected_empty;
+            total_empty += expectedEmpty;
             if (!timings.is_open()) return;
             if (!first_visual) visual_frames << ',';
             first_visual = false;
             visual_frames << "{\"case\":";
-            json_string(visual_frames, case_name);
+            jsonString(visual_frames, case_name);
             visual_frames << ",\"checkpoint\":";
             if (checkpoint.empty()) visual_frames << "null";
-            else json_string(visual_frames, checkpoint);
+            else jsonString(visual_frames, checkpoint);
             visual_frames << ",\"tick\":" << tick << ",\"width\":" << width << ",\"height\":" << height
                 << ",\"reference_kind\":";
-            json_string(visual_frames, reference_kind);
+            jsonString(visual_frames, reference_kind);
             visual_frames << ",\"channel_mean\":" << frame.mean()
                 << ",\"pixel_max_mean\":" << frame.pixel_max_mean()
                 << ",\"pixel_max_p99_9\":" << frame.percentile(999, 1000)
@@ -90,19 +90,19 @@ namespace {
                 << ",\"fraction_pixels_gt_8\":" << frame.fraction_above(8)
                 << ",\"reference_nonzero_pixels\":" << frame.reference_nonzero_pixels
                 << ",\"expected_native_empty\":";
-            if (!native_reference) visual_frames << "null,\"native_empty_exact\":null";
-            else visual_frames << (expected_empty ? "true" : "false") << ",\"native_empty_exact\":"
-                << (expected_empty && frame.maximum == 0 ? "true" : "false");
+            if (!nativeReference) visual_frames << "null,\"native_empty_exact\":null";
+            else visual_frames << (expectedEmpty ? "true" : "false") << ",\"native_empty_exact\":"
+                << (expectedEmpty && frame.maximum == 0 ? "true" : "false");
             visual_frames << ",\"legacy_gate_pass\":" << (frame.legacy_visual_pass() ? "true" : "false")
                 << ",\"visual_policy_pass\":" << (policy ? "true" : "false") << '}';
         };
-        const auto finish_json = [&] {
+        const auto finishJson = [&] {
             if (!timings.is_open()) return;
             timings << "],\"visual_error_unit\":\"byte steps (1=1/255)\",\"visual_frames\":["
                 << visual_frames.str() << "],\"lifecycle_results\":[" << lifecycle_results.str() << "]}\n";
             timings.close();
         };
-        const hyprimate::ScopeExit finish_on_exit{[&]() noexcept { finish_json(); }};
+        const hyprimate::ScopeExit finishOnExit{[&]() noexcept { finishJson(); }};
         auto loaded = s::load_package(package_path.string());
         if (!loaded) fail("cannot load Smoke package: " + loaded.error());
         validate_package_contract(*loaded);
@@ -124,10 +124,10 @@ namespace {
                       event == s::Event::Resize ? "Resize" : "")) continue;
               for (const bool inset : {false, true}) {
                 if (inset && event != s::Event::Open) continue;
-              for (const bool slow_resize : {false, true}) {
-                if (slow_resize && event != s::Event::Resize) continue;
+              for (const bool slowResize : {false, true}) {
+                if (slowResize && event != s::Event::Resize) continue;
                 const char *name = event == s::Event::Open ? (inset ? "Open-inset" : "Open") : event == s::Event::Move ? "Move" :
-                    event == s::Event::Resize ? (slow_resize ? "Resize-slow" : "Resize") : "Close";
+                    event == s::Event::Resize ? (slowResize ? "Resize-slow" : "Resize") : "Close";
                 auto &footprint = smoke_footprint::Recorder::get();
                 if (footprint.enabled()) {
                     footprint.idle_control(8);
@@ -150,7 +150,7 @@ namespace {
                 if (event == s::Event::Open) scenario_params.turbulence = scalar(program.package(), *values, "cfg_transit_turbulence");
                 OutputTarget native_output(width, height), candidate_output(width, height);
                 const Box screen{.x = 0, .y = 0, .w = double(width), .h = double(height)};
-                Box box = (inset || (event == s::Event::Resize && !slow_resize)) ? Box{.x = double(width / 10), .y = double(height / 10),
+                Box box = (inset || (event == s::Event::Resize && !slowResize)) ? Box{.x = double(width / 10), .y = double(height / 10),
                     .w = double(width - 2 * (width / 10)), .h = double(height - 2 * (height / 10))}
                     : Box{.x = 0, .y = 0, .w = double(width), .h = double(height)};
                 Image source_pixels = source_image(static_cast<int>(box.w), static_cast<int>(box.h));
@@ -168,7 +168,7 @@ namespace {
                 std::optional<std::uint64_t> terminal_tick;
                 unsigned natural_native_empty_frames = 0;
                 bool lifecycle_reported = false;
-                const auto report_lifecycle = [&] {
+                const auto reportLifecycle = [&] {
                     if (lifecycle_reported) return;
                     lifecycle_reported = true;
                     const bool staged = instance.window_pose(s::WindowPoseSelection::Staged) != nullptr;
@@ -180,9 +180,9 @@ namespace {
                     if (!first_lifecycle) lifecycle_results << ',';
                     first_lifecycle = false;
                     lifecycle_results << "{\"case\":";
-                    json_string(lifecycle_results, name);
+                    jsonString(lifecycle_results, name);
                     lifecycle_results << ",\"event\":";
-                    json_string(lifecycle_results, event == s::Event::Open ? "Open" : event == s::Event::Close ? "Close" :
+                    jsonString(lifecycle_results, event == s::Event::Open ? "Open" : event == s::Event::Close ? "Close" :
                         event == s::Event::Move ? "Move" : "Resize");
                     lifecycle_results << ",\"width\":" << width << ",\"height\":" << height
                         << ",\"last_active_rendered_tick\":";
@@ -200,15 +200,15 @@ namespace {
                         << ",\"committed_pose_present\":" << (committed ? "true" : "false")
                         << ",\"natural_native_empty_frame_count\":" << natural_native_empty_frames << '}';
                 };
-                const hyprimate::ScopeExit report_lifecycle_on_exit{
-                    [&]() noexcept { report_lifecycle(); }};
+                const hyprimate::ScopeExit reportLifecycleOnExit{
+                    [&]() noexcept { reportLifecycle(); }};
                 for (unsigned sample = 0; sample < (lifecycle ? 600U : 32U); ++sample) {
                     const Box previous = box;
                     if (event == s::Event::Move) box.x += 2;
                     if (event == s::Event::Resize) {
                         // The slow centered resize can settle immediately; the larger trajectory
                         // drives a visible movement body through both shrink and growth.
-                        const double delta = slow_resize ? -1.0 : sample < 16 ? -8.0 : 8.0;
+                        const double delta = slowResize ? -1.0 : sample < 16 ? -8.0 : 8.0;
                         box.x -= delta * 0.5; box.y -= delta * 0.5;
                         box.w += delta; box.h += delta;
                     }
@@ -247,32 +247,32 @@ namespace {
                             wire.event_elapsed_s, rendered_frames);
                         break;
                     }
-                    const SSmokeTarget native_target{.origin = {0, 0}, .source_pos = {box.x, box.y}, .source_size = {box.w, box.h}};
+                    const SSmokeTarget nativeTarget{.origin = {0, 0}, .source_pos = {box.x, box.y}, .source_size = {box.w, box.h}};
                     const s::Source source{.texture = harness.texture,
                         .width = static_cast<unsigned>(harness.texture_size.x),
                         .height = static_cast<unsigned>(harness.texture_size.y), .uv = {0.F, 0.F, 1.F, 1.F}};
-                    const bool trace_draws = sample >= 32;
+                    const bool traceDraws = sample >= 32;
                     const auto target = package_target(box, candidate_output);
                     unsigned native_solver_draws = 0, package_solver_draws = 0;
                     bool counted_package_draws = false;
-                    const auto draw_native = [&] {
+                    const auto drawNative = [&] {
                         native_output.clear();
-                        harness.target = native_target;
+                        harness.target = nativeTarget;
                         harness.canvas = {double(width), double(height)};
                         std::optional<DrawTrace> draws;
-                        if (trace_draws) draws.emplace(width, height);
+                        if (traceDraws) draws.emplace(width, height);
                         auto probe = footprint.bracket(false);
-                        require(harness.material.simulate(field, state.native_frame, native_target, harness.images()), "native simulation failed");
+                        require(harness.material.simulate(field, state.native_frame, nativeTarget, harness.images()), "native simulation failed");
                         glBindFramebuffer(GL_FRAMEBUFFER, native_output.framebuffer);
                         glViewport(0, 0, width, height);
-                        harness.material.draw(field, state.native_frame, native_target, harness.images());
+                        harness.material.draw(field, state.native_frame, nativeTarget, harness.images());
                         native_solver_draws = draws ? draws->internal_draws : 0;
                         draws.reset();
                     };
-                    const auto draw_package = [&] {
+                    const auto drawPackage = [&] {
                         candidate_output.clear();
                         std::optional<DrawTrace> draws;
-                        if (trace_draws) draws.emplace(width, height);
+                        if (traceDraws) draws.emplace(width, height);
                         error.clear();
                         auto probe = footprint.bracket(true);
                         if (!instance.render_window(source, target, s::WindowDrawMode::Owner, state.tick, error)) fail("package render failed: " + error);
@@ -280,8 +280,8 @@ namespace {
                         package_solver_draws = draws ? draws->internal_draws : 0;
                         draws.reset();
                     };
-                    if (sample & 1U) { draw_package(); draw_native(); }
-                    else { draw_native(); draw_package(); }
+                    if (sample & 1U) { drawPackage(); drawNative(); }
+                    else { drawNative(); drawPackage(); }
                     if (counted_package_draws) {
                         require(native_solver_draws == 27 && package_solver_draws == 27,
                             "native/package solver draw counts differ from their schedules at tick " + std::to_string(state.tick));
@@ -292,7 +292,7 @@ namespace {
                     read_frame(native_output, native_pixels);
                     read_frame(candidate_output, candidate_pixels);
                     const auto frame = frame_errors(native_pixels, candidate_pixels, width, 0, 0, width, height);
-                    if (event == s::Event::Resize && !slow_resize && sample > 0 &&
+                    if (event == s::Event::Resize && !slowResize && sample > 0 &&
                         frame.reference_nonzero_pixels && (state.native_frame.smoke > 0 || state.native_frame.mass > 0)) {
                         if (sample < 16) resized_shrink_visible = true;
                         else resized_grow_visible = true;
@@ -318,8 +318,8 @@ namespace {
                 }
                 require(has_rendered_frame, "qualification scenario produced no drawable comparison");
                 require(!lifecycle || terminal, "qualification lifecycle did not terminate within 600 frames");
-                require(!slow_resize || terminal, "slow Resize did not naturally complete");
-                require(event != s::Event::Resize || slow_resize || (resized_shrink_visible && resized_grow_visible),
+                require(!slowResize || terminal, "slow Resize did not naturally complete");
+                require(event != s::Event::Resize || slowResize || (resized_shrink_visible && resized_grow_visible),
                     "Resize did not compare visible motion during both shrink and growth");
                 if (event == s::Event::Open)
                     std::printf("%ux%u %s interior-fast-path coverage unavailable: diagnostic hooks disabled\n", width, height, name);
@@ -328,21 +328,21 @@ namespace {
                     for (unsigned i = threshold + 1; i < aggregate.histogram.size(); ++i) count += aggregate.histogram[i];
                     return double(count) / double(aggregate.pixels);
                 };
-                const bool original_visual_ok = original_aggregate.mean() <= FULL_MEAN_TOLERANCE &&
+                const bool originalVisualOk = original_aggregate.mean() <= FULL_MEAN_TOLERANCE &&
                     original_aggregate.percentile(999, 1000) <= FULL_P99_TOLERANCE &&
                     original_aggregate.maximum <= FULL_MAX_TOLERANCE;
-                const bool visual_ok = original_visual_ok && aggregate.mean() <= FULL_MEAN_TOLERANCE && aggregate.percentile(999, 1000) <= FULL_P99_TOLERANCE && aggregate.maximum <= FULL_MAX_TOLERANCE;
+                const bool visualOk = originalVisualOk && aggregate.mean() <= FULL_MEAN_TOLERANCE && aggregate.percentile(999, 1000) <= FULL_P99_TOLERANCE && aggregate.maximum <= FULL_MAX_TOLERANCE;
                 std::printf("  legacy_first32: max=%u mean=%.4f p99.9=%u legacy_first32_aggregate=%s %s\n",
                     original_aggregate.maximum, original_aggregate.mean(), original_aggregate.percentile(999, 1000),
-                    original_visual_ok ? "PASS" : "FAIL", original_frame_status.format().c_str());
+                    originalVisualOk ? "PASS" : "FAIL", original_frame_status.format().c_str());
                 std::printf("%ux%u %s: pixels max=%u mean=%.4f p99.9=%u >2=%.6f >8=%.6f legacy_aggregate=%s %s\n", width, height, name,
                     aggregate.maximum, aggregate.mean(), aggregate.percentile(999, 1000), fraction(2), fraction(8),
-                    visual_ok ? "PASS" : "FAIL", frame_status.format().c_str());
+                    visualOk ? "PASS" : "FAIL", frame_status.format().c_str());
                 std::printf("  informational channel maxima: RGB=%u alpha=%u (byte steps; existing gates unchanged)\n",
                     aggregate.max_rgb, aggregate.max_alpha);
                 std::puts("  timing=SKIPPED");
-                failed |= !visual_ok;
-                report_lifecycle();
+                failed |= !visualOk;
+                reportLifecycle();
                 { auto probe = footprint.bracket(true); instance.release(); }
               }
               }
@@ -350,7 +350,7 @@ namespace {
         }
         program.release();
         std::printf("Qualification counts: frames=%u native-empty=%u natural-terminals=%u\n", total_frames, total_empty, total_terminal);
-        finish_json();
+        finishJson();
         require(!timings.fail(), "cannot write timing JSON " + timing_json.string());
         require(glGetError() == GL_NO_ERROR, "GLES error during Smoke qualification");
         return policy_failed || failed ? 1 : 0;

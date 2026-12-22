@@ -176,10 +176,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     // One process-private scratch package per fuzz process (libFuzzer is
     // serial per process): assets are created once, effect.json is the only
     // file rewritten per iteration.
-    static const ScratchPackage scratch;
+    static const ScratchPackage SCRATCH;
     const std::uint8_t emptyInput = 0;
     const std::uint8_t *input = data ? data : &emptyInput;
-    const auto manifest = scratch.directory / "effect.json";
+    const auto manifest = SCRATCH.directory / "effect.json";
     write_file_or_fail(
         manifest, {reinterpret_cast<const char *>(input), size}, "write effect.json");
     // Accept and reject are both interesting outcomes: the parser must return

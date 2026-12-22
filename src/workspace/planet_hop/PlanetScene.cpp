@@ -263,11 +263,11 @@ namespace hyprimate::workspace::planet_hop {
             hyprimate::vec_scale(journey.destination_center, travel));
         if (solar && travel > 0 && travel < 1) {
             const auto &path = journey.solar_path;
-            const double ANGLE = path.from_angle + path.angle_delta * travel;
+            const double angle = path.from_angle + path.angle_delta * travel;
             const double radial = std::lerp(path.from_radius, path.to_radius, travel);
             center.x =
-                radial * std::cos(ANGLE) * std::lerp(path.from_aspect, path.to_aspect, travel);
-            center.y = radial * std::sin(ANGLE) * (1 + options.solar_vertical_spread);
+                radial * std::cos(angle) * std::lerp(path.from_aspect, path.to_aspect, travel);
+            center.y = radial * std::sin(angle) * (1 + options.solar_vertical_spread);
         }
         const Vec3 centerValue = center;
         const Vec3 delta = hyprimate::vec_add(
@@ -322,11 +322,11 @@ namespace hyprimate::workspace::planet_hop {
                                 journey.to.special) == Direction::Forward
                                 ? 1.0
                                 : -1.0;
-        const double ANGLE =
+        const double angle =
             options.rotation_enabled ? options.rotation_limit * envelope * sign : 0;
         const double near = .01 + (pullback * .01);
         const double far = std::max(100.0, 4 * (radiusValue + pullback + FOCAL));
-        const auto sourceRotation = rotation(ANGLE);
+        const auto sourceRotation = rotation(angle);
         auto destination_rotation = sourceRotation;
         destination_rotation[2] = -destination_rotation[2];
         destination_rotation[6] = -destination_rotation[6];

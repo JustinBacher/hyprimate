@@ -835,16 +835,16 @@ namespace {
                     } else if (step == HudReplay::RestoreBlur) {
                         return;
                     } else if (step == HudReplay::Popups) {
-                        const auto SNAPSHOT = m_monitor->m_layerSurfaceLayers;
-                        for (const auto &list : SNAPSHOT)
+                        const auto snapshotValue = m_monitor->m_layerSurfaceLayers;
+                        for (const auto &list : snapshotValue)
                             for (const auto &layer : list) replay(layer, true);
                     } else {
                         const auto layerValue =
                             step == HudReplay::Bottom ? ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM
                             : step == HudReplay::Top  ? ZWLR_LAYER_SHELL_V1_LAYER_TOP
                                                       : ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
-                        const auto SNAPSHOT = m_monitor->m_layerSurfaceLayers[layerValue];
-                        for (const auto &surface : SNAPSHOT) replay(surface, false);
+                        const auto snapshotValue = m_monitor->m_layerSurfaceLayers[layerValue];
+                        for (const auto &surface : snapshotValue) replay(surface, false);
                     }
                 });
                 if (authorized(&layers)) {

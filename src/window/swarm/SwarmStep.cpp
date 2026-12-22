@@ -197,12 +197,12 @@ namespace hyprimate {
         m_positions.resize(m_agents.size());
         m_transit.resize(m_agents.size());
         auto cell = m_cell_of.begin();
-        auto positionOut = m_positions.begin();
-        auto transitOut = m_transit.begin();
+        auto position_out = m_positions.begin();
+        auto transit_out = m_transit.begin();
         for (const SwarmAgent &agent : m_agents) {
             auto &agent_cell = *cell++;
-            *positionOut++ = agent.position;
-            *transitOut++ = agent_transit(agent, m_spacing);
+            *position_out++ = agent.position;
+            *transit_out++ = agent_transit(agent, m_spacing);
             if (agent.docked || agent.gone || !agent.visible) {
                 continue;
             }
@@ -264,41 +264,42 @@ namespace hyprimate {
         Vec2 velocity{};
         Vec2 centre{};
         int neighbours = 0;
-        const auto accumulate = [&](std::uint32_t NEIGHBOUR_INDEX, Vec2 AWAY, double DISTANCE) {
-            const SwarmAgent &neighbour = m_agents[NEIGHBOUR_INDEX];
-            if (DISTANCE > cell) {
-                return;
-            }
-            // Coincident agents part along a direction fixed by their order.
-            const Vec2 normal = DISTANCE > 1e-6
-                                    ? AWAY * (1.0 / DISTANCE)
-                                    : Vec2{.x = index < NEIGHBOUR_INDEX ? 1.0 : -1.0, .y = 0.0};
-            const double closing = -dot(subject_agent.velocity - neighbour.velocity, normal);
-            const double overlap = body + (K_SWARM_BODY_SHARE * neighbour.fit) - DISTANCE;
-            const double ahead = -dot(normal, forward);
-            const bool inWay = DISTANCE < look && ahead > 0.0 && closing > 0.0;
-            const double solid = (overlap > 0.0 || inWay) && own > 0.0
-                                     ? std::min(own, m_transit[NEIGHBOUR_INDEX])
-                                     : 0.0;
-            if (overlap > 0.0) {
-                out.shove = out.shove + normal * (0.5 * overlap * solid);
-                if (closing > 0.0) {
-                    out.check = out.check + normal * (0.5 * closing * solid);
+        const auto accumulate =
+            [&](std::uint32_t neighbour_index, Vec2 away, double distanceValue) {
+                const SwarmAgent &neighbour = m_agents[neighbour_index];
+                if (distanceValue > cell) {
+                    return;
                 }
-            }
-            if (DISTANCE < near) {
-                const double separationWeight = 1.0 - (DISTANCE * invNear);
-                push = push + normal * (separationWeight * separationWeight);
-            }
-            if (inWay) {
-                const double dodgeWeight = solid * (1.0 - (DISTANCE * invLook)) * ahead *
-                                           std::min(1.0, closing * invAvoidSpeed);
-                dodge = dodge + right * (dot(normal, right) > 0.0 ? dodgeWeight : -dodgeWeight);
-            }
-            velocity = velocity + neighbour.velocity;
-            centre = centre + neighbour.position;
-            ++neighbours;
-        };
+                // Coincident agents part along a direction fixed by their order.
+                const Vec2 normal = distanceValue > 1e-6
+                                        ? away * (1.0 / distanceValue)
+                                        : Vec2{.x = index < neighbour_index ? 1.0 : -1.0, .y = 0.0};
+                const double closing = -dot(subject_agent.velocity - neighbour.velocity, normal);
+                const double overlap = body + (K_SWARM_BODY_SHARE * neighbour.fit) - distanceValue;
+                const double ahead = -dot(normal, forward);
+                const bool inWay = distanceValue < look && ahead > 0.0 && closing > 0.0;
+                const double solid = (overlap > 0.0 || inWay) && own > 0.0
+                                         ? std::min(own, m_transit[neighbour_index])
+                                         : 0.0;
+                if (overlap > 0.0) {
+                    out.shove = out.shove + normal * (0.5 * overlap * solid);
+                    if (closing > 0.0) {
+                        out.check = out.check + normal * (0.5 * closing * solid);
+                    }
+                }
+                if (distanceValue < near) {
+                    const double separationWeight = 1.0 - (distanceValue * invNear);
+                    push = push + normal * (separationWeight * separationWeight);
+                }
+                if (inWay) {
+                    const double dodgeWeight = solid * (1.0 - (distanceValue * invLook)) * ahead *
+                                               std::min(1.0, closing * invAvoidSpeed);
+                    dodge = dodge + right * (dot(normal, right) > 0.0 ? dodgeWeight : -dodgeWeight);
+                }
+                velocity = velocity + neighbour.velocity;
+                centre = centre + neighbour.position;
+                ++neighbours;
+            };
         if (cell >= 1e-100 && cell <= 1e100) {
             const double cellSq = cell * cell;
             const Vec2 *const positions = m_positions.data();
@@ -347,26 +348,26 @@ namespace hyprimate {
                         ((cellX + HASH_SIDE + dx) & (HASH_SIDE - 1)));
                     const std::uint32_t begin = m_cell_start[bucketIndex];
                     const std::uint32_t end = m_cell_start[bucketIndex + 1];
-                    for (const std::uint32_t NEIGHBOUR_INDEX :
+                    for (const std::uint32_t neighbourIndexValue :
                         std::span(m_cell_items).subspan(begin, end - begin)) {
-                        if (NEIGHBOUR_INDEX == index) {
+                        if (neighbourIndexValue == index) {
                             continue;
                         }
-                        const Vec2 AWAY = subjectPos - m_positions[NEIGHBOUR_INDEX];
+                        const Vec2 awayValue = subjectPos - m_positions[neighbourIndexValue];
 #if HYPRIMATE_SWARM_MATH_MODE == 4 || HYPRIMATE_SWARM_MATH_MODE == 5
                         constexpr double safe = std::numeric_limits<double>::max() / 2.0;
-                        if (std::abs(AWAY.x) <= safe && std::abs(AWAY.y) <= safe &&
-                            (std::abs(AWAY.x) > cell || std::abs(AWAY.y) > cell)) {
+                        if (std::abs(awayValue.x) <= safe && std::abs(awayValue.y) <= safe &&
+                            (std::abs(awayValue.x) > cell || std::abs(awayValue.y) > cell)) {
                             continue;
                         }
 #endif
 #if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
-                        indices[count] = NEIGHBOUR_INDEX;
-                        inputs[2 * count] = AWAY.x;
-                        inputs[(2 * count) + 1] = AWAY.y;
+                        indices[count] = neighbourIndexValue;
+                        inputs[2 * count] = awayValue.x;
+                        inputs[(2 * count) + 1] = awayValue.y;
                         ++count;
 #else
-                        accumulate(NEIGHBOUR_INDEX, AWAY, length(AWAY));
+                        accumulate(neighbourIndexValue, awayValue, length(awayValue));
 #endif
                     }
                 }
@@ -506,7 +507,7 @@ namespace hyprimate {
             const double sway =
                 (hm_sin(moving_agent.weave) + (0.5 * hm_sin((2.3 * moving_agent.weave) + 1.7))) /
                 1.5;
-            const double OFF =
+            const double offsetValue =
                 std::clamp((moving_agent.arc + (MEANDER_ANGLE * m_params.wander * sway)) * fade,
                     -ROUTE_LIMIT,
                     ROUTE_LIMIT);
@@ -527,7 +528,8 @@ namespace hyprimate {
                         ((SLOW_MARGIN * cruise * cruise / (2.0 * limit)) + (0.5 * m_spacing)));
             }
             Vec2 accel = clamp_length(
-                (turned(toward, OFF) * want - moving_agent.velocity) * (1.0 / STEER_TIME), limit);
+                (turned(toward, offsetValue) * want - moving_agent.velocity) * (1.0 / STEER_TIME),
+                limit);
             accel = accel + crowdValue.steer * fade;
 
             if (!moving_agent.leaving) {

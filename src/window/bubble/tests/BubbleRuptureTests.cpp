@@ -26,43 +26,43 @@ namespace {
         }
     }
     void rupture_covers_corners() {
-        for (const Vec2 SIZE : {Vec2{.x = 1800, .y = 200}, Vec2{.x = 200, .y = 1800}, SIZE}) {
+        for (const Vec2 sizeValue : {Vec2{.x = 1800, .y = 200}, Vec2{.x = 200, .y = 1800}, SIZE}) {
             Bubble bubble;
-            bubble.begin(Transition::Close, BubbleDuration{1}, 19, SIZE);
-            auto film = bubble.frame(SIZE).window;
-            CHECK(film.visibility == 1 && bubble.frame(SIZE).shell.visibility == 0);
+            bubble.begin(Transition::Close, BubbleDuration{1}, 19, sizeValue);
+            auto film = bubble.frame(sizeValue).window;
+            CHECK(film.visibility == 1 && bubble.frame(sizeValue).shell.visibility == 0);
             CHECK(std::get<0>(film.holes).centre.x != 0 && std::get<0>(film.holes).centre.y != 0);
             CHECK(std::get<0>(film.holes).radius == 0);
             advance_for(bubble, 0.9);
-            film = bubble.frame(SIZE).window;
+            film = bubble.frame(sizeValue).window;
             const auto &hole = std::get<0>(film.holes);
-            const double farthest = std::hypot(
-                (SIZE.x / 2) + std::abs(hole.centre.x), (SIZE.y / 2) + std::abs(hole.centre.y));
+            const double farthest = std::hypot((sizeValue.x / 2) + std::abs(hole.centre.x),
+                (sizeValue.y / 2) + std::abs(hole.centre.y));
             CHECK(hole.radius * .95 >= farthest);
             advance_for(bubble, 0.2);
             CHECK(bubble.closed() && !bubble.active());
-            CHECK(bubble.frame(SIZE).window.visibility == 0 &&
-                  bubble.frame(SIZE).shell.visibility == 0);
-            const Box boundsValue = bubble.bounds(SIZE);
+            CHECK(bubble.frame(sizeValue).window.visibility == 0 &&
+                  bubble.frame(sizeValue).shell.visibility == 0);
+            const Box boundsValue = bubble.bounds(sizeValue);
             CHECK(boundsValue.w == 0 && boundsValue.h == 0);
         }
     }
 
     void localized_rupture_and_coverage() {
-        for (const Vec2 SIZE : {Vec2{.x = 1800, .y = 200}, Vec2{.x = 200, .y = 1800}, SIZE}) {
+        for (const Vec2 size : {Vec2{.x = 1800, .y = 200}, Vec2{.x = 200, .y = 1800}, SIZE}) {
             Bubble bubble;
-            bubble.begin(Transition::Close, BubbleDuration{.42}, 19, SIZE);
+            bubble.begin(Transition::Close, BubbleDuration{.42}, 19, size);
             advance_for(bubble, .42 * .149);
-            auto surface = bubble.frame(SIZE).window;
+            auto surface = bubble.frame(size).window;
             CHECK(std::get<0>(surface.holes).radius == 0);
             CHECK(std::get<0>(surface.holes).precursor > .9);
             CHECK(surface.film == 0);
             const auto *hole = std::next(surface.holes.begin());
             for (std::size_t i = 1; i < surface.hole_count; ++i, ++hole) {
                 Bubble probe;
-                probe.begin(Transition::Close, BubbleDuration{.42}, 19, SIZE);
+                probe.begin(Transition::Close, BubbleDuration{.42}, 19, size);
                 advance_for(probe, .42 * hole->start);
-                const auto atBirth = probe.frame(SIZE).window;
+                const auto atBirth = probe.frame(size).window;
                 CHECK(atBirth.holes[i].start > std::get<0>(atBirth.holes).start);
                 const auto priorHoles = std::span(atBirth.holes).first(i);
                 const auto centreValue = atBirth.holes[i].centre;
@@ -74,17 +74,17 @@ namespace {
                 }
             }
             advance_for(bubble, .42 * .21);
-            const auto firstValue = bubble.frame(SIZE).window;
+            const auto firstValue = bubble.frame(size).window;
             advance_for(bubble, .42 * .10);
-            const auto second = bubble.frame(SIZE).window;
+            const auto second = bubble.frame(size).window;
             CHECK(
                 std::abs((std::get<0>(second.holes).radius - std::get<0>(firstValue.holes).radius) -
                          (second.speed * .1)) < second.speed * .006);
             advance_for(bubble, .42 * .151);
-            surface = bubble.frame(SIZE).window;
+            surface = bubble.frame(size).window;
             for (int row = -5; row <= 5; ++row) {
                 for (int col = -5; col <= 5; ++col) {
-                    const Vec3 point{.x = SIZE.x * .1 * col, .y = SIZE.y * .1 * row, .z = 0};
+                    const Vec3 point{.x = size.x * .1 * col, .y = size.y * .1 * row, .z = 0};
                     bool covered = false;
                     for (const auto &hole : std::span(surface.holes).first(surface.hole_count)) {
                         covered |=
@@ -129,15 +129,15 @@ namespace {
     }
 
     void seeded_flat_coverage() {
-        for (const Vec2 SIZE : {Vec2{.x = 1800, .y = 200}, Vec2{.x = 200, .y = 1800}, SIZE}) {
+        for (const Vec2 size : {Vec2{.x = 1800, .y = 200}, Vec2{.x = 200, .y = 1800}, SIZE}) {
             for (std::uint64_t seed = 0; seed < 16; ++seed) {
                 Bubble bubble;
-                bubble.begin(Transition::Close, BubbleDuration{.42}, seed, SIZE);
+                bubble.begin(Transition::Close, BubbleDuration{.42}, seed, size);
                 advance_for(bubble, .42 * .62);
-                const auto surface = bubble.frame(SIZE).window;
+                const auto surface = bubble.frame(size).window;
                 for (int row = -3; row <= 3; ++row) {
                     for (int col = -3; col <= 3; ++col) {
-                        const Vec3 point{.x = col * SIZE.x / 6, .y = row * SIZE.y / 6, .z = 0};
+                        const Vec3 point{.x = col * size.x / 6, .y = row * size.y / 6, .z = 0};
                         bool covered = false;
                         for (const auto &hole :
                             std::span(surface.holes).first(surface.hole_count)) {
@@ -392,7 +392,7 @@ namespace {
             hole.phase = {.2, -.4, .7, -1.1};
         }
         // Expected tangent signs for the four fixed centres, including z == .9.
-        const std::array<double, 4> tangent_y{1, 1, -1, 1};
+        const std::array<double, 4> tangentY{1, 1, -1, 1};
         for (std::size_t i = 0; i < surface.hole_count; ++i) {
             const auto &hole = surface.holes[i];
             for (const double phi : std::array{-3.0, -1.2, 0.0, .7, 2.8}) {
@@ -404,15 +404,15 @@ namespace {
                 const double root = boundary + (section.width / 200);
                 // These centres lie in the x-z plane. Independently, z-axis cross centre
                 // points along +y; x-axis cross centre points along -sign(z) y.
-                const double TANGENT_Y = tangent_y[i];
+                const double tangentYValue = tangentY[i];
                 const double radial = 200 * std::sin(root);
                 const double axialDistance = 200 * std::cos(root);
                 const Vec3 expected{
                     .x = (hole.centre.x * axialDistance) -
-                         (hole.centre.z * TANGENT_Y * std::sin(phi) * radial),
-                    .y = TANGENT_Y * std::cos(phi) * radial,
+                         (hole.centre.z * tangentYValue * std::sin(phi) * radial),
+                    .y = tangentYValue * std::cos(phi) * radial,
                     .z = (hole.centre.z * axialDistance) +
-                         (hole.centre.x * TANGENT_Y * std::sin(phi) * radial),
+                         (hole.centre.x * tangentYValue * std::sin(phi) * radial),
                 };
                 CHECK(std::abs(sample.position.x - expected.x) < 1e-10);
                 CHECK(std::abs(sample.position.y - expected.y) < 1e-10);
@@ -461,15 +461,15 @@ namespace {
                                    (std::cos(half) < 0 ? std::numbers::pi : 0);
             }
         }
-        const auto &EVENTS = detail::collapse(surface);
-        CHECK(EVENTS.merge_count == K_BUBBLE_MAX_MERGES);
+        const auto &eventsValue = detail::collapse(surface);
+        CHECK(eventsValue.merge_count == K_BUBBLE_MAX_MERGES);
         const std::array<std::uint32_t, K_BUBBLE_MAX_MERGES> expected{
             1005, 1010, 1015, 1030, 1035, 1055};
         for (std::size_t i = 0; i < expected.size(); ++i) {
-            CHECK(EVENTS.merges[i].id == expected[i]);
-            CHECK(EVENTS.merges[i].time > 0 && EVENTS.merges[i].time < 1);
-            CHECK(std::isfinite(EVENTS.merges[i].position.x));
-            CHECK(std::isfinite(EVENTS.merges[i].position.y));
+            CHECK(eventsValue.merges[i].id == expected[i]);
+            CHECK(eventsValue.merges[i].time > 0 && eventsValue.merges[i].time < 1);
+            CHECK(std::isfinite(eventsValue.merges[i].position.x));
+            CHECK(std::isfinite(eventsValue.merges[i].position.y));
         }
         surface.closing = true;
         surface.aureole = 1;

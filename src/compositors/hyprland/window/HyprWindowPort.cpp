@@ -62,8 +62,8 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
             if (!owner->revoked && owner->window.lock() == window)
                 snapshot.emplace_back(owner->id, owner->handle);
         }
-        for (const auto &[ID, WINDOW_HANDLE] : snapshot) {
-            const auto ownerValue = find_privacy_owner(ID, WINDOW_HANDLE);
+        for (const auto &[idValue, windowHandle] : snapshot) {
+            const auto ownerValue = find_privacy_owner(idValue, windowHandle);
             if (!ownerValue || ownerValue->revoked || ownerValue->window.lock() != window ||
                 !window->m_ruleApplicator ||
                 !window->m_ruleApplicator->noScreenShare().valueOrDefault())
@@ -399,8 +399,8 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     if (!windowValue || !windowValue->m_ruleApplicator) {
         return std::nullopt;
     }
-    const auto MONITOR = windowValue->m_monitor.lock();
-    if (!MONITOR) {
+    const auto monitorValue = windowValue->m_monitor.lock();
+    if (!monitorValue) {
         return std::nullopt;
     }
     const auto workspaceValue = windowValue->m_workspace;
@@ -410,21 +410,21 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     const auto targetValue = drag->target();
     Observation result;
     result.window = identity(ref);
-    result.monitor = monitor_identity(MONITOR);
+    result.monitor = monitor_identity(monitorValue);
     result.workspace = workspace_identity(workspaceValue);
     result.body = box_of(windowValue->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT));
     result.capture = box_of(windowValue->getFullWindowBoundingBox());
     result.goal_body = box_of(windowValue->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL));
-    result.screen = box_of(MONITOR->logicalBox());
-    result.work_area = box_of(MONITOR->logicalBoxMinusReserved());
+    result.screen = box_of(monitorValue->logicalBox());
+    result.work_area = box_of(monitorValue->logicalBoxMinusReserved());
     result.workspace_offset = vec_of(presentationValue.workspaceOffset);
     result.floating_offset = vec_of(presentationValue.floatingOffset);
-    result.scale = MONITOR->m_scale;
+    result.scale = monitorValue->m_scale;
     result.window_rounding =
         hyprimate::hyprland::corner_radii(windowValue->presentation().rounding()) *
-        MONITOR->m_scale;
+        monitorValue->m_scale;
     result.window_rounding_power = windowValue->presentation().roundingPower();
-    result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
+    result.output_transform = static_cast<std::uint32_t>(monitorValue->m_transform);
     result.mapped = windowValue->mapped();
     result.fullscreen = Fullscreen::controller()->isFullscreen(windowValue);
     result.hidden = windowValue->isHidden();
@@ -634,33 +634,33 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
         if (item.id != fadeout_id) {
             continue;
         }
-        const auto FADEOUT = item.object.lock();
-        if (!FADEOUT) {
+        const auto fadeoutValue = item.object.lock();
+        if (!fadeoutValue) {
             return std::nullopt;
         }
-        const auto MONITOR = FADEOUT->monitor().lock();
-        const auto IMAGE = FADEOUT->framebuffer(Render::eSceneMode::MONITOR);
-        const auto TEXTURE = IMAGE ? IMAGE->getTexture() : nullptr;
+        const auto monitorValue = fadeoutValue->monitor().lock();
+        const auto imageValue = fadeoutValue->framebuffer(Render::eSceneMode::MONITOR);
+        const auto textureValue = imageValue ? imageValue->getTexture() : nullptr;
         // Lock owns a strong reference before the temporary weak reference is destroyed.
         const auto workspaceValue =
-            FADEOUT->workspace().lock();  // NOLINT(clang-analyzer-cplusplus.NewDelete)
+            fadeoutValue->workspace().lock();  // NOLINT(clang-analyzer-cplusplus.NewDelete)
         FadeoutFacts facts;
         facts.now = Clock::now();
         facts.fadeout = fadeout_id;
-        facts.monitor = monitor_identity(MONITOR);
+        facts.monitor = monitor_identity(monitorValue);
         facts.workspace = workspace_identity(workspaceValue);
         facts.workspace_bound = static_cast<bool>(workspaceValue);
-        facts.native_box = box_of(FADEOUT->renderBox());
-        if (TEXTURE) {
-            facts.image_size = vec_of(TEXTURE->m_size);
+        facts.native_box = box_of(fadeoutValue->renderBox());
+        if (textureValue) {
+            facts.image_size = vec_of(textureValue->m_size);
         }
-        facts.scale = MONITOR ? MONITOR->m_scale : 1;
-        facts.alpha = FADEOUT->alpha();
-        facts.alive = !FADEOUT->done();
-        const auto effectsValue = FADEOUT->effects();
+        facts.scale = monitorValue ? monitorValue->m_scale : 1;
+        facts.alpha = fadeoutValue->alpha();
+        facts.alive = !fadeoutValue->done();
+        const auto effectsValue = fadeoutValue->effects();
         facts.blurred = effectsValue.textureBlur.enabled;
-        facts.image_available = static_cast<bool>(TEXTURE);
-        facts.no_screen_share = FADEOUT->source().noScreenShare;
+        facts.image_available = static_cast<bool>(textureValue);
+        facts.no_screen_share = fadeoutValue->source().noScreenShare;
         facts.pre_blur = effectsValue.preBlur.has_value();
         if (effectsValue.preBlur) {
             const auto &blur = *effectsValue.preBlur;
@@ -670,24 +670,24 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
                 .xray = blur.xray,
                 .alpha = blur.alpha};
         }
-        if (item.continuation_owner && item.continuation_image.lock() == IMAGE && IMAGE &&
+        if (item.continuation_owner && item.continuation_image.lock() == imageValue && imageValue &&
             (item.continuation_owner->scope.kind == ScopeKind::Pinned) ==
-                FADEOUT->source().pinned &&
+                fadeoutValue->source().pinned &&
             !facts.no_screen_share && facts.alive && facts.image_available)
             facts.continuation_owner = item.continuation_owner;
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
         if (const auto &paint = item.snapshot_paint;
-            paint && MONITOR && TEXTURE && facts.alive && !facts.no_screen_share &&
+            paint && monitorValue && textureValue && facts.alive && !facts.no_screen_share &&
             session_unlocked() && facts.monitor == paint->monitor &&
             facts.workspace == paint->workspace && facts.scale == paint->scale &&
-            FADEOUT->source().pinned == paint->pinned &&
-            static_cast<std::uint32_t>(MONITOR->m_transform) == paint->transform &&
-            close_detail::same_box(box_of(MONITOR->logicalBox()), paint->screen) &&
-            close_detail::same_extent(MONITOR->m_transformedSize, paint->extent) &&
-            paint->image.lock() == IMAGE && paint->texture.lock() == TEXTURE &&
-            TEXTURE->m_texID == paint->texture_name &&
-            close_detail::usable_monitor_image(IMAGE, paint->extent)) {
-            const auto native = dynamicPointerCast<Desktop::CWindowFadeout>(FADEOUT);
+            fadeoutValue->source().pinned == paint->pinned &&
+            static_cast<std::uint32_t>(monitorValue->m_transform) == paint->transform &&
+            close_detail::same_box(box_of(monitorValue->logicalBox()), paint->screen) &&
+            close_detail::same_extent(monitorValue->m_transformedSize, paint->extent) &&
+            paint->image.lock() == imageValue && paint->texture.lock() == textureValue &&
+            textureValue->m_texID == paint->texture_name &&
+            close_detail::usable_monitor_image(imageValue, paint->extent)) {
+            const auto native = dynamicPointerCast<Desktop::CWindowFadeout>(fadeoutValue);
             if (native && close_detail::same_box(box_of(native->paintBox()), paint->native_paint))
                 facts.snapshot_paint = paint->proof;
         }

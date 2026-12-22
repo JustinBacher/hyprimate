@@ -80,14 +80,14 @@ inline void deposit_bubble_impacts(SBubbleStyle &state,
     if (monitor == 0) {
         return;
     }
-    const auto DEPOSIT = [&](const hyprimate::BubbleSurface &surface, bool &done) {
+    const auto depositValue = [&](const hyprimate::BubbleSurface &surface, bool &done) {
         if (done) {
             return;
         }
-        const auto HOLES =
+        const auto holesValue =
             std::span(surface.holes).first(std::min(surface.hole_count, surface.holes.size()));
         if (std::ranges::none_of(
-                HOLES, [](const hyprimate::BubbleHole &hole) { return hole.radius > 0; })) {
+                holesValue, [](const hyprimate::BubbleHole &hole) { return hole.radius > 0; })) {
             return;
         }
         std::array<hyprimate::BubbleImpact, hyprimate::K_BUBBLE_MAX_IMPACTS> found{};
@@ -96,6 +96,6 @@ inline void deposit_bubble_impacts(SBubbleStyle &state,
         vestige.deposit(monitor, centre, std::span(found).first(count), state.impacts.clock());
         done = true;
     };
-    DEPOSIT(frame.shell, state.shell_impacts_deposited);
-    DEPOSIT(frame.window, state.window_impacts_deposited);
+    depositValue(frame.shell, state.shell_impacts_deposited);
+    depositValue(frame.window, state.window_impacts_deposited);
 }

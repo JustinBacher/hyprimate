@@ -26,7 +26,7 @@ namespace hyprimate::construction {
         explicit MotionSite(std::uint64_t seed,
             TransportVariant variant = TransportVariant::CrewCarry,
             double worker_size = 1) noexcept
-            : m_seed(seed), m_variant(variant), m_worker_size(worker_size) {
+            : M_SEED(seed), M_VARIANT(variant), M_WORKER_SIZE(worker_size) {
         }
         [[nodiscard]] static bool admits(const animation::Motion &motion) noexcept;
         [[nodiscard]] animation::Frame advance(const animation::Step &step) noexcept;
@@ -42,9 +42,9 @@ namespace hyprimate::construction {
         }
 
       private:
-        const std::uint64_t m_seed;
-        const TransportVariant m_variant;
-        const double m_worker_size;
+        const std::uint64_t M_SEED;
+        const TransportVariant M_VARIANT;
+        const double M_WORKER_SIZE;
         std::variant<std::monostate,
             studies::CrewCarryTransport,
             studies::CraneTransport,

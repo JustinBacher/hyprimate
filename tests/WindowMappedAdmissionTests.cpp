@@ -79,11 +79,11 @@ namespace {
         };
         std::function<bool()> still_fn = [this] { return phase_fn() != nullptr; };
         Fixture() {
-            WindowAnimationCore::Record entry{.origin = 42,
+            WindowAnimationCore::Record entry{.ORIGIN = 42,
                 .monitor = 1,
                 .workspace = 1,
                 .captured_scale = 1,
-                .handle = handle,
+                .identity_handle = handle,
                 .phase = WindowAnimationCore::MappedPhase{},
                 .window_lifecycle = lifecycle};
             core.admit(std::move(entry));

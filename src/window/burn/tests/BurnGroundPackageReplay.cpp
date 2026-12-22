@@ -447,12 +447,12 @@ int main(int argc, char **argv) try {
     quiet_move_record.fragment_density = quiet_move_record.smoke_density =
         quiet_move_record.ember_density = 0;
     no_debris({quiet_move_record}, .016);
-    const auto particle_count = [](const CBurnGround &ground) {
+    const auto particleCount = [](const CBurnGround &ground) {
         std::size_t count = 0;
         for (const auto &area : ground.areas()) count += area.particle_count;
         return count;
     };
-    require(particle_count(move_visual_native) > particle_count(no_debris_native) &&
+    require(particleCount(move_visual_native) > particleCount(no_debris_native) &&
                 move_visual_pixels.differs(no_debris_pixels),
         "POST_WALLPAPER rendering omitted movement debris instances");
     require(no_debris_pixels.warm > 0,
@@ -505,7 +505,7 @@ int main(int argc, char **argv) try {
     require(close_visual_pixels.visible > 0,
         "POST_WALLPAPER Close rendered no visible pixels: " +
             std::to_string(close_visual_pixels.visible));
-    require(particle_count(close_visual_native) == 0,
+    require(particleCount(close_visual_native) == 0,
         "Close-only contour fixture unexpectedly contains particles");
     std::size_t contour_rows = 0, contour_columns = 0, horizontal_spread = 0, vertical_spread = 0;
     const bool raggedContour = close_visual_pixels.ragged_outer_contour(visualClose,

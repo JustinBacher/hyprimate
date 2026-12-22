@@ -561,7 +561,7 @@ namespace {
         // Every style preserves native composites exactly at both endpoints. Identical scenes
         // still use distinct capture storage and must form visible molten material between them.
         for (int variant = 0; variant != 4; ++variant) {
-            const Material MATERIAL = default_material(variant);
+            const Material material = default_material(variant);
             CHECK(draw(renderer,
                 sourceTexture,
                 destinationTexture,
@@ -571,7 +571,7 @@ namespace {
                 HEIGHT,
                 0.0,
                 Direction::Forward,
-                MATERIAL));
+                material));
             CHECK(read_output(fboValue, WIDTH, HEIGHT) == sourceValue);
             CHECK(draw(renderer,
                 sourceTexture,
@@ -582,7 +582,7 @@ namespace {
                 HEIGHT,
                 1.0,
                 Direction::Forward,
-                MATERIAL));
+                material));
             CHECK(read_output(fboValue, WIDTH, HEIGHT) == destinationValue);
             CHECK(draw(renderer,
                 emptyTexture,
@@ -593,7 +593,7 @@ namespace {
                 HEIGHT,
                 0.0,
                 Direction::Backward,
-                MATERIAL));
+                material));
             CHECK(read_output(fboValue, WIDTH, HEIGHT) == empty);
             CHECK(draw(renderer,
                 emptyTexture,
@@ -604,7 +604,7 @@ namespace {
                 HEIGHT,
                 1.0,
                 Direction::Backward,
-                MATERIAL));
+                material));
             CHECK(read_output(fboValue, WIDTH, HEIGHT) == empty);
             CHECK(draw(renderer,
                 sourceTexture,
@@ -615,7 +615,7 @@ namespace {
                 HEIGHT,
                 0.0,
                 Direction::Forward,
-                MATERIAL));
+                material));
             CHECK(read_output(fboValue, WIDTH, HEIGHT) == sourceValue);
             CHECK(draw(renderer,
                 sourceTexture,
@@ -626,7 +626,7 @@ namespace {
                 HEIGHT,
                 1.0,
                 Direction::Forward,
-                MATERIAL));
+                material));
             CHECK(read_output(fboValue, WIDTH, HEIGHT) == sourceValue);
 
             CHECK(draw(renderer,
@@ -638,7 +638,7 @@ namespace {
                 HEIGHT,
                 0.5,
                 Direction::Forward,
-                MATERIAL));
+                material));
             const Pixels moltenEmpty = read_output(fboValue, WIDTH, HEIGHT);
             CHECK(difference_count(moltenEmpty, empty) > 128);
             Pixels uniform(moltenEmpty.size());
@@ -657,7 +657,7 @@ namespace {
                 HEIGHT,
                 0.5,
                 Direction::Forward,
-                MATERIAL));
+                material));
             CHECK(difference_count(read_output(fboValue, WIDTH, HEIGHT), sourceValue) > 128);
         }
         check_binding_restore(renderer,
@@ -679,7 +679,7 @@ namespace {
             final_scene[i] = 255;  // Pass coverage in alpha is not presentation opacity.
         }
         for (int variant = 0; variant != 4; ++variant) {
-            for (const Direction DIRECTION : {Direction::Forward, Direction::Backward}) {
+            for (const Direction direction : {Direction::Forward, Direction::Backward}) {
                 const auto frame = [&](double progress, bool burn_up, bool alternate_ink = false) {
                     auto material = default_material(variant);
                     material.burn_up = burn_up;
@@ -691,7 +691,7 @@ namespace {
                         WIDTH,
                         HEIGHT,
                         progress,
-                        DIRECTION,
+                        direction,
                         material,
                         alternate_ink ? alternate.planes : burn.planes));
                     return read_output(fboValue, WIDTH, HEIGHT);
@@ -756,14 +756,14 @@ namespace {
         // the four models retain their own morphology and settings.
         std::array<Pixels, 4> variant_frames;
         for (int variant = 0; variant != 4; ++variant) {
-            const Material MATERIAL = default_material(variant);
+            const Material material = default_material(variant);
             Pixels early;
             run_case(renderer,
                 WIDTH,
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Forward,
                 0.22,
                 &early);
@@ -772,15 +772,15 @@ namespace {
             CHECK(difference_count(early, destinationValue) >
                   static_cast<std::size_t>(WIDTH * HEIGHT / 16));
 
-            for (const Direction DIRECTION : {Direction::Forward, Direction::Backward}) {
+            for (const Direction direction : {Direction::Forward, Direction::Backward}) {
                 Pixels peak;
                 run_case(renderer,
                     WIDTH,
                     HEIGHT,
                     sourceValue,
                     destinationValue,
-                    MATERIAL,
-                    DIRECTION,
+                    material,
+                    direction,
                     0.5,
                     &peak);
                 CHECK(difference_count(peak, sourceValue) >
@@ -790,7 +790,7 @@ namespace {
                 CHECK(matching_fraction(peak, sourceValue, {.left = 0, .right = WIDTH}) < 0.10);
                 CHECK(
                     matching_fraction(peak, destinationValue, {.left = 0, .right = WIDTH}) < 0.10);
-                if (DIRECTION == Direction::Forward) {
+                if (direction == Direction::Forward) {
                     variant_frames[static_cast<std::size_t>(variant)] = std::move(peak);
                 }
             }
@@ -803,7 +803,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Forward,
                 0.0,
                 &start);
@@ -814,7 +814,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Forward,
                 0.99,
                 &near_end);
@@ -826,7 +826,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Backward,
                 0.99,
                 &backward_near_end);
@@ -838,7 +838,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Backward,
                 0.0,
                 &backward_start);
@@ -849,7 +849,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Backward,
                 1.0,
                 &backward_end);
@@ -860,7 +860,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Forward,
                 1.0,
                 &end);
@@ -896,13 +896,13 @@ namespace {
             Pixels backward;
             Pixels intermediate;
             Pixels retraced;
-            const Material MATERIAL = default_material(variant);
+            const Material material = default_material(variant);
             run_case(renderer,
                 WIDTH,
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Forward,
                 0.31,
                 &forward);
@@ -911,7 +911,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Backward,
                 0.31,
                 &backward);
@@ -921,7 +921,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Forward,
                 0.82,
                 &intermediate);
@@ -930,7 +930,7 @@ namespace {
                 HEIGHT,
                 sourceValue,
                 destinationValue,
-                MATERIAL,
+                material,
                 Direction::Forward,
                 0.31,
                 &retraced);
@@ -939,14 +939,14 @@ namespace {
 
         // Raw GLES behavior is independent of desktop aspect ratio; these catches coordinate
         // normalization accidentally using one fixed resolution.
-        for (const auto &[WIDTH, HEIGHT] :
+        for (const auto &[width, height] :
             {std::pair{160, 64}, std::pair{80, 128}, std::pair{96, 96}}) {
-            const Pixels sourcePixels = desktop(2, WIDTH, HEIGHT);
-            const Pixels destinationPixels = desktop(3, WIDTH, HEIGHT);
+            const Pixels sourcePixels = desktop(2, width, height);
+            const Pixels destinationPixels = desktop(3, width, height);
             Pixels interior;
             run_case(renderer,
-                WIDTH,
-                HEIGHT,
+                width,
+                height,
                 sourcePixels,
                 destinationPixels,
                 default_material(2),
@@ -954,7 +954,7 @@ namespace {
                 0.48,
                 &interior);
             CHECK(difference_count(interior, sourcePixels) >
-                  static_cast<std::size_t>(WIDTH * HEIGHT / 12));
+                  static_cast<std::size_t>(width * height / 12));
         }
 
         check_gl_contract(
@@ -982,11 +982,11 @@ namespace {
             renderer.release();
             return;
         }
-        BurnFixture BURN = burn_fixture(width, height);
-        const Pixels &SOURCE_PIXELS = BURN.source;
-        const Pixels &DESTINATION_PIXELS = BURN.destination;
-        const GLuint sourceValue = make_texture(width, height, SOURCE_PIXELS);
-        const GLuint destinationValue = make_texture(width, height, DESTINATION_PIXELS);
+        BurnFixture burn = burn_fixture(width, height);
+        const Pixels &source_pixels = burn.source;
+        const Pixels &destination_pixels = burn.destination;
+        const GLuint sourceValue = make_texture(width, height, source_pixels);
+        const GLuint destinationValue = make_texture(width, height, destination_pixels);
         const GLuint output = output_texture(width, height);
         const GLuint fbo = framebuffer_for(output);
         if (!capture_dir.empty()) {
@@ -1003,10 +1003,10 @@ namespace {
                       << " frames=" << iterations << " completed_wall_time=true\n";
             for (int mode = 0; mode != 2; ++mode) {
                 for (int variant = 0; variant != 4; ++variant) {
-                    Material MATERIAL = default_material(variant);
-                    MATERIAL.burn_up = mode != 0;
+                    Material material = default_material(variant);
+                    material.burn_up = mode != 0;
                     for (int i = 0; i != warmup; ++i) {
-                        const double PROGRESS = 0.01 + (0.98 * (i + 1.0) / (warmup + 1.0));
+                        const double progress = 0.01 + (0.98 * (i + 1.0) / (warmup + 1.0));
                         CHECK(draw(renderer,
                             sourceValue,
                             destinationValue,
@@ -1014,16 +1014,16 @@ namespace {
                             fbo,
                             width,
                             height,
-                            PROGRESS,
+                            progress,
                             Direction::Forward,
-                            MATERIAL,
-                            mode != 0 ? BURN.planes : WindowPlanes{}));
+                            material,
+                            mode != 0 ? burn.planes : WindowPlanes{}));
                     }
                     glFinish();
                     std::array<double, iterations> samples{};
                     double elapsed_ms = 0;
                     for (int i = 0; i != iterations; ++i) {
-                        const double PROGRESS = 0.01 + (0.98 * (i + 1.0) / (iterations + 1.0));
+                        const double progress = 0.01 + (0.98 * (i + 1.0) / (iterations + 1.0));
                         const auto start = std::chrono::steady_clock::now();
                         CHECK(draw(renderer,
                             sourceValue,
@@ -1032,10 +1032,10 @@ namespace {
                             fbo,
                             width,
                             height,
-                            PROGRESS,
+                            progress,
                             Direction::Forward,
-                            MATERIAL,
-                            mode != 0 ? BURN.planes : WindowPlanes{}));
+                            material,
+                            mode != 0 ? burn.planes : WindowPlanes{}));
                         glFinish();
                         auto &sample = samples[static_cast<std::size_t>(i)];
                         sample = std::chrono::duration<double, std::milli>(
@@ -1060,10 +1060,10 @@ namespace {
             constexpr int lastFrame = 100;
             for (int mode = 0; mode != 2; ++mode) {
                 for (int variant = 0; variant != 4; ++variant) {
-                    Material MATERIAL = default_material(variant);
-                    MATERIAL.burn_up = mode != 0;
+                    Material material = default_material(variant);
+                    material.burn_up = mode != 0;
                     for (int frame = 0; frame <= lastFrame; ++frame) {
-                        const double PROGRESS = static_cast<double>(frame) / lastFrame;
+                        const double progress = static_cast<double>(frame) / lastFrame;
                         CHECK(draw(renderer,
                             sourceValue,
                             destinationValue,
@@ -1071,10 +1071,10 @@ namespace {
                             fbo,
                             width,
                             height,
-                            PROGRESS,
+                            progress,
                             Direction::Forward,
-                            MATERIAL,
-                            mode != 0 ? BURN.planes : WindowPlanes{}));
+                            material,
+                            mode != 0 ? burn.planes : WindowPlanes{}));
                         const Pixels pixels = read_output(fbo, width, height);
                         const std::string frameNumber = std::to_string(10000 + frame).substr(1);
                         const std::string filename = "variant-" + std::to_string(variant) +

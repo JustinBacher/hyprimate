@@ -23,53 +23,53 @@ namespace hyprimate::shader {
         class BindingScope {
           public:
             BindingScope() noexcept {
-                glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer_);
-                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_);
-                glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer_);
+                glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_framebuffer_value2);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &m_texture_value2);
+                glGetIntegerv(GL_RENDERBUFFER_BINDING, &m_renderbuffer_value2);
             }
             ~BindingScope() noexcept {
-                glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(framebuffer_));
-                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture_));
-                glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(renderbuffer_));
+                glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_framebuffer_value2));
+                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(m_texture_value2));
+                glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(m_renderbuffer_value2));
             }
             BindingScope(const BindingScope &) = delete;
             BindingScope &operator=(const BindingScope &) = delete;
 
           private:
-            GLint framebuffer_ = 0, texture_ = 0, renderbuffer_ = 0;
+            GLint m_framebuffer_value2 = 0, m_texture_value2 = 0, m_renderbuffer_value2 = 0;
         };
     }  // namespace
 
     Gles2RasterTargets::Gles2RasterTargets(Gles2RasterTargets &&other) noexcept
-        : texture_names_(std::move(other.texture_names_)),
-          read_side_(std::move(other.read_side_)),
-          texture_extents_(std::move(other.texture_extents_)),
-          targets_(std::move(other.targets_)),
-          attachments_(std::move(other.attachments_)),
-          pass_ping_pong_writes_(std::move(other.pass_ping_pong_writes_)),
-          pass_offsets_(std::move(other.pass_offsets_)),
-          depth_names_(std::move(other.depth_names_)),
-          bytes_(other.bytes_),
-          allocations_(other.allocations_) {
-        other.bytes_ = 0;
-        other.allocations_ = 0;
+        : m_texture_names(std::move(other.m_texture_names)),
+          m_read_side(std::move(other.m_read_side)),
+          texture_extents(std::move(other.texture_extents)),
+          m_targets(std::move(other.m_targets)),
+          m_attachments_value2(std::move(other.m_attachments_value2)),
+          pass_ping_pong_writes(std::move(other.pass_ping_pong_writes)),
+          pass_offsets(std::move(other.pass_offsets)),
+          depth_names(std::move(other.depth_names)),
+          m_bytes_value2(other.m_bytes_value2),
+          m_allocations(other.m_allocations) {
+        other.m_bytes_value2 = 0;
+        other.m_allocations = 0;
     }
 
     Gles2RasterTargets &Gles2RasterTargets::operator=(Gles2RasterTargets &&other) noexcept {
         if (this == &other) return *this;
         release();
-        texture_names_ = std::move(other.texture_names_);
-        read_side_ = std::move(other.read_side_);
-        texture_extents_ = std::move(other.texture_extents_);
-        targets_ = std::move(other.targets_);
-        attachments_ = std::move(other.attachments_);
-        pass_ping_pong_writes_ = std::move(other.pass_ping_pong_writes_);
-        pass_offsets_ = std::move(other.pass_offsets_);
-        depth_names_ = std::move(other.depth_names_);
-        bytes_ = other.bytes_;
-        allocations_ = other.allocations_;
-        other.bytes_ = 0;
-        other.allocations_ = 0;
+        m_texture_names = std::move(other.m_texture_names);
+        m_read_side = std::move(other.m_read_side);
+        texture_extents = std::move(other.texture_extents);
+        m_targets = std::move(other.m_targets);
+        m_attachments_value2 = std::move(other.m_attachments_value2);
+        pass_ping_pong_writes = std::move(other.pass_ping_pong_writes);
+        pass_offsets = std::move(other.pass_offsets);
+        depth_names = std::move(other.depth_names);
+        m_bytes_value2 = other.m_bytes_value2;
+        m_allocations = other.m_allocations;
+        other.m_bytes_value2 = 0;
+        other.m_allocations = 0;
         return *this;
     }
 
@@ -78,81 +78,81 @@ namespace hyprimate::shader {
     }
 
     void Gles2RasterTargets::release() noexcept {
-        for (const auto &lease : targets_)
+        for (const auto &lease : m_targets)
             if (lease.framebuffer) glDeleteFramebuffers(1, &lease.framebuffer);
         {
             // A named depth group is shared by several passes; delete once.
             std::vector<GLuint> unique;
-            for (GLuint name : depth_names_)
+            for (GLuint name : depth_names)
                 if (name && !std::ranges::contains(unique, name)) unique.push_back(name);
             if (!unique.empty())
                 glDeleteRenderbuffers(static_cast<GLsizei>(unique.size()), unique.data());
         }
-        for (const auto &sides : texture_names_)
+        for (const auto &sides : m_texture_names)
             for (GLuint name : sides)
                 if (name) glDeleteTextures(1, &name);
         abandon();
     }
 
     void Gles2RasterTargets::abandon() noexcept {
-        texture_names_.clear();
-        read_side_.clear();
-        texture_extents_.clear();
-        targets_.clear();
-        attachments_.clear();
-        pass_ping_pong_writes_.clear();
-        pass_offsets_.clear();
-        depth_names_.clear();
-        bytes_ = 0;
-        allocations_ = 0;
+        m_texture_names.clear();
+        m_read_side.clear();
+        texture_extents.clear();
+        m_targets.clear();
+        m_attachments_value2.clear();
+        pass_ping_pong_writes.clear();
+        pass_offsets.clear();
+        depth_names.clear();
+        m_bytes_value2 = 0;
+        m_allocations = 0;
     }
 
     GLuint Gles2RasterTargets::texture(Ref ref) const noexcept {
-        if (ref.index >= texture_names_.size()) return 0;
-        const auto &sides = texture_names_[ref.index];
+        if (ref.index >= m_texture_names.size()) return 0;
+        const auto &sides = m_texture_names[ref.index];
         if (!sides[1]) return sides[0];
-        const unsigned read = read_side_[ref.index];
+        const unsigned read = m_read_side[ref.index];
         return sides[ref.side == Side::Write ? read ^ 1U : read];
     }
 
     bool Gles2RasterTargets::owns(GLuint texture) const noexcept {
         if (!texture) return false;
-        return std::ranges::any_of(texture_names_,
+        return std::ranges::any_of(m_texture_names,
             [texture](const auto &sides) { return sides[0] == texture || sides[1] == texture; });
     }
 
     void Gles2RasterTargets::attach(std::size_t pass, std::size_t variant) const {
-        const std::size_t flat = pass_offsets_[pass] + variant;
-        glBindFramebuffer(GL_FRAMEBUFFER, targets_[flat].framebuffer);
-        for (const auto &[attachment, output] : attachments_[flat])
+        const std::size_t flat = pass_offsets[pass] + variant;
+        glBindFramebuffer(GL_FRAMEBUFFER, m_targets[flat].framebuffer);
+        for (const auto &[attachment, output] : m_attachments_value2[flat])
             glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, texture(output), 0);
     }
 
     void Gles2RasterTargets::swap_writes(std::size_t pass) noexcept {
-        for (const std::size_t index : pass_ping_pong_writes_[pass]) read_side_[index] ^= 1U;
+        for (const std::size_t index : pass_ping_pong_writes[pass]) m_read_side[index] ^= 1U;
     }
 
     GLuint Gles2RasterTargets::output_depth(std::size_t pass) const noexcept {
-        if (pass >= depth_names_.size()) return 0;
-        return depth_names_[pass];
+        if (pass >= depth_names.size()) return 0;
+        return depth_names[pass];
     }
 
     gles_detail::Extent Gles2RasterTargets::texture_extent(std::size_t index) const {
-        const auto &extent = texture_extents_[index];
+        const auto &extent = texture_extents[index];
         return gles_detail::Extent{extent.first, extent.second};
     }
 
     const Gles2RasterTarget &Gles2RasterTargets::target(
         std::size_t pass, std::size_t variant) const {
-        return targets_[pass_offsets_[pass] + variant];
+        return m_targets[pass_offsets[pass] + variant];
     }
 
     std::size_t Gles2RasterTargets::bytes() const noexcept {
-        return bytes_;
+        return m_bytes_value2;
     }
 
     std::size_t Gles2RasterTargets::storage_allocations() const noexcept {
-        return allocations_;
+        return m_allocations;
     }
 
     std::expected<Gles2RasterTargets, std::string> Gles2RasterTargets::create(
@@ -365,15 +365,15 @@ namespace hyprimate::shader {
 
         std::string error;
         Gles2RasterTargets result;
-        result.texture_names_.assign(package.textures.size(), {0, 0});
-        result.read_side_.assign(package.textures.size(), 0);
-        result.texture_extents_.assign(package.textures.size(), {});
-        result.pass_ping_pong_writes_.assign(passes.size(), {});
-        result.pass_offsets_.assign(passes.size() + 1, 0);
-        result.depth_names_.assign(passes.size(), 0);
+        result.m_texture_names.assign(package.textures.size(), {0, 0});
+        result.m_read_side.assign(package.textures.size(), 0);
+        result.texture_extents.assign(package.textures.size(), {});
+        result.pass_ping_pong_writes.assign(passes.size(), {});
+        result.pass_offsets.assign(passes.size() + 1, 0);
+        result.depth_names.assign(passes.size(), 0);
         std::size_t leases = 0;
         for (const std::uint8_t count : variant_counts) leases += count;
-        result.targets_.reserve(leases);
+        result.m_targets.reserve(leases);
 
         const BindingScope bindings;
         std::vector<GLuint> created_textures, created_framebuffers, created_renderbuffers;
@@ -437,9 +437,9 @@ namespace hyprimate::shader {
                         return decline(error);
                     }
                     created_textures.push_back(name);
-                    result.texture_names_[i][side] = name;
+                    result.m_texture_names[i][side] = name;
                 }
-                result.texture_extents_[i] = {plans[i].extent.width, plans[i].extent.height};
+                result.texture_extents[i] = {plans[i].extent.width, plans[i].extent.height};
             }
         }
 
@@ -492,25 +492,24 @@ namespace hyprimate::shader {
                 }
                 pass_depth.emplace_back(i, name);
             }
-            for (const auto &[pass_index, name] : pass_depth)
-                result.depth_names_[pass_index] = name;
+            for (const auto &[passIndex, name] : pass_depth) result.depth_names[passIndex] = name;
         }
 
         for (std::size_t i = 0; i < passes.size(); ++i) {
-            result.pass_offsets_[i] = result.targets_.size();
+            result.pass_offsets[i] = result.m_targets.size();
             const auto &pass = passes[i];
             if (i == finalIndex) {
                 // The final pass draws into the caller's window framebuffer.
-                result.targets_.push_back({});
-                result.attachments_.emplace_back();
+                result.m_targets.push_back({});
+                result.m_attachments_value2.emplace_back();
                 continue;
             }
             const std::size_t count = variant_counts[i];
             const std::size_t outputs = pass.outputs.size();
             for (const Ref output : pass.outputs)
                 if (output.side == Side::Write &&
-                    !std::ranges::contains(result.pass_ping_pong_writes_[i], output.index))
-                    result.pass_ping_pong_writes_[i].push_back(output.index);
+                    !std::ranges::contains(result.pass_ping_pong_writes[i], output.index))
+                    result.pass_ping_pong_writes[i].push_back(output.index);
             for (std::size_t j = 0; j < count; ++j) {
                 GLuint framebuffer = 0;
                 glGenFramebuffers(1, &framebuffer);
@@ -538,7 +537,7 @@ namespace hyprimate::shader {
                         static_cast<GLsizei>(outputs), buffers.data());
                 }
                 if (pass.depth_test != DepthTest::Disabled) {
-                    const GLuint depthRb = result.depth_names_[i];
+                    const GLuint depthRb = result.depth_names[i];
                     if (depthRb)
                         glFramebufferRenderbuffer(
                             GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthRb);
@@ -552,14 +551,14 @@ namespace hyprimate::shader {
                 // storage check; ES3 GL_*_BITS queries would be invalid here
                 // and undefined for mixed-format MRT.
                 created_framebuffers.push_back(framebuffer);
-                const auto &extent = result.texture_extents_[pass.outputs[first].index];
-                result.targets_.push_back({framebuffer, extent.first, extent.second});
-                result.attachments_.push_back(std::move(attachments));
+                const auto &extent = result.texture_extents[pass.outputs[first].index];
+                result.m_targets.push_back({framebuffer, extent.first, extent.second});
+                result.m_attachments_value2.push_back(std::move(attachments));
             }
         }
-        result.pass_offsets_[passes.size()] = result.targets_.size();
-        result.bytes_ = total_bytes;
-        result.allocations_ =
+        result.pass_offsets[passes.size()] = result.m_targets.size();
+        result.m_bytes_value2 = total_bytes;
+        result.m_allocations =
             created_textures.size() + created_framebuffers.size() + created_renderbuffers.size();
         return result;
     }

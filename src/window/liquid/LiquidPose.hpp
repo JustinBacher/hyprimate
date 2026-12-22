@@ -145,13 +145,14 @@ namespace hyprimate {
 
         // Each grid sample is placed once, then reused by its neighbouring triangles.
         using PoseExtents = std::extents<std::size_t, LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES>;
-        const std::mdspan<const Vec2, PoseExtents, std::layout_left> OFFSETS{grid.offsets.data()};
+        const std::mdspan<const Vec2, PoseExtents, std::layout_left> offsetsValue{
+            grid.offsets.data()};
         const std::mdspan<Vertex, PoseExtents, std::layout_left> sampleGrid{out.data()};
         for (int j = 0; j < LIQUID_POSE_SAMPLES; ++j) {
             for (int i = 0; i < LIQUID_POSE_SAMPLES; ++i) {
                 const double texU = static_cast<double>(i) / LIQUID_RENDER_CELLS;
                 const double texV = static_cast<double>(j) / LIQUID_RENDER_CELLS;
-                const Vec2 offset = OFFSETS[i, j];
+                const Vec2 offset = offsetsValue[i, j];
                 Vertex &vertex = sampleGrid[i, j];
                 vertex.x = static_cast<float>(
                     (centreX + (offset.x * scale) - output_device.x) / output_device.w);
@@ -205,9 +206,9 @@ namespace hyprimate {
                 auto index = indices->begin();
                 for (int cj = 0; cj < LIQUID_RENDER_CELLS; ++cj) {
                     for (int ci = 0; ci < LIQUID_RENDER_CELLS; ++ci) {
-                        for (const auto &[CORNER_X, CORNER_Y] : order) {
+                        for (const auto &[cornerX, cornerY] : order) {
                             *index++ = static_cast<std::uint16_t>(
-                                (ci + CORNER_X) + ((cj + CORNER_Y) * LIQUID_POSE_SAMPLES));
+                                (ci + cornerX) + ((cj + cornerY) * LIQUID_POSE_SAMPLES));
                         }
                     }
                 }
@@ -229,9 +230,9 @@ namespace hyprimate {
         auto output = out.begin();
         for (int cj = 0; cj < LIQUID_RENDER_CELLS; ++cj) {
             for (int ci = 0; ci < LIQUID_RENDER_CELLS; ++ci) {
-                for (const auto &[CORNER_X, CORNER_Y] : order) {
+                for (const auto &[cornerX, cornerY] : order) {
                     Vertex &vertex = *output++;
-                    const LiquidVertex &sample = constSamples[ci + CORNER_X, cj + CORNER_Y];
+                    const LiquidVertex &sample = constSamples[ci + cornerX, cj + cornerY];
                     vertex.x = sample.x;
                     vertex.y = sample.y;
                     vertex.u = sample.u;
@@ -251,7 +252,7 @@ namespace hyprimate {
         const double centreX = source_device.x + (0.5 * source_device.w);
         const double centreY = source_device.y + (0.5 * source_device.h);
         const double low = pose.transition.get().meniscus_low();
-        const double SPAN = pose.transition.get().meniscus_high() - low;
+        const double spanValue = pose.transition.get().meniscus_high() - low;
 
         const auto place = [&](Vertex &vertex, double tangent, double n) {
             const Vec2 position = liquid_edge_point(pose, tangent, n);
@@ -266,9 +267,9 @@ namespace hyprimate {
         auto output = out.begin();
         for (int i = 0; i < LIQUID_MENISCUS_COLUMNS; ++i) {
             const double tangentStart =
-                low + (SPAN * static_cast<double>(i) / LIQUID_MENISCUS_COLUMNS);
+                low + (spanValue * static_cast<double>(i) / LIQUID_MENISCUS_COLUMNS);
             const double tangentEnd =
-                low + (SPAN * static_cast<double>(i + 1) / LIQUID_MENISCUS_COLUMNS);
+                low + (spanValue * static_cast<double>(i + 1) / LIQUID_MENISCUS_COLUMNS);
             const double heightStart = pose.transition.get().meniscus(tangentStart);
             const double heightEnd = pose.transition.get().meniscus(tangentEnd);
 

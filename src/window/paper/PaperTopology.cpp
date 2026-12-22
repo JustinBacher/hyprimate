@@ -66,13 +66,13 @@ namespace hyprimate::paper {
             Vec3 angular) {
             double total = 0;
             Vec3 centre{};
-            for (const auto INDEX : patch) {
-                const auto &node = nodes[INDEX];
-                const double WEIGHT = 1 / node.inv_mass;
-                total += WEIGHT;
-                centre.x += node.x.x * WEIGHT;
-                centre.y += node.x.y * WEIGHT;
-                centre.z += node.x.z * WEIGHT;
+            for (const auto indexValue : patch) {
+                const auto &node = nodes[indexValue];
+                const double weight = 1 / node.inv_mass;
+                total += weight;
+                centre.x += node.x.x * weight;
+                centre.y += node.x.y * weight;
+                centre.z += node.x.z * weight;
             }
             centre.x /= total;
             centre.y /= total;
@@ -82,15 +82,15 @@ namespace hyprimate::paper {
                 hyprimate::vec_subtract(angular, angular_momentum(nodes, patch)),
                 hyprimate::vec_cross(centre, impulse));
             double matrix[3][4]{};
-            for (const auto INDEX : patch) {
-                const auto &node = nodes[INDEX];
+            for (const auto indexValue : patch) {
+                const auto &node = nodes[indexValue];
                 const auto r = hyprimate::vec_subtract(node.x, centre);
                 const double coordinate[3]{r.x, r.y, r.z};
-                const double rr = hyprimate::vec_dot(r, r), WEIGHT = 1 / node.inv_mass;
+                const double rr = hyprimate::vec_dot(r, r), weightValue = 1 / node.inv_mass;
                 for (unsigned row = 0; row < 3; ++row)
                     for (unsigned col = 0; col < 3; ++col)
-                        matrix[row][col] +=
-                            WEIGHT * ((row == col ? rr : 0) - coordinate[row] * coordinate[col]);
+                        matrix[row][col] += weightValue * ((row == col ? rr : 0) -
+                                                              coordinate[row] * coordinate[col]);
             }
             matrix[0][3] = torque.x;
             matrix[1][3] = torque.y;
@@ -120,8 +120,8 @@ namespace hyprimate::paper {
             const Vec3 omega{solved[0] ? matrix[0][3] : 0,
                 solved[1] ? matrix[1][3] : 0,
                 solved[2] ? matrix[2][3] : 0};
-            for (const auto INDEX : patch) {
-                auto &node = nodes[INDEX];
+            for (const auto indexValue : patch) {
+                auto &node = nodes[indexValue];
                 const auto rotation =
                     hyprimate::vec_cross(omega, hyprimate::vec_subtract(node.x, centre));
                 node.velocity.x += impulse.x / total + rotation.x;
@@ -374,9 +374,9 @@ namespace hyprimate::paper {
 
     void Topology::collect_edges() {
         for (const auto &face : faces) {
-            const auto [A, B, C] = face.v;
-            if (A >= nodes.size() || B >= nodes.size() || C >= nodes.size() || A == B || B == C ||
-                C == A)
+            const auto [a, bValue, c] = face.v;
+            if (a >= nodes.size() || bValue >= nodes.size() || c >= nodes.size() || a == bValue ||
+                bValue == c || c == a)
                 topology_error<std::invalid_argument>("Paper topology has an invalid face");
         }
         // Reuse the unpublished hinge offsets as half-edge bucket counts and cursors.
@@ -454,16 +454,17 @@ namespace hyprimate::paper {
         for (const auto &f : faces) {
             const auto &a = nodes[f.v[0]].uv, &b = nodes[f.v[1]].uv, &c = nodes[f.v[2]].uv;
             const double area = std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 6;
-            for (const auto VERTEX : f.v) {
-                areas[VERTEX] += area;
-                ++m_face_offsets[VERTEX + 1];
+            for (const auto vertex : f.v) {
+                areas[vertex] += area;
+                ++m_face_offsets[vertex + 1];
             }
         }
         std::partial_sum(m_face_offsets.begin(), m_face_offsets.end(), m_face_offsets.begin());
         m_vertex_faces.resize(faces.size() * 3);
         m_incidence_cursor.assign(m_face_offsets.begin(), m_face_offsets.end() - 1);
         for (std::size_t i = 0; i < faces.size(); ++i)
-            for (const auto VERTEX : faces[i].v) m_vertex_faces[m_incidence_cursor[VERTEX]++] = i;
+            for (const auto vertexValue3 : faces[i].v)
+                m_vertex_faces[m_incidence_cursor[vertexValue3]++] = i;
     }
 
     void Topology::publish_edges(
@@ -552,15 +553,16 @@ namespace hyprimate::paper {
         }
         m_hinge_offsets.assign(nodes.size() + 1, 0);
         for (const auto &hinge : hinges)
-            for (const auto VERTEX : {hinge.a, hinge.b, hinge.c, hinge.d})
-                if (VERTEX != UINT32_MAX) ++m_hinge_offsets[VERTEX + 1];
+            for (const auto vertexValue3 : {hinge.a, hinge.b, hinge.c, hinge.d})
+                if (vertexValue3 != UINT32_MAX) ++m_hinge_offsets[vertexValue3 + 1];
         std::partial_sum(m_hinge_offsets.begin(), m_hinge_offsets.end(), m_hinge_offsets.begin());
         m_vertex_hinges.resize(m_hinge_offsets.back());
         m_incidence_cursor.assign(m_hinge_offsets.begin(), m_hinge_offsets.end() - 1);
         for (std::size_t i = 0; i < hinges.size(); ++i) {
             const auto &hinge = hinges[i];
-            for (const auto VERTEX : {hinge.a, hinge.b, hinge.c, hinge.d})
-                if (VERTEX != UINT32_MAX) m_vertex_hinges[m_incidence_cursor[VERTEX]++] = i;
+            for (const auto vertexValue : {hinge.a, hinge.b, hinge.c, hinge.d})
+                if (vertexValue != UINT32_MAX)
+                    m_vertex_hinges[m_incidence_cursor[vertexValue]++] = i;
         }
         double area = 0;
         for (std::size_t i = 0; i < m_area_scratch.size(); ++i)
@@ -665,11 +667,12 @@ namespace hyprimate::paper {
         if (m_next_id == UINT64_MAX) return false;
         const Hinge edge = hinges[index];
         std::vector<std::size_t> incident;
-        for (const auto I : m_edge_faces[index]) {
-            if (I == SIZE_MAX) continue;
-            for (const auto VERTEX : faces[I].v)
-                if (nodes[VERTEX].contact_age || nodes[VERTEX].inv_mass == 0) return false;
-            incident.push_back(I);
+        for (const auto iValue : m_edge_faces[index]) {
+            if (iValue == SIZE_MAX) continue;
+            for (const auto vertexValue2 : faces[iValue].v)
+                if (nodes[vertexValue2].contact_age || nodes[vertexValue2].inv_mass == 0)
+                    return false;
+            incident.push_back(iValue);
         }
         if (incident.empty()) return false;
         if (nodes.size() >= UINT32_MAX || nodes.size() == nodes.max_size() ||
@@ -682,7 +685,7 @@ namespace hyprimate::paper {
         const double totalMass = mass(nodes);
         std::vector<std::uint32_t> patch;
         for (const auto face : incident)
-            for (const auto VERTEX : faces[face].v) patch.push_back(VERTEX);
+            for (const auto vertexValue3 : faces[face].v) patch.push_back(vertexValue3);
         std::sort(patch.begin(), patch.end());
         patch.erase(std::unique(patch.begin(), patch.end()), patch.end());
         const Vec3 oldLinear = patch_momentum(nodes, patch),
@@ -702,8 +705,8 @@ namespace hyprimate::paper {
         record.midpoint = n.id;
         record.tick = tick;
         nodes.push_back(n);
-        for (const auto I : incident) {
-            const Face original = faces[I];
+        for (const auto iValue : incident) {
+            const Face original = faces[iValue];
             record.parents.push_back(
                 {nodes[original.v[0]].id, nodes[original.v[1]].id, nodes[original.v[2]].id});
             for (unsigned j = 0; j < 3; ++j) {
@@ -711,7 +714,7 @@ namespace hyprimate::paper {
                            w = original.v[(j + 2) % 3];
                 if (key(u, vValue) != key(edge.a, edge.b)) continue;
                 const Face first{{u, mid, w}}, second{{mid, vValue, w}};
-                faces[I] = first;
+                faces[iValue] = first;
                 faces.push_back(second);
                 for (const auto &f : {first, second})
                     record.children.push_back(

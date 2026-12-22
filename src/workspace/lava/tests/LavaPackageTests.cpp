@@ -673,7 +673,7 @@ namespace {
             CHECK(destroyed == EGL_TRUE);
             if (destroyed) old_context = EGL_NO_CONTEXT;
             const EglContextId current{display, replacement};
-            CHECK(classify_context_owner(oldOwner, current, false) == ContextOwnerState::replaced);
+            CHECK(classify_context_owner(oldOwner, current, false) == ContextOwnerState::Replaced);
             CHECK(!oldOwner.current());
             WorkspacePair pair;
             Target target;

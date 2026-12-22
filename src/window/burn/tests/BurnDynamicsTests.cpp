@@ -148,19 +148,19 @@ namespace {
             CHECK(simulation.front().capture.x == CAPTURE.x);
             CHECK(simulation.fragments().size() <= BurnSimulation::MAX_FRAGMENTS);
             CHECK(simulation.particles().size() <= BurnSimulation::MAX_PARTICLES);
-            const Box BOUNDS = simulation.bounds();
+            const Box bounds = simulation.bounds();
             for (const auto &fragment : simulation.fragments()) {
                 CHECK(fragment.uv.x >= 0 && fragment.uv.y >= 0);
                 CHECK(fragment.uv.x + fragment.uv.w <= 1.0000001);
                 CHECK(fragment.uv.y + fragment.uv.h <= 1.0000001);
                 CHECK(fragment.opacity >= 0 && fragment.opacity <= 1);
                 CHECK(contains(
-                    BOUNDS, fragment.position, std::hypot(fragment.size.x, fragment.size.y) * .5));
+                    bounds, fragment.position, std::hypot(fragment.size.x, fragment.size.y) * .5));
                 split |= fragment.layer > 0;
                 detached |= fragment.age > .1 && std::abs(fragment.rotation.x) > .01;
             }
             for (const auto &particle : simulation.particles()) {
-                CHECK(contains(BOUNDS, particle.position, particle.size));
+                CHECK(contains(bounds, particle.position, particle.size));
                 ember |= particle.ember;
                 ash |= !particle.ember;
             }

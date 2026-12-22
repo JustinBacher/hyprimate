@@ -77,7 +77,7 @@ namespace hyprimate {
         }
         frame.seed = m_seed;
         if (m_opening) {
-            m_formation.writeFrame(frame);
+            m_formation.write_frame(frame);
             if (frame.formation_count == BUBBLE_FOAM_CAPACITY + 1) {
                 for (std::size_t index = 0; index < BUBBLE_FOAM_CAPACITY; ++index) {
                     auto &satellite = frame.formation[index];
@@ -97,7 +97,7 @@ namespace hyprimate {
         const double progress = std::clamp(m_elapsed / m_duration, 0.0, 1.0);
         if (m_close_from_opening) {
             frame.size = m_size;
-            m_formation.writeFrame(frame);
+            m_formation.write_frame(frame);
             if (m_close_motion_frozen) {
                 apply_motion_to_formation(frame, frame.window.half_size, m_motion.deformation());
             }
@@ -195,8 +195,8 @@ namespace hyprimate {
         }
     }
 
-    Box bubble_frame_detail::bubble_frame_bounds(const BubbleFrame &FRAME) {
-        const Vec2 size = FRAME.size;
+    Box bubble_frame_detail::bubble_frame_bounds(const BubbleFrame &frameValue) {
+        const Vec2 size = frameValue.size;
         // Each membrane's box around where it is drawn; a carried film is offset from the window.
         const auto extent = [](const BubbleSurface &surface) {
             double reach = std::hypot(surface.motion.drag.x, surface.motion.drag.y);
@@ -233,8 +233,8 @@ namespace hyprimate {
                 carryValue.y + half.y,
             };
         };
-        auto box = extent(FRAME.window);
-        const auto shellValue = extent(FRAME.shell);
+        auto box = extent(frameValue.window);
+        const auto shellValue = extent(frameValue.shell);
         std::get<0>(box) = std::min(std::get<0>(box), std::get<0>(shellValue));
         std::get<2>(box) = std::max(std::get<2>(box), std::get<2>(shellValue));
         std::get<1>(box) = std::min(std::get<1>(box), std::get<1>(shellValue));
@@ -253,10 +253,11 @@ namespace hyprimate {
                 std::max(std::get<3>(box), microbubble.centre.y + radiusValue),
             };
         };
-        for (const auto &satellite : std::span(FRAME.formation).first(FRAME.formation_count)) {
+        for (const auto &satellite :
+            std::span(frameValue.formation).first(frameValue.formation_count)) {
             small(satellite);
         }
-        for (const auto &microbubble : std::span(FRAME.micro).first(FRAME.micro_count)) {
+        for (const auto &microbubble : std::span(frameValue.micro).first(frameValue.micro_count)) {
             small(microbubble);
         }
         return {

@@ -37,51 +37,56 @@ namespace hyprimate::compute::fixture {
     }
 
     NestedCpuAdapter::NestedCpuAdapter(Workload workload, Domain domain)
-        : workload_(workload), domain_(domain) {
+        : m_workload(workload), m_domain_value2(domain) {
         if (workload == Workload::Stencil) {
             const auto elements = std::size_t{domain.x} * domain.y;
-            for (auto &side : energy_) side.resize(elements);
+            for (auto &side : m_energy) side.resize(elements);
         } else {
-            for (auto &side : positions_) side.resize(domain.x);
-            for (auto &side : velocities_) side.resize(domain.x);
+            for (auto &side : m_positions_value2) side.resize(domain.x);
+            for (auto &side : m_velocities_value2) side.resize(domain.x);
         }
     }
     void NestedCpuAdapter::run(
         bool initialize, float seed_x, float parameter, float delta, FieldsOut outputs) {
-        const unsigned write = 1 - read_;
-        if (workload_ == Workload::Stencil) {
+        const unsigned write = 1 - m_read_value2;
+        if (m_workload == Workload::Stencil) {
             if (initialize)
-                seed_stencil(energy_[write], domain_.x, domain_.y);
+                seed_stencil(m_energy[write], m_domain_value2.x, m_domain_value2.y);
             else
-                step_stencil(energy_[read_], energy_[write], domain_.x, domain_.y, parameter);
-            dirty_[0] = outputs[0];
+                step_stencil(m_energy[m_read_value2],
+                    m_energy[write],
+                    m_domain_value2.x,
+                    m_domain_value2.y,
+                    parameter);
+            m_dirty_value2[0] = outputs[0];
         } else {
             if (initialize)
-                seed_particles(positions_[write], velocities_[write], seed_x);
+                seed_particles(m_positions_value2[write], m_velocities_value2[write], seed_x);
             else
-                step_particles(positions_[read_],
-                    velocities_[read_],
-                    positions_[write],
-                    velocities_[write],
+                step_particles(m_positions_value2[m_read_value2],
+                    m_velocities_value2[m_read_value2],
+                    m_positions_value2[write],
+                    m_velocities_value2[write],
                     parameter,
                     delta);
-            dirty_[0] = outputs[0];
-            dirty_[1] = outputs[1];
+            m_dirty_value2[0] = outputs[0];
+            m_dirty_value2[1] = outputs[1];
         }
-        read_ = write;
-        ++iterations_;
+        m_read_value2 = write;
+        ++m_iterations;
     }
     Result<void> NestedCpuAdapter::publish(Device &device) {
         const auto upload = [&](unsigned slot, std::span<const std::byte> data) -> Result<void> {
-            if (!dirty_[slot]) return {};
-            auto result = device.upload(*dirty_[slot], data);
-            if (result) dirty_[slot] = nullptr;
+            if (!m_dirty_value2[slot]) return {};
+            auto result = device.upload(*m_dirty_value2[slot], data);
+            if (result) m_dirty_value2[slot] = nullptr;
             return result;
         };
-        if (workload_ == Workload::Stencil)
-            return upload(0, std::as_bytes(std::span(energy_[read_])));
-        if (auto positions = upload(0, std::as_bytes(std::span(positions_[read_]))); !positions)
+        if (m_workload == Workload::Stencil)
+            return upload(0, std::as_bytes(std::span(m_energy[m_read_value2])));
+        if (auto positions = upload(0, std::as_bytes(std::span(m_positions_value2[m_read_value2])));
+            !positions)
             return positions;
-        return upload(1, std::as_bytes(std::span(velocities_[read_])));
+        return upload(1, std::as_bytes(std::span(m_velocities_value2[m_read_value2])));
     }
 }  // namespace hyprimate::compute::fixture

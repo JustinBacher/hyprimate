@@ -134,7 +134,7 @@ namespace {
         CHECK(caps.ext_instanced_arrays_advertised);
         CHECK(caps.angle_instanced_arrays_advertised);
         CHECK(caps.instanced_arrays_entry_points.path ==
-              hyprimate::gl::SInstancedArraysEntryPoints::Path::ext);
+              hyprimate::gl::SInstancedArraysEntryPoints::Path::Ext);
         CHECK(caps.instanced_arrays_entry_points.valid());
         CHECK(caps.texture_half_float.advertised && caps.texture_half_float.available);
         CHECK(
@@ -166,7 +166,7 @@ namespace {
         CHECK(caps.vertex_array_object_entry_points.generate == nullptr);
         CHECK(caps.instanced_arrays.advertised && caps.instanced_arrays.available);
         CHECK(caps.instanced_arrays_entry_points.path ==
-              hyprimate::gl::SInstancedArraysEntryPoints::Path::angle);
+              hyprimate::gl::SInstancedArraysEntryPoints::Path::Angle);
         CHECK(caps.instanced_arrays_entry_points.valid());
         CHECK(caps.draw_buffers.advertised && caps.draw_buffers.available);
         CHECK(!caps.element_index_uint.advertised && !caps.element_index_uint.available);
