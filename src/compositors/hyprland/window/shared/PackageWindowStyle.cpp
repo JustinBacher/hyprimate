@@ -29,8 +29,17 @@ namespace {
     // A guest-timed natural Open/Close that never completes still ends here.
     constexpr float NATURAL_LIMIT_S = 30.F;
     constexpr std::uint32_t MAX_OPEN_RESTARTS = 4;
+    // Hyprland derives window extents from absolute edges, so a window that only moves reports
+    // widths and heights that differ in the last bits. Workers compare extents exactly.
+    double wire_extent(double value) noexcept {
+        // Far coarser than that noise, far finer than the 1e-6 source-size tolerance.
+        constexpr double STEPS_PER_PIXEL = 1 << 24;
+        return std::round(value * STEPS_PER_PIXEL) / STEPS_PER_PIXEL;
+    }
+
     bool same_wire_box(const double (&wire)[4], const Box &box) noexcept {
-        return wire[0] == box.x && wire[1] == box.y && wire[2] == box.w && wire[3] == box.h;
+        return wire[0] == box.x && wire[1] == box.y && wire[2] == wire_extent(box.w) &&
+               wire[3] == wire_extent(box.h);
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
     void trace_package_window_event(const char *event, std::uint64_t seed) noexcept {
@@ -155,8 +164,8 @@ namespace {
     void store_box(double (&out)[4], const Box &box) noexcept {
         out[0] = box.x;
         out[1] = box.y;
-        out[2] = box.w;
-        out[3] = box.h;
+        out[2] = wire_extent(box.w);
+        out[3] = wire_extent(box.h);
     }
 
     std::uint32_t edge_code(std::optional<Edge> edge) noexcept {
@@ -892,8 +901,9 @@ bool SPackageWindowBackend::bind_close_source(
         }
         if (state.renderer && state.renderer->bind_close_source(source, image, error)) {
             const auto &capture = state.source.observation.capture;
-            state.worker_handoff.bridge_source_bound = source.w == capture[2] * state.route.scale &&
-                                                       source.h == capture[3] * state.route.scale;
+            state.worker_handoff.bridge_source_bound =
+                wire_extent(source.w) == wire_extent(capture[2] * state.route.scale) &&
+                wire_extent(source.h) == wire_extent(capture[3] * state.route.scale);
             if (state.worker_handoff.close_bridge) {
                 // A non-retired predecessor replays its committed pose as a
                 // closing draw over this same snapshot; bind it identically.
@@ -1352,8 +1362,8 @@ namespace {
             .elapsed = static_cast<float>(state.window_elapsed),
             .delta = static_cast<float>(state.source.observation.delta_s),
             .duration = state.plain_timing.duration,
-            .width = static_cast<float>(actual.capture.w),
-            .height = static_cast<float>(actual.capture.h),
+            .width = static_cast<float>(wire.capture[2]),
+            .height = static_cast<float>(wire.capture[3]),
             .scale = static_cast<float>(actual.scale),
             .pointer_x = state.plain_timing.pointer_x,
             .pointer_y = state.plain_timing.pointer_y,
