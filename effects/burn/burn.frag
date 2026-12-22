@@ -1,6 +1,7 @@
 in vec2 materialUV, localUV;
 in vec3 surfacePosition, surfaceNormal;
 in vec4 properties;
+in float openScenePass;
 layout(location=0) out vec4 color;
 
 float burnArrival(vec2 uv, float seedPhase, float variation) {
@@ -71,21 +72,11 @@ vec3 burnChar(vec3 content, float distance, float width, vec2 uv, float heat) {
     return mix(content,carbon,amount)+fireLight(vec3(0.22,0.033,0.002))*crease*glow;
 }
 void main() {
-    float openBodyCoverage=1.0;
-    if(hypr_event==0 && hypr_window_rounding>0.0) {
-        vec2 windowUV=hypr_window_uv();
-        vec2 bodyUV=(windowUV-body_capture.xy)/body_capture.zw;
-        if(any(lessThan(bodyUV,vec2(0.0))) || any(greaterThanEqual(bodyUV,vec2(1.0)))) discard;
-        vec2 bodySize=hypr_size*body_capture.zw;
-        float radius=bodyUV.y<0.5 ? (bodyUV.x<0.5 ? hypr_window_radii.x : hypr_window_radii.y)
-                                  : (bodyUV.x<0.5 ? hypr_window_radii.w : hypr_window_radii.z);
-        vec2 p=abs(bodyUV*bodySize-bodySize*0.5)-(bodySize*0.5-radius)+1.0/bodySize;
-        if(radius>0.0 && p.x+p.y>radius) {
-            float power=hypr_window_rounding_power;
-            float distance=pow(pow(p.x,power)+pow(p.y,power),1.0/power);
-            const float smoothing=3.14159265/5.34665793;
-            openBodyCoverage=1.0-smoothstep(0.0,1.0,(distance-radius+smoothing)/(2.0*smoothing));
-        }
+    bool roundedOpen = hypr_event == 0 && hypr_window_rounding > 0.0;
+    if (openScenePass > 0.5) {
+        if (!roundedOpen) discard;
+    } else if (roundedOpen) {
+        discard;
     }
     float kind=properties.x;
     float heat=properties.y;
@@ -96,7 +87,7 @@ void main() {
         float coverage=1.0-smoothstep(0.35,1.0,radius);
         vec3 rgb=kind>2.5 ? charPalette(1.0,heat*1.7) : vec3(0.15+properties.w*0.54);
         float a=coverage*opacity;
-        color=vec4(rgb*a,a)*openBodyCoverage;
+        color=vec4(rgb*a,a);
         return;
     }
     float arrival=burnArrival(materialUV,seed_phase,variation);
@@ -122,7 +113,7 @@ void main() {
             veil=vec4(rgb*alpha,alpha)+veil*(1.0-alpha);
         }
         if(veil.a<0.001) discard;
-        color=veil*((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : hypr_window_rounding_coverage(materialUV));
+        color=veil*(hypr_event==0 ? 1.0 : hypr_window_rounding_coverage(materialUV));
         return;
     }
     float coverage=1.0;
@@ -142,10 +133,10 @@ void main() {
     vec2 sampleUV=heated>0.0 ? burnWarp(materialUV,heated) : materialUV;
     vec4 texel=hypr_sample_source(clamp(sampleUV, 0.5 / (hypr_snapshot_backing.x > 0 ? hypr_snapshot_rect.zw : vec2(textureSize(hypr_source, 0)) * hypr_source_uv.zw), 1.0 - 0.5 / (hypr_snapshot_backing.x > 0 ? hypr_snapshot_rect.zw : vec2(textureSize(hypr_source, 0)) * hypr_source_uv.zw)));
     // Captures are premultiplied. Material arithmetic operates on straight RGB.
-    float sourceWindowCoverage=kind<0.5 ? ((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : hypr_window_rounding_coverage(materialUV)) : 1.0;
+    float sourceWindowCoverage=kind<0.5 ? (hypr_event==0 ? 1.0 : hypr_window_rounding_coverage(materialUV)) : 1.0;
     vec3 content=texel.a>0.0001 ? texel.rgb/texel.a : vec3(0.0);
     if(hypr_blur_mask) {
-        float mask=texel.r*opacity*coverage*((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : 1.0);
+        float mask=texel.r*opacity*coverage;
         if(mask<0.001) discard;
         color=vec4(mask);
         return;
@@ -178,7 +169,7 @@ void main() {
         float brittle=burnGrain(materialUV*170.0);
         if(distance<0.055*0.20 && brittle>0.72+0.28*distance/(0.055*0.20)) discard;
     }
-    float a=texel.a*opacity*coverage*(kind<0.5 ? sourceWindowCoverage : ((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : 1.0));
+    float a=texel.a*opacity*coverage*sourceWindowCoverage;
     if(a<0.001) discard;
     color=vec4(content*a,a);
 }

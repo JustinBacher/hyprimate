@@ -282,6 +282,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         pose.bounds[2] = movement_capture.w; pose.bounds[3] = movement_capture.h;
         return hyprimate_window_stage_output(0, nullptr, 0) ||
             set_vec4(PASS_PROJECT_BODY_CAPTURE, body_capture) || set_int(PASS_PROJECT_CLOSING, 0) || set_float(PASS_PROJECT_MATERIAL_CURL, 0) || set_int(PASS_PROJECT_FLAT_COUNT, 6) || set_int(PASS_PROJECT_GRID_COUNT, 0) ||
+            set_int(PASS_PROJECT_OPEN_FLAT_COUNT, 0) || set_int(PASS_PROJECT_OPEN_PARTICLE_COUNT, 0) || set_int(PASS_PROJECT_OPEN_PRESENT_COUNT, 0) ||
             set_int(PASS_PROJECT_PARTICLE_COUNT, 0) || set_float(PASS_PROJECT_SEED_PHASE, burn_phase(movement_seed)) || set_float(PASS_PROJECT_THRESHOLD, 1) ||
             hyprimate_window_pose_result(&pose);
     }
@@ -318,12 +319,16 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     HyprimateWindowPoseResultV1 pose{};
     pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
     pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
+    const bool open_event = o.event == HYPRIMATE_OPEN;
     return hyprimate_window_stage_output(0, count ? vertices.data() : nullptr,
         static_cast<std::uint32_t>(count * sizeof(Vertex))) ||
         set_vec4(PASS_PROJECT_BODY_CAPTURE, body_capture) || set_int(PASS_PROJECT_CLOSING, simulation.front().closing ? 1 : 0) ||
         set_float(PASS_PROJECT_MATERIAL_CURL, params.consume ? 0.F : static_cast<float>(params.curl)) ||
         set_int(PASS_PROJECT_FLAT_COUNT, static_cast<std::uint32_t>(flat_count)) ||
         set_int(PASS_PROJECT_GRID_COUNT, static_cast<std::uint32_t>(grid_count)) ||
+        set_int(PASS_PROJECT_OPEN_FLAT_COUNT, open_event ? static_cast<std::uint32_t>(flat_count) : 0U) ||
+        set_int(PASS_PROJECT_OPEN_PARTICLE_COUNT, open_event ? static_cast<std::uint32_t>(count) : 0U) ||
+        set_int(PASS_PROJECT_OPEN_PRESENT_COUNT, open_event && (flat_count || count) ? 6U : 0U) ||
         set_int(PASS_PROJECT_PARTICLE_COUNT, static_cast<std::uint32_t>(count)) ||
         set_float(PASS_PROJECT_SEED_PHASE, burn_phase(simulation.front().seed)) ||
         set_float(PASS_PROJECT_THRESHOLD, static_cast<float>(simulation.front().progress)) ||

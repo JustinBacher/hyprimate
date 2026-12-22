@@ -688,7 +688,8 @@ int main(int argc, char **argv) try {
     hyprimate::BurnSimulation native;
     native.open(CAPTURE, params, SEED);
     unsigned compared = 0, complete = 0;
-    bool particles = false, opening_rim = false, open_rounding_checked = false;
+    bool particles = false, opening_rim = false, open_rounding_checked = false,
+         open_debris_rounding_checked = false;
     std::array<float, 2> open_rim_progress_samples{};
     unsigned open_rim_probe_count = 0;
     for (unsigned tick = 1; tick < 300; ++tick) {
@@ -754,11 +755,19 @@ int main(int argc, char **argv) try {
                     instance.wasm_statistics().host_calls == calls,
             "replay mutated guest or uploaded data");
         compare(actual, pixels(pkg_fbo), tick);
-        if (!open_rounding_checked) {
-            const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4 + 3;
+        if (!open_rounding_checked || !open_debris_rounding_checked) {
+            const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4;
+            const auto srcEdge = (std::size_t(3) * WIDTH + 3) * 4;
             const auto center = (std::size_t(96 + HEIGHT / 2) * CANVAS_W + 144 + WIDTH / 2) * 4 + 3;
-            if (actual[edge] > 16 && actual[center] > 16) {
-                open_rounding_checked = check_rounded_replay(instance,
+            const bool debrisOnEdge =
+                !native.particles().empty() &&
+                (std::abs(int(actual[edge]) - int(image[srcEdge])) > 16 ||
+                    std::abs(int(actual[edge + 1]) - int(image[srcEdge + 1])) > 16 ||
+                    std::abs(int(actual[edge + 2]) - int(image[srcEdge + 2])) > 16 ||
+                    std::abs(int(actual[edge + 3]) - int(image[srcEdge + 3])) > 16);
+            if ((!open_rounding_checked || debrisOnEdge) && actual[edge + 3] > 16 &&
+                actual[center] > 16) {
+                const bool checked = check_rounded_replay(instance,
                     source,
                     target,
                     tick,
@@ -774,6 +783,8 @@ int main(int argc, char **argv) try {
                         candidate.window_rounding = radius;
                         candidate.window_rounding_power = power;
                     });
+                if (!open_rounding_checked) open_rounding_checked = checked;
+                if (debrisOnEdge) open_debris_rounding_checked = checked;
             }
         }
         require(!instance.render_window(source, target, s::WindowDrawMode::Replay, tick + 1, error),

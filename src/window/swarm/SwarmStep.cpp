@@ -108,8 +108,31 @@ namespace hyprimate {
             return (lhs.x * rhs.x) + (lhs.y * rhs.y);
         }
 
+        // Exact IEEE-754 sqrt(x*x + y*y) when overflow/underflow is impossible; falls back to
+        // hm_hypot for extreme magnitudes or non-finite inputs. With -ffp-contract=off on both
+        // native and WASM, this is bit-for-bit identical across host and guest.
+        double fast_length(Vec2 vector) noexcept {
+            constexpr double low = 1e-100;
+            constexpr double high = 1e100;
+            const double big = std::max(std::abs(vector.x), std::abs(vector.y));
+            if (big == 0.0) {
+                return 0.0;
+            }
+            if (big >= low && big <= high) {
+                return std::sqrt((vector.x * vector.x) + (vector.y * vector.y));
+            }
+            return length(vector);
+        }
+
+        double agent_transit(const SwarmAgent &agent, double spacing) noexcept {
+            return agent.leaving ? 1.0
+                                 : smoothstep(TRANSIT_NEAR * spacing,
+                                       TRANSIT_FAR * spacing,
+                                       fast_length(agent.home - agent.position));
+        }
+
         Vec2 clamp_length(Vec2 vector, double limit) noexcept {
-            const double LENGTH = length(vector);
+            const double LENGTH = fast_length(vector);
             return LENGTH > limit && LENGTH > 0.0 ? vector * (limit / LENGTH) : vector;
         }
 
@@ -170,9 +193,15 @@ namespace hyprimate {
         const double CELL = NEIGHBOUR_RADIUS * m_spacing;
         m_cell_start.assign(HASH_CELLS + 1, 0);
         m_cell_of.assign(m_agents.size(), NO_CELL);
+        m_positions.resize(m_agents.size());
+        m_transit.resize(m_agents.size());
         auto cell = m_cell_of.begin();
+        auto positionOut = m_positions.begin();
+        auto transitOut = m_transit.begin();
         for (const SwarmAgent &agent : m_agents) {
             auto &agent_cell = *cell++;
+            *positionOut++ = agent.position;
+            *transitOut++ = agent_transit(agent, m_spacing);
             if (agent.docked || agent.gone || !agent.visible) {
                 continue;
             }
@@ -219,18 +248,14 @@ namespace hyprimate {
         const double NEAR = SEPARATION_RADIUS * m_spacing;
         const double LOOK = AVOID_RADIUS * m_spacing;
         const double BODY = K_SWARM_BODY_SHARE * subject_agent.fit;
-        // How much an agent is still in transit: 0 at its home, where it neither blocks others nor
-        // is blocked, so arrivals can settle while the rest of the crowd walks through.
-        const auto TRANSIT = [&](const SwarmAgent &agent) {
-            return agent.leaving ? 1.0
-                                 : smoothstep(TRANSIT_NEAR * m_spacing,
-                                       TRANSIT_FAR * m_spacing,
-                                       length(agent.home - agent.position));
-        };
-        const double OWN = TRANSIT(subject_agent);
+        const double OWN = m_transit[index];
+        const Vec2 subjectPos = m_positions[index];
         const Vec2 RIGHT{.x = -forward.y, .y = forward.x};  // its right-hand side on screen
         const auto CELL_X = static_cast<int>(CELL_INDEX % HASH_SIDE);
         const auto CELL_Y = static_cast<int>(CELL_INDEX / HASH_SIDE);
+        const double invNear = 1.0 / NEAR;
+        const double invLook = 1.0 / LOOK;
+        const double invAvoidSpeed = 1.0 / (AVOID_SPEED * m_params.speed);
 
         Crowd out;
         Vec2 push{};
@@ -238,18 +263,6 @@ namespace hyprimate {
         Vec2 velocity{};
         Vec2 centre{};
         int neighbours = 0;
-#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
-        // Fixed extent. HASH_SIDE >= 3 (asserted above) makes the 3x3 scan
-        // visit distinct buckets, hash() inserts each agent once, and sane()
-        // admits at most SWARM_MAX_AGENTS agents, so a crowd holds at most
-        // SWARM_MAX_AGENTS - 1 neighbours. Deliberately uninitialized: the
-        // used prefix is proven overwritten (inputs/indices by collection,
-        // distances by hypot_batch).
-        std::array<double, 2 * SWARM_MAX_AGENTS> inputs;
-        std::array<double, SWARM_MAX_AGENTS> distances;
-        std::array<std::uint32_t, SWARM_MAX_AGENTS> indices;
-        std::uint32_t count = 0;
-#endif
         const auto accumulate = [&](std::uint32_t NEIGHBOUR_INDEX, Vec2 AWAY, double DISTANCE) {
             const SwarmAgent &neighbour = m_agents[NEIGHBOUR_INDEX];
             if (DISTANCE > CELL) {
@@ -263,7 +276,9 @@ namespace hyprimate {
             const double OVERLAP = BODY + (K_SWARM_BODY_SHARE * neighbour.fit) - DISTANCE;
             const double AHEAD = -dot(NORMAL, forward);
             const bool IN_WAY = DISTANCE < LOOK && AHEAD > 0.0 && CLOSING > 0.0;
-            const double SOLID = OVERLAP > 0.0 || IN_WAY ? std::min(OWN, TRANSIT(neighbour)) : 0.0;
+            const double SOLID = (OVERLAP > 0.0 || IN_WAY) && OWN > 0.0
+                                     ? std::min(OWN, m_transit[NEIGHBOUR_INDEX])
+                                     : 0.0;
             if (OVERLAP > 0.0) {
                 out.shove = out.shove + NORMAL * (0.5 * OVERLAP * SOLID);
                 if (CLOSING > 0.0) {
@@ -271,63 +286,101 @@ namespace hyprimate {
                 }
             }
             if (DISTANCE < NEAR) {
-                const double SEPARATION_WEIGHT = 1.0 - (DISTANCE / NEAR);
+                const double SEPARATION_WEIGHT = 1.0 - (DISTANCE * invNear);
                 push = push + NORMAL * (SEPARATION_WEIGHT * SEPARATION_WEIGHT);
             }
             if (IN_WAY) {
-                const double DODGE_WEIGHT = SOLID * (1.0 - (DISTANCE / LOOK)) * AHEAD *
-                                            std::min(1.0, CLOSING / (AVOID_SPEED * m_params.speed));
+                const double DODGE_WEIGHT = SOLID * (1.0 - (DISTANCE * invLook)) * AHEAD *
+                                            std::min(1.0, CLOSING * invAvoidSpeed);
                 dodge = dodge + RIGHT * (dot(NORMAL, RIGHT) > 0.0 ? DODGE_WEIGHT : -DODGE_WEIGHT);
             }
             velocity = velocity + neighbour.velocity;
             centre = centre + neighbour.position;
             ++neighbours;
         };
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                // Add offsets only to bounded wrapped coordinates, never int64_t endpoints.
-                const auto BUCKET_INDEX = static_cast<std::size_t>(
-                    (((CELL_Y + HASH_SIDE + dy) & (HASH_SIDE - 1)) * HASH_SIDE) +
-                    ((CELL_X + HASH_SIDE + dx) & (HASH_SIDE - 1)));
-                const std::uint32_t BEGIN = m_cell_start[BUCKET_INDEX];
-                const std::uint32_t END = m_cell_start[BUCKET_INDEX + 1];
-                for (const std::uint32_t NEIGHBOUR_INDEX :
-                    std::span(m_cell_items).subspan(BEGIN, END - BEGIN)) {
-                    if (NEIGHBOUR_INDEX == index) {
-                        continue;
+        if (CELL >= 1e-100 && CELL <= 1e100) {
+            const double cellSq = CELL * CELL;
+            const Vec2 *const positions = m_positions.data();
+            const std::uint32_t *const items = m_cell_items.data();
+            for (int dy = -1; dy <= 1; ++dy) {
+                const int row = ((CELL_Y + HASH_SIDE + dy) & (HASH_SIDE - 1)) * HASH_SIDE;
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const auto BUCKET = static_cast<std::size_t>(
+                        row + ((CELL_X + HASH_SIDE + dx) & (HASH_SIDE - 1)));
+                    const std::uint32_t BEGIN = m_cell_start[BUCKET];
+                    const std::uint32_t END = m_cell_start[BUCKET + 1];
+                    for (std::uint32_t cursor = BEGIN; cursor < END; ++cursor) {
+                        const std::uint32_t neighbourIndex = items[cursor];
+                        if (neighbourIndex == index) {
+                            continue;
+                        }
+                        const Vec2 pos = positions[neighbourIndex];
+                        const double awayX = subjectPos.x - pos.x;
+                        if (std::abs(awayX) > CELL) {
+                            continue;
+                        }
+                        const double awayY = subjectPos.y - pos.y;
+                        if (std::abs(awayY) > CELL) {
+                            continue;
+                        }
+                        const double distSq = (awayX * awayX) + (awayY * awayY);
+                        if (distSq > cellSq) {
+                            continue;
+                        }
+                        accumulate(neighbourIndex, Vec2{.x = awayX, .y = awayY}, std::sqrt(distSq));
                     }
-                    const SwarmAgent &neighbour = m_agents[NEIGHBOUR_INDEX];
-                    const Vec2 AWAY = subject_agent.position - neighbour.position;
-#if HYPRIMATE_SWARM_MATH_MODE == 4 || HYPRIMATE_SWARM_MATH_MODE == 5
-                    // hypot(x,y) >= max(|x|,|y|). Strictly exceeding CELL is
-                    // therefore outside even after rounding. The max/2 guard
-                    // also guarantees finite hypot, preserving overflow traps.
-                    constexpr double SAFE = std::numeric_limits<double>::max() / 2.0;
-                    if (std::abs(AWAY.x) <= SAFE && std::abs(AWAY.y) <= SAFE &&
-                        (std::abs(AWAY.x) > CELL || std::abs(AWAY.y) > CELL)) {
-                        continue;
-                    }
-#endif
-#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
-                    indices[count] = NEIGHBOUR_INDEX;
-                    inputs[2 * count] = AWAY.x;
-                    inputs[(2 * count) + 1] = AWAY.y;
-                    ++count;
-#else
-                    accumulate(NEIGHBOUR_INDEX, AWAY, length(AWAY));
-#endif
                 }
             }
-        }
+        } else {
 #if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
-        if (count != 0) {
-            hypot_batch(inputs.data(), distances.data(), count);
-            for (std::uint32_t i = 0; i < count; ++i) {
-                accumulate(
-                    indices[i], Vec2{.x = inputs[2 * i], .y = inputs[(2 * i) + 1]}, distances[i]);
-            }
-        }
+            std::array<double, 2 * SWARM_MAX_AGENTS> inputs;
+            std::array<double, SWARM_MAX_AGENTS> distances;
+            std::array<std::uint32_t, SWARM_MAX_AGENTS> indices;
+            std::uint32_t count = 0;
 #endif
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    // Add offsets only to bounded wrapped coordinates, never int64_t endpoints.
+                    const auto BUCKET = static_cast<std::size_t>(
+                        (((CELL_Y + HASH_SIDE + dy) & (HASH_SIDE - 1)) * HASH_SIDE) +
+                        ((CELL_X + HASH_SIDE + dx) & (HASH_SIDE - 1)));
+                    const std::uint32_t BEGIN = m_cell_start[BUCKET];
+                    const std::uint32_t END = m_cell_start[BUCKET + 1];
+                    for (const std::uint32_t NEIGHBOUR_INDEX :
+                        std::span(m_cell_items).subspan(BEGIN, END - BEGIN)) {
+                        if (NEIGHBOUR_INDEX == index) {
+                            continue;
+                        }
+                        const Vec2 AWAY = subjectPos - m_positions[NEIGHBOUR_INDEX];
+#if HYPRIMATE_SWARM_MATH_MODE == 4 || HYPRIMATE_SWARM_MATH_MODE == 5
+                        constexpr double SAFE = std::numeric_limits<double>::max() / 2.0;
+                        if (std::abs(AWAY.x) <= SAFE && std::abs(AWAY.y) <= SAFE &&
+                            (std::abs(AWAY.x) > CELL || std::abs(AWAY.y) > CELL)) {
+                            continue;
+                        }
+#endif
+#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
+                        indices[count] = NEIGHBOUR_INDEX;
+                        inputs[2 * count] = AWAY.x;
+                        inputs[(2 * count) + 1] = AWAY.y;
+                        ++count;
+#else
+                        accumulate(NEIGHBOUR_INDEX, AWAY, length(AWAY));
+#endif
+                    }
+                }
+            }
+#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
+            if (count != 0) {
+                hypot_batch(inputs.data(), distances.data(), count);
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    accumulate(indices[i],
+                        Vec2{.x = inputs[2 * i], .y = inputs[(2 * i) + 1]},
+                        distances[i]);
+                }
+            }
+#endif
+        }
 
         out.steer = (push * SEPARATION_FORCE + dodge * AVOID_FORCE) * (force * m_params.separation);
         if (neighbours > 0) {
@@ -380,6 +433,8 @@ namespace hyprimate {
                 moving_agent.visible = true;
                 moving_agent.position = moving_agent.home;
                 moving_agent.velocity = {};
+                m_positions[AGENT_INDEX] = moving_agent.position;
+                m_transit[AGENT_INDEX] = moving_agent.leaving ? 1.0 : 0.0;
             }
             if (moving_agent.docked) {
                 // Keep the creature alive while its carried tile straightens and fills in.
@@ -401,7 +456,7 @@ namespace hyprimate {
 
             const double CRUISE = m_params.speed * moving_agent.pace;
             const double LIMIT = CRUISE * FORCE;
-            const double PACE = length(moving_agent.velocity);
+            const double PACE = fast_length(moving_agent.velocity);
             const Vec2 FORWARD = PACE > HEADING_SPEED * CRUISE
                                      ? moving_agent.velocity * (1.0 / PACE)
                                      : Vec2{
@@ -410,6 +465,12 @@ namespace hyprimate {
                                        };
             const Crowd CROWD = this->crowd(AGENT_INDEX, FORWARD, LIMIT);
             moving_agent.position = moving_agent.position + CROWD.shove * SOLID;
+            if (CROWD.shove.x != 0.0 || CROWD.shove.y != 0.0) {
+                m_positions[AGENT_INDEX] = moving_agent.position;
+                if (!moving_agent.leaving) {
+                    m_transit[AGENT_INDEX] = agent_transit(moving_agent, m_spacing);
+                }
+            }
             if (moving_agent.pause > 0.0) {
                 // Shaken loose and not yet giving chase: the window leaves it behind, and
                 // passers-by jostle it.
@@ -432,7 +493,7 @@ namespace hyprimate {
                               .y = RADIUS * hm_sin((0.73 * moving_agent.weave) + moving_agent.gait),
                           };
             const Vec2 OFFSET = TARGET - moving_agent.position;
-            const double DISTANCE = length(OFFSET);
+            const double DISTANCE = fast_length(OFFSET);
             const Vec2 TOWARD = DISTANCE > 1e-9 ? OFFSET * (1.0 / DISTANCE) : Vec2{};
 
             // Route, gait and crowd act on the way and fade out near home and as patience runs out.
@@ -483,7 +544,8 @@ namespace hyprimate {
             moving_agent.velocity =
                 clamp_length(moving_agent.velocity + accel * STEP, SPEED_CAP * CRUISE);
             moving_agent.position = moving_agent.position + moving_agent.velocity * STEP;
-            const double SPEED = length(moving_agent.velocity);
+            m_positions[AGENT_INDEX] = moving_agent.position;
+            const double SPEED = fast_length(moving_agent.velocity);
             moving_agent.travel += SPEED * STEP;
             // Keep the gait readable even when small agents travel many body lengths per display
             // frame.
@@ -513,7 +575,9 @@ namespace hyprimate {
                 continue;
             }
 
-            const double LEFT = length(moving_agent.home - moving_agent.position);
+            const double LEFT = fast_length(moving_agent.home - moving_agent.position);
+            m_transit[AGENT_INDEX] =
+                smoothstep(TRANSIT_NEAR * m_spacing, TRANSIT_FAR * m_spacing, LEFT);
             moving_agent.turn = approach(moving_agent.turn,
                 !wandering && LEFT < REST_RADIUS * m_spacing ? 0.0 : 1.0,
                 STEP / TURN_TIME);
@@ -529,6 +593,8 @@ namespace hyprimate {
                     moving_agent.docked = true;
                     moving_agent.position = moving_agent.home;
                     moving_agent.velocity = {};
+                    m_positions[AGENT_INDEX] = moving_agent.position;
+                    m_transit[AGENT_INDEX] = 0.0;
                 }
             }
         }

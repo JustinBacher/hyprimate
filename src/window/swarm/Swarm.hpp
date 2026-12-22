@@ -213,6 +213,8 @@ namespace hyprimate {
         std::vector<std::uint32_t> m_cell_start;
         std::vector<std::uint32_t> m_cell_items;
         std::vector<std::uint32_t> m_cell_of;
+        std::vector<Vec2> m_positions;
+        std::vector<double> m_transit;
     };
 
 }  // namespace hyprimate

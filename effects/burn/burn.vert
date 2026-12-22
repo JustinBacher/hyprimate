@@ -7,6 +7,7 @@ out vec2 hypr_uv;
 out vec2 materialUV, localUV;
 out vec3 surfacePosition, surfaceNormal;
 out vec4 properties;
+out float openScenePass;
 
 float burnArrival(vec2 uv, float seedPhase, float variation) {
     vec2 p=2.0*uv-1.0;
@@ -108,4 +109,5 @@ void main() {
     materialUV = uv;
     localUV = patchUV;
     properties = material;
+    openScenePass = 0.0;
 }
