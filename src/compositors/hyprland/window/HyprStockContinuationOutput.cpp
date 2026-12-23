@@ -849,7 +849,10 @@ void CHyprStockContinuationOutput::process_observations(
             decl->wallpaper == hyprimate::shader::ContinuationWallpaper::Original &&
             (item.observation.pinned || item.observation.workspace == w.regular_workspace);
         if (valid) {
-            if (item.stock_motion)
+            // A window may slide in from beyond the output's edge, for example while it opens.
+            // The trail only ever paints on this output, so only that part counts.
+            if (!item.retained &&
+                decl->wallpaper == hyprimate::shader::ContinuationWallpaper::Original)
                 item.geometry.footprint = motion_fragment(
                     sweep, {w.logical_x, w.logical_y, w.logical_width, w.logical_height});
             const auto overlaps = m->port.monitors_overlapping(item.geometry.footprint);
@@ -931,24 +934,8 @@ void CHyprStockContinuationOutput::process_observations(
                     defer_motion(w, item.staged, item.handle, item.observation, sweep);
                 *last = {
                     item.staged.revision, item.geometry.event_seed, item.progress, true, false};
-                const auto kind = item.geometry.completed ? ProducerNoticeKind::Completed
-                                                          : ProducerNoticeKind::Progress;
-                const bool notified = m->broker.publish_notice({item.staged.producer,
-                    item.staged.declaration,
-                    item.staged.revision,
-                    kind,
-                    item.progress,
-                    item.geometry.event_seed});
-                last->finished = notified && item.geometry.completed;
-                if (!notified) m->broker.revoke_producer(item.staged.producer);
-#ifdef HYPRIMATE_DIAGNOSTICS
-                if (notified)
-                    std::fprintf(stderr,
-                        "[hyprimate] scoped observation accepted reason=current_output owner=%llu "
-                        "revision=%llu\n",
-                        static_cast<unsigned long long>(item.window),
-                        static_cast<unsigned long long>(item.staged.revision.value));
-#endif
+                item.noticed = true;
+                continue;
             } else {
                 m->broker.revoke_producer(item.staged.producer);
                 m->retire_scope(partition);
@@ -986,6 +973,30 @@ void CHyprStockContinuationOutput::process_observations(
                 static_cast<unsigned long long>(item.window),
                 static_cast<unsigned long long>(item.staged.revision.value));
         }
+#endif
+        item = {};
+    }
+    // A notice closes this frame to further reports, so publish them once every window is in.
+    // Otherwise a sliding neighbour keeps a new window's trail out until it stops.
+    for (auto &item : m->observations.pending) {
+        if (!item.used || !item.noticed) continue;
+        const auto kind =
+            item.geometry.completed ? ProducerNoticeKind::Completed : ProducerNoticeKind::Progress;
+        const bool notified = m->broker.publish_notice({item.staged.producer,
+            item.staged.declaration,
+            item.staged.revision,
+            kind,
+            item.progress,
+            item.geometry.event_seed});
+        if (auto *last = m->accepted(item)) last->finished = notified && item.geometry.completed;
+        if (!notified) m->broker.revoke_producer(item.staged.producer);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (notified)
+            std::fprintf(stderr,
+                "[hyprimate] scoped observation accepted reason=current_output owner=%llu "
+                "revision=%llu\n",
+                static_cast<unsigned long long>(item.window),
+                static_cast<unsigned long long>(item.staged.revision.value));
 #endif
         item = {};
     }

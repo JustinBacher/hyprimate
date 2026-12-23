@@ -214,6 +214,7 @@ namespace hyprimate::hyprland {
             ScopeKey proof_scope{};
             Clock::time_point expires{};
             bool stock_motion = false;
+            bool noticed = false;  // Accepted; its notice is still to be published.
         };
         [[nodiscard]] bool motion_owner_valid(
             const Observation &before, const Observation &now) const noexcept;
