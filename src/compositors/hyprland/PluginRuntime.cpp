@@ -38,6 +38,7 @@
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "compositors/hyprland/window/AnimationCloseRenderer.hpp"
+#include "compositors/hyprland/window/AnimationTransformer.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/HyprContinuationPresentation.hpp"
@@ -332,6 +333,8 @@ void CPluginRuntime::Impl::shutdown() noexcept {
     // Recoverable steps: non-ownership damage/schedule/recheck; reported only.
     // This function never throws.
 
+    CAnimationTransformer::release_filled_surfaces();
+
     bool fatal_failure = false;
 
     // 1. Event listeners - host deregistration (fail-closed)
@@ -562,6 +565,7 @@ void CPluginRuntime::Impl::reload() {
 }
 
 void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
+    CAnimationTransformer::settle_filled_surfaces();
     HYPRIMATE_TRACE_FRAME_MARK("Hyprimate compositor");
     HYPRIMATE_TRACE_ZONE("Hyprimate frame pre-render");
     if (m_profiler) m_profiler->output_pre(monitor);

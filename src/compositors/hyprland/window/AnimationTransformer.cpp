@@ -1,12 +1,16 @@
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include <GLES3/gl32.h>
 #include <aquamarine/output/Output.hpp>
+#include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
@@ -15,8 +19,10 @@
 #include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/protocols/core/Subcompositor.hpp>
 #include <hyprland/src/render/Context.hpp>
+#include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/render/gl/GLFramebuffer.hpp>
 #include <hyprland/src/render/pass/ClearPassElement.hpp>
 #include <hyprland/src/render/transformer/TransformerList.hpp>
 
@@ -29,10 +35,13 @@
 #include "StyleTypes.hpp"
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
+#include "compositors/hyprland/gl/NativeResource.hpp"
+#include "compositors/hyprland/gl/RawGlBracket.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
+#include "gl/GlScopes.hpp"
 #include "perf/Diagnostics.hpp"
 #include "perf/GpuTimer.hpp"
 #include "shader/PresentationTracker.hpp"
@@ -40,6 +49,49 @@
 
 using namespace Render;
 using namespace hyprimate::animation;
+
+namespace {
+    struct FilledSurface {
+        WP<Desktop::View::CWLSurface> surface;
+        std::chrono::steady_clock::time_point until;
+    };
+    std::vector<FilledSurface> filled_surfaces;
+
+    // A client that has already redrawn for its next size does not cover the window it is still
+    // drawn in. Hyprland then repeats the picture's last pixels, which leaves the content in the
+    // corner. Turning that off makes it stretch the picture instead. Only held while one
+    // animated window's own surfaces draw.
+    class PictureStretch {
+      public:
+        void begin() {
+            if (m_held) return;
+            static const std::string NAME = "render:expand_undersized_textures";
+            static const auto VALUE = CConfigValue<Config::INTEGER>(NAME);
+            if (!VALUE.good() || !*VALUE) return;
+            m_flag = local__configValueTypeIdx(NAME) == typeid(bool);
+            m_value = VALUE.ptr();
+            m_held = true;
+            write(true);
+        }
+
+        void end() noexcept {
+            if (!m_held) return;
+            m_held = false;
+            write(false);
+        }
+
+      private:
+        void write(bool stretch) noexcept {
+            if (m_flag)
+                *static_cast<bool *>(m_value) = !stretch;
+            else
+                *static_cast<Config::INTEGER *>(m_value) = stretch ? 0 : 1;
+        }
+        void *m_value = nullptr;
+        bool m_flag = false, m_held = false;
+    };
+    PictureStretch picture_stretch;
+}  // namespace
 
 // Only the actual nested window pass executes this marker. Hyprland's second
 // transformer invocation renders a blur rectangle into a different framebuffer.
@@ -91,6 +143,7 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
         m_source.requires_blur = M_REQUIRES_BLUR;
         m_source.shape = M_SHAPE;
         ++m_source.serial;
+        picture_stretch.begin();
         return {};
     }
     bool needsLiveBlur(CRenderContext &) override {
@@ -335,6 +388,20 @@ void CAnimationTransformer::preWindowRender(
         !m_animations.allows_draw(CHyprAnimationCanvas{ctx, m_port.canvas_resources()})) {
         return;
     }
+    // Until the client redraws at a new size, Hyprland shrinks its old picture into a corner of
+    // the window. An effect prolongs that enough to see; cover the whole window instead.
+    if (data && data->pWindow && data->pWindow == m_window.lock()) {
+        const auto surface = data->pWindow->wlSurface();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        const auto known = std::ranges::find_if(
+            filled_surfaces, [&](const auto &entry) { return entry.surface.lock() == surface; });
+        if (known != filled_surfaces.end()) {
+            known->until = until;
+        } else if (surface && !surface->m_fillIgnoreSmall) {
+            filled_surfaces.push_back({surface, until});
+            surface->m_fillIgnoreSmall = true;
+        }
+    }
     const bool requiresBlur =
         data && data->pWindow && data->pWindow->shouldBlur(data->workspacePresentation);
     const PHLWINDOWREF owner =
@@ -371,6 +438,25 @@ void CAnimationTransformer::preWindowRender(
             std::move(shape)));
 }
 
+void CAnimationTransformer::settle_filled_surfaces() noexcept {
+    picture_stretch.end();
+    const auto now = std::chrono::steady_clock::now();
+    std::erase_if(filled_surfaces, [&](const FilledSurface &entry) {
+        const auto surface = entry.surface.lock();
+        if (!surface) return true;
+        if (now < entry.until) return false;
+        surface->m_fillIgnoreSmall = false;
+        return true;
+    });
+}
+
+void CAnimationTransformer::release_filled_surfaces() noexcept {
+    picture_stretch.end();
+    for (const auto &entry : filled_surfaces)
+        if (const auto surface = entry.surface.lock()) surface->m_fillIgnoreSmall = false;
+    filled_surfaces.clear();
+}
+
 bool CAnimationTransformer::active() const {
     if (m_blur_pair.has_pair()) return true;
     if (m_detached) {
@@ -401,7 +487,14 @@ CBox CAnimationTransformer::transformedExtents(const CBox &current_box) const {
         const auto bottom = std::max(output.y + output.h, current_box.y + current_box.h);
         output = CBox{left, top, right - left, bottom - top};
     }
-    return output;
+    // The output images are created at this size. A window that is moving or resizing would
+    // need new ones every frame, which stalls the GPU, so only grow in coarse steps.
+    constexpr double step = 128;
+    const auto left = std::floor(output.x / step) * step;
+    const auto top = std::floor(output.y / step) * step;
+    const auto right = std::ceil((output.x + output.w) / step) * step;
+    const auto bottom = std::ceil((output.y + output.h) / step) * step;
+    return CBox{left, top, right - left, bottom - top};
 }
 
 CBox CAnimationTransformer::sourceBoxForOutput(
@@ -1224,9 +1317,97 @@ Render::SWindowTransformBuffer CAnimationTransformer::publish(CRenderContext &ct
     return phase.run(ctx, input, context, shader, eligibility, pose);
 }
 
+namespace {
+    bool copy_picture(const SP<IFramebuffer> &from,
+        const CBox &from_area,
+        const SP<IFramebuffer> &to,
+        const CBox &to_area) {
+        // NOLINTBEGIN(cppcoreguidelines-pro-type-static-cast-downcast)
+        const auto source = static_cast<GL::CGLFramebuffer *>(from.get())->getFBID();
+        const auto target = static_cast<GL::CGLFramebuffer *>(to.get())->getFBID();
+        // NOLINTEND(cppcoreguidelines-pro-type-static-cast-downcast)
+        if (!source || !target || source == target) return false;
+        hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
+        const hyprimate::gl::FramebufferScissorScope framebuffers{shadow, source, target};
+        const hyprimate::gl::ReadBufferScope read;
+        glBlitFramebuffer(static_cast<GLint>(from_area.x),
+            static_cast<GLint>(from_area.y),
+            static_cast<GLint>(from_area.x + from_area.w),
+            static_cast<GLint>(from_area.y + from_area.h),
+            static_cast<GLint>(to_area.x),
+            static_cast<GLint>(to_area.y),
+            static_cast<GLint>(to_area.x + to_area.w),
+            static_cast<GLint>(to_area.y + to_area.h),
+            GL_COLOR_BUFFER_BIT,
+            from_area.size() == to_area.size() ? GL_NEAREST : GL_LINEAR);
+        return true;
+    }
+}  // namespace
+
+CAnimationTransformer::CGrowthBridge::~CGrowthBridge() {
+    drop();
+}
+
+void CAnimationTransformer::CGrowthBridge::drop() noexcept {
+    hyprimate::gl::release_native(m_picture, m_owner);
+    m_owner.reset();
+    m_first = nullptr;
+}
+
+bool CAnimationTransformer::CGrowthBridge::keep(const SP<IFramebuffer> &from, const CBox &area) {
+    const bool fits = m_picture && hyprimate::gl::native_current(m_picture) &&
+                      m_picture->m_size == area.size() &&
+                      m_picture->m_drmFormat == from->m_drmFormat;
+    if (!fits) {
+        drop();
+        if (!m_owner.ensure_current()) return false;
+        m_picture = hyprimate::gl::retain_native(
+            g_pHyprRenderer->createFB("hyprimate growing window picture"));
+        if (!m_picture ||
+            !hyprimate::gl::allocate_framebuffer(
+                *m_picture, static_cast<int>(area.w), static_cast<int>(area.h), from->m_drmFormat))
+            return false;
+    }
+    return copy_picture(from, area, m_picture, CBox{{}, area.size()});
+}
+
+void CAnimationTransformer::CGrowthBridge::apply(
+    const PHLWINDOW &window, const SWindowTransformBuffer &input, const CBox &source) {
+    const auto surface = window && window->wlSurface() ? window->wlSurface()->resource() : nullptr;
+    if (!surface || !surface->m_current.texture) return drop();
+    const auto size = surface->m_current.size;
+    const auto goal = window->size(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+    const CBox area = source.copy()
+                          .translate(-input.box.pos())
+                          .round()
+                          .intersection(CBox{{}, input.framebuffer->m_size});
+    if (area.empty()) return drop();
+    if (goal.x > size.x + 1 || goal.y > size.y + 1) {
+        // Still the old size: this picture is complete.
+        m_first = nullptr;
+        if (!keep(input.framebuffer, area)) drop();
+        return;
+    }
+    if (!m_picture) return;
+    const auto now = std::chrono::steady_clock::now();
+    const void *current = surface->m_current.texture.get();
+    if (!m_first) {
+        m_first = current;
+        m_shown = 0;
+        m_since = now;
+    }
+    // A client that drew correctly at once may not draw again, so do not wait for long. On a
+    // busy GPU both sides are slow, hence the minimum number of frames.
+    const bool expired = now - m_since > std::chrono::milliseconds(100) && m_shown >= 4;
+    if (current != m_first || expired || !hyprimate::gl::native_current(m_picture)) return drop();
+    ++m_shown;
+    if (!copy_picture(m_picture, CBox{{}, m_picture->m_size}, input.framebuffer, area)) drop();
+}
+
 SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     const SWindowTransformBuffer &input,
     const SWindowTransformContext &context) {
+    picture_stretch.end();
     const bool shader = hyprimate::window::is_shader_backed_style(m_handle.style);
     const bool shaderMatte =
         shader && (m_content_source.context != &ctx ||
@@ -1252,5 +1433,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         case SourceVerdict::Proceed:
             break;
     }
+    if (shader && !eligibility.captures_pixels())
+        m_growth.apply(m_window.lock(), input, pose.source);
     return publish(ctx, input, context, shader, eligibility, pose);
 }

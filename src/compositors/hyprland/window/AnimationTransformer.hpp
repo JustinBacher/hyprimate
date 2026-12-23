@@ -1,16 +1,19 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <optional>
 #ifdef HYPRIMATE_DIAGNOSTICS
 #include <atomic>
 #include <memory>
 #endif
 
+#include <hyprland/src/desktop/view/WLSurface.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "HyprWindowAnimations.hpp"
+#include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "window/CloseBatch.hpp"
 #include "window/WindowAnimationEntry.hpp"
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
@@ -71,6 +74,9 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
 #ifdef HYPRIMATE_DIAGNOSTICS
     void arm_diagnostics_second_stage();
 #endif
+    // Windows we resized stay filled until their client has redrawn; call once per frame.
+    static void settle_filled_surfaces() noexcept;
+    static void release_filled_surfaces() noexcept;
 
   private:
     class CContentSourcePass;
@@ -118,6 +124,29 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         std::uint32_t transform = 0;
         std::optional<MappedSceneCandidate> candidate;
         bool drawn_eligible = false, owner_drew = false;
+    };
+    // A growing client's first picture at its new size may still show the old content in one
+    // corner. Its last picture at the old size stays up, stretched, until the next one arrives.
+    class CGrowthBridge {
+      public:
+        CGrowthBridge() = default;
+        ~CGrowthBridge();
+        CGrowthBridge(const CGrowthBridge &) = delete;
+        CGrowthBridge &operator=(const CGrowthBridge &) = delete;
+        CGrowthBridge(CGrowthBridge &&) = delete;
+        CGrowthBridge &operator=(CGrowthBridge &&) = delete;
+        void apply(const PHLWINDOW &window,
+            const Render::SWindowTransformBuffer &input,
+            const CBox &source);
+
+      private:
+        void drop() noexcept;
+        [[nodiscard]] bool keep(const SP<Render::IFramebuffer> &from, const CBox &area);
+        SP<Render::IFramebuffer> m_picture;
+        hyprimate::gl::CompositorContextOwner m_owner;
+        const void *m_first = nullptr;
+        unsigned m_shown = 0;
+        std::chrono::steady_clock::time_point m_since;
     };
     // Pose resolved by validate_source and consumed by publish. Source and
     // privacy are revalidated there; publication consumes only this snapshot.
@@ -272,6 +301,7 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         const SourcePose &pose);
 
     ContentSource m_content_source;
+    CGrowthBridge m_growth;
     PHLWINDOWREF m_window;
     HyprWindowAnimations &m_animations;
     CHyprWindowPort &m_port;
