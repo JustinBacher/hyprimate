@@ -459,6 +459,168 @@ namespace {
         CHECK(fixture.port.swaps == 0);  // reversal finishes at the source
     }
 
+    struct PairRig {
+        using Composition = FakeWorkspaceTurnPort::Composition;
+
+        PairRig(int from, int to)
+            : from_workspace{std::make_shared<FakeWorkspace>(from)},
+              to_workspace{std::make_shared<FakeWorkspace>(to)},
+              turn{port},
+              src{port.composition(from_workspace)},
+              dst{port.composition(to_workspace)} {
+        }
+
+        void step(const Composition &current, double elapsed) {
+            port.advance(elapsed);
+            turn.frame(current, elapsed);
+            if (turn.drawable()) {
+                turn.presented(true);
+            }
+        }
+
+        void present() {
+            turn.frame(dst, 0.0);
+            CHECK(turn.drawable());
+            turn.presented(true);
+        }
+
+        std::shared_ptr<FakeWorkspace> from_workspace;
+        std::shared_ptr<FakeWorkspace> to_workspace;
+        FakeWorkspaceTurnPort port;
+        WorkspaceTurn turn;
+        Composition src;
+        Composition dst;
+    };
+
+    Direction opposite(Direction direction) {
+        return direction == Direction::Forward ? Direction::Backward : Direction::Forward;
+    }
+
+    constexpr std::array<std::pair<int, int>, 5> INDEX_PAIRS{{
+        {1, 2},
+        {2, 1},
+        {1, 10},
+        {10, 1},
+        {2, 5},
+    }};
+
+    constexpr std::array<Direction, 2> WHEELS{Direction::Forward, Direction::Backward};
+
+    // Reverse at `reverse_at` after presented frames; the original pair and wheel direction hold.
+    void run_reversal_matrix_case(int from, int to, Direction wheel, double reverse_at) {
+        PairRig rig{from, to};
+        auto &turn = rig.turn;
+        CHECK(turn.stage(rig.src));
+        turn.begin(rig.src, rig.dst, 1.0, LINEAR, wheel);
+        CHECK(turn.direction() == wheel);
+        rig.present();
+        for (int i = 0; i < 200 && turn.progress() < reverse_at; ++i) {
+            rig.step(rig.dst, .05);
+        }
+        CHECK(turn.active() && turn.drawable());
+        const double before = turn.progress();
+        CHECK(before >= reverse_at && before < 1.0);
+
+        const auto pre = turn.queue(true, [] { return true; });
+        CHECK(pre.has_value());
+        if (!pre) {
+            return;
+        }
+        const auto issued = turn.queued_sample(*pre);
+        CHECK(issued.has_value());
+        if (!issued) {
+            return;
+        }
+
+        // The reverse request carries the opposite native direction; it must be ignored.
+        turn.begin(rig.dst, rig.src, 1.0, LINEAR, opposite(wheel));
+        CHECK(turn.direction() == wheel);
+        CHECK(std::abs(turn.progress() - before) < 1e-12);  // no jump at retarget
+        CHECK(turn.source().identity == rig.src.identity);
+        CHECK(turn.destination().identity == rig.dst.identity);
+
+        int draws = 0;
+        const auto stale = WorkspaceTurn::draw_queued(
+            pre,
+            [&] { return &turn; },
+            [&](const auto &, const auto &) {
+                ++draws;
+                return true;
+            });
+        CHECK(stale == WorkspaceTurn::Presentation::Skipped);
+        CHECK(draws == 0);
+
+        const auto reissued = turn.queue(true, [] { return true; });
+        CHECK(reissued.has_value());
+        if (!reissued) {
+            return;
+        }
+        const auto after = turn.queued_sample(*reissued);
+        CHECK(after.has_value());
+        if (!after) {
+            return;
+        }
+        CHECK(after->generation == issued->generation);  // same pair keeps its generation
+        CHECK(after->direction == wheel);
+        CHECK(std::abs(after->progress - before) < 1e-12);
+
+        bool reversed = false;
+        for (int i = 0; i < 200 && turn.active(); ++i) {
+            rig.step(rig.src, .05);
+            reversed = reversed || turn.progress() < before - 1e-9;
+        }
+        CHECK(reversed);  // velocity carries briefly, then braking reverses progress
+        CHECK(!turn.active());
+        CHECK(rig.port.landings == 1);
+        CHECK(rig.port.swaps == 0);
+    }
+
+    void reversal_index_matrix() {
+        for (const auto &[from, to] : INDEX_PAIRS) {
+            for (const auto wheel : WHEELS) {
+                for (const double reverse_at : {.1, .5, .9}) {
+                    run_reversal_matrix_case(from, to, wheel, reverse_at);
+                }
+            }
+        }
+    }
+
+    // Alternating opposite retargets while mid-transition keep the pair, wheel and timeline.
+    void repeated_opposite_retarget_keeps_pair_and_wheel() {
+        for (const auto &[from, to] : INDEX_PAIRS) {
+            for (const auto wheel : WHEELS) {
+                PairRig rig{from, to};
+                auto &turn = rig.turn;
+                CHECK(turn.stage(rig.src));
+                turn.begin(rig.src, rig.dst, 1.0, LINEAR, wheel);
+                rig.present();
+                for (int i = 0; i < 200 && turn.progress() < .5; ++i) {
+                    rig.step(rig.dst, .05);
+                }
+                for (int flip = 0; flip < 4 && turn.active(); ++flip) {
+                    const bool toSource = flip % 2 == 0;
+                    const auto &target = toSource ? rig.src : rig.dst;
+                    const auto &origin = toSource ? rig.dst : rig.src;
+                    const double before = turn.progress();
+                    turn.begin(origin, target, 1.0, LINEAR, opposite(wheel));
+                    CHECK(std::abs(turn.progress() - before) < 1e-12);
+                    CHECK(turn.direction() == wheel);
+                    CHECK(turn.source().identity == rig.src.identity);
+                    CHECK(turn.destination().identity == rig.dst.identity);
+                    for (int frame = 0; frame < 3 && turn.active(); ++frame) {
+                        rig.step(target, .03);
+                    }
+                }
+                for (int i = 0; i < 200 && turn.active(); ++i) {
+                    rig.step(rig.dst, .05);
+                }
+                CHECK(!turn.active());
+                CHECK(rig.port.landings == 1);
+                CHECK(rig.port.swaps == 0);
+            }
+        }
+    }
+
     void returning_to_destination_discards_pending() {
         Fixture fixture;
         fixture.start();
@@ -1586,6 +1748,8 @@ int main() {
     reversal_and_coalescing();
     reversal_ignores_a_sample_that_never_reached_the_output();
     reversal_rebases_the_clock_before_the_first_return_frame();
+    reversal_index_matrix();
+    repeated_opposite_retarget_keeps_pair_and_wheel();
     endpoint_sample_can_be_reversed_before_or_after_display();
     destination_swap_and_stall();
     completed_render_is_not_a_clock_stall();

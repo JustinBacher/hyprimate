@@ -570,6 +570,7 @@ void CWorkspaceAnimation::Impl::TurnPort::swap_slots() {
     std::swap(entry->source, entry->destination);
     std::swap(entry->source_wallpaper, entry->destination_wallpaper);
     std::swap(entry->source_wallpaper_identity, entry->destination_wallpaper_identity);
+    std::swap(entry->source_workspace, entry->destination_workspace);
     std::swap(entry->source_frame, entry->destination_frame);
     std::swap(entry->source_shell_identity, entry->destination_shell_identity);
     std::swap(entry->source_blend, entry->destination_blend);

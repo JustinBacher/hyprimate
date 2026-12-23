@@ -277,6 +277,9 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         WP<Aquamarine::IOutput> output;
         SP<Render::IFramebuffer> source;
         SP<Render::IFramebuffer> destination;
+        // Strong owners for the slot frames' workspaces, set when that slot's capture succeeds.
+        PHLWORKSPACE source_workspace;
+        PHLWORKSPACE destination_workspace;
         // One simulation per presented endpoint pair, including reversals.
         std::shared_ptr<hyprimate::shader::SceneProgram> effect_program;
         bool effect_declined = false;
@@ -647,6 +650,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         const SP<Render::IFramebuffer> &paper,
         hyprimate::workspace::PreviewCapturePlan plan);
     void erase_state(const PHLMONITOR &monitor);
+    void release_endpoints(MonitorState &entry);
     static void damage(const PHLMONITOR &monitor);
 
     HANDLE m_handle = nullptr;

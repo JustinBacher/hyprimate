@@ -905,10 +905,13 @@ bool CWorkspaceAnimation::Impl::TurnPort::capture(
     auto &frame = kind == TurnKind::SourceIsolated ? entry->source_frame : entry->destination_frame;
     frame.identity = composition.identity;
     frame.endpoint = composition.endpoint();
-    if (!owner->capture(
-            *entry, monitorValue, owner->resolve_workspace(composition.workspace), kind, target)) {
+    auto workspace = owner->resolve_workspace(composition.workspace);
+    if (!owner->capture(*entry, monitorValue, workspace, kind, target)) {
         return false;
     }
+    auto &pin =
+        kind == TurnKind::SourceIsolated ? entry->source_workspace : entry->destination_workspace;
+    pin = std::move(workspace);
     if (reuse_captures()) {
         LOG(Log::DEBUG,
             "[hyprimate] workspace shader endpoint capture width={} height={}",
@@ -1589,10 +1592,21 @@ void CWorkspaceAnimation::Impl::damage(const PHLMONITOR &monitor) {
     monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
 }
 
+void CWorkspaceAnimation::Impl::release_endpoints(MonitorState &entry) {
+    // Owners drop these pins after the slots are cleared.
+    [[maybe_unused]] const auto released =
+        std::pair{std::exchange(entry.source_workspace, PHLWORKSPACE{}),
+            std::exchange(entry.destination_workspace, PHLWORKSPACE{})};
+}
+
 void CWorkspaceAnimation::Impl::erase_state(const PHLMONITOR &monitor) {
     const auto *slot = state_slot(monitor);
     const auto entry = slot ? *slot : nullptr;
     std::erase_if(m_states, [&](const auto &candidate) { return candidate == entry; });
+    [[maybe_unused]] const auto pins =
+        entry ? std::pair{std::exchange(entry->source_workspace, PHLWORKSPACE{}),
+                    std::exchange(entry->destination_workspace, PHLWORKSPACE{})}
+              : std::pair<PHLWORKSPACE, PHLWORKSPACE>{};
     if (monitor) {
         m_turns.remove(monitor_key(monitor));
     }
@@ -1627,6 +1641,9 @@ std::uint64_t CWorkspaceAnimation::Impl::clear() {
         }
     }
     m_render_output_state.restore_scanout();
+    for (const auto &entry : states) {
+        release_endpoints(*entry);
+    }
     return revision;
 }
 
