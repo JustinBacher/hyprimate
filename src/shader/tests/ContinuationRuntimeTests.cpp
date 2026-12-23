@@ -1,6 +1,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -398,6 +399,70 @@ void main() {
                     "accepted vertex prefix draws");
         }
         record = 1;
+    }
+    // A declaration's own ping-pong texture advances once per tick on the GPU,
+    // persists between ticks and never advances while drawing.
+    {
+        auto gpu_spec = package(guestWasm);
+        gpu_spec.textures = {{.name = "gas",
+            .size = {.scale = {0.5F, 0.5F}},
+            .format = Format::RGBA16F,
+            .ping_pong = true}};
+        Pass advect;
+        advect.name = "advect";
+        advect.phase = Phase::Update;
+        advect.vertex = std::string(default_vertex());
+        advect.fragment = R"(
+uniform highp sampler2D previous;
+layout(location=0) out highp vec4 color;
+void main() { color = texture(previous, hypr_uv) + vec4(0.0625); })";
+        advect.inputs = {{"previous", {ResourceKind::Texture, 0, Side::Read}}};
+        advect.outputs = {{ResourceKind::Texture, 0, Side::Write}};
+        advect.iterations = 4;
+        advect.clear = false;
+        gpu_spec.passes.insert(gpu_spec.passes.begin() + 6, advect);
+        auto &screen_draw = gpu_spec.passes.back();
+        screen_draw.fragment = R"(
+uniform highp sampler2D gas;
+layout(location=0) out vec4 color;
+void main() { color = vec4(texture(gas, hypr_uv).x, 0, 0, 1); })";
+        screen_draw.inputs = {{"gas", {ResourceKind::Texture, 0, Side::Read}}};
+        auto &decl = gpu_spec.continuations.front();
+        decl.end = 8;
+        decl.slices = {{ContinuationPlacement::PostWindows, 7, 8}};
+        const auto valid = validate_package(gpu_spec);
+        if (!valid) std::fprintf(stderr, "GPU state package: %s\n", valid.error().c_str());
+        check(bool(valid), "continuation with private GPU state validates");
+        auto gpu_values = parameter_values(gpu_spec);
+        Program gpu_program;
+        const bool prepared =
+            gpu_values && gpu_program.initialize_window(
+                              std::move(gpu_spec), *gpu_values, error, eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "GPU state program: %s\n", error.c_str());
+        check(prepared, "continuation with private GPU state prepares");
+        Instance gpu;
+        if (prepared) {
+            check(gpu.initialize_continuation(gpu_program, 0, 32, 32, error),
+                "GPU state Store initializes");
+            auto tick = screen;
+            for (unsigned step = 1; step <= 2; ++step) {
+                tick.tick = step;
+                tick.elapsed_s = 0.016 * step;
+                const bool updated = gpu.update_continuation(
+                    tick, output, std::span(&input, 1), scratch.target(), result, draws, error);
+                if (!updated) std::fprintf(stderr, "GPU state tick: %s\n", error.c_str());
+                check(updated, "GPU state advances with the tick");
+                const auto passes = gpu.statistics().update_passes;
+                check(gpu.render_continuation(0, candidate.target(), error), "GPU state draws");
+                check(gpu.statistics().update_passes == passes, "drawing never advances GPU state");
+                const auto pixel = candidate.pixel();
+                check(std::abs(int(pixel[0]) - int(64 * step)) <= 1,
+                    "texture state accumulates every iteration across ticks");
+                check(gpu.accept_continuation(step), "GPU state tick accepted");
+                check(!gpu.can_update_continuation_buffers(),
+                    "GPU updates never take the buffer-only route");
+            }
+        }
     }
     return failures ? 1 : 0;
 }

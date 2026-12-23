@@ -74,7 +74,8 @@ namespace {
         constexpr std::array cases{Case::Open, Case::Close, Case::Move, Case::Resize};
         for (std::size_t i = 0; i < cases.size(); ++i) {
             if (!requests[i].path.empty()) continue;
-            const auto selector = bundled_package_selector(config.style, cases[i]);
+            const auto selector =
+                bundled_package_selector(config.style, cases[i], config.burn.shared.version);
             if (!selector) continue;
             requests[i].path = std::string{*selector};
             // Bundled cases only: map existing-config values onto the request;

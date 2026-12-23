@@ -4,6 +4,8 @@
 #include <limits>
 #include <string>
 
+#include <hyprland/src/debug/log/Logger.hpp>
+
 #include "HyprContinuationPresentation.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
@@ -329,6 +331,11 @@ void CHyprContinuationPresentation::on_plan(
         try {
             std::string error;
             if (!scope->consumer.begin(scope->program->program, w, true, error) || scope->drop) {
+                if (error.empty()) error = "host rejected the update";
+                if (error != m_reported_error) {
+                    LOG(Log::WARN, "[hyprimate] shader continuation stopped: {}", error);
+                    m_reported_error = error;
+                }
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (m_output.stock_profile())
                     std::fprintf(stderr,

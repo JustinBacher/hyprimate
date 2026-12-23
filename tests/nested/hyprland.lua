@@ -211,6 +211,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         worker_size = 1,
 --                     },
 --                     burn = {
+--                         version = 1,
 --                         fire_color = 0x00000000,
 --                         finish = "ember",
 --                         variation = 0.7,

@@ -58,6 +58,10 @@ namespace {
             check(bundled_package_selector(config::Style::Burn, which) ==
                       std::optional{"bundled:burn"},
                 "burn uses one package across the lifecycle");
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(bundled_package_selector(config::Style::Burn, which, 2) ==
+                      std::optional{"bundled:burn-v2"},
+                "burn version 2 uses its own package across the lifecycle");
         for (const auto which : {Case::Open, Case::Move, Case::Close})
             check(bundled_package_selector(config::Style::Bubble, which) ==
                       std::optional{"bundled:bubble"},

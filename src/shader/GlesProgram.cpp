@@ -1239,6 +1239,7 @@ namespace hyprimate::shader {
     void Program::Impl::abandon_owner_resources() noexcept {
         armed = false;
         if (compute_device) compute_device->abandon();
+        spares.clear();
         if (gles2_raster)
             for (auto &pass : gles2_raster->variants) pass.abandon();
     }
@@ -1254,6 +1255,7 @@ namespace hyprimate::shader {
             // The prepared ES2 variants release their own program and vertex data.
             return;
         }
+        for (const auto &spare : spares) glDeleteTextures(1, &spare.name);
         for (const auto program : owned_programs) {
             if (program != 0) glDeleteProgram(program);
         }

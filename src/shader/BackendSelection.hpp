@@ -19,7 +19,7 @@ namespace hyprimate::backend {
 
     // Bundled window package for the style and case when no explicit effect path is given.
     [[nodiscard]] constexpr std::optional<std::string_view> bundled_package_selector(
-        config::Style style, Case which) noexcept {
+        config::Style style, Case which, int burn_version = 1) noexcept {
         using namespace hyprimate::config;
         switch (style) {
             case Style::Liquid:
@@ -50,7 +50,7 @@ namespace hyprimate::backend {
                 // The Bubble package declares no Resize event.
                 return which == Case::Resize ? std::nullopt : std::optional{"bundled:bubble"};
             case Style::Burn:
-                return "bundled:burn";
+                return burn_version == 2 ? "bundled:burn-v2" : "bundled:burn";
             case Style::Construction:
                 // One unified guest serves all four cases so Open -> Move/Resize
                 // -> Close continue through the same instance and the retained

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <memory>
+#include <string>
 
 #include "shader/ContinuationConsumer.hpp"
 #include "shader/ContinuationHost.hpp"
@@ -69,6 +70,7 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
     std::array<std::unique_ptr<Scope>, MAX_SCOPES> m_scopes{};
     std::array<Submission, MAX_SCOPES> m_submissions{};
     std::uint64_t m_next_token = 0;
+    std::string m_reported_error;  // Last trail failure logged, so a repeating one logs once.
     unsigned m_dispatch_depth = 0;
     bool m_stopping = false;
 };

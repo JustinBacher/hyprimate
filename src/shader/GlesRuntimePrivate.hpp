@@ -355,6 +355,17 @@ namespace hyprimate::shader {
         // Cloned passes may share one name; teardown deletes each name once.
         std::vector<GLuint> owned_programs;
         std::array<GLuint, MAX_TEXTURES> assets{};
+        // Textures of finished window effects, kept for the next one. Creating them anew
+        // stalls the compositor at the start of every move.
+        struct SpareTexture {
+            GLuint name = 0;
+            gles_detail::Extent size;
+            Format format{};
+            bool linear = false, repeat = false;
+        };
+        static constexpr std::uint64_t MAX_SPARE_BYTES = 64ULL * 1024 * 1024;
+        mutable std::vector<SpareTexture> spares;
+        mutable std::uint64_t spare_bytes = 0;
         std::uint64_t immutable_asset_bytes = 0;
         std::array<GLuint, MAX_MESHES> elements{};
         std::array<std::uint32_t, MAX_MESHES> max_indices{};
@@ -688,6 +699,12 @@ namespace hyprimate::shader {
             std::optional<Gles2RasterTargets> gles2_targets;
             bool armed = true;
             bool capture_storage_allocated = false;
+            std::uint32_t used_textures =
+                ~std::uint32_t{0};  // Textures the passes of this instance's role touch.
+            std::uint32_t used_passes = ~std::uint32_t{0};
+            std::uint32_t used_buffers = ~std::uint32_t{0};
+            std::uint32_t used_meshes = ~std::uint32_t{0};
+            std::uint32_t deferred_textures = 0;  // 1x1 stand-ins until the first GPU update runs.
             bool index_stream_needs_tick = false;
             std::size_t ancillary_bytes = 0;
             std::uint64_t asset_budget_bytes = 0;
@@ -722,7 +739,16 @@ namespace hyprimate::shader {
             GpuResourceStore &operator=(const GpuResourceStore &) = delete;
             ~GpuResourceStore();
             void release_names() noexcept;
+            void donate_textures(const Program::Impl &program) noexcept;
+            static bool take_spare(const Program::Impl &program,
+                const Texture &desc,
+                gles_detail::Extent size,
+                GLuint &name) noexcept;
             void abandon() noexcept;
+            void select_role(
+                const Program::Impl &program, std::optional<unsigned> continuation) noexcept;
+            bool allocate_deferred(
+                const Program::Impl &program, Statistics &stats, std::string &error);
             bool owns_texture(GLuint name) const;
             static bool budget_fits(std::optional<std::uint64_t> limit,
                 std::uint64_t owned,

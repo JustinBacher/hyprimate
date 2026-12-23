@@ -51,9 +51,10 @@ namespace hyprimate::shader {
         // Drop GL names before CPU/worker teardown, but keep compute fields
         // alive until after it and before releasing the prepared program.
         if (!gpu.armed) return;
-        if (owner && owner->armed && owner->owner_context_is_current())
+        if (owner && owner->armed && owner->owner_context_is_current()) {
+            gpu.donate_textures(*owner);
             gpu.release_names();
-        else
+        } else
             gpu.abandon();
     }
 
@@ -106,10 +107,49 @@ namespace hyprimate::shader {
             }
         }
         for (const auto &texture : textures) {
-            if (texture.names[0] != 0) {
+            // Deferred textures share one name; GL ignores names already deleted.
+            if (texture.names[0] != 0 || texture.names[1] != 0) {
                 glDeleteTextures(static_cast<GLsizei>(texture.names.size()), texture.names.data());
             }
         }
+    }
+    void Instance::Impl::GpuResourceStore::donate_textures(const Program::Impl &program) noexcept {
+        const auto &package = program.PACKAGE;
+        if (!armed || !package.window_lifecycle || package.continuations.empty()) return;
+        for (std::size_t i = 0; i < package.textures.size(); ++i) {
+            const auto &desc = package.textures[i];
+            if (desc.lifetime != Lifetime::Persistent || desc.first_owner_extent ||
+                !desc.image.empty() || (deferred_textures & (std::uint32_t{1} << i)))
+                continue;
+            auto &pair = textures[i];
+            const auto bytes =
+                std::uint64_t{pair.size.width} * pair.size.height * pixel_format(desc.format).bytes;
+            for (auto &name : pair.names) {
+                if (!name || program.spare_bytes + bytes > Program::Impl::MAX_SPARE_BYTES) continue;
+                try {
+                    program.spares.push_back(
+                        {name, pair.size, desc.format, desc.linear, desc.repeat});
+                } catch (const std::bad_alloc &) {
+                    return;
+                }
+                program.spare_bytes += bytes;
+                name = 0;
+            }
+        }
+    }
+    bool Instance::Impl::GpuResourceStore::take_spare(
+        const Program::Impl &program, const Texture &desc, Extent size, GLuint &name) noexcept {
+        if (desc.lifetime != Lifetime::Persistent) return false;  // Only these are cleared.
+        const auto found = std::ranges::find_if(program.spares, [&](const auto &spare) {
+            return spare.size == size && spare.format == desc.format &&
+                   spare.linear == desc.linear && spare.repeat == desc.repeat;
+        });
+        if (found == program.spares.end()) return false;
+        name = found->name;
+        program.spare_bytes -=
+            std::uint64_t{size.width} * size.height * pixel_format(desc.format).bytes;
+        program.spares.erase(found);
+        return true;
     }
     bool Instance::Impl::GpuResourceStore::budget_fits(std::optional<std::uint64_t> limit,
         std::uint64_t owned,
@@ -119,6 +159,61 @@ namespace hyprimate::shader {
         return ancillary <= *limit - owned - assets;
     }
 
+    // The window and its continuations run separate pass groups in separate instances;
+    // each creates only the textures its own group touches.
+    void Instance::Impl::GpuResourceStore::select_role(
+        const Program::Impl &program, std::optional<unsigned> continuation) noexcept {
+        const auto &package = program.PACKAGE;
+        if (!package.window_lifecycle || package.continuations.empty()) return;
+        used_passes = used_textures = used_buffers = used_meshes = 0;
+        const auto use = [&](Ref ref) {
+            if (ref.kind == ResourceKind::Texture)
+                used_textures |= std::uint32_t{1} << ref.index;
+            else if (ref.kind == ResourceKind::Buffer)
+                used_buffers |= std::uint32_t{1} << ref.index;
+            else if (ref.kind == ResourceKind::MeshIndices)
+                used_meshes |= std::uint32_t{1} << ref.index;
+        };
+        for (std::size_t i = 0; i < package.passes.size(); ++i) {
+            const auto inside = [i](const ContinuationDeclaration &decl) {
+                return i >= decl.begin && i < decl.end;
+            };
+            const bool used = continuation ? inside(package.continuations[*continuation])
+                                           : std::ranges::none_of(package.continuations, inside);
+            if (!used) continue;
+            used_passes |= std::uint32_t{1} << i;
+            for (const auto &binding : package.passes[i].inputs) use(binding.resource);
+            for (const auto ref : package.passes[i].outputs) use(ref);
+            for (const auto &binding : package.passes[i].blocks) use(binding.resource);
+            if (package.passes[i].transform_feedback) use(package.passes[i].feedback);
+            if (package.passes[i].mesh >= 0)
+                used_meshes |= std::uint32_t{1} << static_cast<unsigned>(package.passes[i].mesh);
+        }
+        for (auto mask = used_meshes; mask; mask &= mask - 1) {
+            const auto &mesh = package.meshes[std::countr_zero(mask)];
+            for (const auto &attr : mesh.attributes) use(attr.buffer);
+        }
+        // Project can hold GPU updates back with run_parameter. Until one runs, every
+        // texture they write is transparent, so a cleared 1x1 stand-in samples the same.
+        const auto &gpu_update = package.window_lifecycle->gpu_update;
+        if (continuation || !gpu_update || !gpu_update->run_parameter ||
+            gpu_update->extent_parameters || package.window_lifecycle->worker_version)
+            return;
+        for (std::size_t i = 0; i < package.passes.size(); ++i) {
+            const auto &pass = package.passes[i];
+            if (!(used_passes & (std::uint32_t{1} << i)) || pass.outputs.empty() ||
+                pass.outputs.front().kind != ResourceKind::Texture)
+                continue;
+            if (pass.phase != Phase::Update || pass.depth_test != DepthTest::Disabled) {
+                deferred_textures = 0;
+                return;
+            }
+            for (const auto ref : pass.outputs)
+                if (ref.kind == ResourceKind::Texture &&
+                    package.textures[ref.index].lifetime == Lifetime::Persistent)
+                    deferred_textures |= std::uint32_t{1} << ref.index;
+        }
+    }
     bool Instance::Impl::GpuResourceStore::size_storage(
         const Program::Impl &program, std::optional<std::uint64_t> limit, std::string &error) {
         if (!capture.bounded() || !program.limits.viewport_fits(capture.width, capture.height)) {
@@ -139,6 +234,7 @@ namespace hyprimate::shader {
             if (!desc.image.empty()) {
                 continue;
             }
+            if (!(used_textures & (std::uint32_t{1} << i))) continue;
             if (desc.first_owner_extent) {
                 first_owner.textures |= std::uint32_t{1} << i;
                 first_owner.pixel_bytes +=
@@ -197,13 +293,17 @@ namespace hyprimate::shader {
                 return fail(error, "incompatible compute output domains: " + pass.name);
             }
         }
-        for (const auto &buffer : package.buffers) {
+        for (std::size_t i = 0; i < package.buffers.size(); ++i) {
+            if (!(used_buffers & (std::uint32_t{1} << i))) continue;
+            const auto &buffer = package.buffers[i];
             const auto sides = buffer.ping_pong ? 2U : 1U;
             if (buffer.bytes > MAX_INSTANCE_BYTES / sides ||
                 !addBytes(static_cast<std::uint64_t>(buffer.bytes) * sides))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
-        for (const auto &mesh : package.meshes) {
+        for (std::size_t i = 0; i < package.meshes.size(); ++i) {
+            if (!(used_meshes & (std::uint32_t{1} << i))) continue;
+            const auto &mesh = package.meshes[i];
             if (mesh.index_stream && !addBytes(mesh.index_stream->bytes()))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
@@ -212,6 +312,7 @@ namespace hyprimate::shader {
             const auto &pass = package.passes[i];
             const auto &outputs = pass.outputs;
             if (outputs.empty()) continue;
+            if (!(used_passes & (std::uint32_t{1} << i))) continue;
             const bool output = outputs.front().kind == ResourceKind::Output;
             if (output &&
                 (pass.depth_test == DepthTest::Disabled ||
@@ -449,7 +550,9 @@ namespace hyprimate::shader {
             }
             for (std::size_t i = 0; i < package.textures.size(); ++i) {
                 const auto &desc = package.textures[i];
-                if (!desc.image.empty() || desc.first_owner_extent) continue;
+                if (!desc.image.empty() || desc.first_owner_extent ||
+                    !(used_textures & (std::uint32_t{1} << i)))
+                    continue;
                 const auto next = texture_extent(desc.size, size);
                 if (next == textures[i].size) continue;
                 if (desc.lifetime != Lifetime::Transient || desc.ping_pong || !fields.empty() ||
@@ -929,17 +1032,36 @@ namespace hyprimate::shader {
                 pair.sides[side] = std::move(*field);
             }
         }
+        GLuint stand_in = 0;
         for (std::size_t i = 0; i < package.textures.size(); ++i) {
             const auto &desc = package.textures[i];
-            if (!desc.image.empty() || desc.first_owner_extent) {
+            if (!desc.image.empty() || desc.first_owner_extent ||
+                !(used_textures & (std::uint32_t{1} << i))) {
                 continue;
             }
             auto &pair = textures[i];
+            if (deferred_textures & (std::uint32_t{1} << i)) {
+                if (!stand_in) {
+                    const auto format = pixel_format(desc.format);
+                    texture_storage(stand_in, desc, Extent{1, 1});
+                    if (!gl_ok(error, "allocating texture")) {
+                        return false;
+                    }
+                    if (!stand_in) return fail(error, "cannot create texture");
+                    if (!clear_texture(saved, stand_in, format, Extent{1, 1}, stats, error)) {
+                        return false;
+                    }
+                    count_storage(stats, std::size_t{1} * format.bytes);
+                }
+                for (unsigned side = 0; side < (desc.ping_pong ? 2U : 1U); ++side)
+                    pair.names[side] = stand_in;
+                continue;
+            }
             const auto format = pixel_format(desc.format);
             const auto size = pair.size;
             for (unsigned side = 0; side < (desc.ping_pong ? 2U : 1U); ++side) {
                 auto &name = pair.names[side];
-                texture_storage(name, desc, size);
+                if (!take_spare(program, desc, size, name)) texture_storage(name, desc, size);
                 if (!gl_ok(error, "allocating texture")) {
                     return false;
                 }
@@ -951,6 +1073,7 @@ namespace hyprimate::shader {
             }
         }
         for (std::size_t i = 0; i < package.buffers.size(); ++i) {
+            if (!(used_buffers & (std::uint32_t{1} << i))) continue;
             const auto &desc = package.buffers[i];
             auto &pair = buffers[i];
             for (unsigned side = 0; side < (desc.ping_pong ? 2U : 1U); ++side) {
@@ -991,6 +1114,7 @@ namespace hyprimate::shader {
             }
         }
         for (std::size_t i = 0; i < package.meshes.size(); ++i) {
+            if (!(used_meshes & (std::uint32_t{1} << i))) continue;
             const auto &mesh = package.meshes[i];
             if (!mesh.index_stream) continue;
             const bool consumed = std::ranges::any_of(package.passes, [i](const Pass &pass) {
@@ -1036,6 +1160,10 @@ namespace hyprimate::shader {
             if (fbo.size.width == 0) {
                 continue;
             }
+            const auto &first = package.passes[i].outputs.front();
+            if (first.kind == ResourceKind::Texture &&
+                (deferred_textures & (std::uint32_t{1} << first.index)))
+                continue;
             if (!prepare_framebuffer(fbo,
                     package.passes[i],
                     textures,
@@ -1044,6 +1172,7 @@ namespace hyprimate::shader {
                 return false;
         }
         for (unsigned i = 0; i < package.meshes.size(); ++i) {
+            if (!(used_meshes & (std::uint32_t{1} << i))) continue;
             glGenVertexArrays(1, &vaos[i].name);
             if (vaos[i].name == 0) {
                 return fail(error, "cannot create shader mesh VAO");
@@ -1063,6 +1192,49 @@ namespace hyprimate::shader {
             }
         }
         return gl_ok(error, "preparing shader instance");
+    }
+    bool Instance::Impl::GpuResourceStore::allocate_deferred(
+        const Program::Impl &program, Statistics &stats, std::string &error) {
+        const auto &package = program.PACKAGE;
+        GLuint stand_in = 0;
+        const hyprimate::ScopeExit release{[&]() noexcept {
+            // New names are all generated before any old one is freed, so a cached
+            // framebuffer attachment can never match a recycled name.
+            if (stand_in) glDeleteTextures(1, &stand_in);
+        }};
+        {
+            PrepareState saved(program.color);
+            for (auto mask = deferred_textures; mask; mask &= mask - 1) {
+                const auto i = static_cast<std::size_t>(std::countr_zero(mask));
+                const auto &desc = package.textures[i];
+                auto &pair = textures[i];
+                const auto format = pixel_format(desc.format);
+                if (!stand_in) stand_in = pair.names[0];
+                pair.names = {};
+                for (unsigned side = 0; side < (desc.ping_pong ? 2U : 1U); ++side) {
+                    auto &name = pair.names[side];
+                    if (!take_spare(program, desc, pair.size, name))
+                        texture_storage(name, desc, pair.size);
+                    if (!gl_ok(error, "allocating deferred texture")) return false;
+                    if (!name) return fail(error, "cannot create deferred texture");
+                    if (!clear_texture(saved, name, format, pair.size, stats, error)) return false;
+                    count_storage(
+                        stats, std::size_t{pair.size.width} * pair.size.height * format.bytes);
+                }
+            }
+            for (std::size_t i = 0; i < package.passes.size(); ++i) {
+                const auto &pass = package.passes[i];
+                if (pass.outputs.empty()) continue;
+                const auto &first = pass.outputs.front();
+                if (first.kind != ResourceKind::Texture ||
+                    !(deferred_textures & (std::uint32_t{1} << first.index)))
+                    continue;
+                if (framebuffers[i].size.width == 0) continue;
+                if (!prepare_framebuffer(framebuffers[i], pass, textures, 0, error)) return false;
+            }
+        }
+        deferred_textures = 0;
+        return gl_ok(error, "restoring caller state after deferred storage");
     }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
     namespace {

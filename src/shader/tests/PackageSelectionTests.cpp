@@ -306,14 +306,18 @@ namespace {
                      std::pair{Case::Close, Event::Close},
                      std::pair{Case::Move, Event::Move},
                      std::pair{Case::Resize, Event::Resize}}) {
-                const auto selector = hyprimate::backend::bundled_package_selector(style, which);
-                if (!selector) continue;
-                const auto path = resolve_package_selection(*selector, root);
-                if (!path) throw std::runtime_error(std::string(*selector) + ": not installed");
-                const auto package = load_package(*path);
-                if (!package)
-                    throw std::runtime_error(std::string(*selector) + ": " + package.error());
-                check(package->supports(event), "default package declares its case");
+                for (const int version : {1, 2}) {
+                    if (version == 2 && style != Style::Burn) continue;
+                    const auto selector =
+                        hyprimate::backend::bundled_package_selector(style, which, version);
+                    if (!selector) continue;
+                    const auto path = resolve_package_selection(*selector, root);
+                    if (!path) throw std::runtime_error(std::string(*selector) + ": not installed");
+                    const auto package = load_package(*path);
+                    if (!package)
+                        throw std::runtime_error(std::string(*selector) + ": " + package.error());
+                    check(package->supports(event), "default package declares its case");
+                }
             }
     }
 }  // namespace

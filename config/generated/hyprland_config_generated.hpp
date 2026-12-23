@@ -218,6 +218,7 @@ struct SConfigValues {
     SP<Config::Values::CFloatValue> m_closeConstructionDuration;
     CConfigValue<Config::FLOAT> m_closeConstructionDurationSet;
     SP<Config::Values::CFloatValue> m_constructionWorkerSize;
+    SP<Config::Values::CIntValue> m_burnVersion;
     SP<Config::Values::CColorValue> m_burnFireColor;
     SP<Config::Values::CStringValue> m_burnFinish;
     SP<Config::Values::CFloatValue> m_burnVariation;

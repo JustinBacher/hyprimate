@@ -44,4 +44,18 @@ if(BUILD_TESTING)
     target_include_directories(shader-burn-ground-package-replay PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/tests"
         "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
+    add_executable(shader-burn-v2-package-replay EXCLUDE_FROM_ALL
+        src/window/burn/tests/BurnV2PackageReplay.cpp)
+    target_link_libraries(shader-burn-v2-package-replay PRIVATE
+        shader-gles burn-oracle PkgConfig::TEST_EGL)
+    target_include_directories(shader-burn-v2-package-replay PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
+    add_executable(shader-burn-v2-ground-package-replay EXCLUDE_FROM_ALL
+        src/window/burn/tests/BurnV2GroundPackageReplay.cpp)
+    target_link_libraries(shader-burn-v2-ground-package-replay PRIVATE
+        shader-gles burn-oracle PkgConfig::TEST_EGL)
+    target_include_directories(shader-burn-v2-ground-package-replay PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
 endif()

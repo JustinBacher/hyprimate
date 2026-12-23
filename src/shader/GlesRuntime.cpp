@@ -1593,6 +1593,7 @@ namespace hyprimate::shader {
                           (prepared.PACKAGE.window_lifecycle &&
                               prepared.PACKAGE.window_lifecycle->capture_projection)))
             instance->capture_parent = m_impl.get();
+        instance->gpu.select_role(prepared, continuation);
         if (!instance->budget_fits(0, asset_budget_bytes, ancillary_bytes))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         instance->gpu.capture = capture;
@@ -2569,6 +2570,12 @@ namespace hyprimate::shader {
                 if (error.empty()) error = "invalid first-owner texture dimensions";
                 return false;
             }
+        }
+        if (route.step_window_update && instance.gpu.deferred_textures &&
+            !instance.gpu.allocate_deferred(*instance.owner, instance.stats, error)) {
+            instance.transaction.faulted = true;
+            discard_errors();
+            return false;
         }
         std::optional<DrawState> guard(std::in_place,
             raster.current,
