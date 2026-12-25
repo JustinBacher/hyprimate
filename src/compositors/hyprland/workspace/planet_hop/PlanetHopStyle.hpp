@@ -41,6 +41,12 @@ namespace hyprimate::workspace {
             std::string_view parameters) {
             return planet_hop::prepare_bundled_package(std::move(package), settings, parameters);
         }
+        static auto prepare_package(shader::Package package,
+            shader::Values values,
+            const config::SWorkspaceSettings &settings) {
+            return planet_hop::prepare_package(
+                std::move(package), std::move(values), settings.planetHop);
+        }
         static const auto &options(const config::SWorkspaceSettings &settings) {
             return settings.planetHop;
         }

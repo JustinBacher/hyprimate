@@ -562,13 +562,14 @@ SET_STORAGE = {'boolean': 'BOOL', 'int': 'INTEGER', 'float': 'FLOAT',
 
 def tracked_settings(settings):
     fallback_paths = {item['fallback'] for item in settings if 'fallback' in item}
-    return {item['member'] for item in settings if item.get('optional') or item['path'] in fallback_paths}
+    return {item['member'] for item in settings if item.get('optional') or item['path'] in fallback_paths or '.options.' in item['path']}
 
 
 def config_header(settings):
     """Generate the Hyprland value handles and configuration API declarations."""
     out = ['// Generated from config/settings.json; do not edit.', '#pragma once', '',
-           '#include "config_parse_generated.hpp"', '', 'namespace hyprimate::config {', '',
+           '#include <cstdint>', '#include <functional>', '#include <string>', '#include <string_view>',
+           '#include <variant>', '#include "config_parse_generated.hpp"', '', 'namespace hyprimate::config {', '',
            'struct SConfigValues {']
     tracked = tracked_settings(settings)
     for item in settings:
@@ -578,15 +579,20 @@ def config_header(settings):
             out.append(f'    CConfigValue<Config::{SET_STORAGE[kind]}> {member}Set;')
     out.extend(['};', '', 'void registerConfigValues(HANDLE handle, SConfigValues& values);',
                 '', 'inline SConfig readConfig(const SConfigValues& values) {',
-                '    return resolveConfig(values);', '}', '', '} // namespace hyprimate::config'])
+                '    return resolveConfig(values);', '}', '',
+                'using EffectOptionValue = std::variant<bool, std::int64_t, double, std::string>;',
+                '// Calls visit for each effect option the user set, named as in config/settings.json.',
+                'void visitEffectOptions(const SConfigValues& values,',
+                '    const std::function<void(std::string_view, EffectOptionValue)>& visit);',
+                '', '} // namespace hyprimate::config'])
     return '\n'.join(out) + '\n'
 
 
 def config_implementation(settings, header_name='hyprland_config_generated.hpp'):
     """Generate one ordered registration table and a common factory loop."""
     out = ['// Generated from config/settings.json; do not edit.',
-           '#include <array>', '#include <expected>', '#include <ranges>', '#include <span>',
-           '#include <stdexcept>', '#include <string_view>', '#include <type_traits>',
+           '#include <algorithm>', '#include <array>', '#include <expected>', '#include <ranges>', '#include <span>',
+           '#include <stdexcept>', '#include <string>', '#include <string_view>', '#include <type_traits>',
            '#include <utility>', '#include <variant>', '',
            '#ifndef HYPRIMATE_CONFIG_FAKE_HOST',
            '#include <hyprland/src/config/ConfigValue.hpp>',
@@ -738,6 +744,29 @@ void registerConfigValues(HANDLE handle, SConfigValues& values) {
                 (values.*flag).bind(entry.key);
             }
         }, entry.set_flag);
+    }
+}
+
+void visitEffectOptions(const SConfigValues& values,
+    const std::function<void(std::string_view, EffectOptionValue)>& visit) {
+    for (const auto& entry : REGISTRATIONS) {
+        std::string path{entry.key};
+        if (path.find(":options:") == std::string::npos) continue;
+        const bool set = std::visit([&](auto flag) {
+            if constexpr (std::is_same_v<decltype(flag), std::monostate>) return false;
+            else return static_cast<bool>((values.*flag).setByUser());
+        }, entry.set_flag);
+        if (!set) continue;
+        path.erase(0, std::string_view("plugin:hyprimate:").size());
+        std::ranges::replace(path, ':', '.');
+        std::visit([&](const auto& slot) {
+            const auto value = (values.*slot.member)->value();
+            using Raw = std::remove_cvref_t<decltype(value)>;
+            if constexpr (std::is_same_v<Raw, bool>) visit(path, value);
+            else if constexpr (std::is_floating_point_v<Raw>) visit(path, static_cast<double>(value));
+            else if constexpr (std::is_integral_v<Raw>) visit(path, static_cast<std::int64_t>(value));
+            else visit(path, std::string{value});
+        }, entry.slot);
     }
 }
 

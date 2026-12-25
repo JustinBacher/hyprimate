@@ -32,14 +32,31 @@ namespace {
                 duration_ms > 60000) {
                 error = "invalid effect duration";
             } else {
-                candidate = shader::prepare_window_selection(event,
-                    spec.path,
-                    parameters,
-                    error,
-                    spec.mapped,
-                    spec.asset_key,
-                    spec.asset_hook,
-                    naturalRequested);
+                const auto prepare = [&] {
+                    if (spec.package) {
+                        auto package = *spec.package;
+                        auto values = spec.values;
+                        if (naturalRequested &&
+                            package.window_timing != shader::WindowTiming::Natural) {
+                            error = "invalid effect duration";
+                            return shader::WindowSelection{};
+                        }
+                        if (spec.asset_hook &&
+                            !spec.asset_hook(spec.asset_key, package, values, error))
+                            return shader::WindowSelection{};
+                        return shader::prepare_window_selection_from_package(
+                            event, std::move(package), std::move(values), error);
+                    }
+                    return shader::prepare_window_selection(event,
+                        spec.path,
+                        parameters,
+                        error,
+                        spec.mapped,
+                        spec.asset_key,
+                        spec.asset_hook,
+                        naturalRequested);
+                };
+                candidate = prepare();
                 const auto *profile =
                     candidate.program && candidate.program->program.package().window_lifecycle
                         ? &*candidate.program->program.package().window_lifecycle
@@ -70,7 +87,8 @@ namespace {
                                 : static_cast<float>(duration_ms * 0.001),
             .selected = true,
             .wallpaper = resources.wallpaper,
-            .configured_style = configured_style};
+            .configured_style = configured_style,
+            .effect = spec.effect};
     }
 }  // namespace
 
@@ -94,6 +112,7 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
                 request.duration,
                 request.configured_style,
                 errors[i]);
+            next[i].translated_resize = request.translated_resize;
         }
         if (alternateChanged) {
             if (const auto &spec = request.translated_resize_move) {

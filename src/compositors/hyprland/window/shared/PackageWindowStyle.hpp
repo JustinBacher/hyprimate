@@ -19,6 +19,10 @@ struct SPackageWindowRequest {
         hyprimate::backend::NamedValues mapped;
         std::string asset_key;
         hyprimate::shader::WindowAssetHook asset_hook = nullptr;
+        // As in the request itself.
+        std::shared_ptr<const hyprimate::shader::Package> package{};
+        hyprimate::shader::Values values{};
+        std::string effect{};
         bool operator==(const PackageSpec &) const = default;
     };
 
@@ -33,11 +37,22 @@ struct SPackageWindowRequest {
     bool configured_style = false;
     // An independent configured Move for Resize observations that are only translations.
     std::optional<PackageSpec> translated_resize_move;
+    // A package and complete values resolved from the effect configuration; when set,
+    // path only identifies the manifest and parameters and mapped are unused.
+    std::shared_ptr<const hyprimate::shader::Package> package{};
+    hyprimate::shader::Values values{};
+    // Identifies the effect the package belongs to; packages of one effect may hand over
+    // their simulation state, others only the window.
+    std::string effect{};
+    // This Move also serves Resize observations that are only translations.
+    bool translated_resize = false;
 
     bool same_primary(const SPackageWindowRequest &other) const {
         return path == other.path && parameters == other.parameters && duration == other.duration &&
                mapped == other.mapped && asset_key == other.asset_key &&
-               asset_hook == other.asset_hook && configured_style == other.configured_style;
+               asset_hook == other.asset_hook && configured_style == other.configured_style &&
+               package == other.package && values == other.values && effect == other.effect &&
+               translated_resize == other.translated_resize;
     }
     bool operator==(const SPackageWindowRequest &other) const {
         return same_primary(other) && translated_resize_move == other.translated_resize_move;
@@ -52,6 +67,9 @@ struct SPackageWindowSelection {
     bool request_valid = true;
     hyprimate::shader::ShaderWallpaper *wallpaper = nullptr;
     bool configured_style = false;
+    // See SPackageWindowRequest.
+    std::string effect{};
+    bool translated_resize = false;
     bool operator==(const SPackageWindowSelection &) const = default;
 };
 

@@ -18,11 +18,18 @@ set(bundled_shader_packages
     fade lava motion particles planet-hop private-blend reactive-burn
     reactive-water refraction rotation wallpaper workspace workspace-stack)
 foreach(package IN LISTS bundled_shader_packages)
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders"
+    hyprimate_installed_package_dir("${package}" installed_dir)
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${installed_dir}"
         COMPONENT shader-packages
         FILES_MATCHING PATTERN "*.json" PATTERN "*.frag" PATTERN "*.vert"
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
+endforeach()
+# These effects are made of several packages; the directory itself holds their options.
+foreach(effect cloth paper)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/effects/${effect}/config.json"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${effect}"
+        COMPONENT shader-packages)
 endforeach()
 if(HYPRIMATE_STAGED_SHADER_DIR)
     set(staged_shader_count 0)
@@ -36,7 +43,8 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
                 message(FATAL_ERROR "Incomplete staged shader package: ${staged}")
             endif()
-            install(DIRECTORY "${staged}" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders"
+            hyprimate_installed_package_dir("${package}" installed_dir)
+            install(DIRECTORY "${staged}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${installed_dir}"
                 COMPONENT shader-packages)
             if(NOT package STREQUAL "claw")
                 list(APPEND generated_shader_checks "${package}=")
@@ -50,8 +58,9 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
 endif()
 
 # Package semantics and GLES execution have no compositor or EGL dependency.
-add_library(shader-package STATIC src/shader/Package.cpp src/shader/PackageSelection.cpp src/shader/ShaderSource.cpp src/shader/PackageValidation.cpp)
+add_library(shader-package STATIC src/shader/Package.cpp src/shader/PackageSelection.cpp src/shader/EffectCatalog.cpp src/shader/EffectSetup.cpp src/shader/RegisteredEffects.cpp src/shader/ShaderSource.cpp src/shader/PackageValidation.cpp)
 target_include_directories(shader-package PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
+target_include_directories(shader-package PRIVATE ${CONFIG_SNAPSHOT_DIR})
 target_compile_definitions(shader-package PRIVATE HYPRIMATE_BUNDLED_SHADER_DIR="${HYPRIMATE_BUNDLED_SHADER_DIR}")
 target_link_libraries(shader-package PRIVATE PNG::PNG nlohmann_json::nlohmann_json compute-source hyprimate-plugin-options)
 
@@ -340,6 +349,10 @@ if(BUILD_TESTING)
     target_include_directories(shader-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME shader-package-tests COMMAND shader-package-tests)
 
+    add_executable(effect-catalog-tests src/shader/tests/EffectCatalogTests.cpp)
+    target_link_libraries(effect-catalog-tests PRIVATE shader-package nlohmann_json::nlohmann_json)
+    add_test(NAME effect-catalog-tests COMMAND effect-catalog-tests)
+
     add_executable(backend-selection-tests src/shader/tests/BackendSelectionTests.cpp)
     target_link_libraries(backend-selection-tests PRIVATE shader-package)
     target_include_directories(backend-selection-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
@@ -351,12 +364,18 @@ if(BUILD_TESTING)
     target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
     add_dependencies(shader-package-selection-tests hyprimate-packages)
     target_include_directories(shader-package-selection-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
+    add_executable(effect-parity-tests src/shader/tests/EffectParityTests.cpp)
+    target_link_libraries(effect-parity-tests PRIVATE shader-package)
+    target_include_directories(effect-parity-tests PRIVATE
+        ${CONFIG_SNAPSHOT_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_dependencies(effect-parity-tests hyprimate-packages)
     add_test(NAME shader-package-installation-tests COMMAND ${CMAKE_COMMAND}
         "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
         "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
         "-Dgenerated=${generated_shader_checks}"
         "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"
+        "-Dparity_executable=$<TARGET_FILE:effect-parity-tests>"
         "-Dconfig=$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/PackageInstallationTest.cmake")
 

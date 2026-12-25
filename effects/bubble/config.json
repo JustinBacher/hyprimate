@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "events": {
+    "open": "effect.json",
+    "close": "effect.json",
+    "movement": "effect.json"
+  },
+  "options": {
+    "duration": {"type": "float", "events": ["open", "close"], "duration": true, "per_event": {"open": {"default": 1000}, "close": {"default": 420}}},
+    "strength": {"type": "float", "events": ["movement"], "default": 0.65, "min": 0, "max": 1.5, "bind": "movement_strength"},
+    "microbubbles": {"type": "float", "events": ["movement"], "default": 0.5, "min": 0, "max": 1, "bind": "movement_microbubbles"},
+    "trail": {"type": "float", "events": ["movement"], "default": 0.5, "min": 0, "max": 1, "bind": "movement_trail"},
+    "shape": {"type": "choice", "events": ["movement"], "choices": ["pillow", "ellipse", "circle"], "default": "pillow", "bind": "movement_shape"},
+    "roundness": {"type": "float", "events": ["movement"], "default": 1, "min": 0, "max": 1, "bind": "movement_roundness"},
+    "shape_speed": {"type": "float", "events": ["movement"], "default": 1200, "min": 100, "max": 6000, "bind": "movement_shape_speed"},
+    "transparency": {"type": "float", "events": ["movement"], "default": 0.88, "min": 0, "max": 1, "bind": "movement_transparency"},
+    "count": {"type": "int", "scope": "event", "events": ["open"], "default": 140, "min": 0, "max": 160, "bind": "open_count"},
+    "birth_rate": {"type": "float", "scope": "event", "events": ["open"], "default": 1, "min": 0.25, "max": 2, "bind": "open_birth_rate"},
+    "size_variation": {"type": "float", "scope": "event", "events": ["open"], "default": 0.75, "min": 0, "max": 1, "bind": "open_size_variation"},
+    "growth_variation": {"type": "float", "scope": "event", "events": ["open"], "default": 0.6, "min": 0, "max": 1, "bind": "open_growth_variation"},
+    "interaction": {"type": "float", "scope": "event", "events": ["open"], "default": 1, "min": 0.25, "max": 2, "bind": "open_interaction"},
+    "damping": {"type": "float", "scope": "event", "events": ["open"], "default": 1, "min": 0.5, "max": 2, "bind": "open_damping"},
+    "buoyancy": {"type": "float", "scope": "event", "events": ["open"], "default": 1, "min": 0, "max": 2, "bind": "open_buoyancy"},
+    "linger": {"type": "float", "scope": "event", "events": ["open"], "default": 0.5, "min": 0, "max": 1, "bind": "open_linger"}
+  }
+}

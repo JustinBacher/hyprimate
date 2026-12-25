@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "shader/BackendSelection.hpp"
+#include "shader/EffectCatalog.hpp"
 #include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"
@@ -88,7 +89,7 @@ namespace {
                  "lava",
                  "motion",
                  "particles",
-                 "planet-hop",
+                 "planet_hop",
                  "private-blend",
                  "reactive-burn",
                  "reactive-water",
@@ -107,23 +108,68 @@ namespace {
             const auto name = dir.filename().string();
             bool found = false;
             for (const auto &entry : fs::directory_iterator(dir)) {
-                if (entry.path().extension() != ".json") continue;
+                if (entry.path().extension() != ".json" ||
+                    entry.path().filename() == EFFECT_CONFIG_FILE)
+                    continue;
                 found = true;
                 const auto stem = entry.path().stem().string();
+                auto explicit_path = load_package(entry.path().string());
+                check(bool(explicit_path), "explicit installed manifest load");
+                if (name.find('_') != std::string::npos) continue;
                 const std::string selector =
                     std::string("bundled:") + name + (stem == "effect" ? "" : "/" + stem);
                 const auto resolved = resolve_package_selection(selector, root);
                 check(bool(resolved), "installed selector resolution");
                 auto selected = load_package(*resolved);
-                auto explicit_path = load_package(entry.path().string());
                 if (!selected) throw std::runtime_error(selector + ": " + selected.error());
-                check(bool(explicit_path), "explicit installed manifest load");
                 selected->path.clear();
                 explicit_path->path.clear();
                 check(
                     *selected == *explicit_path, "selector and path have identical cache content");
             }
-            check(found, "installed package has no manifests");
+            check(found || fs::exists(dir / EFFECT_CONFIG_FILE),
+                "installed package has no manifests");
+
+            // The same directory loads as an effect by name, except for packages that
+            // only have named manifests or only draw wallpaper.
+            if (!fs::exists(dir / EFFECT_CONFIG_FILE)) {
+                if (!fs::exists(dir / "effect.json")) continue;
+                const auto package = load_package((dir / "effect.json").string());
+                if (package && package->events == std::vector{Event::Wallpaper}) continue;
+            }
+            const auto location = resolve_effect(name, {.shipped = root, .user = {}});
+            if (!location) throw std::runtime_error(location.error());
+            const auto effect = load_effect(*location);
+            if (!effect) throw std::runtime_error(effect.error());
+            for (const auto event :
+                {Event::Open, Event::Close, Event::Move, Event::Resize, Event::Workspace}) {
+                if (!effect->supports(event)) continue;
+                const auto resolved = resolve_effect_event(*effect, event, {});
+                if (!resolved) throw std::runtime_error(resolved.error());
+            }
+        }
+        for (const auto &[name, directory] : {std::pair{"burn-v2", "burn/v2"},
+                 std::pair{"cloth-gpu", "cloth/move"},
+                 std::pair{"cloth-resize", "cloth/resize"},
+                 std::pair{"cloth-transition", "cloth/transition"},
+                 std::pair{"paper-crumple", "paper/crumple"},
+                 std::pair{"paper-resize", "paper/resize"},
+                 std::pair{"paper-worker", "paper/move"},
+                 std::pair{"planet-hop", "planet_hop"}}) {
+            const auto resolved = resolve_package_selection(std::string("bundled:") + name, root);
+            check(
+                resolved && fs::path(*resolved) == fs::canonical(root / directory / "effect.json"),
+                "an earlier package name resolves in its effect directory");
+        }
+        // Every window effect has the events it had as a style.
+        for (const auto *name :
+            {"liquid", "paper", "cloth", "burn", "construction", "smoke", "bubble"}) {
+            const auto effect = load_effect({name, fs::canonical(root / name), {}});
+            if (!effect) throw std::runtime_error(effect.error());
+            for (const auto event : {Event::Open, Event::Close, Event::Move, Event::Resize})
+                check(effect->supports(event) ==
+                          !(event == Event::Resize && std::string_view(name) == "bubble"),
+                    "shipped window effect events");
         }
         for (const auto &[name, event] : {std::pair{"fade", Event::Open},
                  std::pair{"rotation", Event::Workspace},
@@ -159,9 +205,9 @@ namespace {
         check(split != std::string_view::npos, "generated package argument must be name=build-dir");
         const std::string name{entry.substr(0, split)};
         const fs::path buildDir{std::string{entry.substr(split + 1)}};
-        const auto installedDir = root / name;
         const auto resolved = resolve_package_selection("bundled:" + name, root);
         if (!resolved) throw std::runtime_error(name + ": not installed");
+        const auto installedDir = fs::path(*resolved).parent_path();
         auto package = load_package(*resolved);
         if (!package) throw std::runtime_error(name + ": " + package.error());
         if (!buildDir.empty()) {
@@ -197,7 +243,9 @@ namespace {
             check(package->supports(Event::Open),
                 "installed Construction default manifest supports Open");
             for (const auto &entry : fs::directory_iterator(installedDir)) {
-                if (entry.path().extension() != ".json") continue;
+                if (entry.path().extension() != ".json" ||
+                    entry.path().filename() == EFFECT_CONFIG_FILE)
+                    continue;
                 check(bool(load_package(entry.path().string())), "construction manifest loads");
             }
             const auto unifiedPath =

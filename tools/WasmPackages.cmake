@@ -131,6 +131,24 @@ function(hyprimate_add_wasm_module output)
         VERBATIM)
 endfunction()
 
+# Packages that belong to one effect install in its directory. Keep in step with
+# INSTALLED_AS in src/shader/PackageSelection.cpp.
+function(hyprimate_installed_package_dir name result)
+    set(directory_burn-v2 burn/v2)
+    set(directory_cloth-gpu cloth/move)
+    set(directory_cloth-resize cloth/resize)
+    set(directory_cloth-transition cloth/transition)
+    set(directory_paper-crumple paper/crumple)
+    set(directory_paper-resize paper/resize)
+    set(directory_paper-worker paper/move)
+    set(directory_planet-hop planet_hop)
+    if(DEFINED "directory_${name}")
+        set(${result} "${directory_${name}}" PARENT_SCOPE)
+    else()
+        set(${result} "${name}" PARENT_SCOPE)
+    endif()
+endfunction()
+
 function(hyprimate_wasm_package_is_staged name result)
     if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${name}")
         set(${result} TRUE PARENT_SCOPE)
@@ -209,6 +227,10 @@ function(hyprimate_add_wasm_package name)
         LINK_OPTIONS ${package_LINK_OPTIONS} INCLUDE_DIRS ${package_INCLUDE_DIRS}
         DEPENDS ${package_DEPENDS} ${variant})
 
+    # The option descriptor is package data: changing it never rebuilds the module.
+    if(EXISTS "${HYPRIMATE_SOURCE_DIR}/effects/${name}/config.json")
+        list(APPEND package_ASSETS "effects/${name}/config.json")
+    endif()
     set(outputs "${module}")
     foreach(asset IN LISTS package_ASSETS)
         get_filename_component(source "${asset}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
@@ -233,8 +255,9 @@ function(hyprimate_add_wasm_package name)
     endif()
     if(package_INSTALL)
         add_dependencies(hyprimate-packages "${package_TARGET}")
+        hyprimate_installed_package_dir("${name}" installed_dir)
         install(FILES ${outputs} ${package_GENERATED_ASSETS}
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${name}"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${installed_dir}"
             COMPONENT shader-packages)
         set(generated_shader_checks ${generated_shader_checks} "${name}=${package_OUTPUT_DIR}" PARENT_SCOPE)
     endif()

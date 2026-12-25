@@ -11,7 +11,9 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <aquamarine/output/Output.hpp>
@@ -27,10 +29,13 @@
 #include <hyprland/src/helpers/Color.hpp>
 #include <hyprland/src/helpers/signal/Signal.hpp>
 #include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
+#include <lua.hpp>
 
 #include "PluginRuntime.hpp"
+#include "compositors/hyprland/EffectConfigLua.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
@@ -46,11 +51,14 @@
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
 #include "compositors/hyprland/window/StyleTypes.hpp"
+#include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "hyprland_config_generated.hpp"
 #include "perf/LiveProfiler.hpp"
-#include "shader/WindowBackendParameters.hpp"
+#include "shader/EffectSetup.hpp"
+#include "shader/RegisteredEffects.hpp"
+#include "shader/WorkspaceHostOptions.hpp"
 #include "shared/Trace.hpp"
 #include "window/ContinuationBroker.hpp"
 
@@ -67,25 +75,64 @@ namespace {
         return (std::uint64_t{entropy()} << 32U) | entropy();
     }
 
-    // Explicit paths win; otherwise use the selected style's bundled package for the case.
-    std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT>
-    backend_shader_requests(const hyprimate::config::SConfig &config) {
-        using namespace hyprimate::backend;
-        auto requests = PackageRouteModule::requests(config);
-        constexpr std::array cases{Case::Open, Case::Close, Case::Move, Case::Resize};
-        for (std::size_t i = 0; i < cases.size(); ++i) {
-            if (!requests[i].path.empty()) continue;
-            const auto selector =
-                bundled_package_selector(config.style, cases[i], config.burn.shared.version);
-            if (!selector) continue;
-            requests[i].path = std::string{*selector};
-            // Bundled cases only: map existing-config values onto the request;
-            // the explicit JSON keeps per-key precedence at selection time.
-            requests[i].mapped = window_parameters(config, config.style, cases[i]);
-            requests[i].duration =
-                window_backend_duration_ms(config, config.style, cases[i], requests[i].duration);
+    // Gives the animation code the events and workspace effect that were prepared.
+    void apply_effect_config(hyprimate::config::SConfig &config,
+        const hyprimate::shader::EffectConfig &effects,
+        const hyprimate::shader::PreparedEffects &prepared) {
+        using hyprimate::shader::Event;
+        const auto of = [&](Event event) -> const auto & {
+            return prepared[static_cast<std::size_t>(event)];
+        };
+        config.style = hyprimate::config::Style::Shader;
+        config.open.enabled = of(Event::Open).enabled;
+        config.close.enabled = of(Event::Close).enabled;
+        config.movement.enabled = of(Event::Move).enabled || of(Event::Resize).enabled;
+        config.movement.workspaceMovement = effects.workspace_movement;
+        config.enabled = config.open.enabled || config.close.enabled || config.movement.enabled;
+        config.duringWorkspaceSwitch = effects.during_workspace_switch;
+        const auto &workspace = of(Event::Workspace);
+        config.workspace.enabled = workspace.enabled && workspace.package;
+        config.workspace.effect = workspace.workspace_host.empty() ? workspace.path : "";
+        config.workspace.effectParameters = "{}";
+        config.workspace.effectDuration = workspace.duration_ms;
+        hyprimate::backend::apply_workspace_host(config.workspace, workspace);
+    }
+
+    std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT> effect_requests(
+        const hyprimate::shader::PreparedEffects &prepared) {
+        using hyprimate::shader::Event;
+        constexpr auto move = static_cast<std::size_t>(Event::Move),
+                       resize = static_cast<std::size_t>(Event::Resize);
+        const auto fill = [](auto &request, const hyprimate::shader::PreparedEffect &effect) {
+            request.path = effect.path;
+            request.effect = effect.effect;
+            request.package = effect.package;
+            request.values = effect.values;
+            for (const auto &[name, value] : effect.host)
+                if (name == "sprite") {
+                    request.asset_key = std::get<std::string>(value);
+                    request.asset_hook = sprite_asset_hook();
+                }
+        };
+        std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT> requests;
+        for (std::size_t i = 0; i < requests.size(); ++i) {
+            const auto &effect = prepared[i];
+            if (!effect.package || effect.translation_only) continue;
+            fill(requests[i], effect);
+            requests[i].duration = effect.natural ? -1.0 : effect.duration_ms;
+            // Lets a natural effect also run for a time the user chose.
+            requests[i].configured_style =
+                effect.package->window_timing == hyprimate::shader::WindowTiming::Natural;
         }
-        hyprimate::window::apply_configured_window_package_defaults(config, requests);
+        if (const auto &effect = prepared[resize]; effect.translation_only) {
+            const auto &movement = prepared[move];
+            // The same effect and options continue in the movement's own instance.
+            requests[move].translated_resize =
+                requests[move].configured_style && movement.path == effect.path &&
+                movement.values == effect.values && movement.host == effect.host;
+            if (!requests[move].translated_resize)
+                fill(requests[move].translated_resize_move.emplace(), effect);
+        }
         return requests;
     }
 
@@ -114,6 +161,9 @@ class CPluginRuntime::Impl {
     void configure_workspace(bool force = false);
     void configure_wallpaper(bool force = false);
     void reload();
+    void read_config(bool refresh = false);
+    bool set_effects(lua_State *state);
+    static int lua_configure(lua_State *state);
     void render_pre(const PHLMONITOR &monitor);
     void render_stage(const Event::SRenderStageEvent &event);
     void restore_scanout();
@@ -130,6 +180,15 @@ class CPluginRuntime::Impl {
     HANDLE m_handle;
     hyprimate::config::SConfigValues m_values;
     hyprimate::config::SConfig m_config;
+    // Lua calls a plain C function, so the running plugin is found through this.
+    static inline Impl *s_lua_owner = nullptr;
+    // What configure() set; unset uses the registered settings.
+    std::optional<hyprimate::shader::EffectConfig> m_effect_config;
+    // The configuration m_effects was prepared from.
+    std::optional<hyprimate::shader::EffectConfig> m_prepared_config;
+    hyprimate::shader::PreparedEffects m_effects;
+    bool m_workspace_changed = false;
+    bool m_config_loading = false;
     CConfigValue<Config::INTEGER> m_wobble{"decoration:wobble:enabled"};
     bool m_inert = false;
     bool m_close_available = false;
@@ -147,7 +206,8 @@ class CPluginRuntime::Impl {
     std::set<std::string> m_backend_warnings;
     std::unique_ptr<hyprimate::perf::RuntimeProfiler> m_profiler;
     CHyprSignalListener m_open, m_close_event, m_destroy, m_pre_checks, m_pre, m_stage;
-    CHyprSignalListener m_reload, m_config_refresh, m_monitor_layout, m_monitor_removed;
+    CHyprSignalListener m_reload, m_pre_reload, m_config_refresh, m_monitor_layout,
+        m_monitor_removed;
 };
 
 CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
@@ -198,6 +258,7 @@ void CPluginRuntime::Impl::initialize() {
     if (!m_workspace->install(error)) {
         notify("[hyprimate] workspace transitions unavailable: " + error);
     }
+    read_config(true);
     configure_workspace();
     configure_wallpaper();
     configure();
@@ -253,11 +314,18 @@ void CPluginRuntime::Impl::initialize() {
         [this](const PHLMONITOR &monitor) { render_pre(monitor); });
     m_stage = Event::bus()->m_events.render.stage.listen(
         [this](const Event::SRenderStageEvent &event) { render_stage(event); });
+    m_pre_reload = Event::bus()->m_events.config.preReload.listen([this] {
+        m_effect_config.reset();
+        m_config_loading = true;
+    });
+    s_lua_owner = this;
+    if (!HyprlandAPI::addLuaFunction(m_handle, "hyprimate", "configure", &lua_configure))
+        notify("[hyprimate] Lua configure function unavailable");
     m_reload = Event::bus()->m_events.config.reloaded.listen([this] { reload(); });
     // In 0.57 dynamic hl.config() writes schedule a property refresh even for plugin keys
     // with no compositor refresh bits. Don't read/parse every style's settings every frame.
     m_config_refresh = Event::bus()->m_events.config.props_refreshed.listen([this](bool) {
-        m_config = hyprimate::config::readConfig(m_values);
+        read_config();
         update_inert();
         configure_workspace();
         configure_wallpaper();
@@ -336,6 +404,7 @@ void CPluginRuntime::Impl::shutdown() noexcept {
     CAnimationTransformer::release_filled_surfaces();
 
     bool fatal_failure = false;
+    if (s_lua_owner == this) s_lua_owner = nullptr;
 
     // 1. Event listeners - host deregistration (fail-closed)
     for (auto *listener : {&m_open,
@@ -345,6 +414,7 @@ void CPluginRuntime::Impl::shutdown() noexcept {
              &m_pre,
              &m_stage,
              &m_reload,
+             &m_pre_reload,
              &m_config_refresh,
              &m_monitor_layout,
              &m_monitor_removed}) {
@@ -452,7 +522,7 @@ CPluginRuntime::Impl::event_styles() const {
     std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT> styles{};
     const auto &resources = m_resources.get<PackageRouteModule>();
     const auto overrides = PackageRouteModule::event_overrides(resources);
-    constexpr auto move = static_cast<std::size_t>(hyprimate::backend::Case::Move);
+    constexpr auto move = static_cast<std::size_t>(hyprimate::shader::Event::Move);
     for (std::size_t index = 0; index < overrides.size(); ++index) {
         // Configured Open/Close are fallbacks, but configured Move participates
         // in motion routing even if package preparation failed.
@@ -487,7 +557,7 @@ void CPluginRuntime::Impl::apply_animation_policy(
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
     if (m_continuation && (!m_config.enabled || m_inert)) m_continuation->revoke_all();
     constexpr std::array eventNames{"open: ", "close: ", "move: ", "resize: "};
-    auto shader_requests = backend_shader_requests(m_config);
+    auto shader_requests = effect_requests(m_effects);
     // Re-arm warning suppression only on an actual backend request change
     // (or a forced reload), never on an unchanged props refresh. Compare
     // in place and copy the key only on a change.
@@ -525,7 +595,7 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
 }
 
 void CPluginRuntime::Impl::configure_workspace(bool force) {
-    m_workspace->configure(m_config.workspace, force);
+    m_workspace->configure(m_config.workspace, force || std::exchange(m_workspace_changed, false));
 }
 
 void CPluginRuntime::Impl::configure_wallpaper(bool force) {
@@ -547,10 +617,63 @@ void CPluginRuntime::Impl::update_inert() {
     m_inert = inert;
 }
 
+void CPluginRuntime::Impl::read_config(bool refresh) {
+    m_config = hyprimate::config::readConfig(m_values);
+    hyprimate::shader::OptionValues options;
+    hyprimate::config::visitEffectOptions(
+        m_values, [&](std::string_view path, hyprimate::config::EffectOptionValue value) {
+            std::visit([&](auto &&item) { options.emplace_back(path, std::move(item)); },
+                std::move(value));
+        });
+    auto config = m_effect_config ? *m_effect_config
+                                  : hyprimate::shader::registered_effects(m_config, options);
+    if (refresh || m_prepared_config != config) {
+        m_effects = hyprimate::shader::prepare_effects(config, hyprimate::shader::effect_roots());
+        std::set<std::string> errors;
+        for (const auto &effect : m_effects)
+            if (!effect.error.empty() && errors.insert(effect.error).second) {
+                LOG(Log::WARN, "[hyprimate] {}", effect.error);
+                notify("[hyprimate] " + effect.error);
+            }
+        const auto &workspace =
+            m_effects[static_cast<std::size_t>(hyprimate::shader::Event::Workspace)];
+        m_workspace->set_effect(workspace.path, workspace.package, workspace.values);
+        m_workspace_changed = true;
+        m_prepared_config = std::move(config);
+    }
+    apply_effect_config(m_config, *m_prepared_config, m_effects);
+}
+
+// Returns false with an error message on the Lua stack.
+bool CPluginRuntime::Impl::set_effects(lua_State *state) {
+    std::string error;
+    try {
+        if (auto config = hyprimate::config::read_effect_config(state)) {
+            m_effect_config = std::move(*config);
+            // While Hyprland reads its configuration, the reload event applies the result.
+            if (!m_config_loading) reload();
+            return true;
+        } else
+            error = std::move(config.error());
+    } catch (const std::exception &exception) {
+        error = exception.what();
+    }
+    error.insert(0, "hyprimate: ");
+    lua_pushlstring(state, error.data(), error.size());
+    return false;
+}
+
+int CPluginRuntime::Impl::lua_configure(lua_State *state) {
+    if (!s_lua_owner) return luaL_error(state, "hyprimate is not loaded");
+    // lua_error() skips destructors, so set_effects() has destroyed its objects by now.
+    return s_lua_owner->set_effects(state) ? 0 : lua_error(state);
+}
+
 void CPluginRuntime::Impl::reload() {
     if (m_continuation) m_continuation->revoke_all();
     const auto started = std::chrono::steady_clock::now();
-    m_config = hyprimate::config::readConfig(m_values);
+    m_config_loading = false;
+    read_config(true);
     update_inert();
     configure_workspace(true);
     configure_wallpaper(true);

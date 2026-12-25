@@ -103,6 +103,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
+    src/compositors/hyprland/EffectConfigLua.cpp
 )
 # Off for development, where one edit would recompile its whole batch.
 if(HYPRIMATE_UNITY_PLUGIN)
@@ -276,6 +277,13 @@ if(BUILD_TESTING)
     target_link_libraries(planet-curves-tests PRIVATE
         hyprimate-core PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::PLANET_HYPRUTILS)
     add_test(NAME planet-curves-tests COMMAND planet-curves-tests)
+
+    add_executable(effect-config-lua-tests
+        src/compositors/hyprland/tests/EffectConfigLuaTests.cpp
+        src/compositors/hyprland/EffectConfigLua.cpp)
+    target_link_libraries(effect-config-lua-tests PRIVATE
+        shader-package PkgConfig::HYPRLAND_LUA nlohmann_json::nlohmann_json)
+    add_test(NAME effect-config-lua-tests COMMAND effect-config-lua-tests)
 
     add_test(NAME plugin-symbol-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_plugin_symbols.py)
     add_library(window-mesh-abi-tests OBJECT src/compositors/hyprland/window/tests/WindowMeshAbiTests.cpp)

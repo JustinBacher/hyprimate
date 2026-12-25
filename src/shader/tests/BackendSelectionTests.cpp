@@ -510,10 +510,11 @@ namespace {
                 settings.planetHop.windowMode = config::PlanetHopWindowMode::Fade;
                 const auto selector = bundled_workspace_selector(settings);
                 check(bool(selector), "Planet Hop supports fading windows in every layout");
-                const auto path =
-                    shader::resolve_package_selection(*selector, HYPRIMATE_SHADER_EXAMPLES);
-                check(bool(path), "Planet Hop selector loads a bundled manifest");
-                const auto package = shader::load_package(*path);
+                // The source directory keeps the selector's name; the installed one does not.
+                const auto name = selector->substr(std::string_view("bundled:").size());
+                const auto package = shader::load_package(
+                    std::string(HYPRIMATE_SHADER_EXAMPLES "/") + std::string(name) +
+                    (name.contains('/') ? ".json" : "/effect.json"));
                 check(package && package->supports(shader::Event::Workspace) &&
                           package->workspace_capture.profile ==
                               shader::WorkspaceCaptureProfile::SceneStack,

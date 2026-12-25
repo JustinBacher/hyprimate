@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "events": {
+    "open": "transition/effect.json",
+    "close": "transition/effect.json",
+    "movement": "move/effect.json",
+    "resize": "resize/effect.json"
+  },
+  "options": {
+    "duration": {"type": "float", "events": ["open", "close"], "duration": true, "per_event": {"open": {"default": 1000}, "close": {"default": 900}}},
+    "flutter": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0.5, "min": 0, "max": 1},
+    "shading": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0.7, "min": 0, "max": 1},
+    "shine": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0, "min": 0, "max": 1},
+    "variation": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0.5, "min": 0, "max": 1},
+    "strength": {"type": "float", "events": ["movement", "resize"], "default": 0.65, "min": 0, "max": 1.5},
+    "springiness": {"type": "float", "events": ["movement", "resize"], "default": 0, "min": 0, "max": 1},
+    "gravity": {"type": "float", "events": ["movement", "resize"], "default": 1, "min": 0, "max": 3},
+    "edge_bounds": {"type": "choice", "events": ["open", "close"], "choices": ["screen", "work_area"], "default": "screen", "bind": [{"parameter": "open_edge_bounds", "events": ["open"]}, {"parameter": "close_edge_bounds", "events": ["close"]}]},
+    "default_animation_edge": {"type": "choice", "events": ["open", "close"], "choices": {"top": 0, "bottom": 1, "left": 2, "right": 3}, "default": "bottom", "bind": [{"parameter": "open_fallback_edge", "events": ["open"]}, {"parameter": "close_fallback_edge", "events": ["close"]}]},
+    "side": {"type": "choice", "events": ["close"], "choices": ["auto", "nearest", "origin", "top", "bottom", "left", "right"], "default": "auto", "bind": "close_side"}
+  }
+}

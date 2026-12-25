@@ -131,6 +131,7 @@ void apply_swarm_package_defaults(const hyprimate::config::SSwarmSettings &setti
     // Movement has no fixed duration; the guest controls natural settling.
     auto &move = requests[2];
     apply_defaults(move, settings.movement, -1.0);
+    move.translated_resize = move.configured_style;
     if (move.configured_style || claims_event(requests[3])) {
         move.translated_resize_move.reset();
     } else {
@@ -140,4 +141,8 @@ void apply_swarm_package_defaults(const hyprimate::config::SSwarmSettings &setti
             move.translated_resize_move = SPackageWindowRequest::PackageSpec{};
         configure_package(*move.translated_resize_move, settings.movement);
     }
+}
+
+hyprimate::shader::WindowAssetHook sprite_asset_hook() noexcept {
+    return prepare_swarm_asset;
 }

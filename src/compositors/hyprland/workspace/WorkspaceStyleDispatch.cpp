@@ -96,7 +96,10 @@ void CWorkspaceAnimation::Impl::configure(
         }
     });
     const bool styleBundle = style_bundle;
-    if (effective_effect.empty()) {
+    if (effective_effect.empty() && m_effect_package) {
+        effective_effect = m_effect_path;
+        effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
+    } else if (effective_effect.empty()) {
         if (const auto selector = hyprimate::backend::bundled_workspace_selector(settings)) {
             effective_effect = *selector;
             effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
@@ -129,6 +132,27 @@ void CWorkspaceAnimation::Impl::configure(
         std::string error;
         auto effect = [&]() -> std::shared_ptr<hyprimate::shader::SceneProgram> {
             using namespace hyprimate;
+            if (m_effect_package) {
+                auto package = *m_effect_package;
+                auto values = m_effect_values;
+                if (!explicitEffect)
+                    m_styles.for_each([&]<class Style>(auto & /*resources*/) {
+                        if constexpr (requires { &Style::prepare_package; }) {
+                            if (Style::KIND != settings.style) return;
+                            auto prepared = Style::prepare_package(
+                                std::move(package), std::move(values), settings);
+                            if (!prepared) {
+                                error = std::move(prepared.error());
+                                return;
+                            }
+                            package = std::move(prepared->package);
+                            values = std::move(prepared->values);
+                        }
+                    });
+                if (!error.empty()) return {};
+                return shader::prepare_workspace_program(
+                    std::move(package), std::move(values), error);
+            }
             if (!styleBundle) {
                 backend::NamedValues mapped;
                 if (!explicitEffect) mapped = backend::workspace_parameters(settings);

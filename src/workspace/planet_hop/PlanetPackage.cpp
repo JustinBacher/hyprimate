@@ -28,29 +28,26 @@ namespace hyprimate::workspace::planet_hop {
         }
     }  // namespace
 
-    std::expected<PreparedPackage, std::string> prepare_bundled_package(shader::Package package,
-        const config::SWorkspaceSettings &settings,
-        std::string_view parameters) {
+    std::expected<PreparedPackage, std::string> prepare_package(shader::Package package,
+        shader::Values values,
+        const config::SWorkspacePlanetHop &options) {
         if (package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack)
             return std::unexpected("bundled Planet Hop requires scene-stack capture");
-        auto values = backend::mapped_parameter_values(
-            package, backend::workspace_parameters(settings), parameters);
-        if (!values) return std::unexpected(std::move(values.error()));
 
         // The program is latched per endpoint pair, including this capture boundary.
-        package.workspace_capture.live_boundary = settings.planetHop.liveBoundary;
-        if (!settings.planetHop.depthSource.empty()) {
+        package.workspace_capture.live_boundary = options.liveBoundary;
+        if (!options.depthSource.empty()) {
             const auto asset = std::ranges::find_if(package.textures,
                 [](const shader::Texture &texture) { return texture.name == "depth_image"; });
             if (asset == package.textures.end() || asset->image.empty() || asset->image_depth ||
                 (asset->format != shader::Format::RGBA8 && asset->format != shader::Format::R8) ||
                 !backend::apply_named_parameter(
-                    package, *values, "depth_png", backend::bool_value(false)))
+                    package, values, "depth_png", backend::bool_value(false)))
                 return std::unexpected("bundled Planet Hop lacks a depth image input");
-            if (auto replaced = replace_depth(*asset, settings.planetHop.depthSource); !replaced)
+            if (auto replaced = replace_depth(*asset, options.depthSource); !replaced)
                 return std::unexpected(std::move(replaced.error()));
             if (!backend::apply_named_parameter(
-                    package, *values, "depth_png", backend::bool_value(true)))
+                    package, values, "depth_png", backend::bool_value(true)))
                 return std::unexpected("bundled Planet Hop lacks a depth image input");
         } else if (package.version == 2) {
             // Default bundled depth: both bundled geometry shaders sample
@@ -80,6 +77,15 @@ namespace hyprimate::workspace::planet_hop {
                 }
             }
         }
-        return PreparedPackage{std::move(package), std::move(*values)};
+        return PreparedPackage{std::move(package), std::move(values)};
+    }
+
+    std::expected<PreparedPackage, std::string> prepare_bundled_package(shader::Package package,
+        const config::SWorkspaceSettings &settings,
+        std::string_view parameters) {
+        auto values = backend::mapped_parameter_values(
+            package, backend::workspace_parameters(settings), parameters);
+        if (!values) return std::unexpected(std::move(values.error()));
+        return prepare_package(std::move(package), std::move(*values), settings.planetHop);
     }
 }  // namespace hyprimate::workspace::planet_hop

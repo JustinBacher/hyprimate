@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "events": {
+    "open": "effect-unified.json",
+    "close": "effect-unified.json",
+    "movement": "effect-unified.json",
+    "resize": "effect-unified.json"
+  },
+  "options": {
+    "duration": {"type": "float", "events": ["open", "close"], "duration": true, "per_event": {"open": {"default": 620}, "close": {"default": 850}}},
+    "worker_size": {"type": "float", "scope": "global", "events": ["open", "close", "movement", "resize"], "default": 1, "min": 0, "max": 2},
+    "variant": {"type": "choice", "scope": "event", "events": ["movement"], "choices": ["native", "crew_carry", "crane", "piece_by_piece"], "default": "crew_carry", "bind": {"parameter": "transport", "events": ["open", "close", "movement", "resize"]}}
+  }
+}

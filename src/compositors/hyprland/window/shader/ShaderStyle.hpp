@@ -27,7 +27,7 @@ struct SShaderModule : SPackageWindowBackend {
         using hyprimate::animation::MotionKind;
         if (resources.configured_move.selected) return MotionKind::ConfiguredMove;
         if (resources.prepared[static_cast<std::size_t>(hyprimate::shader::Event::Move)]
-                .configured_style)
+                .translated_resize)
             return MotionKind::Move;
         return std::nullopt;
     }

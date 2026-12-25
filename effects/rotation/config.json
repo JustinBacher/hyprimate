@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "workspace_host": "rotation",
+  "events": {
+    "workspace": "effect.json"
+  },
+  "options": {
+    "duration": {"type": "float", "duration": true, "default": 600},
+    "curve": {"type": "string", "default": "default", "host": "curve"},
+    "gap_fill_style": {"type": "choice", "choices": ["morph", "background", "wallpaper", "still"], "default": "still"},
+    "gap_fill_color": {"type": "color", "default": "0xff000000"},
+    "gap_fill_blur": {"type": "float", "default": 0, "min": 0, "max": 64},
+    "keep_overlays_static": {"type": "bool", "default": false, "host": "keep_overlays_static"}
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "events": {
+    "open": "effect.json",
+    "close": "effect.json",
+    "movement": "effect.json",
+    "resize": "effect.json"
+  },
+  "options": {
+    "duration": {"type": "float", "events": ["open", "close"], "duration": true, "per_event": {"open": {"default": 1400}, "close": {"default": 1600}}},
+    "color": {"type": "color", "scope": "global", "events": ["open", "close", "movement", "resize"], "default": "0x00000000", "bind": "cfg_color"},
+    "density": {"type": "float", "scope": "global", "events": ["open", "close", "movement", "resize"], "default": 1, "min": 0.25, "max": 2, "bind": "cfg_density"},
+    "variation": {"type": "float", "scope": "global", "events": ["open", "close", "movement", "resize"], "default": 0.5, "min": 0, "max": 1, "bind": "cfg_variation"},
+    "strength": {"type": "float", "events": ["movement", "resize"], "default": 0.85, "min": 0, "max": 1.5, "bind": [{"parameter": "cfg_strength", "events": ["movement", "resize"]}, {"parameter": "cfg_strength", "events": ["open", "close"], "from": "movement"}]},
+    "trail": {"type": "float", "events": ["movement", "resize"], "default": 0.65, "min": 0, "max": 1, "bind": [{"parameter": "cfg_trail", "events": ["movement", "resize"]}, {"parameter": "cfg_trail", "events": ["open", "close"], "from": "movement"}]},
+    "drag_follow": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 0, "min": 0, "max": 1, "bind": [{"parameter": "cfg_drag_follow", "events": ["movement", "resize"]}, {"parameter": "cfg_drag_follow", "events": ["open", "close"], "from": "movement"}]},
+    "trail_length": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 0, "min": 0, "max": 2400, "bind": [{"parameter": "cfg_trail_length", "events": ["movement", "resize"]}, {"parameter": "cfg_trail_length", "events": ["open", "close"], "from": "movement"}]},
+    "trail_lifetime": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 0, "min": 0, "max": 4000, "bind": [{"parameter": "cfg_trail_lifetime", "events": ["movement", "resize"]}, {"parameter": "cfg_trail_lifetime", "events": ["open", "close"], "from": "movement"}]},
+    "trail_thickness": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 1, "min": 0.25, "max": 2.5, "bind": [{"parameter": "cfg_trail_thickness", "events": ["movement", "resize"]}, {"parameter": "cfg_trail_thickness", "events": ["open", "close"], "from": "movement"}]},
+    "reform": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 0.48, "min": 0.15, "max": 1.5, "bind": [{"parameter": "cfg_reform", "events": ["movement", "resize"]}, {"parameter": "cfg_reform", "events": ["open", "close"], "from": "movement"}]},
+    "settle_speed": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 1, "min": 0.1, "max": 2, "bind": [{"parameter": "cfg_settle_speed", "events": ["movement", "resize"]}, {"parameter": "cfg_settle_speed", "events": ["open", "close"], "from": "movement"}]},
+    "mass": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 0.45, "min": 0.15, "max": 1, "bind": [{"parameter": "cfg_mass", "events": ["movement", "resize"]}, {"parameter": "cfg_mass", "events": ["open", "close"], "from": "movement"}]},
+    "roundness": {"type": "float", "scope": "event", "events": ["movement", "resize"], "default": 0.7, "min": 0, "max": 1, "bind": [{"parameter": "cfg_roundness", "events": ["movement", "resize"]}, {"parameter": "cfg_roundness", "events": ["open", "close"], "from": "movement"}]},
+    "turbulence": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0.65, "min": 0, "max": 1, "bind": [{"parameter": "cfg_turbulence", "events": ["movement", "resize"]}, {"parameter": "cfg_turbulence", "events": ["open", "close"], "from": "movement"}, {"parameter": "cfg_transit_turbulence", "events": ["open", "close"]}]},
+    "direction": {"type": "choice", "events": ["open", "close"], "choices": ["inside", "top", "bottom", "left", "right"], "per_event": {"open": {"default": "inside"}, "close": {"default": "bottom"}}}
+  }
+}

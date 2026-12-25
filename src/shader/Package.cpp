@@ -3,10 +3,8 @@
 #include <cerrno>
 #include <charconv>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -20,6 +18,7 @@
 #include <unistd.h>
 
 #include "Package.hpp"
+#include "PackageJson.hpp"
 #include "PackageValidationPrivate.hpp"
 #include "shared/ScopeExit.hpp"
 #include "wasm/WasmRuntime.hpp"
@@ -28,125 +27,9 @@
 namespace hyprimate::shader {
     using namespace package_detail;
     namespace {
-        using Json = nlohmann::json;
-        // JsonPath, PathGuard and IndexGuard come from
-        // PackageValidationPrivate.hpp so semantic validation shares the
-        // same stack; fail() appends the current path on error only.
-        [[noreturn]] void parse_fail(std::string message) {
-            fail(message);
-        }
-        void require_json(bool condition, std::string_view message) {
-            if (!condition) parse_fail(std::string(message));
-        }
-        void fields(const Json &value, std::initializer_list<std::string_view> allowed) {
-            require_json(value.is_object(), "expected an object");
-            for (const auto &[key, unused] : value.items()) {
-                (void)unused;
-                if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
-                    parse_fail("unsupported field: " + key);
-            }
-        }
-        void array(const Json &value, std::size_t maximum) {
-            require_json(value.is_array() && value.size() <= maximum,
-                "invalid array or array limit exceeded");
-        }
-        std::string text(const Json &value) {
-            require_json(value.is_string(), "expected a string");
-            auto result = value.get<std::string>();
-            require_json(!result.empty() && result.find('\0') == std::string::npos,
-                "empty or invalid string");
-            return result;
-        }
-        std::uint64_t natural(const Json &value, std::uint64_t minimum, std::uint64_t maximum) {
-            require_json(value.is_number_integer(), "expected an integer");
-            require_json(
-                value.is_number_unsigned() || value.get<std::int64_t>() >= 0, "negative integer");
-            const auto result = value.get<std::uint64_t>();
-            require_json(result >= minimum && result <= maximum, "integer outside allowed range");
-            return result;
-        }
-        float number(const Json &value) {
-            require_json(value.is_number(), "expected a number");
-            const auto result = value.get<double>();
-            require_json(
-                std::isfinite(result) && std::abs(result) <= std::numeric_limits<float>::max(),
-                "nonfinite or overflowing number");
-            return static_cast<float>(result);
-        }
-        double parameter_bound(const Json &value, ValueType type) {
-            if (type != ValueType::Int) return number(value);
-            require_json(value.is_number(), "expected a numeric parameter bound");
-            const auto result = value.get<double>();
-            require_json(std::isfinite(result), "nonfinite parameter bound");
-            return result;
-        }
-        bool boolean(const Json &value) {
-            require_json(value.is_boolean(), "expected a boolean");
-            return value.get<bool>();
-        }
-        template <class T>
-        T choice(const Json &value, std::initializer_list<std::pair<std::string_view, T>> choices) {
-            const auto name = text(value);
-            for (const auto &[key, result] : choices)
-                if (key == name) return result;
-            parse_fail("unsupported value: " + name);
-        }
-        template <class F>
-        auto field(const Json &object, std::string_view key, F &&parse_value) {
-            const PathGuard guard(key);
-            const auto it = object.find(key);
-            require_json(it != object.end(), "missing required field");
-            return parse_value(*it);
-        }
-        template <class F>
-        auto element(const Json &array, std::size_t index, F &&parse_value) {
-            const PathGuard guard(index);
-            return parse_value(array.at(index));
-        }
-        Json parse(std::string_view bytes) {
-            require(bytes.size() <= 65536, "JSON exceeds 64 KiB");
-            std::array<std::unordered_set<std::string>, 33> keys;
-            return Json::parse(bytes, [&](int depth, Json::parse_event_t event, Json &value) {
-                require(depth <= 32, "JSON nesting exceeds 32");
-                if (event == Json::parse_event_t::object_start) {
-                    require(depth < 32, "JSON nesting exceeds 32");
-                    keys[depth + 1].clear();
-                } else if (event == Json::parse_event_t::key) {
-                    require(keys[depth].insert(value.get<std::string>()).second,
-                        "duplicate JSON key: " + value.get<std::string>());
-                } else if (event == Json::parse_event_t::array_start) {
-                    require(depth < 32, "JSON nesting exceeds 32");
-                }
-                return true;
-            });
-        }
-        std::filesystem::path expand(const std::string &path) {
-            if (path == "~" || path.starts_with("~/")) {
-                const char *home = std::getenv("HOME");
-                require(home && *home, "HOME is unavailable");
-                return std::filesystem::path(home) / (path.size() > 2 ? path.substr(2) : "");
-            }
-            require(!path.starts_with('~'), "only ~/ home expansion is supported");
-            return path;
-        }
-        // The manifest location is the single trusted, user-selected input; every
-        // package-relative asset must go through with_open_asset()/read_asset_text().
-        std::string read_manifest(const std::filesystem::path &path, std::size_t maximum) {
-            require(std::filesystem::is_regular_file(path), "not a regular file: " + path.string());
-            std::ifstream stream(path, std::ios::binary);
-            require(stream.is_open(), "cannot open: " + path.string());
-            std::string result;
-            std::array<char, 8192> chunk;
-            while (stream) {
-                stream.read(chunk.data(), chunk.size());
-                const auto count = static_cast<std::size_t>(stream.gcount());
-                require(
-                    count <= maximum - result.size(), "file exceeds size limit: " + path.string());
-                result.append(chunk.data(), count);
-            }
-            require(stream.eof(), "cannot read: " + path.string());
-            return result;
-        }
+        // JsonPath, PathGuard and IndexGuard come from PackageValidationPrivate.hpp and
+        // the JSON readers from PackageJson.hpp; fail() appends the current path on
+        // error only.
         template <typename Reader>
         auto with_open_asset(const std::filesystem::path &base,
             const std::string &name,
@@ -296,7 +179,7 @@ namespace hyprimate::shader {
             for (std::size_t i = 0; i < package.buffers.size(); ++i)
                 if (package.buffers[i].name == name)
                     return {ResourceKind::Buffer, static_cast<std::uint16_t>(i), side};
-            parse_fail("unknown resource: " + name);
+            fail("unknown resource: " + name);
         }
         Lifetime lifetime(const Json &json) {
             return choice<Lifetime>(
@@ -901,7 +784,7 @@ namespace hyprimate::shader {
                             package.parameters.end(),
                             [&](const Parameter &item) { return item.name == name; });
                         if (found == package.parameters.end())
-                            parse_fail("unknown CPU parameter: " + name);
+                            fail("unknown CPU parameter: " + name);
                         pass.cpu_parameters.push_back(
                             static_cast<unsigned>(found - package.parameters.begin()));
                     }
@@ -1140,12 +1023,12 @@ namespace hyprimate::shader {
                         const IndexGuard indexGuard(i);
                         const auto name = text(values[i]);
                         if (!selected.insert(name).second)
-                            parse_fail("duplicate capture parameter: " + name);
+                            fail("duplicate capture parameter: " + name);
                         const auto found = std::find_if(package.parameters.begin(),
                             package.parameters.end(),
                             [&](const Parameter &parameter) { return parameter.name == name; });
                         if (found == package.parameters.end())
-                            parse_fail("unknown capture parameter: " + name);
+                            fail("unknown capture parameter: " + name);
                         indices.push_back(
                             static_cast<unsigned>(found - package.parameters.begin()));
                     }
@@ -1762,10 +1645,10 @@ namespace hyprimate::shader {
                         package.parameters.end(),
                         [&](const Parameter &parameter) { return parameter.name == name; });
                     if (found == package.parameters.end())
-                        parse_fail("unknown mutable parameter: " + name);
+                        fail("unknown mutable parameter: " + name);
                     const auto bit = std::uint64_t{1} << (found - package.parameters.begin());
                     if (package.live_parameter_mask & bit)
-                        parse_fail("duplicate mutable parameter: " + name);
+                        fail("duplicate mutable parameter: " + name);
                     package.live_parameter_mask |= bit;
                 }
             }

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "events": {
+    "open": "effect.json",
+    "close": "effect.json",
+    "movement": "effect.json",
+    "resize": "effect.json"
+  },
+  "options": {
+    "duration": {"type": "float", "events": ["open", "close"], "duration": true, "default": null, "bind": {"parameter": "natural_timing", "unset": true}},
+    "strength": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0.65, "min": 0, "max": 1.5, "bind": [{"parameter": "open_strength", "events": ["open"]}, {"parameter": "close_strength", "events": ["close"]}, {"parameter": "movement_strength", "events": ["movement", "resize"]}]},
+    "elasticity": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0.5, "min": 0, "max": 1, "bind": [{"parameter": "open_elasticity", "events": ["open"]}, {"parameter": "close_elasticity", "events": ["close"]}, {"parameter": "movement_elasticity", "events": ["movement", "resize"]}]},
+    "momentum": {"type": "float", "events": ["open", "close", "movement", "resize"], "default": 0.5, "min": 0, "max": 1, "bind": [{"parameter": "open_momentum", "events": ["open"]}, {"parameter": "close_momentum", "events": ["close"]}, {"parameter": "movement_momentum", "events": ["movement", "resize"]}]},
+    "viscosity": {"type": "float", "events": ["movement", "resize"], "default": 0.75, "min": 0, "max": 1, "bind": "movement_viscosity"},
+    "variation": {"type": "float", "events": ["movement", "resize"], "default": 0.5, "min": 0, "max": 1, "bind": "movement_variation"},
+    "color": {"type": "color", "events": ["open", "close"], "default": "0xff000000", "bind": [{"parameter": "open_color", "events": ["open"]}, {"parameter": "close_color", "events": ["close"]}]},
+    "emerge_drag": {"type": "float", "events": ["open"], "default": 0.5, "min": 0, "max": 1},
+    "splash": {"type": "bool", "events": ["close"], "default": true, "bind": "close_splash"},
+    "edge_bounds": {"type": "choice", "events": ["open", "close"], "choices": ["screen", "work_area"], "default": "screen", "bind": [{"parameter": "open_edge_bounds", "events": ["open"]}, {"parameter": "close_edge_bounds", "events": ["close"]}]},
+    "default_animation_edge": {"type": "choice", "events": ["open", "close"], "choices": {"top": 0, "bottom": 1, "left": 2, "right": 3}, "default": "bottom", "bind": [{"parameter": "open_fallback_edge", "events": ["open"]}, {"parameter": "close_fallback_edge", "events": ["close"]}]},
+    "side": {"type": "choice", "events": ["close"], "choices": ["auto", "nearest", "origin", "top", "bottom", "left", "right"], "default": "auto", "bind": "close_side"}
+  }
+}

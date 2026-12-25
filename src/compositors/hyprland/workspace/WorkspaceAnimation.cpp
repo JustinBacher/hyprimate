@@ -1666,6 +1666,14 @@ void CWorkspaceAnimation::configure(
     const auto impl = m_impl;
     impl->configure(settings, force);
 }
+void CWorkspaceAnimation::set_effect(std::string path,
+    std::shared_ptr<const hyprimate::shader::Package> package,
+    hyprimate::shader::Values values) {
+    const auto impl = m_impl;
+    impl->m_effect_package = std::move(package);
+    impl->m_effect_values = std::move(values);
+    impl->m_effect_path = std::move(path);
+}
 void CWorkspaceAnimation::on_render_pre_checks(const PHLMONITOR &monitor) {
     const auto impl = m_impl;
     const auto output = monitor;

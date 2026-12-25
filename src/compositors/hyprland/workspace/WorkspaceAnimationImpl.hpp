@@ -683,6 +683,9 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::optional<hyprimate::config::SWorkspaceSettings> m_last_settings;
     hyprimate::workspace::WorkspaceNativeTiming m_package_timing;
     hyprimate::workspace::WorkspaceEffectConfig m_effect_config;
+    std::shared_ptr<const hyprimate::shader::Package> m_effect_package;
+    std::string m_effect_path;
+    hyprimate::shader::Values m_effect_values;
     std::optional<std::string> m_invalid_curve;
     CHyprSignalListener m_lock_listener;
     CHyprSignalListener m_wallpaper_listener;
