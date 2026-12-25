@@ -33,6 +33,13 @@ def seen_effect(session, label, position):
     return list(pixel)
 
 
+def move_and_resize(session, item, x, y, width, height):
+    """Changes both in one frame, as a layout change does."""
+    window = f'relative=false,window="address:{item["address"]}"'
+    session.hc('eval', f'hl.dispatch(hl.dsp.window.resize({{x={width},y={height},{window}}})); '
+               f'hl.dispatch(hl.dsp.window.move({{x={x},y={y},{window}}}))')
+
+
 def color_cases(session):
     root = session.out / 'effects'
     events = []
@@ -94,6 +101,21 @@ def color_cases(session):
     results['after everything settles'] = seen_effect(session, 'd-rest', position)
     session.close('settled')
     time.sleep(settle)
+
+    # Turning resize off also ends a movement effect that is still running.
+    session.hc('eval', f'local root = {json.dumps(str(root) + "/")}; '
+               'hl.plugin.hyprimate.configure({ window = { ' +
+               ', '.join(e for e in events if not e.startswith('resize')) +
+               ', resize = { enabled = false } } })')
+    opened('resize-off')
+    time.sleep(settle)
+    results['movement with resize off'] = seen_effect(session, 'e-move', moved('resize-off'))
+    move_and_resize(session, session.lookup('resize-off'), 430, 300, 560, 380)
+    time.sleep(.4)
+    position = center(session.lookup('resize-off'))
+    results['resize while resize is off'] = seen_effect(session, 'e-resize', position)
+    session.close('resize-off')
+    time.sleep(settle)
     return results
 
 
@@ -130,6 +152,30 @@ def shipped_cases(session, shaders):
             'drawn_frames': {name: drawn.get(name, 0) for name in ('shared', 'close')},
             'faults': warnings(session)[before:]}
         time.sleep(1)
+
+    # Swarm's resize is a movement of its own when another effect moves the window.
+    label = 'smoke-move-swarm-resize'
+    session.hc('eval', f'local shaders = {json.dumps(str(shaders) + "/")}; '
+               'hl.plugin.hyprimate.configure({ window = { open = { enabled = false }, '
+               'movement = { effect = shaders .. "smoke" }, resize = { effect = shaders .. "swarm" }, '
+               'close = { effect = shaders .. "burn" } } })')
+    before = len(warnings(session))
+    session.open(label)
+    time.sleep(.6)
+    session.hc('hyprimate:profile', 'start')
+    move_and_resize(session, session.lookup(label), 300, 220, 520, 360)
+    time.sleep(.6)
+    report = json.loads(session.hc('hyprimate:profile', 'stop'))
+    evidence.save(session.out / f'{label}-profile.json', report)
+    drawn = {}
+    for row in report.get('styles', []):
+        if row.get('domain') == 'window':
+            drawn[row['operation']] = drawn.get(row['operation'], 0) + int(row['drawn_frames'])
+    session.close(label)
+    time.sleep(1.2)
+    results[label] = {'started': ['open', 'move', 'close'] if 'move' in drawn else sorted(drawn),
+                      'drawn_frames': {'shared': drawn.get('shared', 0)},
+                      'faults': warnings(session)[before:]}
     return results
 
 
@@ -169,7 +215,8 @@ def main():
             raise
         harness = error  # The cases ran; only the harness's closing checks failed.
     evidence.save(output / 'observations.json', result)
-    expected = {'open': 'open', 'after everything settles': None, 'movement from rest': 'movement'}
+    expected = {'open': 'open', 'after everything settles': None, 'movement from rest': 'movement',
+                'movement with resize off': 'movement', 'resize while resize is off': None}
     failed = False
     for name, seen in result['colors'].items():
         wanted = expected.get(name, name.rsplit(' ', 1)[-1])
