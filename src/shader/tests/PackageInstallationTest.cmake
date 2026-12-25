@@ -10,12 +10,12 @@ endif()
 string(REPLACE "," ";" generated "${generated}")
 execute_process(COMMAND "${test_executable}" "${staging}${shader_dir}" ${generated}
     RESULT_VARIABLE test_result)
-execute_process(COMMAND "${parity_executable}" "${staging}${shader_dir}"
-    RESULT_VARIABLE parity_result)
+execute_process(COMMAND "${settings_executable}" "${staging}${shader_dir}"
+    RESULT_VARIABLE settings_result)
 file(REMOVE_RECURSE "${staging}")
 if(NOT test_result EQUAL 0)
     message(FATAL_ERROR "Installed shader package test failed: ${test_result}")
 endif()
-if(NOT parity_result EQUAL 0)
-    message(FATAL_ERROR "Shipped effect parity test failed: ${parity_result}")
+if(NOT settings_result EQUAL 0)
+    message(FATAL_ERROR "Registered effect settings test failed: ${settings_result}")
 endif()

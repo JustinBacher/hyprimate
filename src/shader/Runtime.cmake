@@ -353,29 +353,28 @@ if(BUILD_TESTING)
     target_link_libraries(effect-catalog-tests PRIVATE shader-package nlohmann_json::nlohmann_json)
     add_test(NAME effect-catalog-tests COMMAND effect-catalog-tests)
 
-    add_executable(backend-selection-tests src/shader/tests/BackendSelectionTests.cpp)
-    target_link_libraries(backend-selection-tests PRIVATE shader-package)
-    target_include_directories(backend-selection-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
-    target_compile_definitions(backend-selection-tests PRIVATE
+    add_executable(backend-parameter-values-tests src/shader/tests/BackendParameterValuesTests.cpp)
+    target_link_libraries(backend-parameter-values-tests PRIVATE shader-package)
+    target_compile_definitions(backend-parameter-values-tests PRIVATE
         HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
-    add_test(NAME backend-selection-tests COMMAND backend-selection-tests)
+    add_test(NAME backend-parameter-values-tests COMMAND backend-parameter-values-tests)
 
     add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
     target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
     add_dependencies(shader-package-selection-tests hyprimate-packages)
     target_include_directories(shader-package-selection-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
-    add_executable(effect-parity-tests src/shader/tests/EffectParityTests.cpp)
-    target_link_libraries(effect-parity-tests PRIVATE shader-package)
-    target_include_directories(effect-parity-tests PRIVATE
+    add_executable(registered-effects-tests src/shader/tests/RegisteredEffectsTests.cpp)
+    target_link_libraries(registered-effects-tests PRIVATE shader-package)
+    target_include_directories(registered-effects-tests PRIVATE
         ${CONFIG_SNAPSHOT_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_dependencies(effect-parity-tests hyprimate-packages)
+    add_dependencies(registered-effects-tests hyprimate-packages)
     add_test(NAME shader-package-installation-tests COMMAND ${CMAKE_COMMAND}
         "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
         "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
         "-Dgenerated=${generated_shader_checks}"
         "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"
-        "-Dparity_executable=$<TARGET_FILE:effect-parity-tests>"
+        "-Dsettings_executable=$<TARGET_FILE:registered-effects-tests>"
         "-Dconfig=$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/PackageInstallationTest.cmake")
 

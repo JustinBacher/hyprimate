@@ -1698,48 +1698,31 @@ namespace hyprimate::shader {
                 "package " + path + ": " + authored_path(error.what(), provenance));
         }
     }
-    namespace {
-        std::expected<Values, std::string> parse_parameter_values(const Package &package,
-            std::string_view overrides,
-            std::vector<std::string> *explicit_keys) {
-            try {
-                const auto json = parse(overrides);
-                require(json.is_object(), "parameter overrides must be an object");
-                Values values;
-                values.reserve(package.parameters.size());
-                if (explicit_keys) explicit_keys->reserve(json.size());
-                for (const auto &[key, unused] : json.items()) {
-                    (void)unused;
-                    require(std::any_of(package.parameters.begin(),
-                                package.parameters.end(),
-                                [&](const Parameter &p) { return p.name == key; }),
-                        "unknown parameter: " + key);
-                    if (explicit_keys) explicit_keys->push_back(key);
-                }
-                for (const auto &p : package.parameters) {
-                    const PathGuard paramGuard(p.name);
-                    const auto v =
-                        json.contains(p.name) ? value(json.at(p.name), p.initial.type) : p.initial;
-                    range(p, v);
-                    values.push_back(v);
-                }
-                return values;
-            } catch (const std::exception &error) {
-                return std::unexpected(error.what());
-            }
-        }
-    }  // namespace
-    std::expected<ParameterValues, std::string> parameter_values_with_explicit_keys(
-        const Package &package, std::string_view overrides) {
-        ParameterValues result;
-        auto values = parse_parameter_values(package, overrides, &result.explicit_keys);
-        if (!values) return std::unexpected(values.error());
-        result.values = std::move(*values);
-        return result;
-    }
     std::expected<Values, std::string> parameter_values(
         const Package &package, std::string_view overrides) {
-        return parse_parameter_values(package, overrides, nullptr);
+        try {
+            const auto json = parse(overrides);
+            require(json.is_object(), "parameter overrides must be an object");
+            Values values;
+            values.reserve(package.parameters.size());
+            for (const auto &[key, unused] : json.items()) {
+                (void)unused;
+                require(std::any_of(package.parameters.begin(),
+                            package.parameters.end(),
+                            [&](const Parameter &p) { return p.name == key; }),
+                    "unknown parameter: " + key);
+            }
+            for (const auto &p : package.parameters) {
+                const PathGuard paramGuard(p.name);
+                const auto v =
+                    json.contains(p.name) ? value(json.at(p.name), p.initial.type) : p.initial;
+                range(p, v);
+                values.push_back(v);
+            }
+            return values;
+        } catch (const std::exception &error) {
+            return std::unexpected(error.what());
+        }
     }
     compute::KernelDesc kernel_descriptor(const Package &package, const Pass &pass) {
         compute::KernelDesc descriptor;

@@ -8,7 +8,6 @@
 #include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
 #include "shader/Package.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
-#include "window/swarm/SwarmConfig.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
 
 namespace {
@@ -79,69 +78,7 @@ namespace {
         return true;
     }
 
-    void configure_package(auto &spec, const auto &settings) {
-        spec.path = "bundled:swarm";
-        spec.asset_key = settings.sprite;
-        spec.asset_hook = prepare_swarm_asset;
-
-        using hyprimate::backend::int_value;
-        using hyprimate::backend::real_value;
-        constexpr bool hasSides = requires { settings.loneWindowSides; };
-        spec.mapped.reserve(hasSides ? 10 : 9);
-        spec.mapped = {{"count", int_value(settings.count)},
-            {"speed", real_value(settings.speed)},
-            {"stagger", real_value(settings.stagger)},
-            {"cohesion", real_value(settings.cohesion)},
-            {"separation", real_value(settings.separation)},
-            {"responsiveness", real_value(settings.agility)},
-            {"settling", real_value(settings.settling)},
-            {"wander", real_value(settings.wander)},
-            {"variation", real_value(settings.variation)}};
-        if constexpr (hasSides) {
-            const auto sides = swarm_sides(settings.loneWindowSides);
-            int bits = 0;
-            using hyprimate::Edge;
-            if (sides.has(Edge::Top)) bits |= 1;
-            if (sides.has(Edge::Bottom)) bits |= 2;
-            if (sides.has(Edge::Left)) bits |= 4;
-            if (sides.has(Edge::Right)) bits |= 8;
-            spec.mapped.emplace_back("lone_window_sides", int_value(bits));
-        }
-    }
-
-    bool claims_event(const SPackageWindowRequest &request) {
-        return !request.path.empty() && request.duration != 0;
-    }
-
-    void apply_defaults(SPackageWindowRequest &request, const auto &settings, double duration) {
-        if (claims_event(request)) return;
-
-        // Parameters of a disabled explicit package do not apply to its fallback.
-        if (!request.path.empty()) request.parameters.clear();
-        request.duration = duration;
-        request.configured_style = true;
-        configure_package(request, settings);
-    }
 }  // namespace
-
-void apply_swarm_package_defaults(const hyprimate::config::SSwarmSettings &settings,
-    std::array<SPackageWindowRequest, 4> &requests) {
-    apply_defaults(requests[0], settings.open, settings.open.duration);
-    apply_defaults(requests[1], settings.close, settings.close.duration);
-    // Movement has no fixed duration; the guest controls natural settling.
-    auto &move = requests[2];
-    apply_defaults(move, settings.movement, -1.0);
-    move.translated_resize = move.configured_style;
-    if (move.configured_style || claims_event(requests[3])) {
-        move.translated_resize_move.reset();
-    } else {
-        // A nonzero explicit Move still owns Move, even if later preparation fails.
-        // It must not replace the configured effect for an unclaimed translated Resize.
-        if (!move.translated_resize_move)
-            move.translated_resize_move = SPackageWindowRequest::PackageSpec{};
-        configure_package(*move.translated_resize_move, settings.movement);
-    }
-}
 
 hyprimate::shader::WindowAssetHook sprite_asset_hook() noexcept {
     return prepare_swarm_asset;

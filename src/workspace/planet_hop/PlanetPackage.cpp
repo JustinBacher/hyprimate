@@ -4,7 +4,8 @@
 #include <string>
 #include <utility>
 
-#include "shader/WorkspaceBackendParameters.hpp"
+#include "config_settings_generated.hpp"
+#include "shader/BackendParameterValues.hpp"
 #include "workspace/planet_hop/PlanetDepth.hpp"
 #include "workspace/planet_hop/PlanetPackage.hpp"
 
@@ -78,14 +79,5 @@ namespace hyprimate::workspace::planet_hop {
             }
         }
         return PreparedPackage{std::move(package), std::move(values)};
-    }
-
-    std::expected<PreparedPackage, std::string> prepare_bundled_package(shader::Package package,
-        const config::SWorkspaceSettings &settings,
-        std::string_view parameters) {
-        auto values = backend::mapped_parameter_values(
-            package, backend::workspace_parameters(settings), parameters);
-        if (!values) return std::unexpected(std::move(values.error()));
-        return prepare_package(std::move(package), std::move(*values), settings.planetHop);
     }
 }  // namespace hyprimate::workspace::planet_hop

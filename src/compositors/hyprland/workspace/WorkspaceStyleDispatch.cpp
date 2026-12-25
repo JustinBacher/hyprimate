@@ -1,8 +1,6 @@
 #include <concepts>
 
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
-#include "shader/PackageSelection.hpp"
-#include "shader/WorkspaceBackendParameters.hpp"
 
 using hyprimate::shader::WorkspaceCaptureProfile;
 using hyprimate::shader::WorkspaceCaptureTiming;
@@ -81,13 +79,11 @@ void CWorkspaceAnimation::Impl::configure(
     const bool explicitEffect = !settings.effect.empty() && settings.effectDuration > 0.0;
     std::string effective_effect = explicitEffect ? settings.effect : std::string{};
     std::string effective_parameters = settings.effectParameters;
-    double effective_duration_ms = settings.effectDuration;
-    // A style may prepare its automatic bundle from its own options instead of
-    // mapped manifest parameters; explicit effects always use the generic path.
+    // A style may adjust the prepared package from its own options; explicit effects never do.
     bool style_bundle = false;
     bool same_style_options = false;
     m_styles.for_each([&]<class Style>(auto & /*resources*/) {
-        if constexpr (requires { &Style::prepare_bundled_package; }) {
+        if constexpr (requires { &Style::prepare_package; }) {
             if (Style::KIND == settings.style && !explicitEffect) {
                 style_bundle = true;
                 same_style_options =
@@ -96,16 +92,8 @@ void CWorkspaceAnimation::Impl::configure(
         }
     });
     const bool styleBundle = style_bundle;
-    if (effective_effect.empty() && m_effect_package) {
-        effective_effect = m_effect_path;
-        effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
-    } else if (effective_effect.empty()) {
-        if (const auto selector = hyprimate::backend::bundled_workspace_selector(settings)) {
-            effective_effect = *selector;
-            effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
-        }
-    }
-    const double effectDurationValue = effective_duration_ms / 1000.0;
+    if (effective_effect.empty() && m_effect_package) effective_effect = m_effect_path;
+    const double effectDurationValue = settings.effectDuration / 1000.0;
     const bool sameEffect =
         !styleBundle && previous && previous->enabled && previous->effectDuration > 0.0 &&
         previous->effect == effective_effect && previous->effectParameters == effective_parameters;
@@ -131,62 +119,24 @@ void CWorkspaceAnimation::Impl::configure(
     } else if (force || !sameEffect) {
         std::string error;
         auto effect = [&]() -> std::shared_ptr<hyprimate::shader::SceneProgram> {
-            using namespace hyprimate;
-            if (m_effect_package) {
-                auto package = *m_effect_package;
-                auto values = m_effect_values;
-                if (!explicitEffect)
-                    m_styles.for_each([&]<class Style>(auto & /*resources*/) {
-                        if constexpr (requires { &Style::prepare_package; }) {
-                            if (Style::KIND != settings.style) return;
-                            auto prepared = Style::prepare_package(
-                                std::move(package), std::move(values), settings);
-                            if (!prepared) {
-                                error = std::move(prepared.error());
-                                return;
-                            }
-                            package = std::move(prepared->package);
-                            values = std::move(prepared->values);
-                        }
-                    });
-                if (!error.empty()) return {};
-                return shader::prepare_workspace_program(
-                    std::move(package), std::move(values), error);
-            }
-            if (!styleBundle) {
-                backend::NamedValues mapped;
-                if (!explicitEffect) mapped = backend::workspace_parameters(settings);
-                return shader::prepare_scene_program(shader::Event::Workspace,
-                    effective_effect,
-                    effective_parameters,
-                    error,
-                    mapped);
-            }
-            const auto manifest = shader::resolve_package_selection(effective_effect);
-            if (!manifest) {
-                error = manifest.error();
-                return {};
-            }
-            auto package = shader::load_package(*manifest);
-            if (!package) {
-                error = std::move(package.error());
-                return {};
-            }
-            std::shared_ptr<shader::SceneProgram> program;
+            auto package = *m_effect_package;
+            auto values = m_effect_values;
             m_styles.for_each([&]<class Style>(auto & /*resources*/) {
-                if constexpr (requires { &Style::prepare_bundled_package; }) {
-                    if (Style::KIND != settings.style) return;
-                    auto prepared = Style::prepare_bundled_package(
-                        std::move(*package), settings, effective_parameters);
+                if constexpr (requires { &Style::prepare_package; }) {
+                    if (Style::KIND != settings.style || explicitEffect) return;
+                    auto prepared =
+                        Style::prepare_package(std::move(package), std::move(values), settings);
                     if (!prepared) {
                         error = std::move(prepared.error());
                         return;
                     }
-                    program = shader::prepare_workspace_program(
-                        std::move(prepared->package), std::move(prepared->values), error);
+                    package = std::move(prepared->package);
+                    values = std::move(prepared->values);
                 }
             });
-            return program;
+            if (!error.empty()) return {};
+            return hyprimate::shader::prepare_workspace_program(
+                std::move(package), std::move(values), error);
         }();
         if (m_lifecycle != lifecycle) {
             return;

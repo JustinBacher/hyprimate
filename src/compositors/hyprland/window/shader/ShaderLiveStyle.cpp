@@ -17,7 +17,6 @@ namespace {
     SShaderModule::Selection prepare_selection(SShaderModule::ResourceData &resources,
         shader::Event event,
         const auto &spec,
-        const std::string &parameters,
         double duration_ms,
         bool configured_style,
         std::string &error) {
@@ -32,31 +31,14 @@ namespace {
                 duration_ms > 60000) {
                 error = "invalid effect duration";
             } else {
-                const auto prepare = [&] {
-                    if (spec.package) {
-                        auto package = *spec.package;
-                        auto values = spec.values;
-                        if (naturalRequested &&
-                            package.window_timing != shader::WindowTiming::Natural) {
-                            error = "invalid effect duration";
-                            return shader::WindowSelection{};
-                        }
-                        if (spec.asset_hook &&
-                            !spec.asset_hook(spec.asset_key, package, values, error))
-                            return shader::WindowSelection{};
-                        return shader::prepare_window_selection_from_package(
-                            event, std::move(package), std::move(values), error);
-                    }
-                    return shader::prepare_window_selection(event,
-                        spec.path,
-                        parameters,
-                        error,
-                        spec.mapped,
-                        spec.asset_key,
-                        spec.asset_hook,
-                        naturalRequested);
-                };
-                candidate = prepare();
+                auto package = *spec.package;
+                auto values = spec.values;
+                if (naturalRequested && package.window_timing != shader::WindowTiming::Natural)
+                    error = "invalid effect duration";
+                else if (!spec.asset_hook ||
+                         spec.asset_hook(spec.asset_key, package, values, error))
+                    candidate = shader::prepare_window_selection_from_package(
+                        event, std::move(package), std::move(values), error);
                 const auto *profile =
                     candidate.program && candidate.program->program.package().window_lifecycle
                         ? &*candidate.program->program.package().window_lifecycle
@@ -108,7 +90,6 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
             next[i] = prepare_selection(resources,
                 LIVE_EVENTS[i],
                 request,
-                request.parameters,
                 request.duration,
                 request.configured_style,
                 errors[i]);
@@ -118,7 +99,7 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
             if (const auto &spec = request.translated_resize_move) {
                 auto &error = errors[LIVE_RESIZE];
                 resources.configured_move =
-                    prepare_selection(resources, shader::Event::Move, *spec, {}, -1, true, error);
+                    prepare_selection(resources, shader::Event::Move, *spec, -1, true, error);
                 if (!error.empty()) error.insert(0, "translated resize move: ");
             } else {
                 resources.configured_move = {};

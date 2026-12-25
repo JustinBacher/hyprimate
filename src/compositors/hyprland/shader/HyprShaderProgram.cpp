@@ -11,7 +11,6 @@
 
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/Support.hpp"
-#include "shader/BackendParameterValues.hpp"
 #include "shader/PackageSelection.hpp"
 
 namespace hyprimate::shader {
@@ -195,15 +194,8 @@ namespace hyprimate::shader {
         return {std::move(program), std::move(values)};
     }
 
-    static WindowSelection prepare_selection(Event event,
-        const std::string &path,
-        const std::string &parameters,
-        std::span<const backend::NamedValue> mapped,
-        std::string &error,
-        bool allow_window_profile,
-        std::string_view asset_key = {},
-        WindowAssetHook asset_hook = nullptr,
-        bool require_natural_timing = false) {
+    std::shared_ptr<WindowProgram> prepare_window_program(
+        Event event, const std::string &path, const std::string &parameters, std::string &error) {
         error.clear();
         const auto start = Clock::now();
         auto resolved = resolve_package_selection(path);
@@ -220,51 +212,19 @@ namespace hyprimate::shader {
             error = "effect does not declare this event";
             return {};
         }
-        if (require_natural_timing && package->window_timing != WindowTiming::Natural) {
-            error = "invalid effect duration";
-            return {};
-        }
-        const bool profile = package->window_lifecycle.has_value();
-        if (profile && !allow_window_profile) {
+        if (package->window_lifecycle) {
             error = "window lifecycle requires the window selection route";
             return {};
         }
-        auto values = backend::mapped_parameter_values(*package, mapped, parameters);
+        auto values = parameter_values(*package, parameters);
         if (!values) {
             error = std::move(values.error());
             return {};
         }
-        if (asset_hook && !asset_hook(asset_key, *package, *values, error)) return {};
         const auto parsed = Clock::now();
         return prepare_package_selection(
-            event, std::move(*package), std::move(*values), error, start, parsed);
-    }
-
-    std::shared_ptr<WindowProgram> prepare_window_program(Event event,
-        const std::string &path,
-        const std::string &parameters,
-        std::string &error,
-        std::span<const backend::NamedValue> mapped) {
-        return prepare_selection(event, path, parameters, mapped, error, false).program;
-    }
-
-    WindowSelection prepare_window_selection(Event event,
-        const std::string &path,
-        const std::string &parameters,
-        std::string &error,
-        std::span<const backend::NamedValue> mapped,
-        std::string_view asset_key,
-        WindowAssetHook asset_hook,
-        bool require_natural_timing) {
-        return prepare_selection(event,
-            path,
-            parameters,
-            mapped,
-            error,
-            true,
-            asset_key,
-            asset_hook,
-            require_natural_timing);
+            event, std::move(*package), std::move(*values), error, start, parsed)
+            .program;
     }
 
     WindowSelection prepare_window_selection_from_package(

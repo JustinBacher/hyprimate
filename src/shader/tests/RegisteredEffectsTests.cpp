@@ -1,9 +1,10 @@
-// Every registered window setting must reach a shipped effect with the same manifest,
-// parameters and duration through its config.json as through the style mapping.
+// Every registered setting must have an option in a shipped effect, prepare without error,
+// change what that effect prepares, and reach the host code that reads it.
 #include <algorithm>
 #include <array>
 #include <filesystem>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -12,10 +13,7 @@
 #include "FakeHyprlandConfig.hpp"
 #include "shader/EffectSetup.hpp"
 #include "shader/RegisteredEffects.hpp"
-#include "shader/WindowBackendParameters.hpp"
-#include "shader/WorkspaceBackendParameters.hpp"
 #include "shader/WorkspaceHostOptions.hpp"
-#include "window/swarm/SwarmConfig.hpp"
 
 namespace fs = std::filesystem;
 using namespace hyprimate::shader;
@@ -109,28 +107,6 @@ namespace {
         }
     }
 
-    // SwarmLiveStyle.cpp builds these values next to compositor types.
-    backend::NamedValues swarm_parameters(const auto &settings) {
-        using backend::int_value;
-        using backend::real_value;
-        backend::NamedValues result{{"count", int_value(settings.count)},
-            {"speed", real_value(settings.speed)},
-            {"stagger", real_value(settings.stagger)},
-            {"cohesion", real_value(settings.cohesion)},
-            {"separation", real_value(settings.separation)},
-            {"responsiveness", real_value(settings.agility)},
-            {"settling", real_value(settings.settling)},
-            {"wander", real_value(settings.wander)},
-            {"variation", real_value(settings.variation)}};
-        if constexpr (requires { settings.loneWindowSides; }) {
-            using hyprimate::Edge;
-            const auto sides = swarm_sides(settings.loneWindowSides);
-            result.emplace_back("lone_window_sides",
-                int_value((sides.has(Edge::Top) ? 1 : 0) | (sides.has(Edge::Bottom) ? 2 : 0) |
-                          (sides.has(Edge::Left) ? 4 : 0) | (sides.has(Edge::Right) ? 8 : 0)));
-        }
-        return result;
-    }
     EffectConfig translate(const SConfigValues &values, hyprimate::config::SConfig config) {
         OptionValues options;
         visitEffectOptions(values, [&](std::string_view path, EffectOptionValue value) {
@@ -139,26 +115,16 @@ namespace {
         });
         return registered_effects(config, options);
     }
-    void compare_swarm(
-        const SConfigValues &values, const EffectRoots &roots, const std::string &label) {
-        auto config = readConfig(values);
-        config.style = hyprimate::config::Style::Swarm;
-        const auto prepared = prepare_effects(translate(values, config), roots);
-        const auto &swarm = config.swarm;
-        const std::array parameters{swarm_parameters(swarm.open),
-            swarm_parameters(swarm.close),
-            swarm_parameters(swarm.movement),
-            swarm_parameters(swarm.movement)};
+
+    void check_swarm(const hyprimate::config::SSwarmSettings &swarm,
+        const PreparedEffects &prepared,
+        const std::string &label) {
         const std::array sprites{
             swarm.open.sprite, swarm.close.sprite, swarm.movement.sprite, swarm.movement.sprite};
         const std::array durations{swarm.open.duration, swarm.close.duration, -1.0, -1.0};
         for (std::size_t i = 0; i < WINDOW_EVENT_COUNT; ++i) {
             const auto where = "swarm " + label + ", " +
                                std::string(effect_event_name(static_cast<Event>(i))) + ": ";
-            check(prepared[i].error.empty() && prepared[i].package, where + prepared[i].error);
-            const auto expected =
-                backend::mapped_parameter_values(*prepared[i].package, parameters[i], "{}");
-            check(expected && *expected == prepared[i].values, where + "parameters differ");
             check(
                 prepared[i].host == OptionValues{{"sprite", sprites[i]}}, where + "sprite differs");
             check(prepared[i].natural == (durations[i] < 0) &&
@@ -168,70 +134,50 @@ namespace {
         }
     }
 
-    void compare(const Effect &effect,
+    PreparedEffects check_window(const std::string &name,
         hyprimate::config::Style style,
         const SConfigValues &values,
         const EffectRoots &roots,
         const std::string &label) {
+        using hyprimate::config::Style;
         auto config = readConfig(values);
         config.style = style;
-        const auto prepared = prepare_effects(translate(values, config), roots);
+        auto prepared = prepare_effects(translate(values, config), roots);
         for (std::size_t i = 0; i < WINDOW_EVENT_COUNT; ++i) {
-            const auto which = static_cast<backend::Case>(i);
-            const auto where = effect.id + ' ' + label + ", " +
-                               std::string(effect_event_name(static_cast<Event>(i))) + ": ";
-            const auto selector =
-                backend::bundled_package_selector(style, which, config.burn.shared.version);
+            const auto event = static_cast<Event>(i);
+            const auto where =
+                name + ' ' + label + ", " + std::string(effect_event_name(event)) + ": ";
             check(prepared[i].error.empty(), where + prepared[i].error);
-            check(selector.has_value() == bool(prepared[i].package), where + "support differs");
-            if (!selector) continue;
-            const auto path = resolve_package_selection(*selector, roots.shipped);
-            check(path && fs::path(*path) == fs::canonical(prepared[i].path),
-                where + "uses " + prepared[i].path);
-            const auto &package = *prepared[i].package;
-            const auto expected = backend::mapped_parameter_values(
-                package, backend::window_parameters(config, style, which), "{}");
-            check(bool(expected), where + "old mapping failed");
-            for (std::size_t p = 0; p < expected->size(); ++p)
-                check((*expected)[p] == prepared[i].values[p],
-                    where + package.parameters[p].name + " is " +
-                        std::to_string(prepared[i].values[p].numbers[0]) + '/' +
-                        std::to_string(prepared[i].values[p].integer) + " instead of " +
-                        std::to_string((*expected)[p].numbers[0]) + '/' +
-                        std::to_string((*expected)[p].integer));
-            const double fallback = i < 2 ? 600.0 : 350.0;
-            const auto duration =
-                backend::window_backend_duration_ms(config, style, which, fallback);
-            check(duration == prepared[i].duration_ms,
-                where + "duration is " + std::to_string(prepared[i].duration_ms) + " instead of " +
-                    std::to_string(duration));
+            // The Bubble effect has no Resize.
+            const bool supported = style != Style::Bubble || event != Event::Resize;
+            check(supported == bool(prepared[i].package), where + "support differs");
         }
+        if (style == Style::Swarm) check_swarm(config.swarm, prepared, label);
+        return prepared;
     }
 
     // The host options must also rebuild what the style's own code reads.
-    void compare_workspace(const std::string &name,
+    PreparedEffects check_workspace(const std::string &name,
         hyprimate::config::WorkspaceStyle style,
         const SConfigValues &values,
         const EffectRoots &roots,
         const std::string &label) {
+        using hyprimate::config::WorkspaceStyle;
         auto config = readConfig(values);
         config.workspace.style = style;
         config.workspace.enabled = true;
         const auto &expected = config.workspace;
-        const auto effects = prepare_effects(translate(values, config), roots);
+        auto effects = prepare_effects(translate(values, config), roots);
         const auto &prepared = effects[static_cast<std::size_t>(Event::Workspace)];
         const auto where = name + ' ' + label + ": ";
         check(prepared.error.empty(), where + prepared.error);
-        const auto selector = backend::bundled_workspace_selector(expected);
-        check(selector.has_value() == bool(prepared.package), where + "support differs");
-        if (!selector) return;
-        const auto path = resolve_package_selection(*selector, roots.shipped);
-        check(path && fs::path(*path) == fs::canonical(prepared.path), where + prepared.path);
-        const auto parameters = backend::mapped_parameter_values(
-            *prepared.package, backend::workspace_parameters(expected), "{}");
-        check(parameters && *parameters == prepared.values, where + "parameters differ");
-        check(prepared.duration_ms == backend::workspace_backend_duration_ms(expected),
-            where + "duration differs");
+        // Floating windows need a wide Planet Hop layout.
+        const bool supported =
+            style != WorkspaceStyle::PlanetHop ||
+            expected.planetHop.planetLayout != hyprimate::config::PlanetHopPlanetLayout::Focused ||
+            expected.planetHop.windowMode != hyprimate::config::PlanetHopWindowMode::Floating;
+        check(supported == bool(prepared.package), where + "support differs");
+        if (!supported) return effects;
 
         hyprimate::config::SWorkspaceSettings host;
         backend::apply_workspace_host(host, prepared);
@@ -245,7 +191,6 @@ namespace {
                 where + "host option " + field + " is " + std::to_string(now) + " instead of " +
                     std::to_string(before));
         };
-        using hyprimate::config::WorkspaceStyle;
         const auto &planet = host.planetHop, &old = expected.planetHop;
         if (style == WorkspaceStyle::Rotation) {
             near(host.rotation.duration, expected.rotation.duration, "rotation.duration");
@@ -278,6 +223,15 @@ namespace {
             same(planet.rotationEnabled, old.rotationEnabled, "planet.rotationEnabled");
             near(planet.rotationLimit, old.rotationLimit, "planet.rotationLimit");
         }
+        return effects;
+    }
+
+    // Each preparation loads its packages again, so their addresses say nothing.
+    bool same_effects(const PreparedEffects &a, const PreparedEffects &b) {
+        return std::ranges::equal(a, b, [](const auto &x, const auto &y) {
+            return x.enabled == y.enabled && x.path == y.path && x.values == y.values &&
+                   x.host == y.host && x.duration_ms == y.duration_ms && x.natural == y.natural;
+        });
     }
 
     std::size_t every_change(const std::string &name,
@@ -295,21 +249,39 @@ namespace {
         check(!entries.empty(), std::string(name) + " has no registered settings");
         std::ranges::sort(entries);
 
-        run(*effect, entries, "defaults");
-        std::size_t compared = 0;
-        for (const auto &[key, entry] : entries) {
-            const auto path = setting_path(key);
-            const auto [option, event] = option_for(*effect, path);
-            const auto original = current(entry);
-            for (const auto &value : changes(*option, event)) {
-                assign(entry, value);
-                run(*effect, entries, path);
-                ++compared;
-            }
-            assign(entry, original);
-            entry->specified = false;
+        // Burn's version and Cube's variant decide which other settings apply.
+        const auto selector = std::ranges::find_if(entries, [](const auto &entry) {
+            return entry.first.ends_with(":burn:version") || entry.first.ends_with(":cube:variant");
+        });
+        std::vector<OptionValue> selections{{}};
+        if (selector != entries.end()) {
+            const auto [option, event] = option_for(*effect, setting_path(selector->first));
+            selections = changes(*option, event);
         }
-        return compared;
+        std::set<std::string> changed;
+        std::size_t checked = 0;
+        for (const auto &selection : selections) {
+            if (selector != entries.end()) assign(selector->second, selection);
+            const auto defaults = run("defaults");
+            for (const auto &[key, entry] : entries) {
+                const auto path = setting_path(key);
+                const auto [option, event] = option_for(*effect, path);
+                const auto original = current(entry);
+                const bool specified = entry->specified;
+                for (const auto &value : changes(*option, event)) {
+                    assign(entry, value);
+                    if (!same_effects(run(path), defaults)) changed.insert(key);
+                    ++checked;
+                }
+                assign(entry, original);
+                entry->specified = specified;
+            }
+        }
+        std::string unused;
+        for (const auto &[key, entry] : entries)
+            if (!changed.contains(key)) unused += ' ' + setting_path(key);
+        check(unused.empty(), "settings change nothing:" + unused);
+        return checked;
     }
 }  // namespace
 
@@ -321,7 +293,7 @@ int main(int argc, char *const *argv) {
         const EffectRoots roots{.shipped = argv[1], .user = {}};
         SConfigValues values;
         registerConfigValues(nullptr, values);
-        std::size_t compared = 0;
+        std::size_t checked = 0;
         for (const auto &[name, style] : {std::pair{"liquid", Style::Liquid},
                  std::pair{"paper", Style::Paper},
                  std::pair{"cloth", Style::Cloth},
@@ -329,25 +301,19 @@ int main(int argc, char *const *argv) {
                  std::pair{"smoke", Style::Smoke},
                  std::pair{"burn", Style::Burn},
                  std::pair{"swarm", Style::Swarm},
-                 std::pair{"construction", Style::Construction}}) {
-            const auto run =
-                [&](const Effect &effect, const Entries &entries, const std::string &label) {
-                    if (style == Style::Swarm)
-                        compare_swarm(values, roots, label);
-                    else
-                        compare(effect, style, values, roots, label);
-                };
-            compared += every_change(name, "plugin:hyprimate:window:", roots, run);
-        }
+                 std::pair{"construction", Style::Construction}})
+            checked += every_change(
+                name, "plugin:hyprimate:window:", roots, [&](const std::string &label) {
+                    return check_window(name, style, values, roots, label);
+                });
         for (const auto &[name, style] : {std::pair{"rotation", WorkspaceStyle::Rotation},
                  std::pair{"planet_hop", WorkspaceStyle::PlanetHop},
                  std::pair{"cube", WorkspaceStyle::Cube},
-                 std::pair{"lava", WorkspaceStyle::Lava}}) {
-            const auto run = [&](const Effect &, const Entries &entries, const std::string &label) {
-                compare_workspace(name, style, values, roots, label);
-            };
-            compared += every_change(name, "plugin:hyprimate:workspace:", roots, run);
-        }
+                 std::pair{"lava", WorkspaceStyle::Lava}})
+            checked += every_change(
+                name, "plugin:hyprimate:workspace:", roots, [&](const std::string &label) {
+                    return check_workspace(name, style, values, roots, label);
+                });
         auto config = readConfig(values);
         config.open.effect = "bundled:fade";
         config.open.effectParameters = R"({"tint":[0.25,0.5,0.75]})";
@@ -363,10 +329,10 @@ int main(int argc, char *const *argv) {
         check(selected[1].error.contains("must be an object"), "malformed JSON is reported");
         check(!selected[2].enabled && selected[3].package,
             "a zero duration turns off only its own event");
-        std::cout << "EffectParityTests passed: " << compared << " changed settings\n";
+        std::cout << "RegisteredEffectsTests passed: " << checked << " changed settings\n";
         return 0;
     } catch (const std::exception &error) {
-        std::cerr << "EffectParityTests: " << error.what() << '\n';
+        std::cerr << "RegisteredEffectsTests: " << error.what() << '\n';
         return 1;
     }
 }

@@ -9,14 +9,13 @@
 #include <string_view>
 
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
-#include "shader/BackendParameterValues.hpp"
+#include "shader/Package.hpp"
 #include "window/WindowStyle.hpp"
 #include "window/shared/EdgeFrame.hpp"
 
 struct SPackageWindowRequest {
     struct PackageSpec {
         std::string path;
-        hyprimate::backend::NamedValues mapped;
         std::string asset_key;
         hyprimate::shader::WindowAssetHook asset_hook = nullptr;
         // As in the request itself.
@@ -26,19 +25,16 @@ struct SPackageWindowRequest {
         bool operator==(const PackageSpec &) const = default;
     };
 
-    std::string path, parameters;
+    // Identifies the manifest the package was loaded from.
+    std::string path;
     double duration = 0;
-    // Mapped from existing config for automatic bundles only; the explicit
-    // JSON in parameters keeps per-key precedence at selection time.
-    hyprimate::backend::NamedValues mapped;
     // Host-selected asset configuration; never read from the manifest.
     std::string asset_key;
     hyprimate::shader::WindowAssetHook asset_hook = nullptr;
     bool configured_style = false;
     // An independent configured Move for Resize observations that are only translations.
     std::optional<PackageSpec> translated_resize_move;
-    // A package and complete values resolved from the effect configuration; when set,
-    // path only identifies the manifest and parameters and mapped are unused.
+    // The package and complete values resolved from the effect configuration.
     std::shared_ptr<const hyprimate::shader::Package> package{};
     hyprimate::shader::Values values{};
     // Identifies the effect the package belongs to; packages of one effect may hand over
@@ -48,8 +44,7 @@ struct SPackageWindowRequest {
     bool translated_resize = false;
 
     bool same_primary(const SPackageWindowRequest &other) const {
-        return path == other.path && parameters == other.parameters && duration == other.duration &&
-               mapped == other.mapped && asset_key == other.asset_key &&
+        return path == other.path && duration == other.duration && asset_key == other.asset_key &&
                asset_hook == other.asset_hook && configured_style == other.configured_style &&
                package == other.package && values == other.values && effect == other.effect &&
                translated_resize == other.translated_resize;

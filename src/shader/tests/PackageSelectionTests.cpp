@@ -13,7 +13,6 @@
 
 #include <unistd.h>
 
-#include "shader/BackendSelection.hpp"
 #include "shader/EffectCatalog.hpp"
 #include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
@@ -336,38 +335,6 @@ namespace {
             "copy without its shaders must fail to load");
     }
 
-    // Every case whose backend defaults to a bundled package must resolve in
-    // an ordinary install.
-    void default_package_selectors(const fs::path &root) {
-        using hyprimate::backend::Case;
-        using hyprimate::config::Style;
-        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
-            check(!hyprimate::backend::bundled_package_selector(Style::Swarm, which),
-                "Swarm uses its own package route, not a generic Paper fallback");
-        for (const auto style : {Style::Liquid,
-                 Style::Paper,
-                 Style::Cloth,
-                 Style::Burn,
-                 Style::Construction,
-                 Style::Smoke})
-            for (const auto &[which, event] : {std::pair{Case::Open, Event::Open},
-                     std::pair{Case::Close, Event::Close},
-                     std::pair{Case::Move, Event::Move},
-                     std::pair{Case::Resize, Event::Resize}}) {
-                for (const int version : {1, 2}) {
-                    if (version == 2 && style != Style::Burn) continue;
-                    const auto selector =
-                        hyprimate::backend::bundled_package_selector(style, which, version);
-                    if (!selector) continue;
-                    const auto path = resolve_package_selection(*selector, root);
-                    if (!path) throw std::runtime_error(std::string(*selector) + ": not installed");
-                    const auto package = load_package(*path);
-                    if (!package)
-                        throw std::runtime_error(std::string(*selector) + ": " + package.error());
-                    check(package->supports(event), "default package declares its case");
-                }
-            }
-    }
 }  // namespace
 
 int main(int argc, char *const *argv) {
@@ -377,7 +344,6 @@ int main(int argc, char *const *argv) {
         selectors();
         installed(root);
         for (int i = 2; i < argc; ++i) generated_package(root, argv[i]);
-        default_package_selectors(root);
         std::cout << "PackageSelectionTests passed\n";
         return 0;
     } catch (const std::exception &error) {

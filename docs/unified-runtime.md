@@ -93,7 +93,7 @@ alone do not count. This still does not qualify two physical monitors.
 
 Keep `workspace.style = "lava"` and the existing material and `window_behavior` options; remove `workspace.options.lava.backend`. `melt_with_workspace` selects the normally installed `bundled:lava/melt`, `burn_up` selects `bundled:lava/burn-up`, and timing still follows Hyprland's `workspacesIn` animation. Explicit workspace effects still work. A missing or faulted package leaves ordinary compositor presentation, never a native Lava renderer. The native GL material remains a test oracle only.
 
-On the isolated RTX 2070 SUPER, `lava-renderer-tests` and `lava-package-tests` passed (paired four-variant package renders matched native RGBA8 in both modes, directions and six phases), and `lava-package-es30-tests` passed on software GLES 3.0. With the normal plugin `29657f5f` and the normally installed bundles, [melt](/var/tmp/lava2070-default-melt-29657f/) and [burn-up](/var/tmp/lava2070-default-burn-up-29657f/) default-route witnesses used no effect or backend override: six crust-plates turns each landed with exclusive shader draws. The selector is covered by `backend-selection-tests`; the witnesses do not record the manifest path itself. With an [empty bundle root](/var/tmp/lava2070-missing-bundle-29657f/), Lava drew nothing, logged the unavailable shader and both turns landed.
+On the isolated RTX 2070 SUPER, `lava-renderer-tests` and `lava-package-tests` passed (paired four-variant package renders matched native RGBA8 in both modes, directions and six phases), and `lava-package-es30-tests` passed on software GLES 3.0. With the normal plugin `29657f5f` and the normally installed bundles, [melt](/var/tmp/lava2070-default-melt-29657f/) and [burn-up](/var/tmp/lava2070-default-burn-up-29657f/) default-route witnesses used no effect or backend override: six crust-plates turns each landed with exclusive shader draws. The witnesses do not record the manifest path itself. With an [empty bundle root](/var/tmp/lava2070-missing-bundle-29657f/), Lava drew nothing, logged the unavailable shader and both turns landed.
 
 The [alternating native/package frame-cost diagnostic](/var/tmp/lava2070-cost-melt-01/summary.json) ([burn-up](/var/tmp/lava2070-cost-burn-up-01/summary.json)) ran fresh 1280×960 private compositors in N/P/N/P order, about 144 frames per arm in the route draw interval. Median whole-output thread CPU per frame was:
 
@@ -749,8 +749,9 @@ callbacks on stock NVIDIA. Evidence: `/tmp/construction-package-witness-fixed1/`
 
 ### Configuration migration contract
 
-The per-effect backend selector and parameter mapping (`src/shader/BackendSelection.hpp`, `src/shader/WindowBackendParameters.hpp`, `src/shader/WorkspaceBackendParameters.hpp`)
-are active. The separate slot-key consolidation below is not active.
+Registered settings become an effect configuration in `src/shader/RegisteredEffects.cpp`, and
+each effect's `config.json` maps its options to package parameters. The separate slot-key
+consolidation below is not active.
 
 #### Proposed slot-key consolidation
 

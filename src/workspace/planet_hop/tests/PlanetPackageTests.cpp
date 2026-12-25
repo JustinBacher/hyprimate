@@ -1063,9 +1063,7 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     image.format = PNG_FORMAT_GRAY;
     if (!png_image_write_to_file(&image, png.c_str(), 0, pixels.data(), 0, nullptr)) return false;
 
-    hyprimate::config::SWorkspaceSettings settings{};
-    settings.style = hyprimate::config::WorkspaceStyle::PlanetHop;
-    auto &planet_options = settings.planetHop;
+    hyprimate::config::SWorkspacePlanetHop planet_options{};
     planet_options.liveBoundary = .08;
     // Default bundled depth compacts decoded RGBA to red bytes in R8.
     if (asset->image.size() !=
@@ -1079,7 +1077,9 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
         }
         return reds;
     }();
-    auto bundled = planet::prepare_bundled_package(*bundle, settings, "{}");
+    const auto defaults = shader::parameter_values(*bundle);
+    if (!defaults) return false;
+    auto bundled = planet::prepare_package(*bundle, *defaults, planet_options);
     if (!bundled || !shader::validate_package(bundled->package)) return false;
     const auto &bundled_configured = bundled->package.textures[assetIndex];
     if (bundled_configured.format != shader::Format::R8 || bundled_configured.image_depth != 0 ||
@@ -1088,23 +1088,13 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
         bundled_configured.image != bundledReds)
         return false;
     planet_options.depthSource = png.string();
-    planet_options.planetSize = 1.35;
-    planet_options.planetSeparation = 6.5;
-    auto prepared = planet::prepare_bundled_package(*bundle, settings, "{}");
+    auto prepared = planet::prepare_package(*bundle, *defaults, planet_options);
     if (!prepared || !shader::validate_package(prepared->package) ||
         prepared->package.workspace_capture.live_boundary != planet_options.liveBoundary ||
         prepared->package.workspace_capture.live_boundary ==
             bundle->workspace_capture.live_boundary ||
         prepared->values[depthIndex].integer != 1)
         return false;
-    const auto setting = [&](std::string_view name) {
-        const auto parameter = std::ranges::find_if(bundle->parameters,
-            [name](const shader::Parameter &item) { return item.name == name; });
-        return parameter == bundle->parameters.end()
-                   ? -1.F
-                   : prepared->values[parameter - bundle->parameters.begin()].numbers[0];
-    };
-    if (setting("planet_size") != 1.35F || setting("planet_separation") != 6.5F) return false;
     const auto &configured = prepared->package.textures[assetIndex];
     const std::vector<std::uint8_t> expected{3, 57, 76, 133, 175, 244};
     if (configured.format != shader::Format::R8 || configured.image_depth != 0 ||
@@ -1121,7 +1111,7 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     if (!png_image_write_to_file(&red_image, redPng.c_str(), 0, redPixels.data(), 0, nullptr))
         return false;
     planet_options.depthSource = redPng.string();
-    auto red_prepared = planet::prepare_bundled_package(*bundle, settings, "{}");
+    auto red_prepared = planet::prepare_package(*bundle, *defaults, planet_options);
     if (!red_prepared || !shader::validate_package(red_prepared->package) ||
         red_prepared->values[depthIndex].integer != 1)
         return false;
@@ -1135,7 +1125,7 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     planet_options.liveBoundary = .35;
     for (const auto &bad : {root / "missing.png", malformed, oversized, fifo, root}) {
         planet_options.depthSource = bad.string();
-        auto rejected = planet::prepare_bundled_package(*bundle, settings, "{}");
+        auto rejected = planet::prepare_package(*bundle, *defaults, planet_options);
         if (rejected || rejected.error().empty()) return false;
         if (bad == malformed && rejected.error().find("depthSource") == std::string::npos)
             return false;

@@ -1,31 +1,19 @@
 #pragma once
 
-// Lightweight named-parameter values for shader packages.
-// Independent of config/style/generated-settings headers: consume with an
-// already-loaded shader::Package plus explicit effect_parameters JSON.
-// Undeclared names/type mismatches ignored (default stands); int/float
-// coerce with existing guards/clamping; explicit keys win even at default;
-// malformed explicit JSON rejected. No serialization/loading/cache here.
+// Typed values for package parameters, and setting one by name on a loaded package.
+// Undeclared names and type mismatches are ignored; int and float convert when exact,
+// and numbers are clamped to the declared range.
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <expected>
 #include <limits>
-#include <ranges>
-#include <span>
-#include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include "shader/Package.hpp"
 
 namespace hyprimate::backend {
-    using NamedValue = std::pair<std::string_view, shader::Value>;
-    using NamedValues = std::vector<NamedValue>;
-
     [[nodiscard]] inline shader::Value real_value(double value) {
         shader::Value result;
         result.type = shader::ValueType::Float;
@@ -50,21 +38,13 @@ namespace hyprimate::backend {
         result.numbers = components;
         return result;
     }
-    [[nodiscard]] inline shader::Value vec3_value(const std::array<float, 3> &components) {
-        shader::Value result;
-        result.type = shader::ValueType::Vec3;
-        result.numbers = {components[0], components[1], components[2], 0.F};
-        return result;
-    }
+
     [[nodiscard]] inline shader::Value color_value(std::uint32_t color) {
         constexpr float scale = 1.F / 255.F;
         return vec4_value({static_cast<float>((color >> 16) & 0xffU) * scale,
             static_cast<float>((color >> 8) & 0xffU) * scale,
             static_cast<float>(color & 0xffU) * scale,
             static_cast<float>((color >> 24) & 0xffU) * scale});
-    }
-    [[nodiscard]] inline shader::Value enum_value(auto value) {
-        return int_value(static_cast<int>(value));
     }
 
     inline bool apply_named_parameter(const shader::Package &package,
@@ -113,26 +93,4 @@ namespace hyprimate::backend {
         return false;
     }
 
-    // Defaults, then explicit JSON (wins per-key), then mapped span values
-    // for non-explicit names. Package must already be loaded.
-    inline std::expected<shader::Values, std::string> mapped_parameter_values(
-        const shader::Package &package,
-        std::span<const NamedValue> mapped,
-        std::string_view explicit_json) {
-        auto parsed = shader::parameter_values_with_explicit_keys(package, explicit_json);
-        if (!parsed) return std::unexpected(std::move(parsed.error()));
-        for (const auto &[name, value] : mapped) {
-            if (!std::ranges::contains(parsed->explicit_keys, name))
-                apply_named_parameter(package, parsed->values, name, value);
-        }
-        return std::move(parsed->values);
-    }
-    namespace detail {
-        inline void put(NamedValues &out, std::string_view name, shader::Value value) {
-            for (float &component : value.numbers) {
-                if (!std::isfinite(component)) component = 0.F;
-            }
-            out.emplace_back(name, value);
-        }
-    }  // namespace detail
 }  // namespace hyprimate::backend

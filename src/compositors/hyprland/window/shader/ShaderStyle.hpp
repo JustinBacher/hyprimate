@@ -32,18 +32,6 @@ struct SShaderModule : SPackageWindowBackend {
         return std::nullopt;
     }
 
-    static std::array<Request, EVENT_COUNT> requests(const auto &config) {
-        return {
-            Request{config.open.effect, config.open.effectParameters, config.open.effectDuration},
-            Request{
-                config.close.effect, config.close.effectParameters, config.close.effectDuration},
-            Request{config.move.shared.effect,
-                config.move.shared.effectParameters,
-                config.move.shared.effectDuration},
-            Request{config.resize.shared.effect,
-                config.resize.shared.effectParameters,
-                config.resize.shared.effectDuration}};
-    }
     // Explicit requests claim the event even when preparation or execution fails.
     static std::array<bool, EVENT_COUNT> event_overrides(const ResourceData &resources) noexcept {
         std::array<bool, EVENT_COUNT> overrides{};
