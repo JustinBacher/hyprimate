@@ -251,6 +251,19 @@ namespace hyprimate::animation::test {
         void interrupt_continuation(Handle handle) {
             if (during_interrupt_continuation) during_interrupt_continuation(handle);
         }
+        struct Handoff {
+            WindowId window = 0;
+            std::optional<Handle> handle;
+            bool finished = false;
+            bool operator==(const Handoff &) const = default;
+        };
+        std::vector<Handoff> handoffs;
+        void stage_effect_handoff(WindowId window, Handle outgoing) {
+            handoffs.push_back({window, outgoing, false});
+        }
+        void finish_effect_handoff(WindowId window, std::optional<Handle> incoming) {
+            handoffs.push_back({window, incoming, true});
+        }
         std::function<void(Handle)> during_interrupt_continuation;
         void damage(const Box &box) {
             damage_log.push_back(box);

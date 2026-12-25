@@ -25,6 +25,7 @@
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/WindowRenderPresentation.hpp>
+#include <hyprland/src/render/pass/TexPassElement.hpp>
 #include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprutils/math/Box.hpp>
 #include <hyprutils/math/Vector2D.hpp>
@@ -614,6 +615,14 @@ void CAnimationCloseRenderer::draw_item(
         Render::IHyprRenderer::addPassElement(ctx, std::move(content));
     };
     const CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
+    auto &handoff = m_port.effect_handoff();
+    const auto handoffOutput =
+        CWindowEffectHandoff::output_of(monitor, m_port.monitor_identity(monitor));
+    const auto *outgoing = found && found->public_close_only && !found->no_screen_share &&
+                                   physical_monitor(ctx, monitor) && !monitor->isMirror() &&
+                                   m_port.session_unlocked()
+                               ? handoff.outgoing(found->handle, handoffOutput)
+                               : nullptr;
     const auto queueCenteredNative = [&] {
         if (!found || !found->retained_close_recenter || !item.fadeout ||
             (found->retained_close_presented && !physical_monitor(ctx, monitor)))
@@ -635,6 +644,15 @@ void CAnimationCloseRenderer::draw_item(
             framebuffer,
             pending ? CloseRenderGuard::NativeFallbackKind::Pending
                     : CloseRenderGuard::NativeFallbackKind::Denied);
+        // The next effect has not drawn yet; keep the previous one's last image up.
+        if (pending && outgoing && native_guard.valid(ctx, true)) {
+            const auto &box = outgoing->box;
+            CTexPassElement::SRenderData held;
+            held.tex = outgoing->color->getTexture();
+            held.box = CBox{box.x, box.y, box.w, box.h};
+            submit(makeUnique<CTexPassElement>(std::move(held)));
+            return;
+        }
         const auto effects = item.fadeout->effects();
         [[maybe_unused]] const bool queuedValue =
             submit_close([&] { return native_guard.valid(ctx, true); },
@@ -778,28 +796,31 @@ void CAnimationCloseRenderer::draw_item(
             case RetainedClosePlan::Kind::SubmitRetained: {
                 const bool queuedValue3 = submit_close([&] { return guard.valid(ctx); },
                     [&] {
-                        return makeUnique<CWindowAnimationPass>(
-                            CWindowAnimationPass::SData{.resources = &m_port.canvas_resources(),
-                                .animations = &m_animations,
-                                .handle = found->handle,
-                                .image = plan.image,
-                                .image_owner = m_port.visual_cache(found->handle).fadeout_owner,
-                                .source = plan.source,
-                                .output = plan.output,
-                                .canvas_box = plan.canvas_box,
-                                .image_origin = {},
-                                .image_size = plan.image_size,
-                                .scale = plan.scale,
-                                .window_rounding = plan.window_rounding,
-                                .window_rounding_power = plan.window_rounding_power,
-                                // Stock MONITOR capture already premultiplied these host alpha
-                                // channels.
-                                .alpha = plan.alpha,
-                                .monitor = plan.monitor,
-                                .native_monitor = guard.monitor,
-                                .damage = native.damage(),
-                                .posed_blur = plan.posed_blur,
-                                .close_guard = guard});
+                        return makeUnique<CWindowAnimationPass>(CWindowAnimationPass::SData{
+                            .resources = &m_port.canvas_resources(),
+                            .animations = &m_animations,
+                            .handle = found->handle,
+                            .image = plan.image,
+                            .image_owner = m_port.visual_cache(found->handle).fadeout_owner,
+                            .source = plan.source,
+                            .output = plan.output,
+                            .canvas_box = plan.canvas_box,
+                            .image_origin = {},
+                            .image_size = plan.image_size,
+                            .scale = plan.scale,
+                            .window_rounding = plan.window_rounding,
+                            .window_rounding_power = plan.window_rounding_power,
+                            // Stock MONITOR capture already premultiplied these host alpha
+                            // channels.
+                            .alpha = plan.alpha,
+                            .monitor = plan.monitor,
+                            .native_monitor = guard.monitor,
+                            .damage = native.damage(),
+                            .posed_blur = plan.posed_blur,
+                            .handoff = outgoing && !plan.recenter_after_submit ? &handoff : nullptr,
+                            .handoff_output = handoffOutput,
+                            .handoff_box = outgoing ? outgoing->box : hyprimate::Box{},
+                            .close_guard = guard});
                     },
                     [&] {
                         if (plan.draw_backdrop) {

@@ -1191,6 +1191,7 @@ namespace hyprimate::shader {
                     }
                 }
             }
+            if (source.lower_scene) draw.canvas->mark_external_pixels();
             // The mapped work buffer can have a different encoding from the
             // captured source. Charge its actual retained color allocation.
             const auto allocationBytes = [](const Image &image) {

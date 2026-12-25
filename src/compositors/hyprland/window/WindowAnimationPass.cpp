@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +61,13 @@ namespace {
     const CloseRenderGuard *close_guard_or_null(const std::optional<CloseRenderGuard> &guard) {
         return guard ? &*guard : nullptr;
     }
+    hyprimate::Box united(const hyprimate::Box &a, const hyprimate::Box &b) {
+        const double x = std::min(a.x, b.x), y = std::min(a.y, b.y);
+        return {.x = x,
+            .y = y,
+            .w = std::max(a.x + a.w, b.x + b.w) - x,
+            .h = std::max(a.y + a.h, b.y + b.h) - y};
+    }
 }  // namespace
 
 CWindowAnimationPass::CWindowAnimationPass(SData data) : m_data(std::move(data)) {
@@ -67,6 +75,10 @@ CWindowAnimationPass::CWindowAnimationPass(SData data) : m_data(std::move(data))
 
 CWindowAnimationPass::~CWindowAnimationPass() {
     hyprimate::gl::release_native(m_data.image, m_data.image_owner);
+}
+
+hyprimate::Box CWindowAnimationPass::draw_box() const {
+    return m_data.handoff ? united(m_data.canvas_box, m_data.handoff_box) : m_data.canvas_box;
 }
 
 void CWindowAnimationPass::remove_queued() {
@@ -121,10 +133,15 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         if (profileLive)
             gpu_profile.emplace(profileKey, frameProfile.token(), frameProfile.session());
         CHyprAnimationCanvas canvas{ctx, *m_data.resources};
+        const bool blending =
+            m_data.handoff && canvas.pass() == PassKind::Live && !canvas.captures_pixels() &&
+            !CHyprAnimationCanvas::exports_output(ctx) && !canvas.workspace_switch() &&
+            m_data.handoff->outgoing(m_data.handle, m_data.handoff_output);
         const bool shader = hyprimate::window::is_shader_backed_style(m_data.handle.style);
-        if (shader && !(m_data.close_guard &&
-                          (m_data.close_guard->pose_route() || m_data.close_guard->bridge_route() ||
-                              m_data.close_guard->is_centered_close())))
+        if (shader && !blending &&
+            !(m_data.close_guard &&
+                (m_data.close_guard->pose_route() || m_data.close_guard->bridge_route() ||
+                    m_data.close_guard->is_centered_close())))
             canvas.allow_direct();
         if (const auto *blur =
                 posed_blur_payload(close_guard_or_null(m_data.close_guard), m_data.posed_blur)) {
@@ -178,7 +195,7 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                 m_data.close_guard->physical_failure(ctx);
                 return;
             }
-            if (m_data.close_guard && m_data.close_guard->pose_receipt()) {
+            if (!blending && m_data.close_guard && m_data.close_guard->pose_receipt()) {
                 // The stable texture is larger than some poses. Do not let
                 // either color or blur escape the footprint we can retire.
                 const auto &pose = m_data.output;
@@ -187,18 +204,34 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                     x, y, std::ceil(pose.x + pose.w) - x, std::ceil(pose.y + pose.h) - y);
                 if (m_data.damage.empty()) return;  // Not a physical submission.
             }
-            const auto &box = m_data.canvas_box;
+            auto color = canvas.layer(), matte = canvas.matte_layer();
+            auto box = m_data.canvas_box;
+            float alpha = m_data.alpha;
+            if (blending) {
+                if (const auto mixed = m_data.handoff->mix(m_data.handle,
+                        m_data.handoff_output,
+                        {.color = color, .matte = matte, .box = box},
+                        draw_box(),
+                        alpha,
+                        true,
+                        false)) {
+                    color = mixed->color;
+                    if (matte) matte = mixed->matte;
+                    box = mixed->box;
+                    alpha = 1;
+                }
+            }
             const CBox boxValue{box.x, box.y, box.w, box.h};
             if (const auto *blur = posed_blur_payload(
                     close_guard_or_null(m_data.close_guard), m_data.posed_blur)) {
-                if (!canvas.matte_layer() || !canvas.matte_layer()->getTexture()) {
+                if (!matte || !matte->getTexture()) {
                     m_data.close_guard->physical_failure(ctx);
                     return;
                 }
                 CTexPassElement::SRenderData data;
-                data.tex = canvas.layer()->getTexture();
+                data.tex = color->getTexture();
                 data.box = boxValue;
-                data.a = m_data.alpha;
+                data.a = alpha;
                 data.damage = m_data.damage;
                 data.useProvidedDamage = true;
                 data.blur = true;
@@ -207,17 +240,17 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                 data.blurPatternBox = CBox{blur->box.x, blur->box.y, blur->box.w, blur->box.h};
                 data.liveBlurOverride =
                     !blur->xray || g_pHyprRenderer->blurProviderRequiresLiveBlur();
-                data.blurAlphaMatte = canvas.matte_layer()->getTexture();
+                data.blurAlphaMatte = matte->getTexture();
                 data.blurShapeInvalid = true;
                 data.discardMode = 0;
                 g_pHyprRenderer->draw(ctx, data, m_data.damage);
             } else {
                 Render::GL::CHyprOpenGLImpl::STextureRenderData texture_data{};
                 texture_data.damage = &m_data.damage;
-                texture_data.a = m_data.alpha;
+                texture_data.a = alpha;
                 texture_data.allowCustomUV = true;
                 Render::GL::g_pHyprOpenGL->renderTextureMesh(
-                    ctx, canvas.layer()->getTexture(), boxValue, sheet_canvas_quad(), texture_data);
+                    ctx, color->getTexture(), boxValue, sheet_canvas_quad(), texture_data);
             }
             // The host's compositor helper returns void. A failed final
             // submission is not the physical owner's close receipt.
@@ -282,7 +315,7 @@ ePassElementType CWindowAnimationPass::type() {
 }
 std::optional<CBox> CWindowAnimationPass::boundingBox(
     [[maybe_unused]] Render::CRenderContext &ctx) {
-    const auto &box = m_data.canvas_box;
+    const auto box = draw_box();
     return CBox{box.x, box.y, box.w, box.h}.scale(1.0 / m_data.scale).round();
 }
 CRegion CWindowAnimationPass::opaqueRegion([[maybe_unused]] Render::CRenderContext &ctx) {

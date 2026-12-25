@@ -71,6 +71,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/window/HyprWindowVisuals.cpp
     src/compositors/hyprland/window/HyprAnimationCanvas.cpp
     src/compositors/hyprland/window/WindowAnimationPass.cpp
+    src/compositors/hyprland/window/WindowEffectHandoff.cpp
     src/compositors/hyprland/window/StyleContract.cpp
     src/compositors/hyprland/window/NativeFadeoutPass.cpp
     src/compositors/hyprland/gl/CompositorContext.cpp

@@ -1,5 +1,7 @@
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <string_view>
 
 #include <GLES3/gl32.h>
@@ -9,6 +11,7 @@
 #include "gl/AlphaMatte.hpp"
 #include "gl/GlScopes.hpp"
 #include "gl/RawGlState.hpp"
+#include "gl/WindowLayerMix.hpp"
 
 namespace {
     using hyprimate::gl::SRawGlShadowState;
@@ -262,6 +265,66 @@ namespace {
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glActiveTexture(GL_TEXTURE0);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void window_layers_mix_and_restore_state() {
+        const STarget outgoing, incoming, output;
+        const auto fill = [](const STarget &target, const Pixel &first, const Pixel &rest) {
+            std::array<Pixel, 4> pixels{first, first, rest, rest};
+            glBindTexture(GL_TEXTURE_2D, target.texture);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        };
+        glActiveTexture(GL_TEXTURE0);
+        // Rows differ, so a flipped image fails.
+        fill(outgoing, {128, 0, 0, 128}, {0, 128, 0, 128});
+        fill(incoming, {0, 0, 255, 255}, {255, 255, 255, 255});
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(2, 1, 3, 4);
+        const SSnapshot before;
+        SShadow shadow;
+        hyprimate::gl::WindowLayerMix mix;
+        // The outgoing image covers x 10..12 and the incoming one x 11..13, from y 20.
+        const auto read = [&](GLuint old, float opacity, float weight) {
+            CHECK(mix.draw<Guard>({.texture = old, .box = {10, 20, 2, 2}},
+                {.texture = incoming.texture, .box = {11, 20, 2, 2}, .opacity = opacity},
+                {10, 20},
+                weight,
+                {.viewport_width = 4, .viewport_height = 2, .framebuffer = output.framebuffer},
+                shadow));
+            SSnapshot{}.check(before);
+            check_shadow(shadow.cache, before.shadow);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, output.framebuffer);
+            std::array<Pixel, 8> pixels{};
+            glReadPixels(0, 0, 4, 2, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            return pixels;
+        };
+        const auto near = [](const Pixel &actual, const Pixel &expected) {
+            for (std::size_t i = 0; i < actual.size(); ++i)
+                if (std::abs(int(actual[i]) - int(expected[i])) > 1) return false;
+            return true;
+        };
+        auto pixels = read(outgoing.texture, 1, .5F);
+        CHECK(near(pixels[0], {64, 0, 0, 64}));
+        CHECK(near(pixels[1], {64, 0, 128, 192}));
+        CHECK(near(pixels[2], {0, 0, 128, 128}));
+        CHECK(near(pixels[3], {0, 0, 0, 0}));
+        CHECK(near(pixels[5], {128, 192, 128, 192}));
+        pixels = read(outgoing.texture, 1, 0);
+        CHECK(near(pixels[1], {128, 0, 0, 128}) && near(pixels[2], {0, 0, 0, 0}));
+        pixels = read(outgoing.texture, 1, 1);
+        CHECK(near(pixels[0], {0, 0, 0, 0}) && near(pixels[1], {0, 0, 255, 255}));
+        pixels = read(0, .5F, 1);
+        CHECK(near(pixels[0], {0, 0, 0, 0}) && near(pixels[1], {0, 0, 128, 128}));
+        mix.reset(true);
+
+        using hyprimate::gl::window_handoff_weight;
+        using std::chrono::milliseconds;
+        CHECK(window_handoff_weight(milliseconds{0}) == 0);
+        CHECK(std::abs(window_handoff_weight(milliseconds{60}) - .5F) < 1e-5F);
+        CHECK(window_handoff_weight(milliseconds{120}) == 1);
+        CHECK(window_handoff_weight(milliseconds{150}) == 1);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
@@ -768,6 +831,7 @@ int main(int argc, char *const *argv) {
     }
     hostile_draw_and_early_exit();
     alpha_matte_reads_current_source_and_restores_state();
+    window_layers_mix_and_restore_state();
     deletion_does_not_resurrect_bindings();
     indexed_state_is_restored();
     advanced_equation_is_restored();

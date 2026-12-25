@@ -13,6 +13,7 @@
 
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowAnimations.hpp"
+#include "WindowEffectHandoff.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "window/WindowAnimationPort.hpp"
@@ -63,6 +64,17 @@ class CHyprWindowPort {
     void disconnect() noexcept;
     void interrupt_continuation(hyprimate::animation::Handle) noexcept;
     void revoke_continuation(hyprimate::animation::Handle) noexcept;
+    void stage_effect_handoff(
+        hyprimate::animation::WindowId window, hyprimate::animation::Handle outgoing) noexcept {
+        m_effect_handoff.stage(window, outgoing);
+    }
+    void finish_effect_handoff(hyprimate::animation::WindowId window,
+        std::optional<hyprimate::animation::Handle> incoming) noexcept {
+        m_effect_handoff.finish(window, incoming);
+    }
+    [[nodiscard]] CWindowEffectHandoff &effect_handoff() noexcept {
+        return m_effect_handoff;
+    }
     void bind_continuation(IHyprContinuationBinding *output) noexcept;
     [[nodiscard]] hyprimate::shader::ContinuationHost *continuation_host() const noexcept;
     [[nodiscard]] IHyprContinuationBinding *continuation_binding() const noexcept;
@@ -168,6 +180,7 @@ class CHyprWindowPort {
 
   private:
     Canvas::Resources m_canvas_resources;
+    CWindowEffectHandoff m_effect_handoff;
     template <class Weak>
     struct Identity {
         std::uint64_t id;

@@ -272,6 +272,15 @@ namespace hyprimate::animation {
             if constexpr (requires { m_port.interrupt_continuation(handle); })
                 m_port.interrupt_continuation(handle);
         }
+        void stage_effect_handoff(WindowId window, Handle outgoing) noexcept override {
+            if constexpr (requires { m_port.stage_effect_handoff(window, outgoing); })
+                m_port.stage_effect_handoff(window, outgoing);
+        }
+        void finish_effect_handoff(
+            WindowId window, std::optional<Handle> incoming) noexcept override {
+            if constexpr (requires { m_port.finish_effect_handoff(window, incoming); })
+                m_port.finish_effect_handoff(window, incoming);
+        }
 
       private:
         Port &m_port;

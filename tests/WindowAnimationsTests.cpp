@@ -4710,6 +4710,7 @@ namespace {
             fixture.window();
             fixture.frame();
             const auto opening = fixture.handle();
+            fixture.port.handoffs.clear();
             const Box driven{.x = 120, .y = 110, .w = 90, .h = 70};
             fixture.probe().drive_body = driven;
             fixture.frame();
@@ -4730,6 +4731,9 @@ namespace {
             fixture.probe().drive_body.reset();
             fixture.frame();
             CHECK(!fixture.module.active(opening) && fixture.handle() != opening);
+            const std::vector<FakeWindowPort::Handoff> handoffs{
+                {1, opening, false}, {1, fixture.handle(), true}};
+            CHECK(fixture.port.handoffs == handoffs);
             CHECK(fixture.probe().motions_started ==
                   std::vector<MotionKind>{resized ? MotionKind::Resize : MotionKind::Move});
             // The next effect follows the compositor from the box on screen.
@@ -6780,6 +6784,10 @@ namespace {
             if (change == Change::OtherEffect) fixture.probe().switches_effect = true;
             fixture.module.close(1, fixture.port.now);
             const auto pending = fixture.module.pending_for(1);
+            // Only another effect's Close blends from the running one.
+            CHECK(fixture.port.handoffs.size() == (change == Change::OtherEffect ? 2U : 0U));
+            if (change == Change::OtherEffect && fixture.port.handoffs.size() == 2)
+                CHECK(fixture.port.handoffs[1].handle == pending);
             CHECK(pending.has_value() ==
                   (change == Change::None || change == Change::UnrelatedClose ||
                       change == Change::OtherEffect));

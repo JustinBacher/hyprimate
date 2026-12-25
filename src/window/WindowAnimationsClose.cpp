@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <utility>
 
 #include "Profiling.hpp"
 #include "StyleContract.hpp"
@@ -14,6 +15,7 @@
 #include "WindowDyingFrame.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "perf/Diagnostics.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::animation {
     void WindowAnimationRuntime::close(WindowId window_id, Clock::time_point now) {
@@ -92,7 +94,17 @@ namespace hyprimate::animation {
             return window && mapped_record(handle);
         };
         const auto detach = [&](Handle handle) { detach_transformer(window_value, handle); };
-        const auto finish = [&](Handle handle, End why) { end(handle, why); };
+        bool handingOver = false;
+        const ScopeExit cancelHandoff{[&] {
+            if (handingOver) m_port.finish_effect_handoff(window_id, std::nullopt);
+        }};
+        const auto finish = [&](Handle handle, End why) {
+            if (cross_effect && handle == originalHandle) {
+                m_port.stage_effect_handoff(window_id, handle);
+                handingOver = true;
+            }
+            end(handle, why);
+        };
         auto admitted = WindowCloseAdmission::admit_pre_style(m_core,
             ticket,
             admission_facts,
@@ -275,7 +287,7 @@ namespace hyprimate::animation {
                 static_cast<unsigned long long>(observation->monitor));
 #endif
         if (!currentOwner()) return;
-        WindowCloseAdmission::publish_standard(m_core,
+        const auto outcome = WindowCloseAdmission::publish_standard(m_core,
             ticket,
             handle,
             *observation,
@@ -285,6 +297,10 @@ namespace hyprimate::animation {
             drawnWorkerClose,
             now,
             {.still_current = stillMappedHandle, .detach_transformer = detach, .end = finish});
+        if (outcome == CloseAdmissionOutcome::StandardCapture && handingOver) {
+            handingOver = false;
+            m_port.finish_effect_handoff(window_id, handle);
+        }
     }
     void WindowAnimationRuntime::bind_fadeout(
         WindowId window_id, const FadeoutFacts &fadeout, OwnedWindowImage image) {

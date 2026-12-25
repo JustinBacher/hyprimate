@@ -487,6 +487,18 @@ CBox CAnimationTransformer::transformedExtents(const CBox &current_box) const {
         const auto bottom = std::max(output.y + output.h, current_box.y + current_box.h);
         output = CBox{left, top, right - left, bottom - top};
     }
+    if (const auto *outgoing = m_port.effect_handoff().outgoing(m_handle)) {
+        const auto window = m_window.lock();
+        const auto monitor = window ? window->m_monitor.lock() : nullptr;
+        if (monitor && monitor->m_scale > 0) {
+            const auto old = to_cbox(outgoing->box).scale(1.0 / monitor->m_scale);
+            const auto left = std::min(output.x, old.x);
+            const auto top = std::min(output.y, old.y);
+            const auto right = std::max(output.x + output.w, old.x + old.w);
+            const auto bottom = std::max(output.y + output.h, old.y + old.h);
+            output = CBox{left, top, right - left, bottom - top};
+        }
+    }
     // The output images are created at this size. A window that is moving or resizing would
     // need new ones every frame, which stalls the GPU, so only grow in coarse steps.
     constexpr double step = 128;
@@ -705,6 +717,28 @@ std::optional<SWindowTransformBuffer> CAnimationTransformer::CBlurPairController
         restore_native(ctx, pair);
     } else {
         promote(ctx, pair, monitor);
+        if (pair.handoff_output) {
+            auto &handoff = m_port.effect_handoff();
+            const CWindowEffectHandoff::Layer layer{
+                .color = pair.color, .matte = pair.matte, .box = to_box(pair.output_box)};
+            if (!pair.blending) {
+                if (pair.reusable)
+                    handoff.show(m_port.identity(m_window), m_handle, *pair.handoff_output, layer);
+                else
+                    handoff.forget(m_port.identity(m_window));
+            } else if (const auto mixed = handoff.mix(m_handle,
+                           *pair.handoff_output,
+                           layer,
+                           layer.box,
+                           1,
+                           pair.drawn,
+                           pair.reusable)) {
+                // The compositor already holds the color image and reads it after this call.
+                const hyprimate::Box all{0, 0, layer.box.w, layer.box.h};
+                if (CWindowEffectHandoff::copy(mixed->color, all, pair.color, all))
+                    pair.matte = mixed->matte;
+            }
+        }
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
@@ -912,8 +946,11 @@ class CAnimationTransformer::CPublishController {
         prepare(frame);
         if (!draw(frame)) return rejected(frame);
         if (!materialize(frame)) return rejected(frame);
-        confirm_drawn(frame);
-        build_candidate(frame);
+        prepare_handoff(frame);
+        if (!frame.blending) {
+            confirm_drawn(frame);
+            build_candidate(frame);
+        }
         stage_and_report(frame);
         return finish(frame);
     }
@@ -953,6 +990,11 @@ class CAnimationTransformer::CPublishController {
 #endif
         bool transformed = false;
         bool drawn_eligible = false;
+        // Shown on the output as is, so its image can be kept for the next effect.
+        bool physical = false;
+        // The previous effect's last image is still fading out.
+        bool blending = false;
+        CWindowEffectHandoff::Output handoff_output;
         std::optional<MappedSceneCandidate> candidate;
 #ifdef HYPRIMATE_DIAGNOSTICS
         std::optional<hyprimate::smoke_evidence::Scope> evidence_scope;
@@ -965,6 +1007,7 @@ class CAnimationTransformer::CPublishController {
     void prepare(Frame &frame);
     bool draw(Frame &frame);
     bool materialize(Frame &frame);
+    void prepare_handoff(Frame &frame);
     void confirm_drawn(Frame &frame);
     void build_candidate(Frame &frame);
     void stage_and_report(Frame &frame);
@@ -1102,6 +1145,27 @@ bool CAnimationTransformer::CPublishController::materialize(Frame &frame) {
         g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
     }
     return true;
+}
+
+void CAnimationTransformer::CPublishController::prepare_handoff(Frame &frame) {
+    auto &handoff = m_port.effect_handoff();
+    const auto monitor = frame.context.monitor.lock();
+    const auto &ctx = frame.ctx;
+    const auto &canvas = *frame.canvas;
+    frame.physical = handoff.enabled() && frame.shader && frame.input.success &&
+                     frame.owner_output &&
+                     hyprimate::animation::close_detail::physical_monitor(ctx, monitor) &&
+                     !monitor->isMirror() && ctx.m_data.mouseZoomFactor == 1.F &&
+                     !(ctx.m_data.renderModif.enabled && !ctx.m_data.renderModif.modifs.empty()) &&
+                     !canvas.captures_pixels() && !CHyprAnimationCanvas::exports_output(ctx) &&
+                     !canvas.workspace_switch() && m_port.session_unlocked();
+    if (!frame.physical) return;
+    frame.handoff_output = CWindowEffectHandoff::output_of(monitor, frame.draw->monitor);
+    frame.blending = handoff.outgoing(m_handle, frame.handoff_output) != nullptr;
+    // A blended image proves nothing about the worker's own raster.
+    if (frame.blending && frame.worker_raster.serial)
+        m_animations.discard_mapped_worker_presentation(
+            m_handle, frame.worker_raster.serial, frame.draw->monitor, frame.worker_raster.frame);
 }
 
 void CAnimationTransformer::CPublishController::confirm_drawn(Frame &frame) {
@@ -1278,7 +1342,11 @@ Render::SWindowTransformBuffer CAnimationTransformer::CPublishController::finish
             .transform = static_cast<std::uint32_t>(context.monitor->m_transform),
             .candidate = std::move(candidate),
             .drawn_eligible = frame.drawn_eligible,
-            .owner_drew = frame.owner_drew && !hidden});
+            .owner_drew = frame.owner_drew && !hidden,
+            .handoff_output = frame.physical ? std::optional{frame.handoff_output} : std::nullopt,
+            .blending = frame.blending,
+            .drawn = transformedValue,
+            .reusable = transformedValue && !canvas.contains_external_pixels()});
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
             LOG(Log::INFO,
@@ -1291,6 +1359,25 @@ Render::SWindowTransformBuffer CAnimationTransformer::CPublishController::finish
                 canvas.paired_tick(),
                 worker_raster.serial);
 #endif
+    }
+    if (frame.physical && !frame.pose.paired_blur) {
+        auto &handoff = m_port.effect_handoff();
+        const CWindowEffectHandoff::Layer layer{
+            .color = canvas.layer(), .matte = {}, .box = to_box(canvasValue)};
+        const bool reusable = transformedValue && !canvas.contains_external_pixels();
+        if (frame.blending) {
+            if (const auto mixed = handoff.mix(m_handle,
+                    frame.handoff_output,
+                    layer,
+                    layer.box,
+                    1,
+                    transformedValue,
+                    reusable))
+                return {.framebuffer = mixed->color, .box = canvasValue};
+        } else if (reusable)
+            handoff.show(m_port.identity(m_window), m_handle, frame.handoff_output, layer);
+        else
+            handoff.forget(m_port.identity(m_window));
     }
     return {.framebuffer = canvas.layer(), .box = canvasValue};
 }

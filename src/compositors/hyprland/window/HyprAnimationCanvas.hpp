@@ -57,6 +57,13 @@ class CHyprAnimationCanvas {
     [[nodiscard]] bool presented_directly() const {
         return m_direct_presented;
     }
+    // The layer shows what is behind the window, which must not be shown again later.
+    void mark_external_pixels() {
+        m_external_pixels = true;
+    }
+    [[nodiscard]] bool contains_external_pixels() const {
+        return m_external_pixels;
+    }
     static hyprimate::Vec2 image_size(const Image &image);
     [[nodiscard]] static bool same_image(const Image &left, const Image &right) {
         return left == right;
@@ -129,5 +136,5 @@ class CHyprAnimationCanvas {
     bool m_pair_requested = false;
     std::uint64_t m_paired_tick = 0;
     unsigned m_paired_event = 0;
-    bool m_allow_direct = false, m_direct_presented = false;
+    bool m_allow_direct = false, m_direct_presented = false, m_external_pixels = false;
 };

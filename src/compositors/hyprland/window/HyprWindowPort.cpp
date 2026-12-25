@@ -116,6 +116,7 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
         }
         if (window->m_ruleApplicator &&
             window->m_ruleApplicator->noScreenShare().valueOrDefault()) {
+            m_effect_handoff.forget(identity(PHLWINDOWREF{window}));
             for (const auto &entry : m_pre_unmap) {
                 if (entry && !entry->dead && entry->window.lock() == window) {
                     entry->clear_snapshot();
@@ -124,8 +125,10 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
         }
     });
     if (g_pSessionLockManager) {
-        m_session_lock =
-            g_pSessionLockManager->m_events.lock.listen([this] { clear_pre_unmap_snapshots(); });
+        m_session_lock = g_pSessionLockManager->m_events.lock.listen([this] {
+            clear_pre_unmap_snapshots();
+            m_effect_handoff.clear();
+        });
     }
 }
 void CHyprWindowPort::disconnect() noexcept {
@@ -136,6 +139,7 @@ void CHyprWindowPort::disconnect() noexcept {
     m_privacy_rules.reset();
     m_session_lock.reset();
     m_pre_unmap.clear();
+    m_effect_handoff.enable(false);
     m_module = nullptr;
     m_privacy_owners.clear();
     CWindowAnimationPass::remove_queued();

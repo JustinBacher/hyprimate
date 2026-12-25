@@ -210,7 +210,7 @@ namespace hyprimate::animation {
                 plan.eligible_motion = selection.accepts_sample.value_or(true);
             }
         }
-        if (hasHandle && lifecycle && plan.active_motion && plan.motion_style) {
+        if (hasHandle && plan.active_motion && plan.motion_style) {
             const auto *phase = hooks.mapped_phase();
             if (!phase) {
                 plan.aborted = true;
@@ -229,7 +229,7 @@ namespace hyprimate::animation {
                         return plan;
                     }
                     plan.compatible_handoff =
-                        !plan.cross_effect &&
+                        lifecycle && !plan.cross_effect &&
                         hooks
                             .can_handoff_motion(*handle, *plan.active_motion, !plan.pending_handoff)
                             .value_or(false);

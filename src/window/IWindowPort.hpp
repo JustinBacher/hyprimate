@@ -176,6 +176,17 @@ namespace hyprimate::animation {
         virtual void interrupt_continuation(Handle handle) {
             (void)handle;
         }
+        // Another effect takes this window over: called just before the outgoing one ends, then
+        // once with the effect that started or with nullopt if none did.
+        virtual void stage_effect_handoff(WindowId window, Handle outgoing) noexcept {
+            (void)window;
+            (void)outgoing;
+        }
+        virtual void finish_effect_handoff(
+            WindowId window, std::optional<Handle> incoming) noexcept {
+            (void)window;
+            (void)incoming;
+        }
     };
 
 }  // namespace hyprimate::animation

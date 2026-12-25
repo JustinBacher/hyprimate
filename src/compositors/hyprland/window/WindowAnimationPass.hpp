@@ -6,6 +6,7 @@
 #include "CloseRenderGuard.hpp"
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowAnimations.hpp"
+#include "WindowEffectHandoff.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "window/WindowAnimationEntry.hpp"
 
@@ -32,6 +33,10 @@ class CWindowAnimationPass final : public IPassElement {
         bool retained_tail = false;
         bool no_screen_share = false;
         bool posed_blur = false;
+        // Set while the window's previous effect may still be fading out; the box is where.
+        CWindowEffectHandoff *handoff = nullptr;
+        CWindowEffectHandoff::Output handoff_output;
+        hyprimate::Box handoff_box{};
         std::optional<CloseRenderGuard> close_guard;
     };
     explicit CWindowAnimationPass(SData data);
@@ -46,5 +51,6 @@ class CWindowAnimationPass final : public IPassElement {
     CRegion opaqueRegion(Render::CRenderContext &ctx) override;
 
   private:
+    [[nodiscard]] hyprimate::Box draw_box() const;
     SData m_data;
 };

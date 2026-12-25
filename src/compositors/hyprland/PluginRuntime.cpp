@@ -596,6 +596,12 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
             }
         }
     }
+    const auto &selections = m_resources.get<PackageRouteModule>();
+    std::set<std::string_view> effects;
+    for (const auto &selection : selections.prepared)
+        if (selection.program) effects.insert(selection.effect);
+    if (selections.configured_move.program) effects.insert(selections.configured_move.effect);
+    m_port.effect_handoff().enable(effects.size() > 1);
     apply_animation_policy(event_styles());
 }
 
@@ -711,6 +717,7 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
             hyprimate::smoke_evidence::prepare(stamp.monitor, stamp.frame);
 #endif
         if (m_continuation) m_continuation->frame(monitor, stamp);
+        m_port.effect_handoff().damage(monitor, stamp.monitor);
         m_animations.frame(stamp);
     }
     m_workspace->on_render_pre(monitor);

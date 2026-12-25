@@ -13,6 +13,7 @@
 #include "WindowTracker.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "perf/Diagnostics.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::animation {
     namespace detail {
@@ -451,6 +452,11 @@ namespace hyprimate::animation {
             .still_current = admissionStillCurrent,
         };
         auto plan = WindowMappedAdmission::prepare(admissionFacts, admissionHooks);
+        bool handingOver = false;
+        const auto windowId = window->id;
+        const ScopeExit cancelHandoff{[&] {
+            if (handingOver) m_port.finish_effect_handoff(windowId, std::nullopt);
+        }};
         if (plan.aborted) return;
         const auto beforeOpenCheck = admission_expected;
         if (!reborrow() || window->handle != beforeOpenCheck) return;
@@ -487,6 +493,10 @@ namespace hyprimate::animation {
                         current->IDENTITY_HANDLE.index,
                         current->IDENTITY_HANDLE.generation);
 #endif
+                if (plan.cross_effect) {
+                    m_port.stage_effect_handoff(windowId, current->IDENTITY_HANDLE);
+                    handingOver = true;
+                }
                 // The compositor is already animating to its new goal; let the next effect
                 // follow that from the box on screen instead of jumping to the end.
                 if (plan.cross_effect && retargeted_motion(*window, observation))
@@ -649,6 +659,8 @@ namespace hyprimate::animation {
                 if (!accepted) {
                     window->admission.rejected_motion = active_motion;
                     end(*handle, End::Interrupted);
+                } else if (std::exchange(handingOver, false)) {
+                    m_port.finish_effect_handoff(windowId, *handle);
                 }
             }
         } else if (!window->handle && !(m_core.policy().open_style && open_interpolation) &&

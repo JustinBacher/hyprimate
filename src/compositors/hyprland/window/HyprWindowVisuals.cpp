@@ -35,6 +35,7 @@ const CHyprWindowPort::VisualCache *CHyprWindowPort::find_visuals(Handle handle)
     return nullptr;
 }
 void CHyprWindowPort::release_visuals(Handle handle) {
+    m_effect_handoff.release(handle);
     std::erase_if(m_visuals, [handle](const auto &item) { return item.handle == handle; });
 }
 const CHyprWindowPort::Backdrop *CHyprWindowPort::backdrop(Handle handle, PassKind pass) const {

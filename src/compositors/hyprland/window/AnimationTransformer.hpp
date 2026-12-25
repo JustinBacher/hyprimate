@@ -13,6 +13,7 @@
 #include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "HyprWindowAnimations.hpp"
+#include "WindowEffectHandoff.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "window/CloseBatch.hpp"
 #include "window/WindowAnimationEntry.hpp"
@@ -124,6 +125,9 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         std::uint32_t transform = 0;
         std::optional<MappedSceneCandidate> candidate;
         bool drawn_eligible = false, owner_drew = false;
+        // Set when the image may be blended or kept for the next effect.
+        std::optional<CWindowEffectHandoff::Output> handoff_output;
+        bool blending = false, drawn = false, reusable = false;
     };
     // A growing client's first picture at its new size may still show the old content in one
     // corner. Its last picture at the old size stays up, stretched, until the next one arrives.

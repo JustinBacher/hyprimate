@@ -283,6 +283,7 @@ int main() {
     for (const bool driven : {false, true}) {
         // Another effect never waits for, or continues, the running one.
         Fixture f;
+        f.lifecycle = driven;
         f.switches_fn = [](Handle, MotionKind kind) { return kind == MotionKind::Move; };
         auto facts = f.facts(MotionKind::Move);
         facts.driven = driven;

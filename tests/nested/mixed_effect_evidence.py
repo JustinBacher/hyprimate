@@ -20,13 +20,15 @@ from shipped_effect_evidence import warnings
 COLORS = {'open': (255, 0, 0), 'movement': (0, 255, 0), 'resize': (255, 255, 0), 'close': (0, 0, 255)}
 MANIFEST_EVENTS = {'open': 'open', 'movement': 'move', 'resize': 'resize', 'close': 'close'}
 DURATION_MS = 4000
+# Translucent windows show some of what is behind them.
+TOLERANCE = 8
 
 
 def seen_effect(session, label, position):
     """The event whose color is on screen, or the pixel when none is."""
     pixel = session.snap(label).getpixel(position)
     for event, color in COLORS.items():
-        if max(abs(a - b) for a, b in zip(pixel, color)) <= 8:
+        if max(abs(a - b) for a, b in zip(pixel, color)) <= TOLERANCE:
             return event
     return list(pixel)
 
@@ -137,6 +139,7 @@ def main():
     parser.add_argument('output', type=Path, help='new directory for logs and captures')
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--shaders', type=Path, help='hyprimate/shaders directory of a staged install')
+    parser.add_argument('--blur', action='store_true', help='use translucent windows with blur behind them')
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
     args = parser.parse_args()
@@ -145,6 +148,11 @@ def main():
     result = {}
 
     def verify(session):
+        global TOLERANCE
+        if args.blur:
+            TOLERANCE = 48
+            session.hc('eval', 'hl.config({ decoration = { active_opacity = 0.9, '
+                       'inactive_opacity = 0.9, blur = { enabled = true } } })')
         result['colors'] = color_cases(session)
         if args.shaders:
             result['shipped'] = shipped_cases(session, args.shaders.resolve(strict=True))
