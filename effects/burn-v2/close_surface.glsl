@@ -193,7 +193,7 @@ vec4 close_paper(vec2 p, vec2 g, out vec4 src, out float glow) {
     float grey = ramp(0.09, 0.86, scorch + 0.38 * grit + 0.11 * soot + 0.33 * cool);
     vec3 residue = mix(coal, ash, sat(0.066 + 0.62 * grey + 0.17 * flecks) * (1.0 - 0.78 * crack));
     vec3 orig = close_stock;
-    vec3 ground = mix(orig * (1.0 - 0.46 * shadow), residue * (1.0 - 0.70 * shadow), backing);
+    vec3 ground = mix(orig * (1.0 - 0.46 * shadow), char_tint(residue) * (1.0 - 0.70 * shadow), backing);
 
     float z = close_lift(s, t);
     float dx = 0.0;
@@ -254,13 +254,14 @@ vec4 close_paper(vec2 p, vec2 g, out vec4 src, out float glow) {
         * sat(0.24 + 0.92 * soot + 0.4 * flame + flicker + 0.28 * grit);
     float temp = coalLight + 0.95 * lateLight + seamHeat;
 
-    vec3 burned = mix(ground, page, paper_alpha);
+    vec3 burned = mix(ground, char_tint(page), paper_alpha);
     vec3 ember = fire_tint(vec3(1.0, 0.098, 0.008) * ramp(0.0, 0.86, temp)
         + vec3(0.34, 0.68, 0.145) * ramp(0.5, 1.64, temp));
-    vec3 ink = burned * (1.0 - 0.75 * sat(temp)) + ember;
+    // char_opacity fades the burnt sheet; its embers keep glowing.
+    vec3 ink = burned * (1.0 - 0.75 * sat(temp)) * char_opacity + ember;
 
-    // Opaque where present, crumbling to alpha 0 at clean.
-    vec4 out_pm = vec4(ink * presence, presence);
+    // Opaque where paper is present, crumbling to alpha 0 at clean.
+    vec4 out_pm = vec4(ink * presence, char_opacity * presence);
 
     float burning = ramp(0.215, 0.015, left) * ramp(-0.093, 0.014, left) * ramp(0.037, 0.12, since);
     float fuel = burning * flame;

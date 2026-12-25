@@ -60,15 +60,18 @@ void main() {
     float heat = 1.0 + 0.78 * n(x - 70.0 * t, y + t * 477.0, 33.0) +
                  0.49 * n(x + 91.0 * t, y + 540.0 * t, 13.0);
     float gain = sat((fed.x * 1.34 + fed.y * 0.39) * heat);
-    float cooled = max(0.0, carried - dt * (2.92 + 1.66 * carried));
+    // Flames that cool slower rise higher.
+    float plume = max(fire_size, 0.05);
+    float lit = sat(2.0 * fire_size);
+    float cooled = max(0.0, carried - dt * (2.92 + 1.66 * carried) / plume);
     float inject = sat(gain * 0.78 + fed.x * 0.48);
-    float flame = mix(cooled, 1.49, sat(inject * inject * dt * 46.0));
+    float flame = mix(cooled, 1.49, sat(inject * inject * dt * 46.0) * lit);
 
     float u = x - dt * (drift * 0.83 + dy * 1340.0 + 114.0 * n(x + 157.0, 577.0 * t + y, 27.0));
     float v = y + dt * (673.0 + 177.0 * n(x - 121.0, yw * 0.52, 22.0) + dx * 1630.0);
-    float vapour = max(0.0, gas_at(u, v).y - 3.86 * dt);
+    float vapour = max(0.0, gas_at(u, v).y - 3.86 * dt / plume);
     float feed = sat(fed.x + 0.63 * fed.y);
-    float fuel = mix(vapour, 1.22, sat(dt * 61.0 * feed * feed));
+    float fuel = mix(vapour, 1.22, sat(dt * 61.0 * feed * feed) * lit);
 
     float wy = y + 202.0 * t;
     float dxs = n(x, wy, 43.0) + 0.52 * n(x + 31.0 * t, wy, 20.0) + 0.27 * n(x, wy, 8.0);

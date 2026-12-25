@@ -11,5 +11,5 @@ void main() {
     vec2 uv = clamp((VIEW_POS - FIELD_ORIGIN) / FIELD_SPAN, 0.0, 1.0);
     vec4 l = textureLod(bloom, uv, 0.0);
     float b = dot(l.xyz, vec3(0.105, 0.166, 0.218));
-    color = vec4(fire_tint(vec3(1.0, 0.326, 0.061)) * b * FIELD_FADE, 0.0);
+    color = vec4(fire_tint(vec3(1.0, 0.326, 0.061)) * b * FIELD_FADE * REACH(VIEW_POS), 0.0);
 }

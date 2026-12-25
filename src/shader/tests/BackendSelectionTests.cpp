@@ -162,7 +162,13 @@ namespace {
     void burn_settings() {
         config::SConfig config{};
         config.burn.movement.smokeDensity = 0.5;
-        config.burn.shared.fireColor = 0xff0088ffU;
+        config.burn.fire.color = 0xff0088ffU;
+        config.burn.fire.distance = 640;
+        config.burn.fire.size = 1.5;
+        config.burn.char_.color = 0x80ff0000U;
+        config.burn.char_.opacity = 0.25;
+        config.burn.fire.lifetime = 2.5;
+        config.burn.char_.lifetime = 4;
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
             const auto values = window_parameters(config, config::Style::Burn, which);
             check(std::ranges::any_of(values,
@@ -176,6 +182,36 @@ namespace {
                                  value.second == color_value(0xff0088ffU);
                       }),
                 "burn preserves the fire color across event handoffs");
+            check(std::ranges::any_of(values,
+                      [](const auto &value) {
+                          return value.first == "char_color" &&
+                                 value.second == color_value(0x80ff0000U);
+                      }) &&
+                      std::ranges::any_of(values,
+                          [](const auto &value) {
+                              return value.first == "char_opacity" &&
+                                     value.second == real_value(0.25);
+                          }),
+                "burn maps the char color and opacity for every event");
+            check(std::ranges::any_of(values,
+                      [](const auto &value) {
+                          return value.first == "fire_distance" && value.second == real_value(640);
+                      }) &&
+                      std::ranges::any_of(values,
+                          [](const auto &value) {
+                              return value.first == "fire_size" && value.second == real_value(1.5);
+                          }),
+                "burn maps the fire distance and size for every event");
+            check(std::ranges::any_of(values,
+                      [](const auto &value) {
+                          return value.first == "fire_lifetime" && value.second == real_value(2.5);
+                      }) &&
+                      std::ranges::any_of(values,
+                          [](const auto &value) {
+                              return value.first == "char_lifetime" &&
+                                     value.second == real_value(4);
+                          }),
+                "burn maps the fire and char lifetimes for every event");
         }
         config.burn.close.debrisDirection = config::BurnDebrisDirection::Rise;
         for (const auto [style, consume] : {std::pair{config::BurnClosingStyle::Consume, 1},

@@ -220,7 +220,13 @@ struct SConfigValues {
     SP<Config::Values::CFloatValue> m_constructionWorkerSize;
     SP<Config::Values::CIntValue> m_burnVersion;
     SP<Config::Values::CColorValue> m_burnFireColor;
+    SP<Config::Values::CFloatValue> m_burnFireDistance;
+    SP<Config::Values::CFloatValue> m_burnFireSize;
+    SP<Config::Values::CFloatValue> m_burnFireLifetime;
     SP<Config::Values::CStringValue> m_burnFinish;
+    SP<Config::Values::CColorValue> m_burnCharColor;
+    SP<Config::Values::CFloatValue> m_burnCharOpacity;
+    SP<Config::Values::CFloatValue> m_burnCharLifetime;
     SP<Config::Values::CFloatValue> m_burnVariation;
     SP<Config::Values::CFloatValue> m_burnFragmentDensity;
     SP<Config::Values::CFloatValue> m_burnEmberDensity;

@@ -30,6 +30,10 @@ pixel, when the window arrived, when it left and how far inside it the pixel was
 `paper.glsl` derives the whole sheet from that. The trail heals within about three seconds.
 The declared footprint follows living debris, so nothing is clipped at its edge.
 
+`char_color` and `char_opacity` style the whole burnt sheet, in the trail and behind a closing window. Embers, flames and flying pieces ignore them, so opacity 0 leaves only the fire.
+
+`fire_distance` holds at the window's speed: `ground.cpp` turns it into a stretch per sweep, `deposit` stores that, and the sheet and its debris burn that many times slower. `trail_reach` then fades whatever a sudden faster drag leaves behind. `fire_size` slows the cooling of the gas, and the margins around window and trail grow with it.
+
 Private textures store the top row first. The host reads the trail layer bottom row
 first; `VIEW_POS` and `CLIP_POS` in `assemble_shaders.py` hold that conversion.
 

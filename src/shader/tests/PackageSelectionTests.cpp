@@ -207,7 +207,7 @@ namespace {
             check(unified && unified->supports(Event::Open) && unified->supports(Event::Move) &&
                       unified->supports(Event::Resize) && unified->supports(Event::Close),
                 "construction unified supports Open, Move, Resize and Close");
-        } else if (name == "burn") {
+        } else if (name == "burn" || name == "burn-v2") {
             check(lifecycle && lifecycle->maps_blur() &&
                       lifecycle->close_blur == WindowCloseBlur::NativeUnwarped,
                 "installed Burn preserves mapped and retained Close blur");

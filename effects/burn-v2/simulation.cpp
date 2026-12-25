@@ -51,6 +51,7 @@ namespace {
     std::array<PieceInstance, MAX_PIECES> pieceBuffer{};
     std::array<ChipInstance, MAX_CHIPS> chipBuffer{};
     BurnParams params;
+    double fire_size = 1;  // Plume height and embers, relative to the study.
     Box original, screen;
     double acquisition_scale = 0;
     Box movement_capture;
@@ -105,12 +106,17 @@ namespace {
                 std::bit_cast<std::uint32_t>(value[3])}};
         return hyprimate_set_parameter(slot, &wire);
     }
+    // Room for the flames grows with them; a smaller fire keeps the study's margins.
+    double plume_room() {
+        return std::max(1., fire_size);
+    }
     bool read_params(double duration) {
         std::uint32_t consume, direction;
         if (!(duration > 0) || !std::isfinite(duration) || !integer(PARAM_CONSUME, consume) ||
             consume > 1 || !integer(PARAM_DEBRIS_DIRECTION, direction) || direction > 3 ||
             !number(PARAM_CURL, params.curl) ||
             !number(PARAM_EMBER_DENSITY, params.ember_density) ||
+            !number(PARAM_FIRE_SIZE, fire_size) ||
             !number(PARAM_FRAGMENT_DENSITY, params.fragment_density) ||
             !number(PARAM_GRAVITY_STRENGTH, params.gravity_strength) ||
             !number(PARAM_HEALING_DURATION, params.healing_duration) ||
@@ -120,6 +126,7 @@ namespace {
             !number(PARAM_WIND_DIRECTION, params.wind_direction) ||
             !number(PARAM_WIND_STRENGTH, params.wind_strength))
             return false;
+        params.ember_density = std::min(2., params.ember_density * fire_size);
         params.duration = duration;
         params.consume = consume != 0;
         params.direction = static_cast<BurnDirection>(direction);
@@ -139,9 +146,15 @@ namespace {
         return out;
     }
     // Domain at least 60 px left and right, 190 px above and 60 px below the window, centred.
+    // The room for flames grows with plume_room().
     std::array<float, 4> gas_map(double w, double h) {
-        const double cell = std::max({1., (w + 260.) / 1152., (h + 260.) / 768.});
-        return {static_cast<float>((w - 1152. * cell) / 2), -190.F, static_cast<float>(cell), 0.F};
+        const double room = plume_room();
+        const double cell =
+            std::max({1., (w + 140. + 120. * room) / 1152., (h + 70. + 190. * room) / 768.});
+        return {static_cast<float>((w - 1152. * cell) / 2),
+            static_cast<float>(-190. * room),
+            static_cast<float>(cell),
+            0.F};
     }
     void ensure_chips(std::uint64_t seed) {
         if (chipsStarted) return;
@@ -239,6 +252,16 @@ namespace {
         std::uint32_t finish;
         if (!integer(PARAM_FINISH, finish) || finish > 2) return false;
         r.finish = finish;
+        if (hyprimate_parameter(PARAM_CHAR_COLOR, &color) || color.type != HyprimateVeC4)
+            return false;
+        r.char_color = std::bit_cast<std::array<float, 4>>(color.words);
+        double char_opacity;
+        if (!number(PARAM_CHAR_OPACITY, char_opacity)) return false;
+        r.char_opacity = static_cast<float>(char_opacity);
+        double fire_distance;
+        if (!number(PARAM_FIRE_DISTANCE, fire_distance)) return false;
+        r.fire_distance = static_cast<float>(fire_distance);
+        r.fire_size = static_cast<float>(fire_size);
         r.event = o.event;
         r.flags = o.flags;
         r.motion_flags = o.motion_flags;
@@ -270,8 +293,12 @@ namespace {
         r.wind_direction = static_cast<float>(params.wind_direction);
         r.wind_strength = static_cast<float>(params.wind_strength);
         r.gravity_strength = static_cast<float>(params.gravity_strength);
-        r.scorch_lifetime = static_cast<float>(params.scorch_lifetime);
-        r.healing_duration = static_cast<float>(params.healing_duration);
+        double fire_lifetime, char_lifetime;
+        if (!number(PARAM_FIRE_LIFETIME, fire_lifetime) ||
+            !number(PARAM_CHAR_LIFETIME, char_lifetime))
+            return false;
+        r.fire_lifetime = static_cast<float>(fire_lifetime);
+        r.char_lifetime = static_cast<float>(char_lifetime);
         return hyprimate_continuation_stage_records(0, &r, 1) == 0;
     }
 }  // namespace
@@ -454,8 +481,9 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     // Pose bounds: the window padded by the margins, plus the reach of living debris.
     // While moving they cover the window and its living chips only.
     const double w = poseOrigin.w / unit, h = poseOrigin.h / unit;
-    double x0 = moving ? 0. : -MARGIN_LEFT, y0 = moving ? 0. : -MARGIN_TOP;
-    double x1 = moving ? w : w + MARGIN_RIGHT, y1 = moving ? h : h + MARGIN_BOTTOM;
+    const double room = plume_room();
+    double x0 = moving ? 0. : -MARGIN_LEFT * room, y0 = moving ? 0. : -MARGIN_TOP * room;
+    double x1 = moving ? w : w + MARGIN_RIGHT * room, y1 = moving ? h : h + MARGIN_BOTTOM;
     const auto reach = [&](double x, double y, double rx, double ry) {
         x0 = std::min(x0, x - rx);
         y0 = std::min(y0, y - ry);

@@ -16,3 +16,19 @@ bool under_window(vec2 q, bool torn) {
     }
     return false;
 }
+// How much of the trail's fire is left at q: 1 up to fire_distance from the nearest window,
+// then fading. Flames may rise that many px above it. Zero fire_distance sets no limit.
+float trail_reach(vec2 q, float rise) {
+    if (fire_distance <= 0.0) return 1.0;
+    float nearest = -1.0;
+    for (int i = 0; i < 4; i++) {
+        if (float(i) + 0.5 > trail_clock.z) break;
+        if (trail_inset[i] < 0.0) continue;
+        vec4 b = i == 0 ? sweep_to0 : i == 1 ? sweep_to1 : i == 2 ? sweep_to2 : sweep_to3;
+        vec2 gap = max(max(b.xy - q, q - b.xy - b.zw), vec2(0.0));
+        if (q.y < b.y) gap.y = max(gap.y - rise, 0.0);
+        float d = length(gap);
+        nearest = nearest < 0.0 ? d : min(nearest, d);
+    }
+    return nearest < 0.0 ? 1.0 : ramp(1.25 * fire_distance + 40.0, fire_distance, nearest);
+}

@@ -72,8 +72,9 @@ namespace {
         r.ember_density = .65F;
         r.wind_strength = 100;
         r.gravity_strength = 300;
-        r.scorch_lifetime = 1.4F;
-        r.healing_duration = 1.8F;
+
+        r.char_opacity = 1.F;
+        r.fire_size = 1.F;
         return r;
     }
 
@@ -130,6 +131,7 @@ namespace {
         HyprimateContinuationOutputV1 output;
         std::string error;
         double time = 0;
+        float fire_distance = 0, fire_size = 1;  // For sweep().
         std::uint64_t tick = 0;
         std::vector<HyprimateContinuationNoticeV1> notices;  // Sent with the next tick only.
 
@@ -181,7 +183,10 @@ namespace {
                 Box a = box, b = box;
                 a.x = box.x + dx * i / SAMPLES;
                 b.x = box.x + dx * (i + 1) / SAMPLES;
-                const auto result = step({record(HyprimateMove, a, b, 1.F, seed)}, FRAME);
+                auto r = record(HyprimateMove, a, b, 1.F, seed);
+                r.fire_distance = fire_distance;
+                r.fire_size = fire_size;
+                const auto result = step({r}, FRAME);
                 const int fx0 = std::clamp(int(result.footprint[0]), 0, SW);
                 const int fx1 = std::clamp(int(result.footprint[0] + result.footprint[2]), 0, SW);
                 const int fy0 = std::clamp(int(result.footprint[1]), 0, SH);
@@ -213,6 +218,21 @@ namespace {
         std::size_t warm(Rect r) const {
             return count(r, [&](int x, int y) {
                 return at(x, y, 3) > 8 && at(x, y, 0) > 180 && at(x, y, 0) > at(x, y, 2) + 110;
+            });
+        }
+
+        // Pure green, which neither the wallpaper, the paper nor the default fire contains.
+        std::size_t green(Rect r) const {
+            return count(r, [&](int x, int y) {
+                return at(x, y, 3) > 8 && at(x, y, 1) > 60 && at(x, y, 0) < 25 && at(x, y, 2) < 25;
+            });
+        }
+
+        // Burnt sheet: opaque and dark.
+        std::size_t charred(Rect r) const {
+            return count(r, [&](int x, int y) {
+                return at(x, y, 3) > 200 && at(x, y, 0) < 60 && at(x, y, 1) < 60 &&
+                       at(x, y, 2) < 60;
             });
         }
 
@@ -511,6 +531,135 @@ int main(int argc, char *const *argv) try {
         require(below == 0,
             "opening-ground: " + std::to_string(below) + " trail pixels below the opening window");
         evidence("(13) opening-ground", "trail below the opening window=0");
+    }
+
+    // (14) The char takes char_color, and char_opacity 0 leaves only the fire.
+    {
+        const std::array<std::array<float, 2>, 3> cases{{{0.F, 1.F}, {1.F, 1.F}, {1.F, 0.F}}};
+        std::array<std::size_t, 3> green{}, charred{};
+        for (std::size_t c = 0; c < cases.size(); ++c) {
+            Stage stage(program, fbo, texture, wallpaper, 14);
+            for (int i = 0; i < 120; ++i) {
+                Box a = window, b = window;
+                a.x += 500.0 * std::min(i, SAMPLES) / SAMPLES;
+                b.x += 500.0 * std::min(i + 1, SAMPLES) / SAMPLES;
+                auto r = record(HyprimateMove, a, b, 1.F, 14);
+                r.char_color = {0.F, 1.F, 0.F, cases[c][0]};
+                r.char_opacity = cases[c][1];
+                r.fragment_density = 0;  // Flying pieces keep their char; a few ash flakes remain.
+                stage.step(i < SAMPLES ? std::vector{r} : std::vector<BurnGroundRecord>{}, FRAME);
+                green[c] += stage.green(STRIP_LEFT);
+                charred[c] += stage.charred(STRIP_LEFT);
+            }
+        }
+        const std::string counts = "green pixels default=" + std::to_string(green[0]) +
+                                   " tinted=" + std::to_string(green[1]) +
+                                   " tinted at opacity 0=" + std::to_string(green[2]) +
+                                   "; charred default=" + std::to_string(charred[0]) +
+                                   " at opacity 0=" + std::to_string(charred[2]);
+        require(green[0] == 0 && green[1] > 10000 && green[2] == 0 && charred[0] > 10000 &&
+                    charred[2] * 100 < charred[0],
+            "char: " + counts);
+        evidence("(14) char", counts);
+    }
+
+    // (15) fire_distance ends the fire, char and embers behind the window, or keeps them longer.
+    {
+        // At the end of the drag the window's left edge is at x=800.
+        const Rect beyond{300, 0, 560, SH}, first{300, 200, 400, 500};
+        const std::array<float, 3> distances{0.F, 150.F, 1500.F};
+        std::array<std::size_t, 3> far{}, late{}, near{};
+        for (std::size_t c = 0; c < distances.size(); ++c) {
+            Stage stage(program, fbo, texture, wallpaper, 15);
+            stage.fire_distance = distances[c];
+            stage.sweep(15, window, 500);
+            far[c] = stage.painted(beyond);
+            near[c] = stage.painted({700, 200, 800, 500});
+            for (int i = 0; i < 42; ++i) stage.step({}, FRAME);
+            late[c] = stage.charred(first);
+            double idle = 0;
+            while (stage.step({}, FRAME).status != HyprimateContinuationComplete) {
+                idle += FRAME;
+                require(idle < 8, "fire-distance: the trail never ends");
+            }
+            require(stage.painted(FULL) == 0, "fire-distance: paint left at Complete");
+        }
+        std::string counts;
+        for (std::size_t c = 0; c < distances.size(); ++c)
+            counts += " [" + std::to_string(int(distances[c])) +
+                      " px: near=" + std::to_string(near[c]) + " far=" + std::to_string(far[c]) +
+                      " late char=" + std::to_string(late[c]) + "]";
+        require(far[0] > 10000 && far[1] == 0 && near[1] > 10000 && late[2] > 10 * late[0] + 1000,
+            "fire-distance:" + counts);
+        evidence("(15) fire-distance", counts);
+    }
+
+    // (16) fire_size sets how much rises above the trail, inside the declared footprint.
+    {
+        const std::array<float, 4> sizes{0.F, .5F, 1.F, 2.5F};
+        std::array<std::size_t, 4> flames{};
+        std::string counts;
+        bool contained = true;
+        for (std::size_t c = 0; c < sizes.size(); ++c) {
+            Stage stage(program, fbo, texture, wallpaper, 16);
+            stage.fire_size = sizes[c];
+            const Box low{300, 400, 400, 300};
+            int over = 0;  // px of paint above the declared footprint
+            const auto peak = [&] {
+                std::size_t most = 0;
+                for (int i = 0; i < SAMPLES + 40; ++i) {
+                    Box a = low, b = low;
+                    a.x += 500.0 * i / SAMPLES;
+                    b.x += 500.0 * (i + 1) / SAMPLES;
+                    auto r = record(HyprimateMove, a, b, 1.F, 16);
+                    r.fire_size = sizes[c];
+                    r.fragment_density = 0;
+                    r.ember_density = 0;
+                    const auto result = stage.step(
+                        i < SAMPLES ? std::vector{r} : std::vector<BurnGroundRecord>{}, FRAME);
+                    most = std::max(most, stage.flames({0, 0, SW, 380}));
+                    const int top = int(result.footprint[1]);
+                    while (over < top && stage.painted({0, 0, SW, top - over}) > 0) over += 5;
+                }
+                return most;
+            }();
+            flames[c] = peak;
+            counts += " [" + std::to_string(sizes[c]) + ": " + std::to_string(peak) +
+                      (over ? ", " + std::to_string(over) + " px above the footprint" : "") + "]";
+            contained &= over == 0;
+        }
+        require(contained && flames[0] * 100 < flames[2] && flames[1] < flames[2] &&
+                    flames[2] * 3 < flames[3] * 2,
+            "fire-size: flame pixels above the trail" + counts);
+        evidence("(16) fire-size", "flame pixels above the trail" + counts);
+    }
+
+    // (17) Isolate the glowing sheet from airborne flames and debris.
+    {
+        std::array<std::size_t, 3> hot{}, residue{};
+        for (int c = 0; c < 3; ++c) {
+            Stage stage(program, fbo, texture, wallpaper, 17);
+            Box end = window;
+            end.x += 500;
+            auto r = record(HyprimateMove, window, end, 1.F, 17);
+            r.fire_size = r.fragment_density = r.ember_density = 0;
+            r.fire_lifetime = c == 1 ? 3.F : .2F;
+            r.char_lifetime = c == 2 ? 4.F : .2F;
+            stage.step({r}, FRAME);
+            for (int i = 1; i <= 45; ++i) {
+                const auto result = stage.step({}, .1);
+                if (i == 6) hot[c] = stage.warm(STRIP_LEFT);
+                if (i == 33) residue[c] = stage.charred(STRIP_LEFT);
+                if (result.status == HyprimateContinuationComplete) break;
+            }
+            require(stage.painted(FULL) == 0, "trail remained after both lifetimes");
+        }
+        require(hot[1] > 100 && hot[0] == 0 && hot[2] == 0,
+            "fire lifetime must control the hot edge alone");
+        require(residue[2] > 1000 && residue[0] == 0 && residue[1] == 0,
+            "char lifetime must retain cooled residue past automatic expiry");
+        evidence("(17) lifetimes",
+            "hot=" + std::to_string(hot[1]) + " residue=" + std::to_string(residue[2]));
     }
 
     glDeleteFramebuffers(1, &fbo);

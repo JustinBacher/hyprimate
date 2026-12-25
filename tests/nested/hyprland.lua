@@ -212,8 +212,18 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                     },
 --                     burn = {
 --                         version = 1,
---                         fire_color = 0x00000000,
+--                         fire = {
+--                             color = 0x00000000,
+--                             distance = 0,
+--                             size = 1,
+--                             lifetime = 0,
+--                         },
 --                         finish = "ember",
+--                         char = {
+--                             color = 0x00000000,
+--                             opacity = 1,
+--                             lifetime = 0,
+--                         },
 --                         variation = 0.7,
 --                         fragment_density = 0.55,
 --                         ember_density = 0.65,

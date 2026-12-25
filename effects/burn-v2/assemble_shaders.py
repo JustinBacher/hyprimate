@@ -21,6 +21,7 @@ WINDOW_MACROS = """\
 #define FIELD_STEP (clock.z)
 #define FIELD_FADE (map_norm.w)
 #define HIDDEN(q) (false)
+#define REACH(q) (1.0)
 #define CLIP_POS(q) (vec4(((q) / win.xy - hypr_domain.xy) / hypr_domain.zw * 2.0 - 1.0, 0.0, 1.0))
 """
 
@@ -36,6 +37,7 @@ TRAIL_MACROS = """\
 #define FIELD_STEP (trail_clock.y)
 #define FIELD_FADE (1.0)
 #define HIDDEN(q) (under_window(q, false))
+#define REACH(q) (trail_reach(q, 170.0 * max(1.0, fire_size)))
 #define CLIP_POS(q) (vec4(((q) - visual_logical_screen.xy) / visual_logical_screen.zw * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0))
 """
 

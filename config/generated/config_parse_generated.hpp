@@ -382,8 +382,14 @@ inline SConfig resolveConfig(const Values& values) {
     config.construction.close.duration = detail::clamp_float((detail::was_set(values.m_closeConstructionDurationSet) || !detail::was_set(values.m_globalConstructionDurationSet) ? detail::read_value(values.m_closeConstructionDuration) : detail::read_value(values.m_globalConstructionDuration)), 0.0F);
     config.construction.shared.workerSize = detail::clamp_float(detail::read_value(values.m_constructionWorkerSize), 0.0F, 2.0F);
     config.burn.shared.version = detail::clamp_int(detail::read_value(values.m_burnVersion), 1, 2);
-    config.burn.shared.fireColor = static_cast<std::uint32_t>(detail::read_value(values.m_burnFireColor));
+    config.burn.fire.color = static_cast<std::uint32_t>(detail::read_value(values.m_burnFireColor));
+    config.burn.fire.distance = detail::clamp_float(detail::read_value(values.m_burnFireDistance), 0.0F, 4000.0F);
+    config.burn.fire.size = detail::clamp_float(detail::read_value(values.m_burnFireSize), 0.0F, 3.0F);
+    config.burn.fire.lifetime = detail::clamp_float(detail::read_value(values.m_burnFireLifetime), 0.0F, 5.0F);
     config.burn.shared.finish = detail::parse_burn_finish(detail::read_value(values.m_burnFinish));
+    config.burn.char_.color = static_cast<std::uint32_t>(detail::read_value(values.m_burnCharColor));
+    config.burn.char_.opacity = detail::clamp_float(detail::read_value(values.m_burnCharOpacity), 0.0F, 1.0F);
+    config.burn.char_.lifetime = detail::clamp_float(detail::read_value(values.m_burnCharLifetime), 0.0F, 5.0F);
     config.burn.shared.variation = detail::clamp_float(detail::read_value(values.m_burnVariation), 0.0F, 1.0F);
     config.burn.shared.fragmentDensity = detail::clamp_float(detail::read_value(values.m_burnFragmentDensity), 0.0F, 1.0F);
     config.burn.shared.emberDensity = detail::clamp_float(detail::read_value(values.m_burnEmberDensity), 0.0F, 1.0F);

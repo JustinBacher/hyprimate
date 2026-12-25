@@ -13,6 +13,12 @@
     "ember_density": {"type": "float", "default": 0.65, "min": 0, "max": 2},
     "finish": {"type": "int", "default": 0, "min": 0, "max": 2},
     "fire_color": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "fire_distance": {"type": "float", "default": 0, "min": 0, "max": 4000},
+    "fire_size": {"type": "float", "default": 1, "min": 0, "max": 3},
+    "fire_lifetime": {"type": "float", "default": 0, "min": 0, "max": 5},
+    "char_lifetime": {"type": "float", "default": 0, "min": 0, "max": 5},
+    "char_color": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "char_opacity": {"type": "float", "default": 1, "min": 0, "max": 1},
     "fragment_density": {"type": "float", "default": 0.55, "min": 0, "max": 2},
     "gravity_strength": {"type": "float", "default": 300, "min": 0, "max": 1800},
     "healing_duration": {"type": "float", "default": 1.8, "min": 0.001, "max": 60},
@@ -42,6 +48,7 @@
     "sweep_to2": {"type": "vec4", "default": [0, 0, 0, 0]},
     "sweep_to3": {"type": "vec4", "default": [0, 0, 0, 0]},
     "trail_inset": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "trail_stretch": {"type": "vec4", "default": [1, 1, 1, 1]},
     "piece_count": {"type": "int", "default": 0, "min": 0, "max": 4096},
     "chip_count": {"type": "int", "default": 0, "min": 0, "max": 512},
     "trail_piece_count": {"type": "int", "default": 0, "min": 0, "max": 8192}
@@ -110,7 +117,7 @@
       "inputs": {"bloom": "w_bloom.read", "noise_table": "noise_table"}, "outputs": ["output"]},
     {"name": "ground_begin", "phase": "initialize", "cpu": "ground_begin"},
     {"name": "visual_update", "phase": "update", "cpu": "visual_update", "outputs": ["trail_pieces"],
-      "parameters": ["trail_clock", "sweep_from0", "sweep_from1", "sweep_from2", "sweep_from3", "sweep_to0", "sweep_to1", "sweep_to2", "sweep_to3", "trail_inset", "visual_logical_screen", "trail_piece_count", "fire_color"]},
+      "parameters": ["trail_clock", "sweep_from0", "sweep_from1", "sweep_from2", "sweep_from3", "sweep_to0", "sweep_to1", "sweep_to2", "sweep_to3", "trail_inset", "trail_stretch", "visual_logical_screen", "trail_piece_count", "fire_color", "char_color", "char_opacity", "fire_distance", "fire_size", "char_lifetime"]},
     {"name": "deposit", "phase": "update", "fragment": "t_deposit.frag",
       "inputs": {"t_sheet": "t_sheet.read", "noise_table": "noise_table"}, "outputs": ["t_sheet.write"]},
     {"name": "trail_fuel", "phase": "update", "fragment": "t_fuel.frag",
@@ -132,7 +139,7 @@
   "continuations": [{
     "version": 1, "id": "burn_ground_visual", "ingress": "approved_prepaint_observation",
     "observation_scope": "current_output",
-    "stride": 140, "packet_records": 1, "packet_bytes": 140, "tick_records": 256, "tick_bytes": 35840,
+    "stride": 168, "packet_records": 1, "packet_bytes": 168, "tick_records": 256, "tick_bytes": 43008,
     "begin": "ground_begin", "end": "trail_glow", "max_draws": 1,
     "wallpaper": "original",
     "slices": [{"placement": "post_wallpaper", "begin": "trail_sheet", "end": "trail_glow"}],
@@ -155,7 +162,11 @@
       {"offset": 116, "type": "f32"}, {"offset": 120, "type": "f32"},
       {"offset": 124, "type": "f32"}, {"offset": 128, "type": "f32"},
       {"offset": 132, "type": "f32"},
-      {"offset": 136, "type": "u32", "min": 0, "max": 2}
+      {"offset": 136, "type": "u32", "min": 0, "max": 2},
+      {"offset": 140, "type": "f32"}, {"offset": 144, "type": "f32"},
+      {"offset": 148, "type": "f32"}, {"offset": 152, "type": "f32"},
+      {"offset": 156, "type": "f32"},
+      {"offset": 160, "type": "f32"}, {"offset": 164, "type": "f32"}
     ]
   }]
 }

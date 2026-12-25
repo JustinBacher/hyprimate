@@ -121,7 +121,7 @@ bool sheetState(vec2 q, out vec4 st) {
         st = vec4(0.0, -100.0, 0.0, 0.0);
         return false;
     }
-    st = acc / wsum; // x = contact, y = exit, z = inside distance, w = unused
+    st = acc / wsum; // x = contact, y = exit, z = inside distance, w = stretch
     return true;
 }
 
@@ -163,6 +163,12 @@ Sheet sheetFrom(vec4 st, vec2 q) {
     return p;
 }
 
+// Time at q on the study's clock: the sheet burns st.w times slower than it did there.
+float sheet_time(vec4 st) {
+    float start = st.y - 0.005;
+    return start + (trail_clock.x - start) / st.w;
+}
+
 // paper.cuh lift(p, time).
 float lift(Sheet p, float time) {
     float age = time - p.a.x;
@@ -175,27 +181,29 @@ float lift(Sheet p, float time) {
 
 // lift() of the neighbour at q. Untouched neighbours and age<0 return 0 before any noise,
 // which is exactly what lift() returns for them.
-float lift_at(vec2 q, float time) {
+float lift_at(vec2 q) {
     vec4 st;
     if (!sheetState(q, st)) return 0.0;
+    float time = sheet_time(st);
     if (time - (st.y - 0.005) < 0.0) return 0.0;
     return lift(sheetFrom(st, q), time);
 }
 
 
-// paper.cuh paper() with close = 0.
-Surface paper(vec2 q, vec3 orig, Sheet p, bool pressed) {
+// paper.cuh paper() with close = 0, at sheet time t.
+Surface paper(vec2 q, vec3 orig, Sheet p, bool pressed, float t, float stretch) {
     Surface out_s;
     out_s.color = vec4(0.0);
     out_s.feed = vec4(0.0);
 
     float x = floor(q.x);
     float y = floor(q.y);
-    float t = trail_clock.x;
     float age = t - p.a.x;
     float left = p.a.y - t;
     float dist = p.a.z;
-    float late = p.b.x - t;
+    // Only residue follows the new clock; the hot edge still cools on the study clock.
+    float heatLeft = p.b.x - t;
+    float late = char_lifetime > 0.0 ? char_lifetime + left * stretch : heatLeft;
     if ((age < 0.0 && !pressed) || dist < 0.0 || late < -0.035) return out_s;
     float since = max(age, 0.0);
     age = since + 0.097;
@@ -211,14 +219,15 @@ Surface paper(vec2 q, vec3 orig, Sheet p, bool pressed) {
     float scorch = 0.58 * n(x + 113.0, y, 31.0) + 0.44 * n(x, y - 31.0, 14.0) + 0.36 * soot;
     float flint = ramp(0.43, 0.74, scorch + 0.41 * grit);
     float margin = ramp(3.0, 10.0, dist - 6.6 * scorch - 1.96 * grit - 12.0 * p.b.y - 3.5 * p.b.z);
-    float presence = ramp(0.0, 0.039, age) * ramp(-0.012, 0.028, late + 0.019 * grit);
+    float fade = char_lifetime > 0.0 ? ramp(0.0, min(0.15, char_lifetime), late) : ramp(-0.012, 0.028, late + 0.019 * grit);
+    float presence = ramp(0.0, 0.039, age) * fade;
     presence *= mix(0.95 + 0.05 * margin, margin, ramp(0.021, 0.182, since));
 
     float heat = ramp(0.0, 0.103, age);
     float lifts[7];
     for (int i = 0; i < rounds(7); i++) {
         vec2 o = i == 0 ? vec2(-1.0, -2.0) : i == 1 ? vec2(-3.0, -5.0) : i == 2 ? vec2(-4.0, -9.0) : i == 3 ? vec2(2.0, 0.0) : i == 4 ? vec2(-2.0, 0.0) : i == 5 ? vec2(0.0, 2.0) : vec2(0.0, -2.0);
-        lifts[i] = lift_at(q + o, t);
+        lifts[i] = lift_at(q + o);
     }
     float shadow = sat(0.38 * lifts[0] + 0.17 * lifts[1] + 0.055 * lifts[2]);
     float dx = lifts[3] - lifts[4];
@@ -233,7 +242,7 @@ Surface paper(vec2 q, vec3 orig, Sheet p, bool pressed) {
     float cool = ramp(0.01, -0.47, left);
     float grey = ramp(0.09, 0.86, scorch + 0.38 * grit + 0.11 * soot + 0.33 * cool);
     vec3 residue = mix(coal, ash, sat(0.066 + 0.62 * grey + 0.17 * flecks) * (1.0 - 0.78 * crack));
-    vec3 ground = mix(orig * (1.0 - 0.46 * shadow), residue * (1.0 - 0.70 * shadow), backing);
+    vec3 ground = mix(orig * (1.0 - 0.46 * shadow), char_tint(residue) * (1.0 - 0.70 * shadow), backing);
 
     float z = lift(p, t);
 
@@ -274,7 +283,7 @@ Surface paper(vec2 q, vec3 orig, Sheet p, bool pressed) {
     float paper_alpha = ramp(-0.012, 0.012, left - 0.019 * tears) * ramp(-0.62, 0.62, seam);
 
     float flame = p.a.w * (1.0 - 0.76 * ramp(1.15, 1.73, age));
-    float flicker = n(x + 31.0 * t, y - 65.0 * t, 12.0) * 0.26 + n(x, y + 21.0 * t, 4.0) * 0.19;
+    float flicker = n(x + 31.0 * trail_clock.x, y - 65.0 * trail_clock.x, 12.0) * 0.26 + n(x, y + 21.0 * trail_clock.x, 4.0) * 0.19;
     float rim = left + 0.021 * pulp - 0.034 * tears;
     float focus = ramp(0.071, 0.0, abs(rim));
     float spread = ramp(0.32, 0.037, abs(rim));
@@ -284,10 +293,13 @@ Surface paper(vec2 q, vec3 orig, Sheet p, bool pressed) {
     float seamHeat = ramp(1.89, 0.08, abs(seam)) * tear * ramp(0.0, 0.26, left) *
         sat(0.24 + 0.92 * soot + 0.4 * flame + flicker + 0.28 * grit);
     float temp = coalLight + lateLight * 0.95 + seamHeat;
+    float activeHeat = char_lifetime > 0.0 ? ramp(-0.012, 0.028, heatLeft + 0.019 * grit) : 1.0;
+    temp *= activeHeat;
 
-    vec3 burned = mix(ground, page, paper_alpha);
+    vec3 burned = mix(ground, char_tint(page), paper_alpha);
     vec3 ember = fire_tint(vec3(1.0, 0.098, 0.008) * ramp(0.0, 0.86, temp) + vec3(0.34, 0.68, 0.145) * ramp(0.5, 1.64, temp));
-    vec3 ink = burned * (1.0 - 0.75 * sat(temp)) + ember;
+    // char_opacity fades the burnt sheet; its embers keep glowing.
+    vec3 ink = burned * (1.0 - 0.75 * sat(temp)) * char_opacity + ember;
 
     float burning = ramp(0.215, 0.015, left) * ramp(-0.093, 0.014, left) * ramp(0.037, 0.12, since);
     float fuel = burning * flame;
@@ -295,8 +307,8 @@ Surface paper(vec2 q, vec3 orig, Sheet p, bool pressed) {
     float smoke = heat * ramp(0.44, 0.02, abs(left + 0.07)) * sat(0.38 + soot) * sat(0.22 + flame);
 
     // Premultiplied: untouched wallpaper keeps alpha 0 and shows through.
-    out_s.color = vec4(ink * presence, presence);
-    out_s.feed = vec4(fuel, vapour, smoke, presence * temp);
+    out_s.color = vec4(ink * presence, char_opacity * presence);
+    out_s.feed = vec4(vec3(fuel, vapour, smoke) * activeHeat, presence * temp);
     return out_s;
 }
 
@@ -310,7 +322,10 @@ Surface trail_surface(vec2 q, vec3 wall) {
     if (!sheetState(q, st)) return none;
     // Covered by the window this tick: pressed, not yet ignited.
     bool pressed = st.y >= trail_clock.x - 1.5 * trail_clock.y;
-    Surface s = paper(q, wall, sheetFrom(st, q), pressed);
+    Surface s = paper(q, wall, sheetFrom(st, q), pressed, sheet_time(st), st.w);
     if (pressed) s.feed = vec4(0.0);
+    float reach = trail_reach(q, 0.0);
+    s.color *= reach;
+    s.feed *= reach;
     return s;
 }

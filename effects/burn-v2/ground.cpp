@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "BurnPieces.hpp"
 #include "BurnTrail.hpp"
@@ -27,6 +28,8 @@ namespace {
     constexpr std::size_t SWEEP_SLOTS = BurnTrail::MAX_SWEEPS;
     constexpr float TEAR_INSET = 36.F;  // Deepest torn edge of a moving window, px.
     constexpr float TEAR_CLOSE = .2F;  // Seconds its edge needs to close after it stops.
+    constexpr float BURN_TIME = 1.5F;  // Seconds an unstretched sheet takes to burn away.
+    constexpr float SLOWEST = 150.F;  // px/s; slower drags do not stretch the fire further.
 
     BurnTrail trail;
     // Where each window that left a trail is now. The paper below it stays covered.
@@ -35,12 +38,17 @@ namespace {
         std::uint64_t producer = 0;
         float still = 0;  // Seconds since it last moved.
         bool opening = false;  // Only hides the trail; it never pressed on the paper.
+        float speed = 0;  // px/s, smoothed over the drag.
     };
     std::array<Resting, SWEEP_SLOTS> resting{};
     std::size_t resting_count = 0;
     bool begun = false;
     std::uint32_t regular_scope = ~0U, special_scope = ~0U;
     std::array<float, 4> last_fire{};
+    std::array<float, 4> last_char{};
+    float last_char_opacity = 1.F;
+    float fire_distance = 0.F, fire_size = 1.F;
+    float fire_lifetime = 0.F, char_lifetime = 0.F;
     float since_sweep = 1.F;  // Seconds without motion; a pause starts a new drag.
     std::array<BurnGroundRecord, MAX_RECORDS> records{};
     std::array<HyprimateContinuationRecordInfoV1, MAX_RECORDS> metadata{};
@@ -123,7 +131,13 @@ extern "C" HYPRIMATE_ENTRY("visual_update") std::int32_t visual_update() {
     std::size_t event_count = 0;
     for (int i = 0; i < count; ++i) {
         const auto &r = records[std::size_t(i)];
-        if (count) last_fire = r.fire_color;
+        last_fire = r.fire_color;
+        last_char = r.char_color;
+        last_char_opacity = r.char_opacity;
+        fire_distance = r.fire_distance;
+        fire_size = r.fire_size;
+        fire_lifetime = r.fire_lifetime;
+        char_lifetime = r.char_lifetime;
         seed = std::uint64_t(r.seed_hi) << 32 | r.seed_lo;
         if (r.event == std::uint32_t(HyprimateOpen) || r.event == std::uint32_t(HyprimateClose)) {
             keep_alive = true;
@@ -161,15 +175,20 @@ extern "C" HYPRIMATE_ENTRY("visual_update") std::int32_t visual_update() {
 
     if (!trail.live()) resting_count = 0;
     for (std::size_t i = 0; i < resting_count; ++i) resting[i].still += float(clock.delta_s);
+    // fire_distance holds at the window's speed: the paper it bares must be gone that far behind.
+    std::array<float, SWEEP_SLOTS> stretch{1.F, 1.F, 1.F, 1.F};
+    const float tick = std::max(float(clock.delta_s), .001F);
     for (std::size_t s = 0; s < sweep_count; ++s) {
         // A new drag of a window has a new producer but starts where that window rests.
         const auto &from = sweeps[s].from;
+        const auto &to = sweeps[s].to;
         std::size_t k = 0;
         while (
             k < resting_count && resting[k].producer != producers[s] &&
             !(std::abs(resting[k].box.x - from.x) < 2 && std::abs(resting[k].box.y - from.y) < 2 &&
                 std::abs(resting[k].box.w - from.w) < 2 && std::abs(resting[k].box.h - from.h) < 2))
             ++k;
+        const bool known = k < resting_count;
         if (k == resting_count) {
             if (resting_count < SWEEP_SLOTS)
                 ++resting_count;
@@ -180,7 +199,22 @@ extern "C" HYPRIMATE_ENTRY("visual_update") std::int32_t visual_update() {
                         [](const Resting &a, const Resting &b) { return a.still < b.still; }) -
                     resting.begin());
         }
-        resting[k] = {sweeps[s].to, producers[s], 0.F};
+        const float speed =
+            std::max(std::hypot(to.x - from.x, to.y - from.y),
+                std::hypot(to.right() - from.right(), to.bottom() - from.bottom())) /
+            tick;
+        const bool dragged = known && resting[k].speed > 0 && resting[k].still < .2F;
+        const float smooth =
+            dragged ? resting[k].speed + (speed - resting[k].speed) * std::min(1.F, tick / .15F)
+                    : speed;
+        resting[k] = {to, producers[s], 0.F, false, smooth};
+        // Explicit duration overrides speed-based timing, not the shader's distance cutoff.
+        if (fire_lifetime > 0)
+            stretch[s] = std::max(.001F, fire_lifetime) / BURN_TIME;
+        else if (fire_distance > 0)
+            stretch[s] = std::clamp(fire_distance / (std::max(smooth, SLOWEST) * BURN_TIME),
+                .1F,
+                BurnTrail::MAX_STRETCH);
     }
 
     for (std::size_t e = 0; e < event_count; ++e) {
@@ -201,7 +235,8 @@ extern "C" HYPRIMATE_ENTRY("visual_update") std::int32_t visual_update() {
     }
 
     seed ^= clock.tick;
-    trail.step(sweeps.data(), sweep_count, float(clock.delta_s), seed, density);
+    trail.step(
+        sweeps.data(), sweep_count, float(clock.delta_s), seed, density, stretch, char_lifetime);
 
     const std::size_t piece_count = trail.write(std::span<PieceInstance>(pieces));
     if (hyprimate_upload(0, pieces.data(), std::uint32_t(piece_count * sizeof(PieceInstance))))
@@ -242,11 +277,23 @@ extern "C" HYPRIMATE_ENTRY("visual_update") std::int32_t visual_update() {
     }
     const auto insetParameter = vec4_parameter(inset);
     if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_TRAIL_INSET, &insetParameter)) return -1;
+    const auto stretchParameter = vec4_parameter(stretch);
+    if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_TRAIL_STRETCH, &stretchParameter)) return -1;
     const HyprimateParameterV1 logicalScreenParameter = vec4_parameter(as_array(screen));
     if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_VISUAL_LOGICAL_SCREEN, &logicalScreenParameter))
         return -1;
     const HyprimateParameterV1 fireParameter = vec4_parameter(last_fire);
     if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_FIRE_COLOR, &fireParameter)) return -1;
+    const HyprimateParameterV1 charParameter = vec4_parameter(last_char);
+    if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_CHAR_COLOR, &charParameter)) return -1;
+    for (const auto &[slot, value] : {std::pair{PASS_VISUAL_UPDATE_CHAR_OPACITY, last_char_opacity},
+             std::pair{PASS_VISUAL_UPDATE_CHAR_LIFETIME, char_lifetime},
+             std::pair{PASS_VISUAL_UPDATE_FIRE_DISTANCE, fire_distance},
+             std::pair{PASS_VISUAL_UPDATE_FIRE_SIZE, fire_size}}) {
+        const HyprimateParameterV1 parameter{
+            HyprimateFloat, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
+        if (hyprimate_set_parameter(slot, &parameter)) return -1;
+    }
     const HyprimateParameterV1 pieceCountParameter{
         HyprimateInt, 0, {std::uint32_t(piece_count), 0, 0, 0}};
     if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_TRAIL_PIECE_COUNT, &pieceCountParameter))
@@ -260,7 +307,7 @@ extern "C" HYPRIMATE_ENTRY("visual_update") std::int32_t visual_update() {
     result.header.version = 1;
     result.header.status = running ? HyprimateContinuationRunning : HyprimateContinuationComplete;
     BurnTrailBox fp{};
-    if (trail.live() && trail.footprint(fp)) {
+    if (trail.live() && trail.footprint(fp, std::max(1.F, fire_size))) {
         const float x0 =
             std::clamp(std::floor((fp.x - screen.x) * pixel_w / screen.w), 0.F, pixel_w);
         const float y0 =

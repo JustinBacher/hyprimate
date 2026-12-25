@@ -64,5 +64,5 @@ void main() {
     float B = 0.8 * sat(0.93 * power);
     vec3 rgb = smoke * A * (1.0 - B) + r * power;
     float alpha = 1.0 - (1.0 - A) * (1.0 - B);
-    color = vec4(rgb, alpha) * FIELD_FADE;
+    color = vec4(rgb, alpha) * FIELD_FADE * REACH(VIEW_POS);
 }

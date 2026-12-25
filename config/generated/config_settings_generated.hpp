@@ -68,7 +68,6 @@ struct SConstructionSettings {
 struct SBurnShared {
     double duration{};
     int version{};
-    std::uint32_t fireColor{};
     BurnFinish finish{};
     double variation{};
     double fragmentDensity{};
@@ -79,6 +78,21 @@ struct SBurnShared {
     double scorchLifetime{};
     double healingDuration{};
     bool operator==(const SBurnShared &) const = default;
+};
+
+struct SBurnFire {
+    std::uint32_t color{};
+    double distance{};
+    double size{};
+    double lifetime{};
+    bool operator==(const SBurnFire &) const = default;
+};
+
+struct SBurnChar {
+    std::uint32_t color{};
+    double opacity{};
+    double lifetime{};
+    bool operator==(const SBurnChar &) const = default;
 };
 
 struct SBurnMovement {
@@ -96,6 +110,8 @@ struct SBurnTransition {
 
 struct SBurnSettings {
     SBurnShared shared{};
+    SBurnFire fire{};
+    SBurnChar char_{};
     SBurnMovement movement{};
     SBurnTransition open{};
     SBurnTransition close{};

@@ -61,7 +61,7 @@ namespace hyprimate {
         static constexpr std::size_t MAX_PIECES = 8192;
         static constexpr std::size_t MAX_SWEEPS = 4;
         static constexpr std::size_t HISTORY = 64;
-        static constexpr float LIFE = 3.F;
+        static constexpr float MAX_STRETCH = 4.F;
         static constexpr float CELL = 16.F;
         static constexpr float CELL_AREA = CELL * CELL;
         static constexpr float MAX_STEP = .25F;
@@ -70,6 +70,11 @@ namespace hyprimate {
         static constexpr std::array<float, 4> BASE_COUNT{1710.F, 1580.F, 286.F, 65.F};
         // contacts.py: birth offset from stop per kind.
         static constexpr std::array<float, 4> STOP_OFFSET{-.18F, .022F, -.061F, -.12F};
+
+        // Seconds until a sheet and its smoke are gone; deposit.frag forgets it as late.
+        static float life(float stretch, float char_lifetime) {
+            return 1.5F * std::max(1.F, stretch) + std::max(1.5F, char_lifetime);
+        }
 
         void reset() {
             clock_ = 0;
@@ -82,11 +87,14 @@ namespace hyprimate {
         }
 
         // Call once per tick with this tick's sweeps (at most MAX_SWEEPS).
+        // stretch[i] is how many times slower than the study sweep i burns.
         void step(const BurnTrailSweep *sweeps,
             std::size_t count,
             float dt,
             std::uint64_t seed,
-            BurnTrailDensity density) {
+            BurnTrailDensity density,
+            const std::array<float, MAX_SWEEPS> &stretch,
+            float char_lifetime) {
             if (!live()) restart();
             dt_ = std::clamp(dt, 0.F, MAX_STEP);
             clock_ += dt_;
@@ -96,18 +104,23 @@ namespace hyprimate {
             cull();
             const std::size_t n = std::min(count, MAX_SWEEPS);
             for (std::size_t i = 0; i < n; ++i) {
-                push_history(sweeps[i]);
-                emit_uncovered(sweeps[i].from, sweeps[i].to);
+                push_history(sweeps[i], stretch[i], char_lifetime);
+                emit_uncovered(sweeps[i].from, sweeps[i].to, stretch[i]);
             }
         }
 
-        // Swept boxes younger than LIFE with flame margins, plus every living piece.
-        bool footprint(BurnTrailBox &out) const {
+        // Swept boxes still burning with flame margins, room times the study's, plus every living
+        // piece.
+        bool footprint(BurnTrailBox &out, float room) const {
             BurnTrailBox u{};
             if (history_count_ > 0) {
                 for (std::size_t i = 0; i < history_count_; ++i)
-                    u = trail_union(u, trail_union(history_[i].from, history_[i].to));
-                if (!u.empty()) u = {u.x - 60.F, u.y - 170.F, u.w + 120.F, u.h + 230.F};
+                    u = trail_union(u, history_[i].area);
+                if (!u.empty())
+                    u = {u.x - 60.F * room,
+                        u.y - 200.F * room,
+                        u.w + 120.F * room,
+                        u.h + 200.F * room + 60.F};
             }
             for (std::size_t i = 0; i < piece_count_; ++i) {
                 const float age = clock_ - pieces_[i].birth;
@@ -152,8 +165,8 @@ namespace hyprimate {
 
       private:
         struct HistoryEntry {
-            BurnTrailBox from, to;
-            float born;
+            BurnTrailBox area, end;  // Everything swept, and where the window is now.
+            float opened, expires;
         };
 
         void restart() {
@@ -163,26 +176,39 @@ namespace hyprimate {
             evict_ = 0;
         }
 
-        void push_history(const BurnTrailSweep &sweep) {
+        void push_history(const BurnTrailSweep &sweep, float stretch, float char_lifetime) {
+            const BurnTrailBox area = trail_union(sweep.from, sweep.to);
+            const float expires = clock_ + life(stretch, char_lifetime);
+            // A window's consecutive sweeps share an entry for a moment, so that any refresh
+            // rate fits the store.
+            for (std::size_t i = history_count_; i-- > 0;) {
+                HistoryEntry &h = history_[i];
+                if (clock_ - h.opened > 4.F * life(MAX_STRETCH, char_lifetime) / float(HISTORY - 8))
+                    break;
+                if (h.end.x != sweep.from.x || h.end.y != sweep.from.y || h.end.w != sweep.from.w ||
+                    h.end.h != sweep.from.h)
+                    continue;
+                if (clock_ - h.opened > life(stretch, char_lifetime) / float(HISTORY / 2)) break;
+                h.area = trail_union(h.area, area);
+                h.end = sweep.to;
+                h.expires = std::max(h.expires, expires);
+                return;
+            }
             if (history_count_ == HISTORY) {
-                // Merge the two oldest so slow drags cannot overflow. Keep the older stamp.
-                history_[0].from = trail_union(history_[0].from, history_[1].from);
-                history_[0].to = trail_union(history_[0].to, history_[1].to);
+                history_[0].area = trail_union(history_[0].area, history_[1].area);
+                history_[0].expires = std::max(history_[0].expires, history_[1].expires);
                 std::move(
                     history_.begin() + 2, history_.begin() + history_count_, history_.begin() + 1);
                 --history_count_;
             }
-            history_[history_count_++] = {sweep.from, sweep.to, clock_};
+            history_[history_count_++] = {area, sweep.to, clock_, expires};
         }
 
         void cull() {
-            std::size_t drop = 0;
-            while (drop < history_count_ && clock_ - history_[drop].born >= LIFE) ++drop;
-            if (drop) {
-                std::move(
-                    history_.begin() + drop, history_.begin() + history_count_, history_.begin());
-                history_count_ -= drop;
-            }
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < history_count_; ++i)
+                if (clock_ < history_[i].expires) history_[kept++] = history_[i];
+            history_count_ = kept;
             std::size_t w = 0;
             for (std::size_t r = 0; r < piece_count_; ++r)
                 if (clock_ - pieces_[r].birth < pieces_[r].life) pieces_[w++] = pieces_[r];
@@ -199,12 +225,12 @@ namespace hyprimate {
                        y < b.bottom() - INSET;
             };
             for (std::size_t i = 0; i < history_count_; ++i)
-                if (deep(history_[i].from) || deep(history_[i].to)) return true;
+                if (deep(history_[i].area)) return true;
             return false;
         }
 
         // Cells whose centre was inside `from` and is outside `to` are being uncovered.
-        void emit_uncovered(const BurnTrailBox &from, const BurnTrailBox &to) {
+        void emit_uncovered(const BurnTrailBox &from, const BurnTrailBox &to, float stretch) {
             if (from.empty()) return;
             // Never spawn more than the store holds: a large jump thins its debris instead.
             const float shared =
@@ -227,7 +253,7 @@ namespace hyprimate {
                     const float cx = (float(c) + .5F) * CELL, cy = (float(r) + .5F) * CELL;
                     if (!trail_contains(from, cx, cy) || trail_contains(to, cx, cy)) continue;
                     if (!was_deep(cx, cy)) continue;
-                    spawn_cell(float(c) * CELL, float(r) * CELL, thin);
+                    spawn_cell(float(c) * CELL, float(r) * CELL, thin, stretch);
                 }
         }
 
@@ -246,7 +272,7 @@ namespace hyprimate {
             return std::pow(.08F + intensity, e) / mean;
         }
 
-        void spawn_cell(float x0, float y0, float thin) {
+        void spawn_cell(float x0, float y0, float thin, float stretch) {
             const float intensity = uniform();
             for (std::size_t kind = 0; kind < 4; ++kind) {
                 const float e = kind == 0 ? 1.35F : .6F;
@@ -259,36 +285,38 @@ namespace hyprimate {
                 auto n = std::size_t(whole);
                 if (uniform() < expected - whole) ++n;
                 for (std::size_t k = 0; k < n; ++k)
-                    spawn(int(kind), x0 + uniform() * CELL, y0 + uniform() * CELL);
+                    spawn(int(kind), x0 + uniform() * CELL, y0 + uniform() * CELL, stretch);
             }
         }
 
-        void spawn(int kind, float x, float y) {
+        void spawn(int kind, float x, float y, float stretch) {
             const float start = clock_ - .005F;
             const float fuel = .135F + .75F * uniform();
             const float stop = start + fuel;
-            const float birth = std::max(
+            const float natural = std::max(
                 start + .054F, stop + STOP_OFFSET[std::size_t(kind)] + (uniform() - .5F) * .16F);
+            const float birth = start + (natural - start) * stretch;
             const float us = uniform(), ul = uniform();
-            float size = 0, life = 0;
+            float size = 0, lasting = 0;
             switch (kind) {
                 case 0:
                     size = .42F + 1.43F * std::pow(us, 3.F);
-                    life = .12F + .79F * std::pow(ul, 1.9F);
+                    lasting = .12F + .79F * std::pow(ul, 1.9F);
                     break;
                 case 1:
                     size = .65F + 2.7F * std::pow(us, 3.F);
-                    life = .32F + ul * 1.24F;
+                    lasting = .32F + ul * 1.24F;
                     break;
                 case 2:
                     size = 3.F + 11.F * std::pow(us, 1.65F);
-                    life = .42F + ul * .92F;
+                    lasting = .42F + ul * .92F;
                     break;
                 default:
                     size = 15.F + 29.F * std::pow(us, 1.55F);
-                    life = .64F + ul * .79F;
+                    lasting = .64F + ul * .79F;
                     break;
             }
+            lasting *= std::min(1.F, stretch);  // Short fires throw short-lived debris.
             const float z = uniform() * 923.F;
             const float k = uniform() * 2.F - 1.F;
             // A full store overwrites its oldest pieces in turn; shifting them all per
@@ -300,7 +328,7 @@ namespace hyprimate {
                 slot = evict_;
                 evict_ = (evict_ + 1) % MAX_PIECES;
             }
-            pieces_[slot] = trail_piece(birth, x, y, size, life, z, k, kind);
+            pieces_[slot] = trail_piece(birth, x, y, size, lasting, z, k, kind);
         }
 
         float clock_ = 0, dt_ = 0;

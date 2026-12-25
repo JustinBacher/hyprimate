@@ -23,14 +23,15 @@ void main() {
     float x = pos.x;
     float y = pos.y;
 
+    float room = max(1.0, fire_size);
     float sideways = max(-x, x - win.x);
     float below = y - win.y;
-    float clip = ramp(24.0, 3.0, sideways) * ramp(8.0, 1.0, below) * ramp(-159.0, -68.0, y);
+    float clip = ramp(24.0 * room, 3.0, sideways) * ramp(8.0, 1.0, below) * ramp(-159.0 * room, -68.0 * room, y);
 
-    // Fuel of the 16 roots 9 px apart below this cell; each is widened by 5 + 2k px sideways.
+    // Fuel of the 16 roots 9 px apart (more for tall flames) below this cell; each is widened by 5 + 2k px sideways.
     float near = 0.0;
     for (int k = 0; k < rounds(16); k++) {
-        vec2 row = pos + vec2(0.0, 9.0 * float(k));
+        vec2 row = pos + vec2(0.0, 9.0 * room * float(k));
         vec4 r = field_at(source, row);
         float h = 5.0 + 2.0 * float(k);
         float fuel = max(r.x + r.y,

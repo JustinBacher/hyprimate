@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -105,6 +106,8 @@ namespace {
         unsigned canvas_max_alpha = 0;  // whole canvas
         unsigned flames_above = 0;  // r > 200 && r > 1.5 * b, above the window top
         unsigned mismatch = 0;  // window pixels differing from the source by > TOLERANCE
+        std::uint64_t window_alpha = 0;  // summed inside the window
+        unsigned green = 0;  // window pixels in pure green
     };
 
     FrameStats measure(const Pixels &p, const Pixels &source) {
@@ -119,6 +122,8 @@ namespace {
                 if (inside) {
                     f.window_coverage += alpha > 0;
                     f.window_max_alpha = std::max(f.window_max_alpha, alpha);
+                    f.window_alpha += alpha;
+                    f.green += p[c + 1] > 60 && p[c] < 25 && p[c + 2] < 25;
                 } else if (y < WIN_Y) {
                     const unsigned r = p[c], b = p[c + 2];
                     f.flames_above += r > 200 && 2 * r > 3 * b;  // r > 1.5 * b
@@ -406,6 +411,35 @@ int main(int argc, char *const *argv) try {
     auto grown_instance = fresh();
     const Run grown = drive(*grown_instance, values, source, target, image, grow_o);
 
+    // (12): Close with green char, then with the char hidden.
+    s::Values char_values = values;
+    const auto parameter_index = [&](std::string_view name) {
+        const auto &parameters = program.package().parameters;
+        const auto found = std::ranges::find(parameters, name, &s::Parameter::name);
+        require(found != parameters.end(), "missing parameter " + std::string(name));
+        return std::size_t(found - parameters.begin());
+    };
+    char_values[parameter_index("char_color")].numbers = {0.F, 1.F, 0.F, 1.F};
+    auto green_instance = fresh();
+    const Run green = drive(*green_instance, char_values, source, target, image, close_o);
+    char_values[parameter_index("char_opacity")].numbers[0] = 0;
+    auto hidden_instance = fresh();
+    const Run hidden = drive(*hidden_instance, char_values, source, target, image, close_o);
+
+    // (13): Open and Close with small and large fire.
+    const auto plume = [&](const Options &o, float size) {
+        s::Values sized = values;
+        sized[parameter_index("fire_size")].numbers[0] = size;
+        auto instance = fresh();
+        const Run run = drive(*instance, sized, source, target, image, o);
+        require(run.complete != 0, "(13) sized fire did not complete");
+        unsigned flames = 0;
+        for (const auto &f : run.stats) flames += f.flames_above;
+        return flames;
+    };
+    const std::array<unsigned, 2> open_plumes{plume(open_a, .4F), plume(open_a, 2.5F)};
+    const std::array<unsigned, 2> close_plumes{plume(close_o, .4F), plume(close_o, 2.5F)};
+
     // ---- Checks and one evidence line per scenario ----
     const auto &o_first = open.stats.front();
     const auto &o_mid = open.stats[open.stats.size() / 2];
@@ -517,6 +551,42 @@ int main(int argc, char *const *argv) try {
     std::printf("(11) PASS Open survived a 40x24 px resize at tick %llu: complete_tick=%llu\n",
         static_cast<unsigned long long>(grow_o.grow_at),
         static_cast<unsigned long long>(grown.complete));
+
+    // (12)
+    const auto total = [](const Run &run) {
+        std::pair<std::uint64_t, std::uint64_t> sum{};
+        for (const auto &f : run.stats) {
+            sum.first += f.green;
+            sum.second += f.window_alpha;
+        }
+        return sum;
+    };
+    const auto [default_green, default_alpha] = total(closed);
+    const auto [tinted_green, tinted_alpha] = total(green);
+    const auto [hidden_green, hidden_alpha] = total(hidden);
+    const std::string char_counts =
+        "green default=" + std::to_string(default_green) +
+        " tinted=" + std::to_string(tinted_green) + " hidden=" + std::to_string(hidden_green) +
+        "; alpha default=" + std::to_string(default_alpha) +
+        " tinted=" + std::to_string(tinted_alpha) + " hidden=" + std::to_string(hidden_alpha);
+    require(default_green == 0 && tinted_green > 1000 && hidden_green == 0 &&
+                tinted_alpha == default_alpha && hidden_alpha < default_alpha,
+        "(12) char: " + char_counts);
+    std::printf("(12) PASS char color and opacity on Close: %s\n", char_counts.c_str());
+
+    // (13)
+    require(open_plumes[0] < flames_open && flames_open < open_plumes[1] &&
+                close_plumes[0] < flames_close && flames_close < close_plumes[1],
+        "(13) fire size does not set the plume");
+    std::printf(
+        "(13) PASS flame pixels above the window at size .4, 1, 2.5: Open=%u %u %u Close=%u %u "
+        "%u\n",
+        open_plumes[0],
+        flames_open,
+        open_plumes[1],
+        close_plumes[0],
+        flames_close,
+        close_plumes[1]);
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDeleteFramebuffers(1, &fbo);

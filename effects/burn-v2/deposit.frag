@@ -1,4 +1,4 @@
-// Update pass: writes t_sheet (contact, exit, inside distance, dwell) for this tick's sweeps.
+// Update pass: writes t_sheet (contact, exit, inside distance, stretch) for this tick's sweeps.
 uniform highp sampler2D t_sheet;
 
 layout(location=0) out highp vec4 color;
@@ -20,14 +20,16 @@ void main() {
     float dt = trail_clock.y;
     int count = int(trail_clock.z + 0.5);
 
-    // Old state; forgotten 3 s after the exit. A fresh texture has no inside distance.
+    // Old state; forgotten once burnt out, as BurnTrail::life() has it. A fresh texture has no inside distance.
     float c = 0.0;
     float e = -100.0;
     float d = 0.0;
-    if (old.z > 0.0 && old.y <= now && now - old.y <= 3.0) {
+    float s = 1.0;
+    if (old.z > 0.0 && old.y <= now && now - old.y <= max(1.5, char_lifetime) + 1.5 * max(1.0, old.w)) {
         c = old.x;
         e = old.y;
         d = old.z;
+        s = old.w;
     }
 
     for (int i = 0; i < 4; i++) {
@@ -47,6 +49,7 @@ void main() {
                     d = 0.0;
                 }
                 e = time;
+                s = trail_stretch[i];
                 float edgeDist = min(min(q.x - bx.x, bx.x + bx.z - q.x), min(q.y - bx.y, bx.y + bx.w - q.y));
                 d = max(d, max(edgeDist, 0.001));
             }
@@ -58,6 +61,6 @@ void main() {
     if (e < -99.0) {
         color = vec4(0.0, -100.0, 0.0, 0.0);
     } else {
-        color = vec4(c, e, d, e - c);
+        color = vec4(c, e, d, s);
     }
 }

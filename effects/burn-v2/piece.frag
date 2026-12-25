@@ -13,6 +13,8 @@ flat in vec3 v_stock;
 
 void main() {
     if (HIDDEN(v_place)) discard;
+    float reach = REACH(v_place);
+    if (reach <= 0.0) discard;
     float X = v_local.x;
     float Y = v_local.y;
     int kind = int(v_d.w + 0.5);
@@ -24,7 +26,7 @@ void main() {
         vec3 light = fire_tint(vec3(1.53, 0.39, 0.049) * flare +
                      vec3(0.42, 0.62, 0.23) * flare * flare +
                      vec3(0.28, 0.056, 0.002) * (exp(-0.51 * length(v_local)) * intensity));
-        color = vec4(light, 0.0);
+        color = vec4(light * reach, 0.0);
         return;
     }
 
@@ -68,5 +70,5 @@ void main() {
         coverage *= 0.92 * strength;
     }
 
-    color = vec4(frag * coverage, coverage);
+    color = vec4(frag * coverage, coverage) * reach;
 }

@@ -21,6 +21,11 @@ vec3 fire_tint(vec3 warm) {
     vec3 tinted = fire_color.rgb * warm.r + (vec3(peak) - fire_color.rgb) * highlight;
     return mix(warm, tinted, fire_color.a);
 }
+// Burnt in the configured colour, keeping its light and dark grain; char_color.a is the tint strength.
+vec3 char_tint(vec3 burnt) {
+    vec3 tinted = min(char_color.rgb * (0.55 + 1.9 * luma(burnt)), vec3(1.0));
+    return mix(burnt, tinted, char_color.a);
+}
 // A loop count the compiler cannot see through. Unrolling these bodies takes drivers seconds.
 int rounds(int count) {
     return hypr_iterations > 0 ? count : 0;

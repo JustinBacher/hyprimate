@@ -30,6 +30,8 @@ MEMBER = re.compile(r'm_[A-Za-z][A-Za-z0-9]*\Z')
 COLOR = re.compile(r'0x[0-9a-fA-F]{8}\Z')
 TRANSITIONS = ('open', 'close')
 DIRECTIONS = (*TRANSITIONS, 'movement')
+# Setting names that cannot be C++ field names; the field gets a trailing underscore.
+CPP_KEYWORDS = frozenset(('auto', 'char', 'class', 'default', 'double', 'float', 'int', 'long', 'short', 'static', 'switch'))
 
 
 def literal(value):
@@ -51,7 +53,8 @@ def pascal(text):
 
 def camel(text):
     name = pascal(text)
-    return name[:1].lower() + name[1:]
+    name = name[:1].lower() + name[1:]
+    return name + '_' if name in CPP_KEYWORDS else name
 
 
 def key(item):

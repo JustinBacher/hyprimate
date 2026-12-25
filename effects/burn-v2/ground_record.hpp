@@ -9,8 +9,11 @@ struct BurnGroundRecord {
     float capture[4], from_capture[4], to_capture[4];
     float progress, sample_s, elapsed_s;
     float variation, front_width, fragment_density, smoke_density, ember_density;
-    float wind_direction, wind_strength, gravity_strength, scorch_lifetime, healing_duration;
+    float wind_direction, wind_strength, gravity_strength, fire_lifetime, char_lifetime;
     std::array<float, 4> fire_color;
     std::uint32_t finish;
+    std::array<float, 4> char_color;
+    float char_opacity;
+    float fire_distance, fire_size;
 };
-static_assert(sizeof(BurnGroundRecord) == 140);
+static_assert(sizeof(BurnGroundRecord) == 168);
