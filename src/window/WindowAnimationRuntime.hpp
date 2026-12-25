@@ -221,6 +221,10 @@ namespace hyprimate::animation {
         std::optional<MotionKind> motion_kind(const Tracked &window,
             const Observation &observation,
             const std::optional<Motion> &motion) const;
+        // A move or resize of a window its effect drives. It shows no motion, because the
+        // effect replaces the compositor's position every frame.
+        static std::optional<MotionKind> retargeted_motion(
+            const Tracked &window, const Observation &observation) noexcept;
         void begin_mapped(Tracked &window,
             std::optional<Observation> &observation,
             const std::optional<Motion> &motion,

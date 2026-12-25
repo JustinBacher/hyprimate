@@ -396,6 +396,13 @@ namespace hyprimate::animation {
                 });
                 return value;
             };
+        const auto admissionSwitches = [&](Handle handle, MotionKind motion_kind) {
+            bool value = false;
+            visit(handle, [&](IWindowEffectBackend &backend) {
+                value = backend.switches_motion_effect(handle, motion_kind);
+            });
+            return value;
+        };
         const auto admissionBorrow = [&]() -> TrackedAdmissionState * {
             if (!reborrow() || window->handle != admission_expected) return nullptr;
             return &window->admission;
@@ -436,6 +443,7 @@ namespace hyprimate::animation {
             .retain_during_motion = admissionRetain,
             .motion_selection = admissionSelection,
             .can_handoff_motion = admissionHandoff,
+            .switches_effect = admissionSwitches,
             .admission = admissionBorrow,
             .mapped_phase = admissionPhase,
             .current_handle = admissionCurrentHandle,
@@ -479,6 +487,10 @@ namespace hyprimate::animation {
                         current->IDENTITY_HANDLE.index,
                         current->IDENTITY_HANDLE.generation);
 #endif
+                // The compositor is already animating to its new goal; let the next effect
+                // follow that from the box on screen instead of jumping to the end.
+                if (plan.cross_effect && retargeted_motion(*window, observation))
+                    window->driven = false;
                 const bool reread = window->driven;
                 end(current->IDENTITY_HANDLE, End::Interrupted);
                 if (!reborrow()) return;
@@ -844,9 +856,10 @@ namespace hyprimate::animation {
                     kind == MotionKind::Move
                         ? m_core.policy().move_style.value_or(m_core.policy().style)
                         : m_core.policy().resize_style.value_or(m_core.policy().style);
-                selected(style, [&](IWindowEffectBackend &backend) {
-                    sweep = backend.requests_large_sweep(kind);
-                });
+                if (m_core.policy().allows(kind))
+                    selected(style, [&](IWindowEffectBackend &backend) {
+                        sweep = backend.requests_large_sweep(kind);
+                    });
             }
             motion = observe_motion(*window->previous,
                 bypass_sample ? *bypass_sample : *observation,
@@ -864,9 +877,49 @@ namespace hyprimate::animation {
         const bool openInterpolation = !active_motion && motion && !classified.held &&
                                        !classified.resize_held &&
                                        open_interpolation(*window, classified, *motion);
+        auto requested_motion = motion;
+        const auto retargeted = observation->held || observation->resize_held || bypass_sample
+                                    ? std::nullopt
+                                    : retargeted_motion(*window, *observation);
+        if (retargeted) {
+            const bool translated = observation->goal_body.x != window->goal.x ||
+                                    observation->goal_body.y != window->goal.y;
+            auto target = *retargeted;
+            if (target == MotionKind::Resize && !m_core.policy().resize_style && translated)
+                selected(m_core.policy().style, [&](IWindowEffectBackend &backend) {
+                    target = backend.translated_resize_motion().value_or(target);
+                });
+            // The effect that drives the window follows a new goal itself.
+            bool switches = false;
+            if (window->handle)
+                visit(*window->handle, [&](IWindowEffectBackend &backend) {
+                    switches = backend.switches_motion_effect(*window->handle, target);
+                });
+            if (switches) {
+                // The size on screen is the driving effect's, so only the goals tell a move
+                // from a resize.
+                active_motion = retargeted;
+                if (!requested_motion)
+                    requested_motion = Motion{.from_body = observation->body,
+                        .from_capture = observation->capture,
+                        .body = observation->body,
+                        .capture = observation->capture};
+                requested_motion->translated = translated;
+                requested_motion->resized = retargeted == MotionKind::Resize;
+            }
+        }
+        if (active_motion && !m_core.policy().allows(*active_motion)) {
+            active_motion.reset();
+            requested_motion.reset();
+            const auto *entry = window->handle ? mapped_record(*window->handle) : nullptr;
+            if (entry && entry->mapped().mapped_motion) {
+                interrupt_mapped(entry->IDENTITY_HANDLE);
+                if (!reborrow()) return;
+            }
+        }
         std::optional<config::Style> motion_style_override;
-        if (active_motion == MotionKind::Resize && !m_core.policy().resize_style && motion &&
-            motion->translated) {
+        if (active_motion == MotionKind::Resize && !m_core.policy().resize_style &&
+            requested_motion && requested_motion->translated) {
             selected(m_core.policy().style, [&](IWindowEffectBackend &backend) {
                 if (const auto fallback = backend.translated_resize_motion()) {
                     active_motion = fallback;
@@ -889,8 +942,12 @@ namespace hyprimate::animation {
         }
         window->previous_sample = stamp.now;
         window->workspace_movement = workspaceMovement;
-        begin_mapped(
-            *window, observation, motion, active_motion, motion_style_override, openInterpolation);
+        begin_mapped(*window,
+            observation,
+            requested_motion,
+            active_motion,
+            motion_style_override,
+            openInterpolation);
         if (!observation || !reborrow()) {
             return;
         }

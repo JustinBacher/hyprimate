@@ -62,15 +62,20 @@ namespace hyprimate::animation {
         };
         auto observation = m_port.observe(window_value);
         if (!originalOwner()) return;
-        bool drawn_open = false;
-        if (m_port.supports_drawn_worker_close() && originalOwner() && originalHandle) {
+        bool drawn_open = false, cross_effect = false;
+        if (originalHandle) {
+            const bool drawnClose = m_port.supports_drawn_worker_close();
+            if (!originalOwner()) return;
             visit(*originalHandle, [&](IWindowEffectBackend &backend) {
-                drawn_open = backend.uses_drawn_open_close(*originalHandle);
+                drawn_open = drawnClose && backend.uses_drawn_open_close(*originalHandle);
+                cross_effect = originalHandle->style == kindValue &&
+                               backend.switches_close_effect(*originalHandle);
             });
         }
         if (!originalOwner()) return;
         const bool drawnHandoff = drawn_open && window->handle &&
-                                  window->handle->style == kindValue && paper_close_request;
+                                  window->handle->style == kindValue && paper_close_request &&
+                                  !cross_effect;
         CloseAdmissionFacts admission_facts;
         admission_facts.policy = m_core.policy();
         admission_facts.window = window_id;
@@ -81,6 +86,7 @@ namespace hyprimate::animation {
         admission_facts.drawn_handoff = drawnHandoff;
         admission_facts.original_style_matches_kind =
             window->handle && window->handle->style == kindValue;
+        admission_facts.cross_effect = cross_effect;
         const auto stillMappedHandle = [&](Handle handle) {
             window = native.reborrow_owner(m_tracked, handle);
             return window && mapped_record(handle);

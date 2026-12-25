@@ -36,6 +36,8 @@ namespace hyprimate::animation {
         bool drawn_open = false;
         bool drawn_handoff = false;
         bool original_style_matches_kind = false;
+        // Close belongs to another effect than the running one, so it starts afresh.
+        bool cross_effect = false;
     };
 
     struct CloseRejectionFacts {

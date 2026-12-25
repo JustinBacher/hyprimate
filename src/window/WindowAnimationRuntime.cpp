@@ -250,7 +250,9 @@ namespace hyprimate::animation {
                 if (mapped && m_port.supports_drawn_worker_close() &&
                     native.reborrow_for_cleanup(m_tracked, handleValue)) {
                     visit(handleValue, [&](IWindowEffectBackend &backend) {
-                        drawn_open = backend.uses_drawn_open_close(handleValue);
+                        // Another effect's Close does not continue this Open.
+                        drawn_open = backend.uses_drawn_open_close(handleValue) &&
+                                     !backend.switches_close_effect(handleValue);
                     });
                 }
             });
@@ -602,6 +604,16 @@ namespace hyprimate::animation {
         if (motion->resized) return MotionKind::Resize;
         if (motion->translated) return MotionKind::Move;
         return std::nullopt;
+    }
+
+    std::optional<MotionKind> WindowAnimationRuntime::retargeted_motion(
+        const Tracked &window, const Observation &observation) noexcept {
+        const auto &goal = observation.goal_body;
+        if (!window.driven || detail::same_box(goal, window.last_warp) ||
+            detail::same_box(goal, window.goal))
+            return std::nullopt;
+        return goal.w != window.goal.w || goal.h != window.goal.h ? MotionKind::Resize
+                                                                  : MotionKind::Move;
     }
 
     void WindowAnimationRuntime::frame(const FrameStamp &stamp) {

@@ -141,7 +141,9 @@ namespace hyprimate::animation {
             if (entry.ending) continue;
             if ((entry.is_mapped() &&
                     ((selectionChanged && !entry.preserve_on_reload) || !requested.enabled ||
-                        requested.inert || (entry.mapped().mapped_motion && !requested.movement) ||
+                        requested.inert ||
+                        (entry.mapped().mapped_motion &&
+                            !requested.allows(*entry.mapped().mapped_motion)) ||
                         (entry.preserve_on_reload && !entry.mapped().mapped_motion &&
                             !requested.opening))) ||
                 (!entry.is_mapped() && (entry.blank_open() ? stopCapture : stopCloses)))

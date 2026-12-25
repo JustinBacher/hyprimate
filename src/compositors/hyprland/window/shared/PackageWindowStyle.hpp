@@ -216,6 +216,11 @@ struct SPackageWindowBackend {
         const std::optional<hyprimate::animation::Motion> &motion,
         const ResourceData &resources,
         bool require_sample) noexcept;
+    // Whether the selected event belongs to another effect than the running one.
+    static bool switches_motion_effect(const State &state,
+        const ResourceData &resources,
+        hyprimate::animation::MotionKind kind) noexcept;
+    static bool switches_close_effect(const State &state, const ResourceData &resources) noexcept;
     static bool retain_move_during_resize(
         const State &state, const ResourceData &resources) noexcept;
     static bool retain_during_motion(const State &state,

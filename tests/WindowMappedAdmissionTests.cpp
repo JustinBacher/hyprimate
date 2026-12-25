@@ -60,6 +60,9 @@ namespace {
                     });
             return true;
         };
+        std::function<bool(Handle, MotionKind)> switches_fn = [](Handle, MotionKind) {
+            return false;
+        };
         std::function<TrackedAdmissionState *()> admission_fn =
             [this]() -> TrackedAdmissionState * {
             return alive && incarnation == 5 ? &admission : nullptr;
@@ -106,6 +109,7 @@ namespace {
                 retain_fn,
                 selection_fn,
                 handoff_fn,
+                switches_fn,
                 admission_fn,
                 phase_fn,
                 current_fn,
@@ -275,6 +279,19 @@ int main() {
         CHECK(WindowMappedAdmission::resolve_current(plan, facts, f.hooks()));
         CHECK(plan.keep_open && !plan.handoff && plan.current_allowed);
         CHECK(f.phase()->pending_lifecycle_motion == MotionKind::Move);
+    }
+    for (const bool driven : {false, true}) {
+        // Another effect never waits for, or continues, the running one.
+        Fixture f;
+        f.switches_fn = [](Handle, MotionKind kind) { return kind == MotionKind::Move; };
+        auto facts = f.facts(MotionKind::Move);
+        facts.driven = driven;
+        auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
+        CHECK(!plan.aborted && plan.cross_effect && !plan.compatible_handoff);
+        CHECK(f.handoff_calls == 0);
+        CHECK(WindowMappedAdmission::resolve_current(plan, facts, f.hooks()));
+        CHECK(plan.interrupt_current && !plan.keep_open && !plan.handoff);
+        CHECK(!f.phase()->pending_lifecycle_motion);
     }
     {
         Fixture f;

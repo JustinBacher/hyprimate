@@ -21,6 +21,9 @@ namespace hyprimate::animation {
     using FrameId = std::uint64_t;
     struct ContinuationAdvance;
 
+    // ConfiguredMove is a dispatch override, not a physical motion classification.
+    enum class MotionKind : std::uint8_t { Move, Resize, ConfiguredMove };
+
     struct Policy {
         config::Style style{};
         std::optional<config::Style> open_style{}, close_style{};
@@ -29,9 +32,13 @@ namespace hyprimate::animation {
         bool opening = false, movement = false, closing = false, workspace_movement = false;
         bool during_workspace_switch = false;
         bool close_available = false;
+        // Refine movement for each physical event.
+        bool move_enabled = true, resize_enabled = true;
+        // ConfiguredMove presents a Resize.
+        bool allows(MotionKind kind) const noexcept {
+            return movement && (kind == MotionKind::Move ? move_enabled : resize_enabled);
+        }
     };
-    // ConfiguredMove is a dispatch override, not a physical motion classification.
-    enum class MotionKind : std::uint8_t { Move, Resize, ConfiguredMove };
     struct Neighbourhood {
         std::span<const Box> tiled_goals, obstacles;
         bool alone = false;

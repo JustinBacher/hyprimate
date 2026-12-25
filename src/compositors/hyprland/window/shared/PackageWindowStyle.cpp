@@ -102,6 +102,13 @@ namespace {
                            shader::WindowTiming::Natural));
     }
 
+    bool switches_effect(
+        const SPackageWindowState &state, const SPackageWindowSelection &target) noexcept {
+        if (!state.renderer || !active_duration(target)) return false;
+        const auto &current = state.banks[static_cast<std::size_t>(state.event)];
+        return current.program != target.program && current.effect != target.effect;
+    }
+
     bool mapped_blur_supported(const SPackageWindowSelection &selection) noexcept {
         if (!selection.program) return false;
         const auto &profile = selection.program->program.package().window_lifecycle;
@@ -611,6 +618,16 @@ bool SPackageWindowBackend::can_handoff_motion(const State &state,
         return false;
     return !require_sample || to->motion_trigger != shader::WindowMotionTrigger::Translation ||
            (motion && motion->translated);
+}
+
+bool SPackageWindowBackend::switches_motion_effect(
+    const State &state, const ResourceData &resources, MotionKind kind) noexcept {
+    return switches_effect(state, motion_selection(resources, kind));
+}
+
+bool SPackageWindowBackend::switches_close_effect(
+    const State &state, const ResourceData &resources) noexcept {
+    return switches_effect(state, resources.prepared[CLOSE]);
 }
 
 bool SPackageWindowBackend::retain_move_during_resize(

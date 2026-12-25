@@ -223,7 +223,13 @@ namespace hyprimate::animation {
                     return plan;
                 }
                 if (*plan.motion_style == handle->style) {
+                    plan.cross_effect = hooks.switches_effect(*handle, *plan.active_motion);
+                    if (!hooks.still_current()) {
+                        plan.aborted = true;
+                        return plan;
+                    }
                     plan.compatible_handoff =
+                        !plan.cross_effect &&
                         hooks
                             .can_handoff_motion(*handle, *plan.active_motion, !plan.pending_handoff)
                             .value_or(false);

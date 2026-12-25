@@ -537,6 +537,9 @@ CPluginRuntime::Impl::event_styles() const {
 void CPluginRuntime::Impl::apply_animation_policy(
     const std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT>
         &styles) {
+    const auto event_enabled = [this](hyprimate::shader::Event event) {
+        return m_effects[static_cast<std::size_t>(event)].enabled;
+    };
     m_animations.configure({.style = hyprimate::window::window_runtime_style(m_config.style),
         .open_style = styles[0],
         .close_style = styles[1],
@@ -549,7 +552,9 @@ void CPluginRuntime::Impl::apply_animation_policy(
         .closing = m_config.close.enabled,
         .workspace_movement = m_config.movement.workspaceMovement,
         .during_workspace_switch = m_config.duringWorkspaceSwitch,
-        .close_available = m_close_available});
+        .close_available = m_close_available,
+        .move_enabled = event_enabled(hyprimate::shader::Event::Move),
+        .resize_enabled = event_enabled(hyprimate::shader::Event::Resize)});
     m_port.set_pre_unmap_enabled(
         !m_inert && m_config.enabled && m_config.close.enabled && m_close_available);
 }

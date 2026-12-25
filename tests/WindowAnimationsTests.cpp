@@ -448,6 +448,7 @@ namespace {
         bool require_translation = true, allow_handoff = true, running = true;
         bool retain_resize = false;
         bool retain_open_motion = false;
+        bool switches_effect = false;
     };
     struct LifecycleStyle : TestStyle<config::Style::Shader> {
         using Base = TestStyle<config::Style::Shader>;
@@ -522,6 +523,13 @@ namespace {
             const Resources &resources,
             bool) noexcept {
             return resources.lifecycle.allow_handoff;
+        }
+        static bool switches_motion_effect(
+            const State &, const Resources &resources, MotionKind) noexcept {
+            return resources.lifecycle.switches_effect;
+        }
+        static bool switches_close_effect(const State &, const Resources &resources) noexcept {
+            return resources.lifecycle.switches_effect;
         }
         static bool retain_move_during_resize(const State &, const Resources &resources) noexcept {
             return resources.lifecycle.retain_resize && !resources.lifecycle.worker_enabled;
@@ -4694,6 +4702,103 @@ namespace {
         }
     }
 
+    void driven_open_yields_only_to_another_effects_motion() {
+        for (const bool resized : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.policy.resize_enabled = resized;
+            fixture.module.configure(fixture.policy);
+            fixture.window();
+            fixture.frame();
+            const auto opening = fixture.handle();
+            const Box driven{.x = 120, .y = 110, .w = 90, .h = 70};
+            fixture.probe().drive_body = driven;
+            fixture.frame();
+
+            // The compositor retargets the window, but its next step has not run yet.
+            auto &window = fixture.port.windows.at(1);
+            const Box goal{.x = 300, .y = 200, .w = resized ? 140.0 : 100.0, .h = 80};
+            window.goal_body = goal;
+            fixture.frame();
+            CHECK(fixture.handle() == opening && fixture.probe().motions_started.empty());
+
+            const Box next{.x = 340, .y = 200, .w = goal.w, .h = goal.h + (resized ? 20 : 0)};
+            window.goal_body = next;
+            // With compositor animations off the window is already there, at another size
+            // than the driving effect's.
+            if (!resized) window.body = next;
+            fixture.probe().switches_effect = true;
+            fixture.probe().drive_body.reset();
+            fixture.frame();
+            CHECK(!fixture.module.active(opening) && fixture.handle() != opening);
+            CHECK(fixture.probe().motions_started ==
+                  std::vector<MotionKind>{resized ? MotionKind::Resize : MotionKind::Move});
+            // The next effect follows the compositor from the box on screen.
+            CHECK(detail::same_box(window.body, resized ? driven : next));
+            CHECK(detail::same_box(window.goal_body, next));
+        }
+    }
+
+    void disabled_resize_leaves_resizes_to_the_compositor() {
+        LifecycleFixture fixture;
+        fixture.policy.resize_style.reset();
+        fixture.policy.resize_enabled = false;
+        fixture.module.configure(fixture.policy);
+        fixture.probe().retain_resize = fixture.probe().retain_open_motion = true;
+        fixture.window();
+        fixture.frame();
+        const auto opening = fixture.handle();
+        auto &window = fixture.port.windows.at(1);
+        const auto change = [&](double x, double w) {
+            window.body.x += x;
+            window.capture.x += x;
+            window.goal_body.x += x;
+            window.body.w += w;
+            window.capture.w += w;
+            window.goal_body.w += w;
+            fixture.frame();
+        };
+        change(6, 9);
+        CHECK(fixture.handle() == opening && fixture.probe().motions_started.empty());
+
+        fixture.probe().retain_open_motion = false;
+        fixture.probe().allow_handoff = false;
+        change(8, 0);
+        const auto moving = fixture.handle();
+        CHECK(moving != opening);
+        CHECK(fixture.probe().motions_started == std::vector<MotionKind>{MotionKind::Move});
+        change(4, 5);
+        CHECK(!fixture.module.active(moving) && !fixture.port.transformers.contains(1));
+        change(5, 0);
+        CHECK(fixture.probe().motions_started.size() == 2);
+
+        // Turning one event off stops only its own motion.
+        const auto again = fixture.handle();
+        fixture.policy.resize_enabled = true;
+        fixture.module.configure(fixture.policy);
+        CHECK(fixture.module.active(again));
+        fixture.policy.move_enabled = false;
+        fixture.module.configure(fixture.policy);
+        CHECK(!fixture.module.active(again));
+    }
+
+    void interrupted_drawn_open_blocks_only_its_own_close() {
+        for (const bool other : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.port.allow_drawn_worker_close = true;
+            fixture.window();
+            fixture.frame();
+            fixture.probe().switches_effect = other;
+            fixture.probe().fail_observe = true;
+            fixture.frame();
+            CHECK(!fixture.port.transformers.contains(1));
+            fixture.probe().fail_observe = false;
+            fixture.module.close(1, fixture.port.now);
+            CHECK(fixture.module.pending_for(1).has_value() == other);
+        }
+    }
+
     void mapped_project_refreshes_presentation_offset_after_warp() {
         LifecycleFixture fixture;
         fixture.window();
@@ -6605,12 +6710,13 @@ namespace {
     }
 
     void drawn_open_close_is_scoped_to_the_unchanged_public_owner() {
-        enum class Change { None, Capture, Protection, Blur, UnrelatedClose };
+        enum class Change { None, Capture, Protection, Blur, UnrelatedClose, OtherEffect };
         for (const auto change : {Change::None,
                  Change::Capture,
                  Change::Protection,
                  Change::Blur,
-                 Change::UnrelatedClose}) {
+                 Change::UnrelatedClose,
+                 Change::OtherEffect}) {
             LifecycleFixture fixture;
             fixture.policy.closing = fixture.policy.close_available = true;
             fixture.module.configure(fixture.policy);
@@ -6671,10 +6777,12 @@ namespace {
             if (change == Change::Protection) observation.no_screen_share = true;
             if (change == Change::Blur) fixture.port.blurred_windows.insert(1);
             if (change == Change::UnrelatedClose) fixture.probe().drawn_close_requested = false;
+            if (change == Change::OtherEffect) fixture.probe().switches_effect = true;
             fixture.module.close(1, fixture.port.now);
             const auto pending = fixture.module.pending_for(1);
             CHECK(pending.has_value() ==
-                  (change == Change::None || change == Change::UnrelatedClose));
+                  (change == Change::None || change == Change::UnrelatedClose ||
+                      change == Change::OtherEffect));
             if (pending) {
                 CHECK(fixture.module.pending_public_close(*pending).has_value());
                 CHECK((*pending == handle) == (change == Change::None));
@@ -10563,6 +10671,9 @@ int main() try {
     mapped_translation_move_yields_to_selected_resize_and_worker_policy();
     mapped_translation_open_continues_motion_until_close();
     mapped_lifecycle_open_handoff_waits_for_drive_release();
+    driven_open_yields_only_to_another_effects_motion();
+    disabled_resize_leaves_resizes_to_the_compositor();
+    interrupted_drawn_open_blocks_only_its_own_close();
     mapped_lifecycle_projects_the_reread_decorated_capture();
     mapped_lifecycle_native_presentation_schedules_a_continuation();
     mapped_lifecycle_publishes_only_after_valid_post_apply_projection();

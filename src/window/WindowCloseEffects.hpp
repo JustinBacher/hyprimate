@@ -17,6 +17,7 @@ namespace hyprimate::animation {
         virtual bool supports_prepare_mapped_close() const = 0;
         virtual void prepare_mapped_close(Handle handle) = 0;
         virtual bool can_retain_close(Handle handle) = 0;
+        virtual bool switches_close_effect(Handle handle) = 0;
         virtual std::optional<double> close_duration() const = 0;
         virtual bool recenter_close(Handle handle) = 0;
         virtual RetainedCloseRecenter retained_close_recenter(Handle handle) = 0;
@@ -83,6 +84,13 @@ namespace hyprimate::animation {
                 return Style::can_retain_close(state, this->m_resources);
             }
             return true;
+        }
+        bool switches_close_effect(Handle handle) override {
+            if constexpr (requires {
+                              Style::switches_close_effect(this->state(handle), this->m_resources);
+                          })
+                return Style::switches_close_effect(this->state(handle), this->m_resources);
+            return false;
         }
         std::optional<double> close_duration() const override {
             if constexpr (requires { this->m_resources.prepared.close_duration; })

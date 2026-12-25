@@ -73,7 +73,7 @@ namespace hyprimate::animation {
 
         auto observation = facts.observation;
         bool blank_open = false;
-        if (facts.drawn_open && facts.handle) {
+        if (facts.drawn_open && facts.handle && !facts.cross_effect) {
             const auto *mapped = core.record(*facts.handle);
             blank_open = mapped && mapped->is_mapped() && !mapped->mapped().mapped_failed &&
                          mapped->mapped().open_presentation ==
@@ -93,6 +93,7 @@ namespace hyprimate::animation {
             auto *entry = core.mapped_record(*facts.handle);
             if (!entry) return result;
             const bool blankCandidate =
+                !facts.cross_effect &&
                 entry->mapped().open_presentation ==
                     WindowAnimationCore::OpenPresentation::Pending &&
                 !entry->mapped().mapped_failed && observation && observation->mapped &&
@@ -203,7 +204,7 @@ namespace hyprimate::animation {
                 drawn_worker_close = true;
             }
             entry = core.mapped_record(*facts.handle);
-            if (entry && entry->window_lifecycle && !facts.drawn_handoff) {
+            if (entry && entry->window_lifecycle && !facts.drawn_handoff && !facts.cross_effect) {
                 hooks.prepare_mapped_close_or_revoke();
                 if (!owns(core, ticket, facts, hooks)) return result;
             }
@@ -222,7 +223,7 @@ namespace hyprimate::animation {
             return result;
         }
 
-        bool retain = !facts.handle || facts.original_style_matches_kind;
+        bool retain = !facts.handle || (facts.original_style_matches_kind && !facts.cross_effect);
         if (facts.drawn_open && !facts.drawn_handoff) retain = false;
         if (facts.handle) {
             const auto *existing = core.record(*facts.handle);

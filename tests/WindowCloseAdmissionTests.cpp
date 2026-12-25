@@ -516,6 +516,29 @@ int main() {
         CHECK(fixture.saw_before("observe", "acquire"));
     }
 
+    for (const bool blank : {false, true}) {
+        // Another effect's Close starts afresh even while a drawn Open is pending.
+        Fixture fixture;
+        WindowAnimationCore::MappedPhase phase;
+        if (blank) phase.open_presentation = WindowAnimationCore::OpenPresentation::Pending;
+        const Handle opening{.style = K_STYLE_VALUE, .index = 9, .generation = 1};
+        fixture.admit(opening, phase);
+        fixture.handle = opening;
+        fixture.record(opening)->window_lifecycle = true;
+        auto facts = fixture.facts();
+        facts.drawn_open = true;
+        facts.cross_effect = true;
+        const auto admitted = WindowCloseAdmission::admit_pre_style(
+            fixture.core, fixture.lifetimes.ticket(), facts, fixture.hooks(), now);
+        CHECK(admitted.outcome == CloseAdmissionOutcome::StandardReady);
+        CHECK(admitted.ready && admitted.ready->handle == fixture.fresh);
+        CHECK(admitted.ready && !admitted.ready->drawn_worker_close);
+        CHECK(fixture.end_calls == 1);
+        CHECK(!fixture.saw("prepare_mapped") && !fixture.saw("can_retain"));
+        CHECK(fixture.saw_before("end", "observe"));
+        CHECK(fixture.saw_before("observe", "acquire"));
+    }
+
     {
         const auto base = observation();
         auto moved = base;

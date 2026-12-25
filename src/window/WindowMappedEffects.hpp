@@ -21,6 +21,7 @@ namespace hyprimate::animation {
             MotionKind kind,
             const std::optional<Motion> &motion,
             bool require_sample) = 0;
+        virtual bool switches_motion_effect(Handle handle, MotionKind kind) = 0;
         virtual bool supports_begin_motion() const = 0;
         virtual bool begin_motion(Handle handle, const Place &place, MotionKind kind) = 0;
         virtual bool strict_open_request(Handle handle) = 0;
@@ -90,6 +91,14 @@ namespace hyprimate::animation {
                 return Style::can_handoff_motion(
                     this->state(handle), kind, motion, this->m_resources, require_sample);
             return std::nullopt;
+        }
+        bool switches_motion_effect(Handle handle, MotionKind kind) override {
+            if constexpr (requires {
+                              Style::switches_motion_effect(
+                                  this->state(handle), this->m_resources, kind);
+                          })
+                return Style::switches_motion_effect(this->state(handle), this->m_resources, kind);
+            return false;
         }
         bool supports_begin_motion() const override {
             return HAS_BEGIN_MOTION;

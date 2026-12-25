@@ -65,6 +65,8 @@ namespace hyprimate::animation {
         std::function_ref<MappedMotionSelectionProbe(config::Style, MotionKind)> motion_selection;
         // nullopt: the current style has no can_handoff_motion probe.
         std::function_ref<std::optional<bool>(Handle, MotionKind, bool)> can_handoff_motion;
+        // Whether the motion belongs to another effect of the same style.
+        std::function_ref<bool(Handle, MotionKind)> switches_effect;
         // Fresh borrows; nullptr when ticket/incarnation/handle no longer match.
         std::function_ref<TrackedAdmissionState *()> admission;
         std::function_ref<WindowAnimationCore::MappedPhase *()> mapped_phase;
@@ -107,6 +109,8 @@ namespace hyprimate::animation {
         bool eligible_motion = true;
         bool profile_motion_selection = false;
         bool compatible_handoff = false;
+        // Another effect takes the window over; it inherits no simulation state.
+        bool cross_effect = false;
         bool exclusive_open = false;
         bool has_current = false;
         bool profile = false;
