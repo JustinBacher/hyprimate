@@ -51,7 +51,6 @@
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
 #include "compositors/hyprland/window/StyleTypes.hpp"
-#include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "hyprland_config_generated.hpp"
@@ -83,7 +82,7 @@ namespace {
         const auto of = [&](Event event) -> const auto & {
             return prepared[static_cast<std::size_t>(event)];
         };
-        config.style = hyprimate::config::Style::Shader;
+        config.style = PackageRouteModule::KIND;
         config.open.enabled = of(Event::Open).enabled;
         config.close.enabled = of(Event::Close).enabled;
         config.movement.enabled = of(Event::Move).enabled || of(Event::Resize).enabled;
@@ -540,7 +539,7 @@ void CPluginRuntime::Impl::apply_animation_policy(
     const auto event_enabled = [this](hyprimate::shader::Event event) {
         return m_effects[static_cast<std::size_t>(event)].enabled;
     };
-    m_animations.configure({.style = hyprimate::window::window_runtime_style(m_config.style),
+    m_animations.configure({.style = m_config.style,
         .open_style = styles[0],
         .close_style = styles[1],
         .move_style = styles[2],
