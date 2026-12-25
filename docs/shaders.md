@@ -13,6 +13,74 @@ Fixed-size translated movement and fresh Open may use the opt-in
 CPU simulation off the compositor thread and stage F32 attributes or typed index streams.
 The native style and effect selectors below are unchanged.
 
+## Select and configure effects from Lua
+
+`hl.plugin.hyprimate.configure()` selects effects and sets their options. Shipped
+effects and your own work the same way:
+
+```lua
+local ripple = "~/.config/hypr/effects/my-ripple"
+
+hl.plugin.hyprimate.configure({
+    window = {
+        effect = "paper",
+        options = {
+            paper = { shading = 0.8, duration = 500 },
+        },
+        open = { options = { paper = { duration = 700, unfold_tension = 0.8 } } },
+        close = {
+            effect = ripple,
+            options = { [ripple] = { tint = { 0.25, 0.65, 0.9 } } },
+        },
+        resize = { enabled = false },
+    },
+    workspace = { enabled = true, effect = "rotation" },
+})
+```
+
+- `effect` is a name or a path. A name is a directory in the installed
+  `hyprimate/shaders` or in `${XDG_DATA_HOME:-~/.local/share}/hyprimate/shaders`;
+  the same name in both is an error. A path starts with `/` or `~/` and names a
+  package directory or one manifest.
+- `window.effect` applies to every window event the effect supports. `open`, `close`,
+  `movement` and `resize` can each choose their own `effect` and `enabled`. An event
+  the inherited effect does not support keeps the compositor's animation; naming an
+  effect directly on an event it does not support is an error.
+- `options` is keyed by the same string as `effect`. An event's value wins over the
+  window's, which wins over the effect's default.
+- Each call replaces the whole configuration, and a config reload without a call
+  returns to the registered `plugin:hyprimate` settings. Running animations keep
+  what they started with.
+
+When an event with one effect interrupts another effect, the new effect starts at once
+and the pictures blend for 120 ms. Screen captures, mirrors and workspace switches show
+the change without the blend.
+
+## Describe an effect's options
+
+An optional `config.json` beside the manifests names the manifest for each event and the
+options users can set. Without it, `effect.json` is used, its parameters are the options,
+and fixed-length events also get a `duration` in milliseconds.
+
+```json
+{
+  "version": 1,
+  "events": {"open": "effect.json", "close": "effect.json"},
+  "options": {
+    "strength": {"type": "float", "default": 0.5, "min": 0, "max": 1},
+    "edge": {"type": "choice", "choices": ["left", "right"], "default": "left"},
+    "duration": {"type": "float", "duration": true,
+                 "per_event": {"open": {"default": 600}, "close": {"default": 400}}}
+  }
+}
+```
+
+An option sets the manifest parameter of the same name; `bind` names another one. `events`
+limits an option to some events, and `scope` is `any` (the default), `global` for the
+window's options only, or `event` for an event's options only. `fallback` names an option
+to read when this one is unset. Types are `float`, `int`, `bool`, `vec2`, `vec3`, `vec4`,
+`color`, `choice`, `set` and `string`. Both files are read again on every config reload.
+
 ## Installed first-party packages
 
 The CMake install step installs the checked-in shader examples and their runtime
@@ -47,6 +115,13 @@ manifests only, so choose a variant. A missing, malformed or escaping bundled
 selector fails rather than searching other directories. Ordinary absolute,
 relative and `~/` paths retain their existing behavior. Packages are trusted:
 the selector constrains manifest lookup, not arbitrary paths inside a manifest.
+
+Packages that belong to one effect install in its directory: `burn/v2`, `cloth/move`,
+`cloth/resize`, `cloth/transition`, `paper/crumple`, `paper/move` and `paper/resize`, and
+Planet Hop in `planet_hop`. Their `bundled:` names are unchanged (`burn-v2`, `cloth-gpu`,
+`cloth-resize`, `cloth-transition`, `paper-crumple`, `paper-worker`, `paper-resize` and
+`planet-hop`). The plugin needs the `config.json` files installed with these effects, so
+update the plugin and the `shader-packages` install component together.
 
 Swarm, Liquid, Paper, Cloth, Bubble, Burn and Construction ship their WASM packages
 in a normal Hyprimate build and install. If the bundled effect cannot run,
