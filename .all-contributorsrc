@@ -1,0 +1,46 @@
+{
+  "projectName": "hyprimate",
+  "projectOwner": "JustinBacher",
+  "repoType": "github",
+  "repoHost": "https://github.com",
+  "files": [
+    "README.md"
+  ],
+  "imageSize": 50,
+  "commit": true,
+  "commitConvention": "angular",
+  "contributorTemplate": "<a href=\"https://github.com/<%= contributor.login %>\"><img src=\"https://wsrv.nl/?url=github.com/<%= contributor.login %>.png&w=100&h=100&fit=cover&mask=circle\" width=\"100\" height=\"100\" style=\"min-width: 100px;\" alt=\"<%= contributor.login %>\" /><br /><sub><b><%= contributor.name %></b></sub></a><br /><%= contributions %>",
+  "contributorsPerLine": 5,
+  "contributors": [
+    {
+      "login": "mrl00",
+      "name": "zxcqmrl",
+      "avatar_url": "https://avatars.githubusercontent.com/u/20567101?v=4",
+      "profile": "https://github.com/mrl00",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "Originalwhite",
+      "name": "Originalwhite",
+      "avatar_url": "https://avatars.githubusercontent.com/u/134223056?v=4",
+      "profile": "https://github.com/Originalwhite",
+      "contributions": [
+        "code",
+        "ideas"
+      ]
+    },
+    {
+      "login": "TanishkMalik01",
+      "name": "TanishkMalik01",
+      "avatar_url": "https://avatars.githubusercontent.com/u/176403346?v=4",
+      "profile": "https://github.com/TanishkMalik01",
+      "contributions": [
+        "code",
+        "design"
+      ]
+    }
+  ],
+  "linkToUsage": true
+}

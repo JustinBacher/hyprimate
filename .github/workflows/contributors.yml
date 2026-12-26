@@ -1,0 +1,23 @@
+name: Contributors
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  contributors:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find and recognize contributors
+        uses: JoshuaKGoldberg/all-contributors-auto-action@v0.7.0
+        with:
+          since: all
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

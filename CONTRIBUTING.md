@@ -60,3 +60,16 @@ for more detail.
 Code may be AI-assisted, but contributors are responsible for understanding, reviewing, and
 validating everything they submit. See the [AI policy](AI%20POLICY.md).
 
+## Recognition
+
+I appreciate all contributions, including code, documentation, bug reports, testing, design,
+and ideas.
+
+To be added to the contributors list, leave a comment on an issue or pull request describing
+your contribution and mention the All Contributors bot:
+
+@all-contributors please add @your-username for code
+
+Replace `your-username` and `code` with your GitHub username and the appropriate contribution
+type. See the [contribution types](https://allcontributors.org/docs/en/emoji-key) for more
+options.

@@ -7,11 +7,18 @@ Tactile, GPU-rendered physics and expressive window & workspace animations for [
 
 <br>
 
+<!-- prettier-ignore-start -->
+
 [![Hyprland 0.57](https://img.shields.io/badge/Hyprland-0.57-58E1FF?logo=hyprland&logoColor=white&style=for-the-badge)](https://hyprland.org/)
 [![Wiki Docs](https://img.shields.io/badge/Docs-Wiki-8A5CF5?logo=gitbook&logoColor=white&style=for-the-badge)](https://github.com/JustinBacher/hyprimate/wiki)
 [![Checks](https://img.shields.io/github/actions/workflow/status/JustinBacher/hyprimate/dev-check.yml?branch=main&label=checks&style=for-the-badge)](https://github.com/JustinBacher/hyprimate/actions/workflows/dev-check.yml)
 [![Stars](https://img.shields.io/github/stars/JustinBacher/hyprimate?style=for-the-badge&color=f5c2e7)](https://github.com/JustinBacher/hyprimate/stargazers)
+<!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
+[![All Contributors](https://img.shields.io/badge/all_contributors-3-orange.svg?style=flat-square)](#contributors-)
+<!-- ALL-CONTRIBUTORS-BADGE:END -->
 [![License: Apache 2.0](https://img.shields.io/badge/Apache%202.0-D22128?style=for-the-badge)](LICENSE)
+
+<!-- prettier-ignore-end -->
 
 <br>
 
@@ -325,24 +332,33 @@ wildly expressive:
 
 ## 🙌 Contributors
 
-Huge thanks to everyone helping shape Hyprimate!
+Huge thanks to everyone helping shape Hyprimate! ([emoji key](https://allcontributors.org/en/reference/emoji-key/)):
 
+<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
+<!-- prettier-ignore-start -->
+<!-- markdownlint-disable -->
 <table>
-  <tr>
-    <td align="center" width="130">
-      <a href="https://github.com/mrl00">
-        <img src="https://avatars.githubusercontent.com/u/20567101?v=4&s=96" width="64" alt="mrl00"><br>
-        <sub><b>mrl00</b></sub>
-      </a>
-    </td>
-    <td align="center" width="130">
-      <a href="https://github.com/Originalwhite">
-        <img src="https://avatars.githubusercontent.com/u/134223056?v=4&s=96" width="64" alt="Originalwhite"><br>
-        <sub><b>Originalwhite</b></sub>
-      </a>
-    </td>
-  </tr>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/mrl00"><img src="https://wsrv.nl/?url=github.com/mrl00.png&w=100&h=100&fit=cover&mask=circle" width="100" height="100" style="min-width: 100px;" alt="mrl00" /><br /><sub><b>zxcqmrl</b></sub></a><br /><a href="https://github.com/JustinBacher/hyprimate/commits?author=mrl00" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/Originalwhite"><img src="https://wsrv.nl/?url=github.com/Originalwhite.png&w=100&h=100&fit=cover&mask=circle" width="100" height="100" style="min-width: 100px;" alt="Originalwhite" /><br /><sub><b>Originalwhite</b></sub></a><br /><a href="https://github.com/JustinBacher/hyprimate/commits?author=Originalwhite" title="Code">💻</a> <a href="#ideas-Originalwhite" title="Ideas, Planning, & Feedback">🤔</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/TanishkMalik01"><img src="https://wsrv.nl/?url=github.com/TanishkMalik01.png&w=100&h=100&fit=cover&mask=circle" width="100" height="100" style="min-width: 100px;" alt="TanishkMalik01" /><br /><sub><b>TanishkMalik01</b></sub></a><br /><a href="https://github.com/JustinBacher/hyprimate/commits?author=TanishkMalik01" title="Code">💻</a> <a href="#design-TanishkMalik01" title="Design">🎨</a></td>
+    </tr>
+  </tbody>
+  <tfoot>
+    <tr>
+      <td align="center" size="13px" colspan="5">
+        <img src="https://raw.githubusercontent.com/all-contributors/cli/1b8533af435da9854653492b1327a23a4dbd0a10/assets/logo-small.svg" alt="All Contributors logo: a purple laurel wreath around a star" />
+        <a href="https://all-contributors.js.org/docs/en/bot/usage">Add your contributions</a>
+      </td>
+    </tr>
+  </tfoot>
 </table>
+
+<!-- markdownlint-restore -->
+<!-- prettier-ignore-end -->
+
+<!-- ALL-CONTRIBUTORS-LIST:END -->
 
 Want to jump in? Bug reports, animation ideas, custom shaders, and PRs are welcome!
 See [CONTRIBUTING.md](CONTRIBUTING.md) and our [AI Policy](AI%20POLICY.md) _(code generation is AI-assisted, human-reviewed)_.
