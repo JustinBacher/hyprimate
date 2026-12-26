@@ -9731,6 +9731,11 @@ namespace {
         const auto guestBytes = std::as_bytes(std::span{guest});
         std::copy(guestBytes.begin(), guestBytes.end(), storage.begin());  // Guest -> worker, once.
         const auto *const transferredAddress = storage.data();
+        // Compare allocation identity across ownership transfer, not container iterators.
+        const auto address_identity = [](const std::vector<std::byte> &bytes) {
+            return reinterpret_cast<std::uintptr_t>(bytes.data());
+        };
+        const auto transferredIdentity = address_identity(storage);
         ReservedBlock input{std::move(storage), guestBytes.size()};
         ReservedBlock recycled;
         const auto staged = f.broker.adopt_staged(
@@ -9738,8 +9743,9 @@ namespace {
         // NOLINTNEXTLINE(bugprone-use-after-move): success consumes input; asserted here
         CHECK(staged && !input && recycled && recycled.storage_size() == f.limits.packet_bytes);
         if (!staged) return;
-        auto reusable = std::move(recycled).release();
-        CHECK(reusable.size() == f.limits.packet_bytes && reusable.data() != transferredAddress);
+        const auto reusable = std::move(recycled).release();
+        CHECK(reusable.size() == f.limits.packet_bytes &&
+              address_identity(reusable) != transferredIdentity);
         // NOLINTNEXTLINE(bugprone-use-after-move): release() must leave recycled empty
         CHECK(!recycled && std::move(recycled).release().empty());
         guest[0] = 9.0F;  // No guest or worker-slot span is retained.
@@ -9842,13 +9848,18 @@ namespace {
         const auto oneBytes = std::as_bytes(std::span{one});
         std::copy(oneBytes.begin(), oneBytes.end(), oversized.begin());
         const auto *oversized_address = oversized.data();
+        // Compare allocation identity across ownership transfer, not container iterators.
+        const auto address_identity = [](const std::vector<std::byte> &bytes) {
+            return reinterpret_cast<std::uintptr_t>(bytes.data());
+        };
+        const auto oversized_identity = address_identity(oversized);
         ReservedBlock wrong_capacity{std::move(oversized), oneBytes.size()};
         CHECK(!f.broker.adopt_staged(
             f.producer, 0, {1}, {witness.model_frame}, 1, std::move(wrong_capacity), recycled));
         // NOLINTNEXTLINE(bugprone-use-after-move): rejection moves the block to recycled
         CHECK(!wrong_capacity && recycled && recycled.bytes().data() == oversized_address);
-        auto oversized_returned = std::move(recycled).release();
-        CHECK(oversized_returned.data() == oversized_address);
+        const auto oversized_returned = std::move(recycled).release();
+        CHECK(address_identity(oversized_returned) == oversized_identity);
 
         auto input = block(0.25F);
         const auto *first_address = input.bytes().data();

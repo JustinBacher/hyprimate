@@ -651,7 +651,7 @@ namespace {
         CHECK(before.w > 0.0 && before.h > 0.0);
 
         swarm.advance(1.0 / 120.0, true);
-        const SwarmAgent &agent = swarm.agents().front();
+        const SwarmAgent agent = swarm.agents().front();
         CHECK(std::isfinite(agent.position.x) && std::isfinite(agent.position.y));
         const Box after = swarm.bounds();
         CHECK(std::isfinite(after.x) && std::isfinite(after.y) && std::isfinite(after.w) &&

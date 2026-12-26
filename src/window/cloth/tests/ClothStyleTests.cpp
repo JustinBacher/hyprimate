@@ -1,7 +1,9 @@
 #include <bit>
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <new>
@@ -122,8 +124,11 @@ namespace {
             if (slot == nullptr) {
                 return;
             }
+            // A software-instrumented worker can take longer than the production default; the wait
+            // returns immediately upon completion.
+            constexpr double RECORDING_DEADLINE_SECONDS = 120.0;
             CHECK(begin(resources, slot->state.cloth, Transition::Open));
-            CHECK(slot->state.cloth.wait_for_recording());
+            CHECK(slot->state.cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
             retained = slot->state.cloth;
             resources.animations.clear();
             CHECK(registry_available());
@@ -135,7 +140,7 @@ namespace {
             CHECK(live != nullptr);
             if (live != nullptr) {
                 CHECK(begin(resources, live->state.cloth, Transition::Open));
-                CHECK(live->state.cloth.wait_for_recording());
+                CHECK(live->state.cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
                 retained_from_live_slot = live->state.cloth;
                 CHECK(retained_from_live_slot.wait_for_recording(0));
             }
@@ -193,11 +198,19 @@ extern "C" int pthread_create(pthread_t *thread,
 }
 
 int main() {
-    static_assert(!std::is_copy_constructible_v<SClothRuntimeResources>);
-    no_owner_before_valid_admission();
-    transition_owner_failure_and_retry(Transition::Open);
-    transition_owner_failure_and_retry(Transition::Close);
-    movement_only_and_retry();
-    transition_first_and_pool_teardown();
-    return g_failures == 0 ? 0 : 1;
+    try {
+        static_assert(!std::is_copy_constructible_v<SClothRuntimeResources>);
+        no_owner_before_valid_admission();
+        transition_owner_failure_and_retry(Transition::Open);
+        transition_owner_failure_and_retry(Transition::Close);
+        movement_only_and_retry();
+        transition_first_and_pool_teardown();
+        return g_failures == 0 ? 0 : 1;
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    } catch (...) {
+        std::fprintf(stderr, "non-std exception escaped main\n");
+        return 1;
+    }
 }

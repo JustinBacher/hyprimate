@@ -5,14 +5,13 @@
 #include <cstdlib>
 #include <exception>
 #include <initializer_list>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <EGL/egl.h>
-#include <GLES3/gl3.h>
-
 #include "Check.hpp"
+#include "GlHarness.hpp"
 #include "gl/Gles2Resources.hpp"
 
 namespace {
@@ -165,50 +164,6 @@ namespace {
     }
 
     // ---- Real software ES 2.0 context ----
-
-    struct Context {
-        EGLDisplay display = EGL_NO_DISPLAY;
-        EGLSurface surface = EGL_NO_SURFACE;
-        EGLContext context = EGL_NO_CONTEXT;
-        bool valid = false;
-    };
-
-    Context create_es2_context() {
-        Context ctx;
-        ctx.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        if (ctx.display == EGL_NO_DISPLAY) return ctx;
-        EGLint major = 0, minor = 0;
-        if (eglInitialize(ctx.display, &major, &minor) == EGL_FALSE) return ctx;
-        if (eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE) return ctx;
-        const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
-            EGL_PBUFFER_BIT,
-            EGL_RENDERABLE_TYPE,
-            EGL_OPENGL_ES2_BIT,
-            EGL_RED_SIZE,
-            8,
-            EGL_GREEN_SIZE,
-            8,
-            EGL_BLUE_SIZE,
-            8,
-            EGL_ALPHA_SIZE,
-            8,
-            EGL_NONE};
-        EGLConfig config{};
-        EGLint config_count = 0;
-        if (eglChooseConfig(ctx.display, configAttributes, &config, 1, &config_count) ==
-                EGL_FALSE ||
-            config_count != 1)
-            return ctx;
-        const EGLint surfaceAttributes[] = {EGL_WIDTH, 64, EGL_HEIGHT, 64, EGL_NONE};
-        ctx.surface = eglCreatePbufferSurface(ctx.display, config, surfaceAttributes);
-        const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-        ctx.context = eglCreateContext(ctx.display, config, EGL_NO_CONTEXT, contextAttributes);
-        if (ctx.surface == EGL_NO_SURFACE || ctx.context == EGL_NO_CONTEXT ||
-            eglMakeCurrent(ctx.display, ctx.surface, ctx.surface, ctx.context) == EGL_FALSE)
-            return ctx;
-        ctx.valid = true;
-        return ctx;
-    }
 
     void require_gl(const char *what) {
         const GLenum status = glGetError();
@@ -609,8 +564,8 @@ int main() {
     half_precision_conversions();
     if (g_failures != 0) return EXIT_FAILURE;
 
-    const Context ctx = create_es2_context();
-    if (!ctx.valid) return 77;
+    const gl_harness::CContext ctx{64, 64, 2};
+    if (!ctx.valid()) return 77;
     const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     if (version == nullptr || !std::string_view(version).starts_with("OpenGL ES 2.")) return 77;
     std::printf("GL_VERSION: %s\n", version);

@@ -355,7 +355,7 @@ namespace {
         // An output staged before a yield is private. Exhaustion and cancellation
         // both revoke it and permanently retire the affected Store.
         for (const bool cancel : {false, true}) {
-            Host h;
+            Host h{};
             Instance instance;
             if (!instance.initialize(module) ||
                 !instance.begin_paper_fiber_budget(1'000'000, 10'000) ||
@@ -416,9 +416,8 @@ namespace {
         }
         // A denied stage and an import-budget trap must not expose any output.
         for (const bool deny : {true, false}) {
-            Host h;
+            Host h{.deny_stage = deny};
             Instance instance;
-            h.deny_stage = deny;
             if (!instance.initialize(module) ||
                 !instance.begin_paper_fiber_budget(10'000'000, deny ? 0 : 10) ||
                 !instance.start_paper_fiber(deny ? 5 : 6, host, &h))
@@ -444,7 +443,7 @@ namespace {
         }
         // Scalar math has an independent per-invocation cap in the private profile.
         {
-            Host h;
+            Host h{};
             Instance instance;
             if (!instance.initialize(module) || !instance.begin_paper_fiber_budget(30'000'000, 0) ||
                 !instance.start_paper_fiber(7, host, &h))
@@ -457,7 +456,7 @@ namespace {
         // A range from an earlier successful call is invalid as soon as a new
         // future starts, even before that future's first poll.
         {
-            Host h;
+            Host h{};
             Instance instance;
             if (!instance.initialize(module) ||
                 !instance.begin_paper_fiber_budget(100'000'000, 100'000) ||
@@ -496,8 +495,9 @@ namespace {
             Instance instance;
             if (!instance.initialize(module) || !instance.begin_paper_fiber_budget(1'000'000, 0))
                 return false;
-            Host h;
-            h.observation.edge = kind;
+            HyprimateWindowObservationV1 observation{};
+            observation.edge = kind;
+            Host h{.observation = observation};
             if (!instance.start_paper_fiber(4, host, &h)) return false;
             const auto result = instance.poll_paper_fiber();
             if (result || result.error().find("unreachable") == std::string::npos ||

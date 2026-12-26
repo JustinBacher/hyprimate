@@ -35,7 +35,7 @@ namespace hyprimate::gl {
             }
 
             const Scope scope;
-            Owner owner;
+            Owner owner{};
             if (!scope || !owner.ensure_current()) return nullptr;
 
             // Premultiplied; memory order is B, G, R, A for DRM_FORMAT_ARGB8888.
@@ -67,7 +67,7 @@ namespace hyprimate::gl {
             return static_cast<std::uint8_t>(std::lround(std::clamp(unit, 0.0, 1.0) * 255.0));
         }
 
-        Owner m_owner;
+        Owner m_owner{};
         SP<Texture> m_texture;
     };
 }  // namespace hyprimate::gl

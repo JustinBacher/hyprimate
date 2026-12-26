@@ -968,7 +968,8 @@ void CHyprWindowPort::restore_pre_unmap_snapshot(
         ~ReleaseGuard() {
             hyprimate::gl::release_native(fb, owner);
         }
-    } release_guard{captured, captured_owner};
+    };
+    const ReleaseGuard release_guard{captured, captured_owner};
 
     if (!m_pre_unmap_enabled || !target || !target->isAllocated() || !target->getTexture() ||
         !captured->isAllocated() || !captured->getTexture() || !session_unlocked() ||

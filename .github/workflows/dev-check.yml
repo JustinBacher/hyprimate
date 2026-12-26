@@ -43,6 +43,7 @@ jobs:
           tests/test_compositor_independence.py
           tests/test_plugin_symbols.py
           tests/test_dev_coverage_profile.py
+          tests/test_dev_memcheck.py
           tests/test_diagnostics_noise.py
           tests/test_static_analysis_gate.py
       - name: Nested harness unit tests

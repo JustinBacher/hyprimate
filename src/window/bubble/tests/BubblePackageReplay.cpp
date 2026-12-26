@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -385,8 +386,10 @@ void main() { color=texelFetch(layer,ivec2(gl_FragCoord.xy),0); })");
             package.parameters, std::string_view{"instance_count"}, &s::Parameter::name);
         require(count != package.parameters.end(), "missing instance_count");
         count->initial.integer = 2;
-        package.buffers[0].initial.resize(sizeof(data));
-        std::memcpy(package.buffers[0].initial.data(), data.data(), sizeof(data));
+        const auto bytes = std::as_bytes(std::span{data});
+        auto &initial = package.buffers[0].initial;
+        initial.resize(bytes.size());
+        std::ranges::transform(bytes, initial.begin(), std::to_integer<std::uint8_t>);
         s::Program program;
         s::Instance instance;
         initialize(program, instance, std::move(package), w, h);

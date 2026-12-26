@@ -379,12 +379,15 @@ namespace hyprimate::animation {
             reserved -= sizeof(OutputTable);
         }
         Output *output(OutputEpoch id) {
-            for (auto &o : outputs())
+            if (!output_table) return nullptr;
+            for (auto &o : *output_table)
                 if (o.used && o.witness.output == id) return &o;
             return nullptr;
         }
         const Output *output(OutputEpoch id) const {
-            for (auto &o : outputs())
+            const OutputTable *table = output_table.get();
+            if (!table) return nullptr;
+            for (const auto &o : *table)
                 if (o.used && o.witness.output == id) return &o;
             return nullptr;
         }
@@ -582,8 +585,9 @@ namespace hyprimate::animation {
                 return false;
             if (old.revoked && !old.admitted && !old.composed && !is_usable(old.debt)) old = {};
         }
+        auto table = m->outputs();
         if (!o) {
-            for (auto &free : m->outputs())
+            for (auto &free : table)
                 if (!free.used) {
                     o = &free;
                     break;

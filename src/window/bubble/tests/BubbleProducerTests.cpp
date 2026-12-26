@@ -1,4 +1,6 @@
 #include <bit>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -94,59 +96,68 @@ int32_t hyprimate_continuation_stage_records_v4(
 }
 }
 int main() {
-    observation.acquisition_seed = 17;
-    observation.event_seed = 19;
-    observation.event = HyprimateMove;
-    observation.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
-                        HyprimateWindowEventEntry;
-    observation.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
-    observation.capture[2] = observation.body[2] = observation.motion_body[2] =
-        observation.motion_from_body[2] = 160;
-    observation.capture[3] = observation.body[3] = observation.motion_body[3] =
-        observation.motion_from_body[3] = 120;
-    observation.requested_duration_s = 1;
-    observation.delta_s = 1. / 60;
-    observation.scale = 1;
-    require(begin() == 0);
-    for (unsigned i = 1; i <= 200 && !staged_id; ++i) {
-        observation.tick = i;
-        observation.motion_from_body[0] = observation.motion_body[0];
-        observation.motion_body[0] += 8;
-        observation.body[0] = observation.capture[0] = observation.motion_body[0];
-        require(observe() == 0);
-        observation.flags &= ~HyprimateWindowEventEntry;
-        require(project() == 0);
+    try {
+        observation.acquisition_seed = 17;
+        observation.event_seed = 19;
+        observation.event = HyprimateMove;
+        observation.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                            HyprimateWindowEventEntry;
+        observation.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
+        observation.capture[2] = observation.body[2] = observation.motion_body[2] =
+            observation.motion_from_body[2] = 160;
+        observation.capture[3] = observation.body[3] = observation.motion_body[3] =
+            observation.motion_from_body[3] = 120;
+        observation.requested_duration_s = 1;
+        observation.delta_s = 1. / 60;
+        observation.scale = 1;
+        require(begin() == 0);
+        for (unsigned i = 1; i <= 200 && !staged_id; ++i) {
+            observation.tick = i;
+            observation.motion_from_body[0] = observation.motion_body[0];
+            observation.motion_body[0] += 8;
+            observation.body[0] = observation.capture[0] = observation.motion_body[0];
+            require(observe() == 0);
+            observation.flags &= ~HyprimateWindowEventEntry;
+            require(project() == 0);
+        }
+        require(staged_id && !staged.empty());
+        for (const auto &r : staged) {
+            require(r.origin[0] == float(observation.capture[0] + 117));
+            require(r.origin[1] == 41.F);
+        }
+        const auto first = staged_id;
+        require(project() == 0 && staged_id == first);
+        // A full receipt FIFO drops this tick's wake samples; the projection still succeeds.
+        bool dropped = false;
+        for (unsigned i = 0; i < 400 && !dropped; ++i) {
+            ++observation.tick;
+            observation.motion_from_body[0] = observation.motion_body[0];
+            observation.motion_body[0] += 8;
+            observation.body[0] = observation.capture[0] = observation.motion_body[0];
+            require(observe() == 0);
+            const auto before = staged_id;
+            require(project() == 0);
+            dropped = staged_id == before && staged_id == first + 7;
+        }
+        require(dropped && staged_id == first + 7);
+        publication = {first, HyprimateContinuationPublicationRejected, 0};
+        for (unsigned i = 0; i < 400 && staged_id < first + 8; ++i) {
+            ++observation.tick;
+            observation.motion_from_body[0] = observation.motion_body[0];
+            observation.motion_body[0] += 8;
+            observation.body[0] = observation.capture[0] = observation.motion_body[0];
+            require(observe() == 0 && project() == 0);
+        }
+        require(staged_id == first + 8);
+        require(acknowledged.size() == 1 && acknowledged[0] == first);
+        publication = {first + 1, HyprimateContinuationPublicationAccepted, 0};
+        require(project() == 0 && acknowledged.size() == 2 && acknowledged[1] == first + 1);
+        return 0;
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return EXIT_FAILURE;
+    } catch (...) {
+        std::fprintf(stderr, "non-std exception escaped main\n");
+        return EXIT_FAILURE;
     }
-    require(staged_id && !staged.empty());
-    for (const auto &r : staged) {
-        require(r.origin[0] == float(observation.capture[0] + 117));
-        require(r.origin[1] == 41.F);
-    }
-    const auto first = staged_id;
-    require(project() == 0 && staged_id == first);
-    // A full receipt FIFO drops this tick's wake samples; the projection still succeeds.
-    bool dropped = false;
-    for (unsigned i = 0; i < 400 && !dropped; ++i) {
-        ++observation.tick;
-        observation.motion_from_body[0] = observation.motion_body[0];
-        observation.motion_body[0] += 8;
-        observation.body[0] = observation.capture[0] = observation.motion_body[0];
-        require(observe() == 0);
-        const auto before = staged_id;
-        require(project() == 0);
-        dropped = staged_id == before && staged_id == first + 7;
-    }
-    require(dropped && staged_id == first + 7);
-    publication = {first, HyprimateContinuationPublicationRejected, 0};
-    for (unsigned i = 0; i < 400 && staged_id < first + 8; ++i) {
-        ++observation.tick;
-        observation.motion_from_body[0] = observation.motion_body[0];
-        observation.motion_body[0] += 8;
-        observation.body[0] = observation.capture[0] = observation.motion_body[0];
-        require(observe() == 0 && project() == 0);
-    }
-    require(staged_id == first + 8);
-    require(acknowledged.size() == 1 && acknowledged[0] == first);
-    publication = {first + 1, HyprimateContinuationPublicationAccepted, 0};
-    require(project() == 0 && acknowledged.size() == 2 && acknowledged[1] == first + 1);
 }

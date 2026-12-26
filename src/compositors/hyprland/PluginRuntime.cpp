@@ -122,7 +122,9 @@ namespace {
                 requests[move].configured_style && movement.path == effect.path &&
                 movement.values == effect.values && movement.host == effect.host;
             if (!requests[move].translated_resize)
-                fill(requests[move].translated_resize_move.emplace(), effect);
+                fill(requests[move].translated_resize_move.emplace(
+                         PackageRouteModule::Request::PackageSpec{}),
+                    effect);
         }
         return requests;
     }

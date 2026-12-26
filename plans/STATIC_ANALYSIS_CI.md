@@ -1,5 +1,13 @@
 # Static analysis CI remediation plan
 
+**Status: `dev-analysis` green on `ci/dev-analysis-fix`; advisory backlog remains open.**
+
+[51969097624](https://github.com/JustinBacher/hyprimate/actions/runs/51969097624) on `0985eda` passed all seven jobs: clang-tidy, Cppcheck and scan-build completed with advisories and no new blocking errors; optional IWYU and CodeQL were not installed. The four Memcheck shards ran 112 cases with zero failures and reported 15 exact exceptions, which stay in coverage and ASan/UBSan. Coverage and core build profiling passed, and the report artifacts are attached to the run. This verifies the candidate branch, not current main.
+
+The first remediation run, [51946471571](https://github.com/JustinBacher/hyprimate/actions/runs/51946471571) on `2df1819`, passed `analyze --all`, LLVM coverage and core build profiling; the first Memcheck pass ran 114 tests and reported nine failures, addressed below. Earlier evidence from [51192097343](https://github.com/JustinBacher/hyprimate/actions/runs/51192097343) on `d62e25c` passed coverage and build-profile, with analysis and memcheck failing. These results do not verify current `main`.
+
+[51962511062](https://github.com/JustinBacher/hyprimate/actions/runs/51962511062) on `01bd1a9` passed static analysis, coverage, core build profiling, and the Paper and other Memcheck shards. The graphics and Cloth shards failed; these uncovered an exec-reporting issue and a Cloth continuity race rather than further test exclusions.
+
 ## Goal
 
 Restore the scheduled `dev-analysis` workflow with an error-only blocking static-analysis gate. New warnings and lower-severity findings remain visible as advisories and continue to be tracked against the baseline. New unexempted error-severity findings block CI, including checks explicitly promoted to errors by `.clang-tidy`. Compiler errors, required analyzer execution failures and incomplete analysis also block CI. Preserve the repository's existing baseline and reviewed-exception process for diagnostic debt.
@@ -7,7 +15,8 @@ Restore the scheduled `dev-analysis` workflow with an error-only blocking static
 ## Evidence and current state
 
 - Before step 5, the clang-tidy gate failed on any new unexempted finding, regardless of severity. The approved change is to retain detection and reporting for all severities while making warning-level findings advisory. Existing reviewed baseline entries and explicit exceptions retain their current treatment, subject to the compiler and execution failure requirements above.
-- The latest recorded `dev-analysis` run is [50800536405](https://github.com/JustinBacher/hyprimate/actions/runs/50800536405), on `9e0d64ce`. It reported 41,298 new clang-tidy findings and 332 new cppcheck findings against baselines recorded at `32987b28`. These are historical counts, not a measurement of the current checkout.
+- The pre-gate scheduled run was [50800536405](https://github.com/JustinBacher/hyprimate/actions/runs/50800536405), on `9e0d64ce`. It reported 41,298 new clang-tidy findings and 332 new cppcheck findings against baselines recorded at `32987b28`. These are historical counts, not a measurement of the current checkout.
+- The post-gate artifact for 51192097343 contains one new blocking clang-tidy finding (sidecar null dereference) and 18 new cppcheck errors, including one syntax error that also failed the tool. Scan-build was advisory. Memcheck timed out after 1800 seconds, and completed tests in that job also reported errors; the timeout was not the only blocker.
 - The November 16–24 lint cleanup remains in the current branch's history. `34e5b34` verified 46 translation units with 865 warnings and zero errors while preserving hot-path code generation and model outputs. `bb3807b` and `65013af` subsequently cleared findings in the window and workspace code. The November 25 baseline refresh (`60255d0`) recorded 12,540 clang-tidy and 171 cppcheck findings as existing debt. Recover that prior work when investigating today's backlog.
 - The old clang-tidy CI report included 40,048 warnings and 1,250 errors. Most errors were `misc-const-correctness` (1,207); other error categories included initialization, use-after-move, compiler diagnostics, potential leaks and a potential null dereference. Large warning categories included naming, braces, designated initializers and implicit boolean conversions. The codebase has grown substantially since the baseline. The classifier's keys include file paths, so moving a file can also make an existing diagnostic appear new. At the current revision, 853 clang-tidy baseline occurrences referred to 30 paths that no longer exist. Establish which findings survived moves, which were fixed and later returned, and which are genuinely new before attributing the increase to source regressions.
 - A local exploratory clang-tidy scan at `35d5746` with LLVM 23.1.7 and the project policy completed 34 of 35 selected translation units (372 available); the large window animation test timed out. It used the regenerated `build/dev/default` compile database with GCC-specific flags removed for Clang. The deduplicated, project-relative inventory contained 7,989 warnings and 225 errors, of which 215 were const-correctness, eight variable initialization, one potential null dereference and one compiler error. Naming (2,235), braces (1,847), implicit boolean conversions (813) and identifier length (651) dominated the warning counts; 58 unchecked optional-access findings also warrant review. Raw logs and the summary were retained locally in `build/dev/reports/quick-tidy-35d5746/`. The sample identifies priorities but does not establish repository-wide counts.
@@ -49,11 +58,37 @@ Check off a sub-step when complete; check off its parent when all applicable sub
 
 New unexempted analyzer errors block the gate, including findings promoted by `.clang-tidy`. Compiler errors and failed or incomplete analyzer runs block regardless of baseline or exception status. Other new severities remain advisory in the JSON reports, capped GitHub warning annotations, and the job summary. Baselines and exception policy were unchanged; no residual entries or exceptions were proposed or accepted in step 5. `tests/test_static_analysis_gate.py` covers the classification and is wired into `dev-check`; a local real Clang/cppcheck fixture verified a warning-only pass with annotations, a new promoted error blocking, a baselined promotion passing, and compiler errors blocking regardless of exceptions. A full `dev-analysis` run on GitHub is still outstanding under step 6.
 
+### Current source fixes
+
+The remaining sidecar extension copy now occurs only in the nonempty branch, and continuation probes reference owned storage directly so their lifetime does not depend on container analysis. Dedicated tests preserve allocation identity without relying on container analysis. Burn v1 and v2 have distinct C++ type names while their wire layouts remain unchanged. Cppcheck parser and test findings were addressed without changing analyzer baselines or policy. These targeted checks are separate from the whole-project gate and from hosted confirmation.
+
+The whole-project Cppcheck gate returned 0 with advisory findings and no new blocking errors. A 122-translation-unit changed-source Clang sweep identified remaining promoted diagnostics; each was rechecked after its fix, with no errors in the corrected translation units. The five-test Memcheck regression subset completed with zero errors, and the isolated core build-profile passed. These are local results, not a new hosted `dev-analysis` run.
+
+### Memcheck compatibility in CI
+
+The scheduled memcheck lane excludes exactly the tests named in `../.github/workflows/dev-analysis.yml`. The local `tools/dev.py memcheck` command still defaults to the full test selection, and LLVM coverage plus the `dev-check` ASan/UBSan runs execute all of these tests with no new exceptions. None of this suppresses project diagnostics.
+
+| Driver / runtime | Excluded tests | Current evidence |
+| --- | --- | --- |
+| Mesa | `bubble-material-tests`, `compute-tests`, `shader-gles-tests` | Run 51192097343 reported uninitialized data in Gallium and in the Mesa shader cache (zstd/crc32) on the historical runner Mesa. Local Mesa 26.3.2 with a cache-disabled software run still reported Gallium startup and use issues, and forcing 128-bit/SSE2 did not remove them. The workstation reproduced the startup-report class in compatible EGL cases, but gl-context, MRT split, volume lowering and the sidecar each completed with zero Memcheck reports in a fresh Arch container using the workflow's Mesa 26.3.3 and Valgrind 3.25.1. They remain in the Memcheck lane. |
+| Mesa runtime | `smoke-material-tests` | Run 51192097343 never completed its XML after 30 minutes. A local run still spent its 15-minute probe inside Gallium rather than reaching a completed report. |
+| Wasmtime 51 | The nine tests named in the workflow | Repeated parser/JIT errors in the Wasmtime library and a Valgrind internal crash for `shader-wasm-runtime-tests`. In a local worker-test probe, generic x86 and Pulley with explicit traps avoided the unrecognized native JIT instruction but still produced two Wasmtime parser reports. |
+| Mesa / Valgrind LibVEX | `rotation-package-tests` | The run failed inside Valgrind's translator with "VEX temporary storage exhausted" while rendering through llvmpipe. |
+| Mesa runtime | `planet-package-tests` | Its XML was unfinished after the complete software image comparison timed out at 1800 seconds. |
+
+Restore each test to the Memcheck lane once the affected dependency changes or a fix is identified and the case completes with finished zero-error XML under the hosted version combination. Do not blanket-exclude new driver or Wasmtime tests. These tests remain in coverage and ASan/UBSan.
+
+The five custom allocation test executables, including Paper workers, keep their overrides by opting out of per-executable Valgrind interposition, which leaves normal libc and libstdc++ interception in place. Missing, truncated, stale or unfinished reports and command failures still fail. The Cloth recording tests now use bounded completion waits sized for instrumented execution while preserving zero-time polls and failure assertions.
+
+The hosted follow-up gives each PID its own XML, so the forked cache, sidecar and Planet depth tests stay instrumented and their child reports still gate. GLES2 resources now destroy their own pbuffer and context instead of suppressing reported leaks, and the plugin-import regression checks GOT-slot reuse without requiring libc to recycle the opaque dlopen handle. Memcheck is partitioned into four parallel jobs with the exact exclusions above, and GLES2 fixture pairs stay together.
+
+Four GLES parity tests must trace their same-binary ES3 reference exec to complete child XML; real child errors remain fatal. Cloth now displays the captured handoff pose at time zero regardless of whether quantized worker samples are ready, and the launch regression's bounded coordinator, rather than a race between independent timeouts, controls the paused worker.
+
 | Status | Step | Area / work |
 | --- | --- | --- |
 | ☐ | 1 | **Clang compilation and reproducible inventory** |
 | ☐ | 1.1 | Identify a stable revision and reproduce the CI environment; record compiler and analyzer versions. |
-| ☐ | 1.2 | Confirm `generate-all` produces the bubble parameter header and configure the Clang compile database. |
+| ☑ | 1.2 | Confirm `generate-all` produces the bubble parameter header and configure the Clang compile database; both were exercised by the latest local Cppcheck passes. |
 | ☑ | 1.3 | Resolve the Swarm `emplace` compilation failure and verify the affected code with Clang and GCC. |
 | ☐ | 1.4 | Investigate other compiler errors directly; run full analysis and retain raw reports, logs, failures, and timeouts. |
 | ☐ | 2 | **Backlog reconciliation** |
@@ -62,7 +97,7 @@ New unexempted analyzer errors block the gate, including findings promoted by `.
 | ☐ | 2.3 | Report deduplicated counts by check and component; identify generated and third-party findings while preserving full reports. |
 | ☐ | 3 | **Potential defects** |
 | ☐ | 3.1 | Triage compiler, lifetime, ownership, leak, null, optional, initialization, bounds, and numeric findings before style work. |
-| ☐ | 3.2 | Review sidecar null reports and add a deterministic allocation-failure regression test for uniform-name and source cloning. |
+| ◐ | 3.2 | Review sidecar null reports and add a deterministic allocation-failure regression test for uniform-name and source cloning. The null report was resolved without suppression; deterministic uniform-allocation failure coverage is still open. |
 | ☐ | 3.3 | Reproduce cppcheck errors and warnings with the CI version; review other diagnostic categories separately. |
 | ☐ | 3.4 | Fix confirmed defects with focused regression coverage and document verified false positives. |
 | ☐ | 4 | **Mechanical lint cleanup** |
@@ -73,8 +108,8 @@ New unexempted analyzer errors block the gate, including findings promoted by `.
 | ☑ | 5.1 | Make warning-level and lower-severity findings advisory, surface them in GitHub Actions, and keep new unexempted errors and compiler or analyzer failures blocking. |
 | ☑ | 5.2 | Preserve baselines and complete reports; individually review any proposed residual baseline entries, move-related adjustments, and narrowly scoped exceptions. |
 | ☑ | 5.3 | Add classification tests verifying that new warnings are detected and reported without failing CI, new unexempted errors fail, baseline and exception handling is preserved, and compiler or analyzer failures remain blocking. |
-| ☐ | 6 | **End-to-end validation** |
-| ☐ | 6.1 | Run affected GCC and Clang builds, focused tests, and CI Python checks. |
-| ☐ | 6.2 | Run fresh full analysis; inspect all reports and confirm all expected analyzers and translation units complete. |
-| ☐ | 6.3 | Run `dev-analysis` on the intended revision; verify analyze, memcheck, coverage, and build-profile jobs and retain reports. |
-| ☐ | 6.4 | Confirm warning-only results succeed with visible advisories, no unreviewed blocking findings or execution failures remain, and reviewed exceptions and limitations are recorded. |
+| ☑ | 6 | **End-to-end validation** |
+| ☑ | 6.1 | Run affected GCC and Clang builds, focused tests, and CI Python checks. Scoped compiler and Python checks plus hosted builds passed on the candidate. |
+| ☑ | 6.2 | Run fresh full analysis; inspect all reports and confirm all expected analyzers and translation units complete. Run 51969097624 on `0985eda` verified this on the candidate; optional IWYU and CodeQL were not installed. |
+| ☑ | 6.3 | Run `dev-analysis` on the intended revision; verify analyze, memcheck, coverage, and build-profile jobs and retain reports. Run 51969097624 on `0985eda` verified this on the candidate. |
+| ☑ | 6.4 | Confirm warning-only results succeed with visible advisories, no unreviewed blocking findings or execution failures remain, and reviewed exceptions and limitations are recorded. Run 51969097624 on `0985eda` verified this on the candidate. |
