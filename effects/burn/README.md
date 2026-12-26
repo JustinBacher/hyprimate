@@ -85,37 +85,22 @@ seeded output Stores, interruption, and terminal healing. The diagnostic
 atlas checks ordered opening and debris values; it does not render their
 native material or prove sampled parity. The linked guest was 157,295 bytes,
 below the 512 KiB module limit.
-`burn-material-tests` separately exercises the native ground shader and flake
-material with synthetic private textures, including opening over scorch,
-surviving print and flake birth UVs. It does not test an authorized compositor
-lease or package material parity.
+`burn-package-tests` and `burn-package-es30-tests` verify the staged Burn package
+on both hardware GLES and Mesa GLES 3.0 against reviewed golden reference images
+and behavioral invariants (Open rim/fire-color/rounding/matte exclusion, Close
+curl/consume/wind debris, scale 1.5 device-aligned captures + isolated snapshot
+replay, committed replay with zero uploads/WASM calls, and post-wallpaper visual
+aftermath clip containment, orientation, and completion).
 
-
-## Same-driver qualification
-
-Enable tests and run the material and ground replays against the staged
-manifest on the target GLES driver and on software Mesa with an exact GLES
-3.0 context:
+## Offscreen verification
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target burn-package shader-burn-package-replay shader-burn-ground-package-replay
+cmake --build build --target burn-package-tests shader-burn-ground-package-replay
+ctest --test-dir build --output-on-failure -R '^burn-'
 manifest=build/generated-shaders/burn/effect.json
-for replay in shader-burn-package-replay shader-burn-ground-package-replay; do
-  EGL_PLATFORM=surfaceless "build/$replay" "$manifest"
-  EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
-    "build/$replay" "$manifest" --require-es30
-done
+EGL_PLATFORM=surfaceless build/shader-burn-ground-package-replay "$manifest"
 ```
-
-The replay compares phase-matched private RGBA output to `CBurnMaterial` using an
-asymmetric translucent client. A larger high-density fixture exercises aged
-flakes, subdivided curl fragments and post-sheet debris for consume and curl in
-every direction; the default-density small crop cannot emit flakes. It also covers
-retained Open-to-Close, uncommitted and zero-history rejection, scaled
-device-aligned captures, partial-crop material inputs, and exact terminal
-transparency. Committed replay must not run the guest or upload again. These
-private textures are not evidence of compositor capture or mirror exclusion.
 
 For the nested Close witness, configure for Hyprland instead of the
 compositor-free build above. The harness defaults to the active compositor's
