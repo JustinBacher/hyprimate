@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Offline shader-validation regression for hyprimate-validate.
 
-Usage: offline-validation.py VALIDATOR_BINARY CHECKOUT_ROOT
+Usage: offline-validation.py VALIDATOR_BINARY CHECKOUT_ROOT [PACKAGE=BUILT_DIR...]
 
-Runs the validator against representative checked-in packages (a plain
-raster effect, the particles effect with transform feedback, and the
-portable-kernel packages through both the native and SLIBS routes) with
-an invalid EGL platform and no display, so a pass proves validation
-needs no EGL/GLES context. Mutated copies in a temp directory then prove
-that an invalid shader type, an incompatible stage interface, and an
-unknown transform-feedback varying are rejected with pass diagnostics.
+Validates every package manifest under effects and examples/shaders, plus
+every built package passed by the build. Packages with a WASM module are
+validated from their built copies; a package that has none fails by name.
+Shader files that no validated manifest uses also fail by name.
 
-Phase A extensions: the tree inventory (effect.json package and shader
-source counts) and the blueprint's ten integer/bitwise sources are
-checked against the checkout; --capabilities must print a deterministic
+Representative packages also run through the native and SLIBS routes. An
+invalid EGL platform and no display prove that validation needs no EGL/GLES
+context. Mutated copies in a temp directory then prove that an invalid shader
+type, an incompatible stage interface, and an unknown transform-feedback
+varying are rejected with pass diagnostics.
+
+Phase A extensions: the blueprint's integer/bitwise sources are checked
+against the checkout; --capabilities must print a deterministic
 machine-readable report whose findings match those known sources
 (gl_VertexID and bitwise operators in rotation, transform feedback in
 particles, uint in the compute-particles kernel); --spirv must emit SPIR-V for the
@@ -29,17 +31,22 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 INVALID_EGL_PLATFORM = "hyprimate-invalid-offline-platform"
 
-BLUEPRINT_MANIFESTS = 36
-BLUEPRINT_SHADER_SOURCES = 195
 SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
+PACKAGE_ROOTS = ("effects", "examples/shaders")
+# Shader files that no built package uses, with the reason. They are reported by
+# name on every run; an entry fails once its file is gone.
+UNUSED_SHADERS = {
+    "effects/smoke/phase-marker.glsl": "only built with HYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER",
+    "effects/swarm/layer.vert": "installed with Swarm, but no pass uses it",
+    "effects/swarm/pieces.vert": "installed with Swarm, but no pass uses it",
+}
 # The blueprint's eleven integer/bitwise sources: seven gl_VertexID manifests
-# and four uint/uvec kernels or helpers. The wasm-* packages need built
-# wasm assets, so only rotation.vert and seed.glsl are reachable through
-# the validator from a clean checkout; the rest are checked tree-side.
+# and four uint/uvec kernels or helpers.
 BLUEPRINT_VERTEX_ID_SOURCES = (
     "effects/rotation/rotation.vert",
     "effects/cloth-gpu/cloth.vert",
@@ -114,27 +121,119 @@ def expect_fail(validator, manifest, route, label, pass_name):
     print(f"PASS {label} (rejected with pass diagnostics)")
 
 
-def check_tree_inventory(root):
-    """The blueprint-verified tree counts and integer/bitwise sources."""
-    manifests, sources = [], []
-    for base in (root / "effects", root / "examples/shaders"):
-        for path in sorted(base.rglob("*")):
-            if not path.is_file():
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+
+
+def load_manifest(path):
+    """The parsed JSON when path is a package manifest, otherwise None."""
+    try:
+        data = json.loads(path.read_text())
+    except ValueError as error:
+        raise Failure(f"{path}: invalid JSON: {error}") from error
+    if path.name == "effect.json" or (isinstance(data, dict) and "passes" in data):
+        return data
+    return None
+
+
+def find_manifests(root, built):
+    """Map each label to the manifest to validate, plus unvalidatable packages."""
+    manifests, problems = {}, []
+    for base in PACKAGE_ROOTS:
+        for path in sorted((root / base).rglob("*.json")):
+            data = load_manifest(path)
+            if data is None:
                 continue
-            if path.name == "effect.json":
-                manifests.append(path)
-            elif path.suffix in SHADER_SUFFIXES:
-                sources.append(path)
-    if len(manifests) != BLUEPRINT_MANIFESTS:
-        raise Failure(
-            f"tree drift: {len(manifests)} effect.json packages, "
-            f"expected {BLUEPRINT_MANIFESTS}"
-        )
-    if len(sources) != BLUEPRINT_SHADER_SOURCES:
-        raise Failure(
-            f"tree drift: {len(sources)} shader sources, "
-            f"expected {BLUEPRINT_SHADER_SOURCES}"
-        )
+            label = str(path.relative_to(root))
+            if not (isinstance(data, dict) and "wasm" in data):
+                manifests[label] = path
+            elif path.parent.name not in built:
+                problems.append(f"{label}: needs a WASM module, but the build has no such package")
+            elif not (built[path.parent.name] / path.name).is_file():
+                problems.append(f"{label}: no built copy in {built[path.parent.name]}")
+            else:
+                manifests[label] = built[path.parent.name] / path.name
+    # Some manifests, such as Smoke's, exist only in the build.
+    covered = {path.parent for path in manifests.values()}
+    for name, directory in sorted(built.items()):
+        if directory in covered:
+            continue
+        if (directory / "effect.json").is_file():
+            manifests[f"{name} (built)"] = directory / "effect.json"
+        else:
+            problems.append(f"{name}: no built effect.json in {directory}")
+    return manifests, problems
+
+
+def check_packages(validator, manifests):
+    """Validate every manifest and return the failures."""
+
+    def validate(item):
+        label, path = item
+        code, output = run_validator(validator, path)
+        if code != 0 or "PASS" not in output:
+            return f"{label}: offline validation failed, exit {code}:\n{output}"
+        return None
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        return [problem for problem in pool.map(validate, manifests.items()) if problem]
+
+
+def check_shader_use(root, manifests):
+    """Return shader sources that no manifest uses.
+
+    Checked-in packages use files by path. Built packages hold copies or
+    concatenations, so a source counts as used when a shader the manifest names
+    contains its text. This also catches built copies that are out of date.
+    """
+    sources = {
+        path: path.read_text().strip()
+        for base in PACKAGE_ROOTS
+        for path in sorted((root / base).rglob("*"))
+        if path.is_file() and path.suffix in SHADER_SUFFIXES
+    }
+    used, copies = set(), set()
+    for manifest in manifests.values():
+        for name in strings(json.loads(manifest.read_text())):
+            path = manifest.parent / name
+            if path.suffix in SHADER_SUFFIXES and path.is_file():
+                (used if path in sources else copies).add(path)
+    for copy in copies:
+        text = copy.read_text()
+        matches = {}
+        for path, source in sources.items():
+            if source and source in text:
+                matches.setdefault(source, []).append(path)
+        # Identical files: credit the package's own, so a stray duplicate is found.
+        for paths in matches.values():
+            own = [path for path in paths if path.parent.name == copy.parent.name]
+            named = [path for path in own or paths if path.name == copy.name]
+            used.update(named or own or paths)
+
+    unused = {str(path.relative_to(root)) for path in sources.keys() - used}
+    for relative in sorted(unused & UNUSED_SHADERS.keys()):
+        print(f"NOTE {relative}: {UNUSED_SHADERS[relative]}")
+    problems = [
+        f"{relative}: no package uses this shader, or its built copy is out of date"
+        for relative in sorted(unused - UNUSED_SHADERS.keys())
+    ]
+    problems += [
+        f"{relative}: listed in UNUSED_SHADERS, but the file is gone"
+        for relative in sorted(UNUSED_SHADERS)
+        if not (root / relative).is_file()
+    ]
+    return problems
+
+
+def check_integer_sources(root):
+    """The blueprint-verified integer/bitwise sources."""
     for relative in BLUEPRINT_VERTEX_ID_SOURCES:
         path = root / relative
         if not path.is_file() or "gl_VertexID" not in path.read_text():
@@ -287,14 +386,18 @@ def mutated_manifest_varying(root, relative, destination, new_varying):
 
 
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) < 3 or not all("=" in package for package in argv[3:]):
         print(
-            "usage: offline-validation.py VALIDATOR_BINARY CHECKOUT_ROOT",
+            "usage: offline-validation.py VALIDATOR_BINARY CHECKOUT_ROOT [PACKAGE=BUILT_DIR...]",
             file=sys.stderr,
         )
         return 2
     validator = Path(argv[1])
     root = Path(argv[2])
+    built = {
+        name: Path(directory)
+        for name, directory in (package.split("=", 1) for package in argv[3:])
+    }
     if not validator.is_file() or not os.access(validator, os.X_OK):
         print(f"validator is not an executable file: {validator}", file=sys.stderr)
         return 2
@@ -303,14 +406,13 @@ def main(argv):
         return 2
 
     try:
-        # Plain raster package (fragment-only shorthand manifest).
-        expect_pass(
-            validator, root / "effects/fade/effect.json", None, "fade [auto]"
-        )
-        # Particles effect with transform-feedback varyings and inert fragment.
-        expect_pass(
-            validator, root / "effects/particles/effect.json", None, "particles [auto]"
-        )
+        manifests, problems = find_manifests(root, built)
+        problems += check_packages(validator, manifests)
+        problems += check_shader_use(root, manifests)
+        if problems:
+            raise Failure("\n".join(problems))
+        print(f"PASS {len(manifests)} package manifests, every shader accounted for")
+
         # Portable-kernel packages: kernels plus the raster passes that
         # present their fields, through every compute route.
         for package in ("effects/compute-stencil", "effects/compute-particles"):
@@ -415,9 +517,9 @@ def main(argv):
                 pass_name,
             )
 
-        # Phase A: tree inventory against the blueprint-verified counts.
-        check_tree_inventory(root)
-        print("PASS tree inventory (35 packages, 159 shader sources)")
+        # Phase A: the blueprint's integer/bitwise sources.
+        check_integer_sources(root)
+        print("PASS integer and bitwise sources")
 
         # Phase A: capability report findings must match the known sources.
         rotation, first = capabilities_report(

@@ -85,12 +85,20 @@ if(HYPRIMATE_BUILD_PACKAGE_SDK)
                 "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
         endif()
 
-        # Offline shader validation regression test (no EGL/GLES context)
+        # Offline shader validation regression test (no EGL/GLES context). WASM
+        # packages are validated from their built copies, so building the
+        # validator, the test's executable, builds them too.
+        get_property(_hyprimate_built_packages GLOBAL PROPERTY HYPRIMATE_BUILT_PACKAGES)
+        get_property(_hyprimate_built_package_targets GLOBAL PROPERTY HYPRIMATE_BUILT_PACKAGE_TARGETS)
+        if(_hyprimate_built_package_targets)
+            add_dependencies(hyprimate-validate ${_hyprimate_built_package_targets})
+        endif()
         add_test(NAME offline-shader-validation
             COMMAND ${Python3_EXECUTABLE}
                 "${CMAKE_CURRENT_LIST_DIR}/tests/offline-validation.py"
                 "$<TARGET_FILE:hyprimate-validate>"
-                "${CMAKE_CURRENT_SOURCE_DIR}")
+                "${CMAKE_CURRENT_SOURCE_DIR}"
+                ${_hyprimate_built_packages})
         # The build-tree validator carries only the staged $ORIGIN/../lib
         # RUNPATH; point the loader at the configured Wasmtime instead.
         file(REAL_PATH "${WASMTIME_LIBRARY}" _hyprimate_offline_wasmtime)
