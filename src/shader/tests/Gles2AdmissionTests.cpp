@@ -6,10 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include <glslang/Public/ResourceLimits.h>
-#include <glslang/Public/ShaderLang.h>
-#include <glslang/SPIRV/GlslangToSpv.h>
-
+#include "Gles2SpirvTestHarness.hpp"
 #include "gl/Gles2Capabilities.hpp"
 #include "shader/Gles2Runtime.hpp"
 
@@ -18,27 +15,8 @@ namespace {
     using hyprimate::shader::admit_gles2_package;
     using hyprimate::shader::Gles2PackageShader;
     using hyprimate::shader::Gles2Stage;
-
-    void check(bool condition, std::string_view message) {
-        if (!condition) throw std::runtime_error(std::string{message});
-    }
-
-    [[nodiscard]] std::vector<std::uint32_t> compile_shader(
-        const char *source, EShLanguage language) {
-        glslang::TShader shader{language};
-        shader.setStrings(&source, 1);
-        shader.setEnvInput(glslang::EShSourceGlsl, language, glslang::EShClientOpenGL, 310);
-        shader.setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
-        shader.setAutoMapLocations(true);
-        shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-        if (!shader.parse(GetDefaultResources(), 310, ENoProfile, false, false, EShMsgSpvRules))
-            throw std::runtime_error(shader.getInfoLog());
-        const auto *intermediate = shader.getIntermediate();
-        if (!intermediate) throw std::runtime_error("glslang did not produce shader SPIR-V");
-        std::vector<std::uint32_t> words;
-        glslang::GlslangToSpv(*intermediate, words);
-        return words;
-    }
+    using hyprimate::shader::gles2_test::check;
+    using hyprimate::shader::gles2_test::compile_shader;
 
     // A fully capable GLES 2.0 snapshot: fragment highp present and every
     // extension the capability model tracks advertised and available.

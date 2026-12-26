@@ -21,13 +21,11 @@
 #include <vector>
 
 #include <dlfcn.h>
-#include <glslang/Public/ResourceLimits.h>
-#include <glslang/Public/ShaderLang.h>
-#include <glslang/SPIRV/GlslangToSpv.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "Gles2SpirvTestHarness.hpp"
 #include "gl/Gles2Sidecar.h"
 #include "gl/Gles2SidecarLoader.hpp"
 #include "shader/Package.hpp"
@@ -46,25 +44,11 @@ namespace {
     using hyprimate::shader::Package;
     using hyprimate::shader::raster_sources;
     using hyprimate::shader::validate_package;
-
-    void check(bool condition, std::string_view message) {
-        if (!condition) throw std::runtime_error(std::string{message});
-    }
+    using hyprimate::shader::gles2_test::check;
 
     [[nodiscard]] std::vector<std::uint32_t> compile_shader(
         const char *source, EShLanguage language) {
-        glslang::TShader shader{language};
-        shader.setStrings(&source, 1);
-        shader.setEnvInput(glslang::EShSourceGlsl, language, glslang::EShClientOpenGL, 310);
-        shader.setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
-        shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-        if (!shader.parse(GetDefaultResources(), 310, ENoProfile, false, false, EShMsgSpvRules))
-            throw std::runtime_error(shader.getInfoLog());
-        const auto *intermediate = shader.getIntermediate();
-        if (!intermediate) throw std::runtime_error("glslang did not produce shader SPIR-V");
-        std::vector<std::uint32_t> words;
-        glslang::GlslangToSpv(*intermediate, words);
-        return words;
+        return hyprimate::shader::gles2_test::compile_shader(source, language, false);
     }
 
     constexpr const char *K_VERTEX_SOURCE = R"(#version 310 es

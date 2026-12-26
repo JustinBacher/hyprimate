@@ -4,67 +4,17 @@
 #include <string>
 #include <vector>
 
-#include <glslang/Public/ResourceLimits.h>
-#include <glslang/Public/ShaderLang.h>
-#include <glslang/SPIRV/GlslangToSpv.h>
-
+#include "Gles2SpirvTestHarness.hpp"
 #include "shader/Gles2Compiler.hpp"
 
 namespace {
+    using hyprimate::shader::gles2_test::check;
+    using hyprimate::shader::gles2_test::compile_fragment;
+    using hyprimate::shader::gles2_test::compile_pair;
+
     [[nodiscard]] std::vector<std::uint32_t> compile_program(
         const char *vertex_source, const char *fragment_source) {
-        glslang::TShader vertex{EShLangVertex};
-        glslang::TShader fragment{EShLangFragment};
-        const char *vertex_text = vertex_source;
-        const char *fragment_text = fragment_source;
-        vertex.setStrings(&vertex_text, 1);
-        fragment.setStrings(&fragment_text, 1);
-        for (auto *shader : {&vertex, &fragment}) {
-            shader->setEnvInput(glslang::EShSourceGlsl,
-                shader == &vertex ? EShLangVertex : EShLangFragment,
-                glslang::EShClientOpenGL,
-                310);
-            shader->setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
-            shader->setAutoMapLocations(true);
-            shader->setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-            if (!shader->parse(
-                    GetDefaultResources(), 310, ENoProfile, false, false, EShMsgSpvRules))
-                throw std::runtime_error(shader->getInfoLog());
-        }
-
-        glslang::TProgram program;
-        program.addShader(&vertex);
-        program.addShader(&fragment);
-        if (!program.link(EShMsgSpvRules)) throw std::runtime_error(program.getInfoLog());
-
-        std::vector<std::uint32_t> words;
-        const auto *intermediate = program.getIntermediate(EShLangVertex);
-        if (!intermediate) throw std::runtime_error("glslang did not produce vertex SPIR-V");
-        glslang::GlslangToSpv(*intermediate, words);
-        return words;
-    }
-
-    [[nodiscard]] std::vector<std::uint32_t> compile_fragment(const char *fragment_source) {
-        glslang::TShader fragment{EShLangFragment};
-        const char *text = fragment_source;
-        fragment.setStrings(&text, 1);
-        fragment.setEnvInput(
-            glslang::EShSourceGlsl, EShLangFragment, glslang::EShClientOpenGL, 310);
-        fragment.setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
-        fragment.setAutoMapLocations(true);
-        fragment.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-        if (!fragment.parse(GetDefaultResources(), 310, ENoProfile, false, false, EShMsgSpvRules))
-            throw std::runtime_error(fragment.getInfoLog());
-
-        std::vector<std::uint32_t> words;
-        const auto *intermediate = fragment.getIntermediate();
-        if (!intermediate) throw std::runtime_error("glslang did not produce fragment SPIR-V");
-        glslang::GlslangToSpv(*intermediate, words);
-        return words;
-    }
-
-    void check(bool condition, const char *message) {
-        if (!condition) throw std::runtime_error(message);
+        return compile_pair(vertex_source, fragment_source).vertex;
     }
 
     void essl100_dialect() {

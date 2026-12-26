@@ -11,81 +11,19 @@
 #include <string_view>
 #include <vector>
 
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
 #include <GLES3/gl3.h>
-#include <glslang/Public/ResourceLimits.h>
-#include <glslang/Public/ShaderLang.h>
-#include <glslang/SPIRV/GlslangToSpv.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
+#include "Gles2ParityTestHarness.hpp"
+#include "Gles2SpirvTestHarness.hpp"
 #include "shader/Gles2Compiler.hpp"
 
 namespace {
-
-    void check(bool condition, const std::string &message) {
-        if (!condition) throw std::runtime_error(message);
-    }
-
-    [[nodiscard]] std::vector<std::uint32_t> compile_fragment(const char *fragment_source) {
-        glslang::TShader fragment{EShLangFragment};
-        const char *text = fragment_source;
-        fragment.setStrings(&text, 1);
-        fragment.setEnvInput(
-            glslang::EShSourceGlsl, EShLangFragment, glslang::EShClientOpenGL, 310);
-        fragment.setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
-        fragment.setAutoMapLocations(true);
-        fragment.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-        if (!fragment.parse(GetDefaultResources(), 310, ENoProfile, false, false, EShMsgSpvRules))
-            throw std::runtime_error(fragment.getInfoLog());
-
-        std::vector<std::uint32_t> words;
-        const auto *intermediate = fragment.getIntermediate();
-        if (!intermediate) throw std::runtime_error("glslang did not produce fragment SPIR-V");
-        glslang::GlslangToSpv(*intermediate, words);
-        return words;
-    }
-
-    struct StagePair {
-        std::vector<std::uint32_t> vertex;
-        std::vector<std::uint32_t> fragment;
-    };
-
-    [[nodiscard]] StagePair compile_pair(const char *vertex_source, const char *fragment_source) {
-        glslang::TShader vertex{EShLangVertex};
-        glslang::TShader fragment{EShLangFragment};
-        const char *vertex_text = vertex_source;
-        const char *fragment_text = fragment_source;
-        vertex.setStrings(&vertex_text, 1);
-        fragment.setStrings(&fragment_text, 1);
-        for (auto *shader : {&vertex, &fragment}) {
-            shader->setEnvInput(glslang::EShSourceGlsl,
-                shader == &vertex ? EShLangVertex : EShLangFragment,
-                glslang::EShClientOpenGL,
-                310);
-            shader->setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
-            shader->setAutoMapLocations(true);
-            shader->setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-            if (!shader->parse(
-                    GetDefaultResources(), 310, ENoProfile, false, false, EShMsgSpvRules))
-                throw std::runtime_error(shader->getInfoLog());
-        }
-
-        glslang::TProgram program;
-        program.addShader(&vertex);
-        program.addShader(&fragment);
-        if (!program.link(EShMsgSpvRules)) throw std::runtime_error(program.getInfoLog());
-
-        StagePair pair;
-        const auto *vertex_ir = program.getIntermediate(EShLangVertex);
-        const auto *fragment_ir = program.getIntermediate(EShLangFragment);
-        if (!vertex_ir || !fragment_ir) throw std::runtime_error("glslang did not produce SPIR-V");
-        glslang::GlslangToSpv(*vertex_ir, pair.vertex);
-        glslang::GlslangToSpv(*fragment_ir, pair.fragment);
-        return pair;
-    }
+    using hyprimate::shader::gles2_test::check;
+    using hyprimate::shader::gles2_test::compile_fragment;
+    using hyprimate::shader::gles2_test::compile_pair;
+    using hyprimate::shader::gles2_test::EglContext;
+    using hyprimate::shader::gles2_test::link_gl_program;
+    using hyprimate::shader::gles2_test::RenderStatus;
 
     // gl_FragCoord-derived operands keep every uint operation non-constant so the
     // emulation helpers survive into the ESSL 1.00 output. The runtime test reads
@@ -281,236 +219,54 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
     const std::array<std::uint32_t, 8> OPERANDS{
         0U, 1U, 0xFFFFFFFFU, 0xFFFFFFFFU, 0x80000000U, 1U, 0xFFFF0000U, 0x0000FFFFU};
 
-    struct EglContext {
-        EGLDisplay display = EGL_NO_DISPLAY;
-        EGLSurface surface = EGL_NO_SURFACE;
-        EGLContext context = EGL_NO_CONTEXT;
-        bool valid = false;
-
-        explicit EglContext(EGLint version) {
-            display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-            EGLint major = 0;
-            EGLint minor = 0;
-            if (display == EGL_NO_DISPLAY || eglInitialize(display, &major, &minor) == EGL_FALSE ||
-                eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
-                return;
-            const EGLint renderable = version >= 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT;
-            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
-                EGL_PBUFFER_BIT,
-                EGL_RENDERABLE_TYPE,
-                renderable,
-                EGL_RED_SIZE,
-                8,
-                EGL_GREEN_SIZE,
-                8,
-                EGL_BLUE_SIZE,
-                8,
-                EGL_ALPHA_SIZE,
-                8,
-                EGL_NONE};
-            EGLConfig config{};
-            EGLint count = 0;
-            if (eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_FALSE ||
-                count != 1)
-                return;
-            const EGLint surfaceAttributes[] = {EGL_WIDTH,
-                static_cast<EGLint>(WIDTH),
-                EGL_HEIGHT,
-                static_cast<EGLint>(HEIGHT),
-                EGL_NONE};
-            const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
-            valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
-                    eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
-        }
-
-        ~EglContext() {
-            if (display == EGL_NO_DISPLAY) return;
-            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-            if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
-            if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
-            eglTerminate(display);
-        }
-    };
-
-    [[nodiscard]] GLuint link_program(const char *vertex_source, const char *fragment_source) {
-        const auto compile = [](GLenum kind, const char *source) {
-            const GLuint shader = glCreateShader(kind);
-            const GLint length = static_cast<GLint>(std::strlen(source));
-            glShaderSource(shader, 1, &source, &length);
-            glCompileShader(shader);
-            GLint compiled = GL_FALSE;
-            glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
-            if (compiled == GL_FALSE) {
-                std::array<char, 4096> message{};
-                glGetShaderInfoLog(
-                    shader, static_cast<GLsizei>(message.size()), nullptr, message.data());
-                std::cerr << "GL shader compilation failed: " << message.data() << '\n';
-                glDeleteShader(shader);
-                return GLuint{0};
-            }
-            return shader;
-        };
-        const GLuint vertex = compile(GL_VERTEX_SHADER, vertex_source);
-        const GLuint fragment = compile(GL_FRAGMENT_SHADER, fragment_source);
-        if (vertex == 0 || fragment == 0) {
-            if (vertex != 0) glDeleteShader(vertex);
-            if (fragment != 0) glDeleteShader(fragment);
-            return 0;
-        }
-        const GLuint program = glCreateProgram();
-        glAttachShader(program, vertex);
-        glAttachShader(program, fragment);
-        glLinkProgram(program);
-        glDeleteShader(vertex);
-        glDeleteShader(fragment);
-        GLint linked = GL_FALSE;
-        glGetProgramiv(program, GL_LINK_STATUS, &linked);
-        if (linked == GL_FALSE) {
-            std::array<char, 4096> message{};
-            glGetProgramInfoLog(
-                program, static_cast<GLsizei>(message.size()), nullptr, message.data());
-            std::cerr << "GL program link failed: " << message.data() << '\n';
-            glDeleteProgram(program);
-            return 0;
-        }
-        return program;
-    }
-
-    [[nodiscard]] bool write_all(int descriptor, const void *data, std::size_t size) {
-        const auto *bytes = static_cast<const std::uint8_t *>(data);
-        while (size != 0) {
-            const auto written = write(descriptor, bytes, size);
-            if (written < 0) {
-                if (errno == EINTR) continue;
-                return false;
-            }
-            bytes += written;
-            size -= static_cast<std::size_t>(written);
-        }
-        return true;
-    }
-
-    [[nodiscard]] bool read_all(int descriptor, void *data, std::size_t size) {
-        auto *bytes = static_cast<std::uint8_t *>(data);
-        while (size != 0) {
-            const auto count = read(descriptor, bytes, size);
-            if (count < 0) {
-                if (errno == EINTR) continue;
-                return false;
-            }
-            if (count == 0) return false;
-            bytes += count;
-            size -= static_cast<std::size_t>(count);
-        }
-        return true;
-    }
-
-    [[nodiscard]] std::optional<Pixels> es3_reference(const char *executable) {
-        int descriptors[2]{};
-        if (pipe(descriptors) != 0)
-            throw std::runtime_error("could not create GLES 3 reference pipe");
-        const pid_t child = fork();
-        if (child < 0) {
-            close(descriptors[0]);
-            close(descriptors[1]);
-            throw std::runtime_error("could not fork GLES 3 reference process");
-        }
-        if (child == 0) {
-            close(descriptors[0]);
-            if (dup2(descriptors[1], STDOUT_FILENO) < 0) _exit(EXIT_FAILURE);
-            close(descriptors[1]);
-            if (setenv("EGL_PLATFORM", "surfaceless", 1) != 0 ||
-                setenv("MESA_GLES_VERSION_OVERRIDE", "3.0", 1) != 0)
-                _exit(EXIT_FAILURE);
-            execlp(executable, executable, "--gles3-reference", nullptr);
-            _exit(EXIT_FAILURE);
-        }
-        close(descriptors[1]);
-        std::uint8_t status = 0xff;
-        if (!read_all(descriptors[0], &status, sizeof(status))) {
-            close(descriptors[0]);
-            (void)waitpid(child, nullptr, 0);
-            throw std::runtime_error("GLES 3 reference process returned no status");
-        }
-        if (status == 0) {
-            Pixels pixels{};
-            if (!read_all(descriptors[0], pixels.data(), pixels.size())) {
-                close(descriptors[0]);
-                (void)waitpid(child, nullptr, 0);
-                throw std::runtime_error("GLES 3 reference process returned incomplete pixels");
-            }
-            close(descriptors[0]);
-            int result = 0;
-            if (waitpid(child, &result, 0) < 0 || !WIFEXITED(result) || WEXITSTATUS(result) != 0)
-                throw std::runtime_error("GLES 3 reference process failed");
-            return pixels;
-        }
-        close(descriptors[0]);
-        int result = 0;
-        if (waitpid(child, &result, 0) < 0)
-            throw std::runtime_error("could not wait for GLES 3 reference");
-        if (status == 77 && WIFEXITED(result) && WEXITSTATUS(result) == 77) return std::nullopt;
-        throw std::runtime_error("GLES 3 reference context could not be created");
-    }
-
     // Renders the native ESSL 3.00 program in the forked ES 3.0 process, one
     // operand pair per 14-pixel row, and pipes the raw readback bytes back.
-    [[nodiscard]] int reference_process() {
-        Pixels pixels{};
-        std::uint8_t status = 1;
-        const EglContext context{3};
-        if (!context.valid) {
-            status = 77;
-        } else {
-            std::string vertex(VERTEX_SOURCE);
-            std::string fragment(PARITY_FRAGMENT_SOURCE);
-            vertex.replace(sizeof("#version ") - 1, 3, "300");
-            fragment.replace(sizeof("#version ") - 1, 3, "300");
-            const GLuint program = link_program(vertex.c_str(), fragment.c_str());
-            if (program != 0) {
-                const std::array<GLfloat, 6> positions{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
-                GLuint vertex_buffer = 0;
-                glGenBuffers(1, &vertex_buffer);
-                glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer);
-                glBufferData(GL_ARRAY_BUFFER, sizeof(positions), positions.data(), GL_STATIC_DRAW);
-                glEnableVertexAttribArray(0);
-                glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-                const GLint uniformA = glGetUniformLocation(program, "a");
-                const GLint uniformB = glGetUniformLocation(program, "b");
-                const GLint uniformSeed = glGetUniformLocation(program, "seed");
-                glViewport(0, 0, WIDTH, HEIGHT);
-                glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
-                glUseProgram(program);
-                bool drawn = uniformA != -1 && uniformB != -1 && uniformSeed != -1;
-                for (std::size_t operand = 0; drawn && operand < OPERANDS.size() / 2; ++operand) {
-                    glClear(GL_COLOR_BUFFER_BIT);
-                    glUniform1ui(uniformA, OPERANDS[2 * operand]);
-                    glUniform1ui(uniformB, OPERANDS[2 * operand + 1]);
-                    glUniform1ui(uniformSeed, SEED);
-                    glDrawArrays(GL_TRIANGLES, 0, 3);
-                    glReadPixels(0,
-                        0,
-                        WIDTH,
-                        HEIGHT,
-                        GL_RGBA,
-                        GL_UNSIGNED_BYTE,
-                        pixels.data() + operand * PIXEL_BYTES);
-                    drawn = glGetError() == GL_NO_ERROR;
-                }
-                glDeleteBuffers(1, &vertex_buffer);
-                glDeleteProgram(program);
-                status = drawn ? 0 : 1;
-            }
+    [[nodiscard]] RenderStatus render_reference(Pixels &pixels) {
+        const EglContext context{3, WIDTH, HEIGHT};
+        if (!context.valid) return RenderStatus::NoContext;
+        std::string vertex(VERTEX_SOURCE);
+        std::string fragment(PARITY_FRAGMENT_SOURCE);
+        vertex.replace(sizeof("#version ") - 1, 3, "300");
+        fragment.replace(sizeof("#version ") - 1, 3, "300");
+        const GLuint program = link_gl_program(vertex, fragment);
+        if (program == 0) return RenderStatus::Failure;
+        const std::array<GLfloat, 6> positions{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
+        GLuint vertex_buffer = 0;
+        glGenBuffers(1, &vertex_buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(positions), positions.data(), GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+        const GLint uniformA = glGetUniformLocation(program, "a");
+        const GLint uniformB = glGetUniformLocation(program, "b");
+        const GLint uniformSeed = glGetUniformLocation(program, "seed");
+        glViewport(0, 0, WIDTH, HEIGHT);
+        glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
+        glUseProgram(program);
+        bool drawn = uniformA != -1 && uniformB != -1 && uniformSeed != -1;
+        for (std::size_t operand = 0; drawn && operand < OPERANDS.size() / 2; ++operand) {
+            glClear(GL_COLOR_BUFFER_BIT);
+            glUniform1ui(uniformA, OPERANDS[2 * operand]);
+            glUniform1ui(uniformB, OPERANDS[2 * operand + 1]);
+            glUniform1ui(uniformSeed, SEED);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glReadPixels(0,
+                0,
+                WIDTH,
+                HEIGHT,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                pixels.data() + operand * PIXEL_BYTES);
+            drawn = glGetError() == GL_NO_ERROR;
         }
-        if (!write_all(STDOUT_FILENO, &status, sizeof(status))) return EXIT_FAILURE;
-        if (status != 0) return status == 77 ? 77 : EXIT_FAILURE;
-        return write_all(STDOUT_FILENO, pixels.data(), pixels.size()) ? EXIT_SUCCESS : EXIT_FAILURE;
+        glDeleteBuffers(1, &vertex_buffer);
+        glDeleteProgram(program);
+        return drawn ? RenderStatus::Success : RenderStatus::Failure;
     }
 
     [[nodiscard]] int uint32_runtime_parity(const char *executable) {
-        const auto reference = es3_reference(executable);
+        const auto reference =
+            hyprimate::shader::gles2_test::es3_reference<PAIR_COUNT * PIXEL_BYTES>(executable);
         if (!reference) return 77;
 
         const auto pair = compile_pair(VERTEX_SOURCE, PARITY_FRAGMENT_SOURCE);
@@ -522,14 +278,13 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
 
         // The test process runs under MESA_GLES_VERSION_OVERRIDE=2.0: the
         // translated ESSL 1.00 program renders in a real GLES 2.0 context.
-        const EglContext context{2};
+        const EglContext context{2, WIDTH, HEIGHT};
         if (!context.valid) return 77;
 
         std::cerr << "GL_VERSION: " << reinterpret_cast<const char *>(glGetString(GL_VERSION))
                   << '\n';
 
-        const GLuint program =
-            link_program(emulatedVertex.c_str(), emulatedFragment.source.c_str());
+        const GLuint program = link_gl_program(emulatedVertex, emulatedFragment.source);
         if (program == 0) throw std::runtime_error("the emulated ESSL 1.00 program does not build");
 
         // Lowered uint32 uniforms upload as lo16/hi16 vec2 pairs; the
@@ -638,7 +393,9 @@ void main() { color = vec4(float(floatBitsToUint(gl_FragCoord.x) & 255u)); }
 }  // namespace
 
 int main(int argc, char *const *argv) {
-    if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
+    if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference")
+        return hyprimate::shader::gles2_test::run_es3_reference_process<PAIR_COUNT * PIXEL_BYTES>(
+            render_reference);
     if (!glslang::InitializeProcess()) {
         std::cerr << "glslang process initialization failed\n";
         return EXIT_FAILURE;
