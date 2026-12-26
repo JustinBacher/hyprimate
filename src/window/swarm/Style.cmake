@@ -16,39 +16,27 @@ if(BUILD_TESTING)
     add_custom_target(generate-swarm-shaders DEPENDS ${CONFIG_GENERATED_DIR}/swarm_shaders_generated.hpp)
 endif()
 
-# At the old default directory, existing files win and missing built-ins fall
-# back to embedded data. This also applies to an explicit choice of that path.
-set(swarm_default_sprite_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites")
-set(HYPRIMATE_SPRITE_DIR "${swarm_default_sprite_dir}" CACHE PATH "Directory containing Swarm sprites")
-if(HYPRIMATE_SPRITE_DIR STREQUAL swarm_default_sprite_dir)
-    set(swarm_embed_builtin 1)
-else()
-    set(swarm_embed_builtin 0)
+# HYPRIMATE_SPRITE_DIR is a runtime-only override. Empty (or the old cached
+# default directory) means use the sprite assets bundled with the shaders.
+set(HYPRIMATE_SPRITE_DIR "" CACHE PATH "Runtime sprite directory override")
+set(swarm_runtime_sprite_dir "${HYPRIMATE_SPRITE_DIR}")
+if(swarm_runtime_sprite_dir STREQUAL "" OR swarm_runtime_sprite_dir STREQUAL swarm_sprite_source_dir)
+    set(swarm_runtime_sprite_dir "${HYPRIMATE_BUNDLED_SHADER_DIR}/swarm")
 endif()
-set(swarm_sprite_files
-    "${swarm_default_sprite_dir}/bird.png"
-    "${swarm_default_sprite_dir}/cat.png"
-    "${swarm_default_sprite_dir}/spider.png")
-set(swarm_sprite_source "${CONFIG_GENERATED_DIR}/swarm_sprites_generated.cpp")
-set(swarm_sprite_embedder "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_swarm_sprites.cmake")
-add_custom_command(OUTPUT "${swarm_sprite_source}"
-    COMMAND ${CMAKE_COMMAND} "-DSOURCE_DIR=${swarm_default_sprite_dir}"
-            "-DOUTPUT=${swarm_sprite_source}" -P "${swarm_sprite_embedder}"
-    DEPENDS ${swarm_sprite_files} "${swarm_sprite_embedder}"
-    VERBATIM)
-add_custom_target(generate-swarm-sprites DEPENDS "${swarm_sprite_source}")
-add_library(swarm-sprite-assets STATIC "${swarm_sprite_source}" src/window/swarm/SwarmSpriteLoader.cpp
+# The development probe keeps using checkout assets when no override is given.
+set(swarm_probe_sprite_dir "${HYPRIMATE_SPRITE_DIR}")
+if(swarm_probe_sprite_dir STREQUAL "")
+    set(swarm_probe_sprite_dir "${swarm_sprite_source_dir}")
+endif()
+add_library(swarm-sprite-assets STATIC
+    src/window/swarm/SwarmSpriteLoader.cpp
     src/window/swarm/SwarmAtlas.cpp
     src/window/swarm/SwarmSprite.cpp)
-add_dependencies(swarm-sprite-assets generate-swarm-sprites)
 target_include_directories(swarm-sprite-assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # SwarmGeometry.hpp includes hm_math.h; consumers (swarm-atlas, the hyprland plugin) only
 # link this target.
 target_include_directories(swarm-sprite-assets PUBLIC "${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}")
 target_link_libraries(swarm-sprite-assets PRIVATE PNG::PNG hyprimate-plugin-options)
-if(TARGET clang-tidy-check)
-    add_dependencies(clang-tidy-check generate-swarm-sprites)
-endif()
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     # swarm-oracle intentionally relies on the header default math mode (5),
@@ -83,7 +71,7 @@ if(BUILD_TESTING)
     add_executable(swarm-sprite-assets-tests src/window/swarm/tests/SwarmSpriteAssetsTests.cpp)
     target_link_libraries(swarm-sprite-assets-tests PRIVATE swarm-sprite-assets)
     target_include_directories(swarm-sprite-assets-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_compile_definitions(swarm-sprite-assets-tests PRIVATE SWARM_TEST_SPRITE_DIR="${swarm_default_sprite_dir}")
+    target_compile_definitions(swarm-sprite-assets-tests PRIVATE SWARM_TEST_SPRITE_DIR="${swarm_sprite_source_dir}")
     add_test(NAME swarm-sprite-assets-tests COMMAND swarm-sprite-assets-tests)
     set(HYPRIMATE_SWARM_PROBE_WASI_SDK "$ENV{WASI_SDK_PATH}" CACHE PATH
         "WASI SDK for the optional Swarm CPU parity probes")
@@ -125,7 +113,7 @@ if(BUILD_TESTING)
     target_link_options(shader-swarm-package-replay PRIVATE
         "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArraysInstanced")
     target_compile_definitions(shader-swarm-package-replay PRIVATE
-        SWARM_TEST_SPRITE_DIR="${swarm_default_sprite_dir}")
+        SWARM_TEST_SPRITE_DIR="${swarm_sprite_source_dir}")
     target_include_directories(shader-swarm-package-replay PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_executable(swarm-raster-profile EXCLUDE_FROM_ALL

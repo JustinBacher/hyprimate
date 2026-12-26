@@ -281,8 +281,7 @@ namespace swarm_replay_test {
 
         explicit Impl(std::string_view sprite_name) {
             const RasterStateGuard state;
-            if (!hyprimate::bake_swarm_atlas(
-                    sprite_name, SWARM_TEST_SPRITE_DIR, false, sheet, atlas))
+            if (!hyprimate::bake_swarm_atlas(sprite_name, SWARM_TEST_SPRITE_DIR, sheet, atlas))
                 fail("cannot bake selected native Swarm atlas: " + std::string(sprite_name));
             atlas_texture = upload_native_atlas(atlas);
             mesh_program = gl_harness::build_program(MESH_VERTEX, MESH_FRAGMENT);

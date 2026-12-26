@@ -18,13 +18,14 @@ int main(int argc, char **argv) {
     if (!source_path.contains('/')) source_path.insert(0, "./");
     hyprimate::SwarmSpriteSheet sheet;
     std::vector<std::uint8_t> pixels;
-    if (!hyprimate::bake_swarm_atlas(source_path, {}, false, sheet, pixels)) {
+    if (!hyprimate::bake_swarm_atlas(source_path, {}, sheet, pixels)) {
         std::fprintf(stderr, "cannot read %s as PNG\n", argv[1]);
         return 1;
     }
     png_image image{};
     image.version = PNG_IMAGE_VERSION;
-    image.width = (static_cast<unsigned>(sheet.frames.size()) + hyprimate::swarm_geometry::SHAPE_CELLS) *
+    image.width =
+        (static_cast<unsigned>(sheet.frames.size()) + hyprimate::swarm_geometry::SHAPE_CELLS) *
         hyprimate::swarm_geometry::CELL_PX;
     image.height = hyprimate::swarm_geometry::CELL_PX;
     image.format = PNG_FORMAT_RGBA;
@@ -41,8 +42,14 @@ int main(int argc, char **argv) {
     bool ok = std::fprintf(metadata, "{\"core_share\":%.17g,\"frames\":[", sheet.core_share) >= 0;
     for (std::size_t i = 0; i < sheet.frames.size(); ++i) {
         const auto &f = sheet.frames[i];
-        ok = (std::fprintf(metadata, "%s{\"centre\":[%.17g,%.17g],\"core\":%.17g,\"reach\":%.17g}",
-            i ? "," : "", f.centre.x, f.centre.y, f.core, f.reach) >= 0) && ok;
+        ok = (std::fprintf(metadata,
+                  "%s{\"centre\":[%.17g,%.17g],\"core\":%.17g,\"reach\":%.17g}",
+                  i ? "," : "",
+                  f.centre.x,
+                  f.centre.y,
+                  f.core,
+                  f.reach) >= 0) &&
+             ok;
     }
     ok = (std::fprintf(metadata, "]}\n") >= 0) && ok;
     ok = (std::fclose(metadata) == 0) && ok;

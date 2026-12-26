@@ -5,6 +5,11 @@ if(NOT HYPRIMATE_SWARM_MATH_MODE MATCHES "^[0245]$")
 endif()
 
 set(swarm_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm")
+set(swarm_sprite_source_dir "${swarm_source_dir}/sprites")
+set(swarm_sprite_files
+    "${swarm_sprite_source_dir}/bird.png"
+    "${swarm_sprite_source_dir}/cat.png"
+    "${swarm_sprite_source_dir}/spider.png")
 set(HYPRIMATE_SWARM_SPRITE "${swarm_source_dir}/sprites/spider.png" CACHE FILEPATH
     "Source PNG sprite sheet for the WASM Swarm atlas")
 get_filename_component(swarm_sprite "${HYPRIMATE_SWARM_SPRITE}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -56,6 +61,7 @@ hyprimate_add_wasm_package(swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
     C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
     LINK_OPTIONS -Wl,--strip-all
     ASSETS
+        ${swarm_sprite_files}
         "${swarm_guest_dir}/field.frag"
         "${swarm_guest_dir}/field.vert"
         "${swarm_guest_dir}/layer.vert"

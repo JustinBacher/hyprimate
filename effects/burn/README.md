@@ -124,7 +124,7 @@ headless or CI runs.
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=hyprland
-cmake --build build --target hyprimate
+cmake --build build --target hyprimate burn-package
 python tests/nested/window_open_lifecycle_evidence.py /tmp/burn-local-live \
   --plugin build/hyprimate.so --style burn --close \
   --manifest build/generated-shaders/burn/effect.json

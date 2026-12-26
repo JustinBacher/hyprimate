@@ -130,8 +130,7 @@ if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
 endif()
 target_compile_definitions(hyprimate PRIVATE
-    HYPRIMATE_SPRITE_DIR="${HYPRIMATE_SPRITE_DIR}"
-    HYPRIMATE_EMBED_BUILTIN_SPRITES=${swarm_embed_builtin}
+    HYPRIMATE_SPRITE_DIR="${swarm_runtime_sprite_dir}"
 )
 set_target_properties(hyprimate PROPERTIES
     PREFIX ""
@@ -149,12 +148,14 @@ if(HYPRIMATE_INSTALL_GLES2_COMPAT)
         DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate"
         COMPONENT gles2-compat RENAME spirv-cross-LICENSE)
 endif()
+# The plugin reads the copy of the sprites distributed with the shader package.
 install(FILES ${swarm_sprite_files} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/sprites")
 install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md CREDITS.md
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate")
-add_dependencies(hyprimate
-    hyprimate-packages
-)
+add_custom_target(hyprimate-distribution DEPENDS hyprimate hyprimate-packages)
+if(HYPRIMATE_INSTALL_GLES2_COMPAT)
+    add_dependencies(hyprimate-distribution hyprimate-gles2-compat)
+endif()
 target_include_directories(hyprimate PRIVATE ${CONFIG_SNAPSHOT_DIR})
 target_link_libraries(hyprimate PRIVATE
     hyprimate-plugin-options
@@ -251,8 +252,7 @@ if(BUILD_TESTING)
         hyprimate-plugin-options hyprimate swarm-oracle shader-gles swarm-sprite-assets
         PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_compile_definitions(swarm-native-pass-probe PRIVATE
-        HYPRIMATE_SPRITE_DIR="${HYPRIMATE_SPRITE_DIR}"
-        HYPRIMATE_EMBED_BUILTIN_SPRITES=${swarm_embed_builtin})
+        HYPRIMATE_SPRITE_DIR="${swarm_probe_sprite_dir}")
     target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)
 
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)

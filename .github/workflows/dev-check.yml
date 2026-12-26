@@ -184,7 +184,7 @@ jobs:
             -DCMAKE_INSTALL_LIBDIR=lib \
             -DCMAKE_INSTALL_DATADIR="$PREFIX/share" \
             -DCMAKE_BUILD_RPATH="$PREFIX/lib/wasmtime"
-          cmake --build build-install/build --target hyprimate
+          cmake --build build-install/build --target hyprimate-distribution
           cmake --install build-install/build
       - name: Verify installed artifacts and RPATH
         run: |
@@ -195,6 +195,11 @@ jobs:
           test -f "$PREFIX/share/licenses/hyprimate/LICENSE"
           readelf -d "$PREFIX/lib/hyprimate.so" | grep -F '$ORIGIN/wasmtime'
           ldd "$PREFIX/lib/hyprimate.so" | grep -F "$PREFIX/lib/wasmtime/libwasmtime.so"
+          test -f "$PREFIX/share/hyprimate/shaders/swarm/effect.json"
+          test -f "$PREFIX/share/hyprimate/shaders/swarm/simulation.wasm"
+          for sprite in bird cat spider; do
+            cmp "$PREFIX/share/hyprimate/shaders/swarm/$sprite.png" "$PREFIX/share/hyprimate/sprites/$sprite.png"
+          done
       - name: Populate WASM SDK cache
         if: steps.wasm-sdks.outputs.cache-hit != 'true'
         run: |

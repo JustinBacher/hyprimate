@@ -97,7 +97,7 @@
           "-DHYPRLAND_EXECUTABLE=${hyprlandElf}"
         ];
 
-        ninjaFlags = [ "hyprimate" ];
+        ninjaFlags = [ "hyprimate-distribution" ];
 
         installPhase = ''
           runHook preInstall

@@ -86,7 +86,7 @@ all three transport modes, and exact final wallpaper erase. On a Hyprland
 build, reproduce using the generated unified manifest:
 
 ```sh
-cmake --build build --target hyprimate
+cmake --build build --target hyprimate construction-package
 for mode in crew_carry crane piece_by_piece; do
   python3 tests/nested/mapped_package_blur_evidence.py \
     "/tmp/construction-blur-$mode" --plugin build/hyprimate.so \

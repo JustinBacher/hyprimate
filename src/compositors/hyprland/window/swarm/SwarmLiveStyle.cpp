@@ -34,11 +34,7 @@ namespace {
         }
         hyprimate::SwarmSpriteSheet sheet;
         constexpr unsigned framesValue = 8;
-        if (!hyprimate::bake_swarm_atlas(sprite,
-                HYPRIMATE_SPRITE_DIR,
-                HYPRIMATE_EMBED_BUILTIN_SPRITES,
-                sheet,
-                texture->image) ||
+        if (!hyprimate::bake_swarm_atlas(sprite, HYPRIMATE_SPRITE_DIR, sheet, texture->image) ||
             sheet.frames.size() != framesValue) {
             error = "cannot load Swarm sprite: ";
             error += sprite;

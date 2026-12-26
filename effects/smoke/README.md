@@ -84,7 +84,7 @@ build and pass the package manifest explicitly:
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=hyprland
-cmake --build build --target hyprimate
+cmake --build build --target hyprimate smoke-package
 python tests/nested/smoke_native_evidence.py /tmp/smoke-package \
   --plugin build/hyprimate.so --package build/generated-shaders/smoke/effect.json
 ```

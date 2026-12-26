@@ -139,7 +139,15 @@ Use `bundled:` selectors after installation, or explicit manifest paths under
 `build/generated-shaders/<package>` without installing. Swarm is built under
 `build/swarm-shaders/swarm` and Claw under `build/claw`. A staged
 copy of a generated package replaces the built copy, except for the trusted
-Swarm bundle. The former `HYPRIMATE_BUILD_CLOTH_SHADERS` opt-in is no longer
+Swarm bundle.
+
+The default build and the `hyprimate-distribution` target build both the plugin
+and its bundled packages for installation. The `hyprimate` target builds only
+the plugin. Swarm's default sprite sheets are installed with its shader
+package; a non-default `HYPRIMATE_SPRITE_DIR` can override where the built-in
+Swarm style reads its sprites.
+
+The former `HYPRIMATE_BUILD_CLOTH_SHADERS` opt-in is no longer
 needed.
 
 To build an individual package, run its target from the repository root:

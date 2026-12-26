@@ -255,9 +255,6 @@ if(BUILD_TESTING AND TARGET hyprimate AND NOT HYPRIMATE_TRACY_AVAILABLE)
 endif()
 
 add_custom_target(generate-all)
-if(TARGET generate-swarm-sprites)
-    add_dependencies(generate-all generate-swarm-sprites)
-endif()
 if(BUILD_TESTING)
     foreach(generator generate-bubble-parameter-indices generate-bubble-shaders generate-swarm-shaders
             generate-construction-atlas generate-smoke-shaders generate-planet-shaders generate-capture-protocols)

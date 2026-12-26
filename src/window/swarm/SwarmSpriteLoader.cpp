@@ -1,4 +1,3 @@
-#include <cerrno>
 #include <cstdio>
 #include <limits>
 #include <memory>
@@ -6,30 +5,22 @@
 #include <png.h>
 
 #include "shared/ScopeExit.hpp"
-#include "window/swarm/SwarmEmbeddedSprites.hpp"
 #include "window/swarm/SwarmSprite.hpp"
 #include "window/swarm/SwarmSpriteLoader.hpp"
 
 namespace hyprimate {
     std::optional<SwarmSpriteImage> load_swarm_sprite_png(
-        std::string_view name, std::string_view directory, bool allow_embedded) {
+        std::string_view name, std::string_view directory) {
         const auto path = sprite_path(SpriteName{name}, SpriteDirectory{directory});
         const auto closeFile = [](FILE *file) { std::fclose(file); };
         const std::unique_ptr<FILE, decltype(closeFile)> file{
             std::fopen(path.c_str(), "rb"), closeFile};
-        if (!file && errno != ENOENT) return std::nullopt;
+        if (!file) return std::nullopt;
 
         png_image png{};
         png.version = PNG_IMAGE_VERSION;
         const hyprimate::ScopeExit cleanup{[&]() noexcept { png_image_free(&png); }};
-        if (file) {
-            if (!png_image_begin_read_from_stdio(&png, file.get())) return std::nullopt;
-        } else {
-            const auto embedded = embedded_swarm_sprite(name, allow_embedded);
-            if (embedded.empty() ||
-                !png_image_begin_read_from_memory(&png, embedded.data(), embedded.size()))
-                return std::nullopt;
-        }
+        if (!png_image_begin_read_from_stdio(&png, file.get())) return std::nullopt;
 
         // The simplified API needs a representable signed row stride and 32-bit buffer size.
         if (png.width > std::numeric_limits<png_int_32>::max() / 4 ||
