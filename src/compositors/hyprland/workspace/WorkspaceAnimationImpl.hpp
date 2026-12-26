@@ -554,14 +554,14 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     void finish(std::vector<Snapshot> &snapshots);
     void mutate(const std::vector<PHLMONITOR> &monitors, const std::function<void()> &original);
     Snapshot *staged_mutation(const PHLMONITOR &monitor);
-    bool burn_window_planes_allowed(const PHLMONITOR &monitor, bool special_request = false) const;
+    bool window_plane_capture_safe(const PHLMONITOR &monitor, bool special_request = false) const;
     bool special_workspace_in_native_scene() const;
-    void decline_burn_transition(std::initializer_list<PHLMONITOR> monitors);
+    void cancel_window_plane_transitions(std::initializer_list<PHLMONITOR> monitors);
     bool transition_destination_allowed(
         const PHLMONITOR &monitor, const PHLWORKSPACE &normal, const PHLWORKSPACE &special);
     bool transition_destination_allowed(const PHLMONITOR &monitor, std::int64_t identity);
     void cancel_transition(const PHLMONITOR &monitor);
-    void decline_all_burn_transitions();
+    void cancel_all_window_plane_transitions();
     bool latched_shader_turn(const std::shared_ptr<MonitorState> &entry);
     bool has_latched_shader_turn();
     void expire_unlatched_turns();

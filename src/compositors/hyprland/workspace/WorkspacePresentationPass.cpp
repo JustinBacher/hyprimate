@@ -473,7 +473,7 @@ namespace {
                 owner.composition_id(m_monitor) != m_composition ||
                 !owner.capture_signature_matches(entry, m_monitor) ||
                 !owner.authored_endpoints_current(entry, m_monitor, turn) ||
-                !owner.burn_window_planes_allowed(m_monitor) || !g_pHyprRenderer ||
+                !owner.window_plane_capture_safe(m_monitor) || !g_pHyprRenderer ||
                 !g_pHyprRenderer->glBackend() || !pass_list_context(ctx) ||
                 (m_live_layers && (debug_pass_enabled() || !live_layer_context(ctx))) ||
                 entry.presentation != m_frame.presentation ||
@@ -798,7 +798,7 @@ namespace {
                        owner->m_output_submission.authority.owns(m_ticket) && &ctx == m_context &&
                        m_monitor->m_output == m_output &&
                        owner->capture_signature_matches(*entry, m_monitor) &&
-                       owner->burn_window_planes_allowed(m_monitor) && owner->scene_safe() &&
+                       owner->window_plane_capture_safe(m_monitor) && owner->scene_safe() &&
                        owner->hud_safe(m_monitor) && live_layer_context(ctx) &&
                        owner->authored_endpoints_current(*entry, m_monitor, *turnValue) &&
                        entry->source_frame.shader_receipt == m_frame.source.shader_receipt &&

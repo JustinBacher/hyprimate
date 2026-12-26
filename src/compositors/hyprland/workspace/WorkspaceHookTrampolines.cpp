@@ -180,12 +180,12 @@ namespace workspace_animation_detail {
         const bool specialTarget =
             workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            (!manager->burn_window_planes_allowed(monitor, specialTarget) ||
-                (previous && !manager->burn_window_planes_allowed(previous, specialTarget)))) {
+            (!manager->window_plane_capture_safe(monitor, specialTarget) ||
+                (previous && !manager->window_plane_capture_safe(previous, specialTarget)))) {
             if (specialTarget || manager->special_workspace_in_native_scene()) {
-                manager->decline_all_burn_transitions();
+                manager->cancel_all_window_plane_transitions();
             } else {
-                manager->decline_burn_transition({monitor, previous});
+                manager->cancel_window_plane_transitions({monitor, previous});
             }
             function(self, workspace, internal, no_mouse_move, no_focus);
             return;
@@ -220,13 +220,13 @@ namespace workspace_animation_detail {
         const auto monitor = self->m_self.lock();
         const auto previous = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            (!manager->burn_window_planes_allowed(monitor, workspace != nullptr) ||
+            (!manager->window_plane_capture_safe(monitor, workspace != nullptr) ||
                 (previous &&
-                    !manager->burn_window_planes_allowed(previous, workspace != nullptr)))) {
+                    !manager->window_plane_capture_safe(previous, workspace != nullptr)))) {
             if (workspace || manager->special_workspace_in_native_scene()) {
-                manager->decline_all_burn_transitions();
+                manager->cancel_all_window_plane_transitions();
             } else {
-                manager->decline_burn_transition({monitor, previous});
+                manager->cancel_window_plane_transitions({monitor, previous});
             }
             function(self, workspace, no_focus);
             return;
@@ -263,12 +263,12 @@ namespace workspace_animation_detail {
         const bool specialTarget =
             workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            (!manager->burn_window_planes_allowed(oldMonitor, specialTarget) ||
-                !manager->burn_window_planes_allowed(monitor, specialTarget))) {
+            (!manager->window_plane_capture_safe(oldMonitor, specialTarget) ||
+                !manager->window_plane_capture_safe(monitor, specialTarget))) {
             if (specialTarget || manager->special_workspace_in_native_scene()) {
-                manager->decline_all_burn_transitions();
+                manager->cancel_all_window_plane_transitions();
             } else {
-                manager->decline_burn_transition({oldMonitor, monitor});
+                manager->cancel_window_plane_transitions({oldMonitor, monitor});
             }
             function(self, workspace, monitor, no_warp, carry_focus, replace);
             return;
@@ -277,7 +277,7 @@ namespace workspace_animation_detail {
             const auto *old_turn = manager->turn(oldMonitor);
             const auto *new_turn = manager->turn(monitor);
             if ((old_turn && old_turn->active()) || (new_turn && new_turn->active())) {
-                manager->decline_burn_transition({oldMonitor, monitor});
+                manager->cancel_window_plane_transitions({oldMonitor, monitor});
                 function(self, workspace, monitor, no_warp, carry_focus, replace);
                 return;
             }
@@ -301,12 +301,12 @@ namespace workspace_animation_detail {
             return;
         }
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            (!manager->burn_window_planes_allowed(first) ||
-                !manager->burn_window_planes_allowed(second))) {
+            (!manager->window_plane_capture_safe(first) ||
+                !manager->window_plane_capture_safe(second))) {
             if (manager->special_workspace_in_native_scene()) {
-                manager->decline_all_burn_transitions();
+                manager->cancel_all_window_plane_transitions();
             } else {
-                manager->decline_burn_transition({first, second});
+                manager->cancel_window_plane_transitions({first, second});
             }
             function(self, first, second);
             return;
@@ -315,7 +315,7 @@ namespace workspace_animation_detail {
             const auto *first_turn = manager->turn(first);
             const auto *second_turn = manager->turn(second);
             if ((first_turn && first_turn->active()) || (second_turn && second_turn->active())) {
-                manager->decline_burn_transition({first, second});
+                manager->cancel_window_plane_transitions({first, second});
                 function(self, first, second);
                 return;
             }
@@ -347,13 +347,13 @@ namespace workspace_animation_detail {
         auto *staged =
             manager != nullptr && workspace ? manager->staged_mutation(monitor) : nullptr;
         if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
-            !manager->burn_window_planes_allowed(
+            !manager->window_plane_capture_safe(
                 monitor, workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL)) {
             if ((workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL) ||
                 manager->special_workspace_in_native_scene()) {
-                manager->decline_all_burn_transitions();
+                manager->cancel_all_window_plane_transitions();
             } else {
-                manager->decline_burn_transition({monitor});
+                manager->cancel_window_plane_transitions({monitor});
             }
             staged = nullptr;
         }

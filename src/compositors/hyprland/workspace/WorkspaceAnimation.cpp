@@ -662,7 +662,7 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
     // Full-monitor special-workspace effects are baked into native pixels, not this
     // window-only plane. Fall back until both the special workspace and its fade settle.
     if (m_style_capabilities.planes.window_planes &&
-        !burn_window_planes_allowed(
+        !window_plane_capture_safe(
             monitor, workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL)) {
         return false;
     }
@@ -787,7 +787,7 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
     const bool completeValue =
         entry.capture_policy.complete({.native_captured = captured && !entry.capture_failed,
             .wallpaper_captured = entry.wallpaper_captured}) &&
-        (!authored || (data.allowed() && burn_window_planes_allowed(monitor)));
+        (!authored || (data.allowed() && window_plane_capture_safe(monitor)));
     if (m_effect_config.policy.capture_profile == WorkspaceCaptureProfile::SceneStack &&
         frame.wallpaper_comparable) {
         auto &probe = entry.shell_probe_identity;
@@ -1226,7 +1226,7 @@ bool CWorkspaceAnimation::Impl::special_workspace_in_native_scene() const {
     });
 }
 
-bool CWorkspaceAnimation::Impl::burn_window_planes_allowed(
+bool CWorkspaceAnimation::Impl::window_plane_capture_safe(
     const PHLMONITOR &monitor, bool special_request) const {
     if (!m_style_capabilities.planes.window_planes) {
         return true;
@@ -1249,14 +1249,14 @@ bool CWorkspaceAnimation::Impl::burn_window_planes_allowed(
         .blur_goal = blurGoal,
         .special_request = special_request});
 }
-void CWorkspaceAnimation::Impl::decline_burn_transition(
+void CWorkspaceAnimation::Impl::cancel_window_plane_transitions(
     std::initializer_list<PHLMONITOR> monitors) {
     for (const auto &monitor : monitors) {
         cancel_transition(monitor);
     }
 }
 
-void CWorkspaceAnimation::Impl::decline_all_burn_transitions() {
+void CWorkspaceAnimation::Impl::cancel_all_window_plane_transitions() {
     for (const auto &monitor : State::monitorState()->monitors()) {
         cancel_transition(monitor);
     }
@@ -1268,8 +1268,8 @@ void CWorkspaceAnimation::Impl::capture_gesture(const PHLMONITOR &monitor) {
     if (m_capture_activity.busy() || !m_turns.enabled() || !monitor) {
         return;
     }
-    if (m_style_capabilities.planes.window_planes && !burn_window_planes_allowed(monitor)) {
-        decline_burn_transition({monitor});
+    if (m_style_capabilities.planes.window_planes && !window_plane_capture_safe(monitor)) {
+        cancel_window_plane_transitions({monitor});
         return;
     }
     auto captured = snapshot({monitor});
@@ -1334,8 +1334,8 @@ void CWorkspaceAnimation::Impl::pre_render(const PHLMONITOR &monitor) {
     if (!monitor || m_capture_activity.busy()) {
         return;
     }
-    if (m_style_capabilities.planes.window_planes && !burn_window_planes_allowed(monitor)) {
-        decline_burn_transition({monitor});
+    if (m_style_capabilities.planes.window_planes && !window_plane_capture_safe(monitor)) {
+        cancel_window_plane_transitions({monitor});
         return;
     }
     const auto *slot = state_slot(monitor);
@@ -1414,8 +1414,8 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
         return std::nullopt;
     }
     const auto keepAlive = shared_from_this();
-    if (m_style_capabilities.planes.window_planes && !burn_window_planes_allowed(monitor)) {
-        decline_burn_transition({monitor});
+    if (m_style_capabilities.planes.window_planes && !window_plane_capture_safe(monitor)) {
+        cancel_window_plane_transitions({monitor});
         return std::nullopt;
     }
     const auto *slot = state_slot(monitor);

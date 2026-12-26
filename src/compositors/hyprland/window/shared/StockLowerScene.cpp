@@ -36,7 +36,7 @@
 #include "perf/GpuTimer.hpp"
 
 namespace {
-    const std::string STOCK_LOWER_SCENE_PASS = "hyprimate-bubble-wallpaper";
+    const std::string STOCK_LOWER_SCENE_PASS = "hyprimate-stock-lower-scene";
 
     bool trace_stock_scene() {
         static const bool ENABLED = std::getenv("HYPRIMATE_STOCK_BACKDROP_TRACE") != nullptr;
@@ -97,7 +97,8 @@ namespace {
         }
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
-            constexpr hyprimate::perf::Key key{hyprimate::perf::Domain::Window, "bubble", "shared"};
+            constexpr hyprimate::perf::Key key{
+                hyprimate::perf::Domain::Window, "stock-lower-scene", "capture"};
             const hyprimate::perf::CpuScope cpuProfile{key, hyprimate::perf::Phase::Draw};
             if (!g_pHyprRenderer || !Render::GL::g_pHyprOpenGL || ctx.m_renderingCapture ||
                 ctx.m_renderingSnapshot ||
