@@ -32,7 +32,6 @@ namespace hyprimate::hyprland {
         struct Acquisition {
             Layer layer{};
             const char *failure = nullptr;
-            bool allocated = false;
         };
 
         [[nodiscard]] bool rendering() const noexcept;

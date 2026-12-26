@@ -8,8 +8,6 @@
 #include "shared/ScopeExit.hpp"
 
 namespace hyprimate::shader {
-    using diagnostics::burn_tail::RasterDetail;
-    using diagnostics::burn_tail::TailCost;
 
     namespace {
         constexpr std::uint64_t bit(ContinuationPlacement p) noexcept {
@@ -531,16 +529,9 @@ namespace hyprimate::shader {
 
     bool ContinuationConsumer::raster(Draw &item, unsigned index, std::uint64_t token) {
         if (!item.geometry.clip.width || !item.geometry.clip.height) return false;
-        std::optional<RasterDetail> detail;
-        if (RasterDetail::enabled()) detail.emplace(m_witness);
         HYPRIMATE_BURN_TAIL_COST(cost, "consumer_raster", m_witness);
         auto layer = lease(token, item.geometry);
-        if (detail) detail->mark(detail->leased);
         if (!layer) return false;
-        if (detail) {
-            detail->width = layer->width;
-            detail->height = layer->height;
-        }
         std::optional<OriginalWallpaperRequest> wallpaper_request;
         if (m_wallpaper_original)
             wallpaper_request.emplace(OriginalWallpaperRequest{{m_witness.logical_x,
@@ -553,7 +544,6 @@ namespace hyprimate::shader {
             unsigned index;
             Clip view;
             std::string error;
-            RasterDetail *detail;
             const OriginalWallpaperRequest *wallpaper_request = nullptr;
             ContinuationTarget target{};
             std::optional<OriginalWallpaperEvidence> evidence;
@@ -562,11 +552,6 @@ namespace hyprimate::shader {
                 const ContinuationTarget &target, const EnvironmentInputs *environment) noexcept {
                 if (invoked || !target.framebuffer || !target.texture) return false;
                 invoked = true;
-                if (detail) {
-                    detail->invoked = true;
-                    detail->framebuffer = target.framebuffer;
-                    detail->mark(detail->callback_start);
-                }
                 try {
                     const Target privateTarget{.framebuffer = target.framebuffer,
                         .texture = target.texture,
@@ -574,18 +559,10 @@ namespace hyprimate::shader {
                         .height = target.height,
                         .clear_before_render = true,
                         .final_viewport = view};
-                    if (detail) {
-                        detail->rendered = true;
-                        detail->mark(detail->render_start);
-                    }
                     ok = self.m_instance.render_continuation(
                         index, privateTarget, environment, error);
                 } catch (...) {
                     ok = false;
-                }
-                if (detail) {
-                    if (detail->rendered) detail->mark(detail->render_end);
-                    detail->mark(detail->callback_end);
                 }
                 return ok;
             }
@@ -629,16 +606,10 @@ namespace hyprimate::shader {
                 static_cast<GLsizei>(m_witness.width),
                 static_cast<GLsizei>(m_witness.height)},
             {},
-            detail ? &*detail : nullptr,
             wallpaper_request ? &*wallpaper_request : nullptr,
             {},
             std::nullopt};
-        if (detail) {
-            detail->wrapped = true;
-            detail->mark(detail->wrapper_start);
-        }
         const bool rendered = m_host.with_layer_target(m_witness, *layer, &RenderCall::run, &state);
-        if (detail) detail->mark(detail->wrapper_end);
         if (!rendered || !state.invoked || !state.ok || m_revoke) {
             release_layer(layer);
             return false;

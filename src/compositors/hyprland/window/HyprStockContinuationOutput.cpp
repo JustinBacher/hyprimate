@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -50,29 +49,6 @@ namespace {
                (decl.wallpaper != hyprimate::shader::ContinuationWallpaper::Original &&
                    monitor->needsACopyFB());
     }
-
-#ifdef HYPRIMATE_DIAGNOSTICS
-    struct RasterPoolReceipt {
-        std::uint64_t output, incarnation, submission, placement, monotonic_ns;
-        std::uint32_t width, height;
-        bool allocated;
-    };
-    struct RasterPoolReceipts {
-        std::array<RasterPoolReceipt, 256> entries;
-        std::size_t count = 0, dropped = 0;
-    };
-    thread_local RasterPoolReceipts *raster_pool_receipts = nullptr;
-
-    bool raster_pool_detail_enabled() noexcept {
-        static const bool ENABLED = [] {
-            const char *tail = std::getenv("HYPRIMATE_BURN_TAIL_COST");
-            const char *detail = std::getenv("HYPRIMATE_BURN_RASTER_DETAIL");
-            return tail && detail && std::strcmp(tail, "1") == 0 && std::strcmp(detail, "1") == 0;
-        }();
-        return ENABLED;
-    }
-
-#endif
 
     constexpr auto POST = std::uint64_t{1} << static_cast<unsigned>(
                               hyprimate::shader::ContinuationPlacement::PostWindows);
@@ -1109,14 +1085,6 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w,
     m_draw_damage = &damage;
     m_draw_token = token;
     m_draw_output = out;
-#ifdef HYPRIMATE_DIAGNOSTICS
-    RasterPoolReceipts *receipts = nullptr;
-    if (raster_pool_detail_enabled() && !raster_pool_receipts) {
-        static thread_local RasterPoolReceipts storage;
-        storage.count = storage.dropped = 0;
-        raster_pool_receipts = receipts = &storage;
-    }
-#endif
     m->callbacks->on_draw(w, token, {rectangles.data(), count});
     const auto *after = find(w);
     const bool executed = after && after->executed;
@@ -1124,28 +1092,6 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w,
     m_draw_damage = nullptr;
     m_draw_token = 0;
     m_draw_output = nullptr;
-#ifdef HYPRIMATE_DIAGNOSTICS
-    if (!receipts) return executed;
-    raster_pool_receipts = nullptr;
-    // The clock and receipt write perturb acquire slightly; stderr is deferred
-    // until the draw callback and its consumer timing scopes have returned.
-    for (std::size_t i = 0; i < receipts->count; ++i) {
-        const auto &r = receipts->entries[i];
-        std::fprintf(stderr,
-            "continuation raster_pool output=%llu incarnation=%llu submission=%llu placement=%llu "
-            "monotonic_ns=%llu width=%u height=%u result=%s\n",
-            static_cast<unsigned long long>(r.output),
-            static_cast<unsigned long long>(r.incarnation),
-            static_cast<unsigned long long>(r.submission),
-            static_cast<unsigned long long>(r.placement),
-            static_cast<unsigned long long>(r.monotonic_ns),
-            r.width,
-            r.height,
-            r.allocated ? "allocated" : "hit");
-    }
-    if (receipts->dropped)
-        std::fprintf(stderr, "continuation raster_pool dropped=%zu\n", receipts->dropped);
-#endif
     return executed;
 }
 
@@ -1462,28 +1408,6 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     const auto result = m->layer_pool.acquire(
         w, scope, revision, placement, width, height, geometry, ctx->m_data.mainFB);
     if (result.failure) return deny(result.failure);
-#ifdef HYPRIMATE_DIAGNOSTICS
-    if (raster_pool_receipts && placement) {
-        auto &receipts = *raster_pool_receipts;
-        if (receipts.count == receipts.entries.size()) {
-            ++receipts.dropped;
-        } else {
-            timespec now{};
-            const auto timestamp =
-                clock_gettime(CLOCK_MONOTONIC, &now) == 0
-                    ? std::uint64_t(now.tv_sec) * 1000000000ULL + std::uint64_t(now.tv_nsec)
-                    : 0;
-            receipts.entries[receipts.count++] = {w.output.monitor,
-                w.output.incarnation,
-                w.serial,
-                placement,
-                timestamp,
-                width,
-                height,
-                result.allocated};
-        }
-    }
-#endif
     return result.layer;
 }
 

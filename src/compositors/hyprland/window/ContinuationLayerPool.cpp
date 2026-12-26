@@ -49,8 +49,7 @@ namespace hyprimate::hyprland {
         if (!encoding) return deny("acquire_layer: scene has no image description");
         auto *slot = available_layer_slot(w.output, width, height);
         if (!slot) return deny("acquire_layer: no slot or byte budget available");
-        const bool allocatedValue = !slot->image;
-        if (allocatedValue) {
+        if (!slot->image) {
             try {
                 const gl::CRawGlBracket<1> guard({.framebuffer = 0});
                 auto image =
@@ -83,7 +82,7 @@ namespace hyprimate::hyprland {
             placement,
             geometry,
             State::Candidate};
-        return {.layer = slot->lease, .allocated = allocatedValue};
+        return {.layer = slot->lease};
     }
 
     [[nodiscard]] bool ContinuationLayerPool::independent_image(Render::CRenderContext &ctx,
