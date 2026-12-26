@@ -224,23 +224,6 @@ if(BUILD_TESTING)
         add_dependencies(swarm-session-lock-client generate-capture-protocols)
     endif()
 
-    # Private compositor pass using the retired native renderer and package runtime.
-    add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
-        src/compositors/hyprland/window/swarm/tests/SwarmNativePassProbe.cpp
-        src/compositors/hyprland/window/swarm/tests/SwarmNativeReference.cpp
-        src/compositors/hyprland/window/swarm/tests/SwarmRenderer.cpp
-        src/compositors/hyprland/window/swarm/tests/SwarmSurface.cpp
-        src/window/swarm/tests/SwarmAcceptanceFixture.cpp
-        src/compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.cpp)
-    set_target_properties(swarm-native-pass-probe PROPERTIES PREFIX "")
-    add_dependencies(swarm-native-pass-probe generate-swarm-shaders)
-    target_include_directories(swarm-native-pass-probe PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_SNAPSHOT_DIR} ${CONFIG_GENERATED_DIR})
-    target_link_libraries(swarm-native-pass-probe PRIVATE
-        hyprimate-plugin-options hyprimate swarm-oracle shader-gles swarm-sprite-assets
-        PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
-    target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)
-
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)
     add_executable(continuation-paint-tests src/compositors/hyprland/window/tests/ContinuationPaintTests.cpp)
     target_include_directories(continuation-paint-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

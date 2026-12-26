@@ -1,21 +1,3 @@
-if(BUILD_TESTING)
-    set(SWARM_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/shaders)
-    set(SWARM_SHADER_EMBEDDER ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_shaders.cmake)
-    add_custom_command(
-        OUTPUT ${CONFIG_GENERATED_DIR}/swarm_shaders_generated.hpp
-        COMMAND ${CMAKE_COMMAND}
-                -DSTYLE=swarm
-                -DSOURCE_DIR=${SWARM_SHADER_DIR}
-                -DOUTPUT=${CONFIG_GENERATED_DIR}/swarm_shaders_generated.hpp
-                -P ${SWARM_SHADER_EMBEDDER}
-        DEPENDS ${SWARM_SHADER_DIR}/surface.vert ${SWARM_SHADER_DIR}/surface.frag
-                ${SWARM_SHADER_DIR}/field.vert ${SWARM_SHADER_DIR}/field.frag
-                ${SWARM_SHADER_EMBEDDER}
-        VERBATIM
-    )
-    add_custom_target(generate-swarm-shaders DEPENDS ${CONFIG_GENERATED_DIR}/swarm_shaders_generated.hpp)
-endif()
-
 # HYPRIMATE_SPRITE_DIR is a runtime-only override. Empty (or the old cached
 # default directory) means use the sprite assets bundled with the shaders.
 set(HYPRIMATE_SPRITE_DIR "" CACHE PATH "Runtime sprite directory override")
@@ -98,18 +80,33 @@ if(BUILD_TESTING)
         target_include_directories(swarm-cpu-bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
         add_test(NAME swarm-cpu-parity COMMAND swarm-cpu-parity ${swarm_probe_guests})
     endif()
-    add_executable(shader-swarm-package-replay EXCLUDE_FROM_ALL
+    add_executable(shader-swarm-package-replay
         src/window/swarm/tests/SwarmPackageReplay.cpp
-        src/window/swarm/tests/SwarmAcceptanceFixture.cpp
-        src/window/swarm/tests/SwarmRasterParity.cpp)
+        src/window/swarm/tests/SwarmAcceptanceFixture.cpp)
     target_link_libraries(shader-swarm-package-replay PRIVATE
-        shader-gles swarm-oracle swarm-sprite-assets PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        shader-gles swarm-oracle swarm-sprite-assets PkgConfig::TEST_EGL PNG::PNG nlohmann_json::nlohmann_json)
     target_link_options(shader-swarm-package-replay PRIVATE
         "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArraysInstanced")
     target_compile_definitions(shader-swarm-package-replay PRIVATE
-        SWARM_TEST_SPRITE_DIR="${swarm_sprite_source_dir}")
+        SWARM_TEST_SPRITE_DIR="${swarm_sprite_source_dir}"
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/tests/golden")
     target_include_directories(shader-swarm-package-replay PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    if(TARGET swarm-package)
+        add_dependencies(shader-swarm-package-replay swarm-package)
+        add_test(NAME shader-swarm-package-replay
+            COMMAND shader-swarm-package-replay
+                "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/swarm/effect.json"
+                "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/atlas.json")
+        add_test(NAME shader-swarm-package-es30-replay
+            COMMAND shader-swarm-package-replay
+                "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/swarm/effect.json"
+                "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/atlas.json"
+                --require-es30)
+        set_tests_properties(shader-swarm-package-replay
+            PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+        hyprimate_configure_es30_test(shader-swarm-package-es30-replay)
+    endif()
     add_executable(swarm-raster-profile EXCLUDE_FROM_ALL
         src/window/swarm/tests/SwarmRasterProfile.cpp
         src/window/swarm/tests/SwarmAcceptanceFixture.cpp)

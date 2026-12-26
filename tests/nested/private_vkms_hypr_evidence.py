@@ -460,8 +460,6 @@ def main():
     parser.add_argument('--cloth-move', type=Path, help='built Cloth Move effect.json')
     parser.add_argument('--cloth-resize', type=Path, help='built Cloth Resize effect.json')
     parser.add_argument('--cloth-bundled-root', type=Path, help='absolute bundled shader root compiled into plugin, beneath /var/tmp')
-    mode.add_argument('--swarm-acceptance', action='store_true',
-                      help='run the native Swarm acceptance probe on guest vkms')
     mode.add_argument('--smoke-evidence', action='store_true',
                       help='run native and package Smoke captures in the private guest')
     mode.add_argument('--smoke-workspace-only', action='store_true',
@@ -526,8 +524,6 @@ def main():
     parser.add_argument('--paper-move', type=Path, help='Paper Move package effect.json')
     parser.add_argument('--paper-resize', type=Path, help='Paper Resize package effect.json')
     parser.add_argument('--swarm-package', type=Path, help='ordinary Swarm package effect.json')
-    parser.add_argument('--swarm-acceptance-probe', type=Path,
-                        help='prebuilt native Swarm acceptance probe DSO')
     parser.add_argument('--smoke-package', type=Path, help='ordinary Smoke package effect.json')
     parser.add_argument('--smoke-native-plugin', type=Path, help='frozen native Smoke reference plugin')
     parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
@@ -578,7 +574,7 @@ def main():
             args.smoke_resize_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
             or args.smoke_evidence or args.four_window_smoke or args.workspace_smoke
             or args.cube_pairs or args.cube_preflight or args.cube_coverage or args.swarm or args.swarm_case
-            or args.swarm_acceptance or args.bubble or args.bubble_wake or args.bubble_stock or args.worker_proof):
+            or args.bubble or args.bubble_wake or args.bubble_stock or args.worker_proof):
         parser.error('--smoke-private-diagnostics requires regular paired Close only')
     if args.private_capture_timing and not (args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs):
         parser.error('--private-capture-timing requires a paired Smoke mode')
@@ -644,7 +640,7 @@ def main():
     smoke_pairs = args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
     smoke_guest = args.smoke_evidence or args.smoke_live or args.four_window_smoke or args.workspace_smoke or smoke_pairs
     guest_evidence = bool(args.cloth or args.retained_close or args.worker_handoff or args.liquid_bench or args.paper or
-                          args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.bubble_stock or
+                          smoke_guest or args.bubble or args.bubble_wake or args.bubble_stock or
                           args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs or args.rotation_popup or args.planet_live_witness)
     try:
         resume_source = validate_smoke_resume(args)
@@ -654,19 +650,6 @@ def main():
         parser.error('--smoke-pairs must be 8 for --smoke-move-concurrency')
     if swarm and not args.swarm_package:
         parser.error('--swarm-package is required for Swarm workloads')
-    if args.swarm_acceptance:
-        if not args.swarm_package or not args.swarm_acceptance_probe:
-            parser.error('--swarm-acceptance requires --swarm-package and --swarm-acceptance-probe')
-        if args.swarm_package.name != 'effect.json' or not args.swarm_package.is_file():
-            parser.error('--swarm-package must name an existing effect.json')
-        if not args.swarm_acceptance_probe.is_file():
-            parser.error('--swarm-acceptance-probe must name an existing file')
-        if not args.plugin.is_file():
-            parser.error('--plugin must name an existing file')
-        if args.four_window_smoke or args.workspace_smoke or args.close_diagnostics:
-            parser.error('--swarm-acceptance cannot be combined with other witnesses')
-    elif args.swarm_acceptance_probe:
-        parser.error('--swarm-acceptance-probe requires --swarm-acceptance')
     if smoke_guest and not args.smoke_package:
         parser.error('--smoke-package is required for Smoke evidence')
     if (args.bubble or args.bubble_wake or args.bubble_stock) and not args.bubble_package:
@@ -759,9 +742,6 @@ def main():
     if smoke_pairs or args.liquid_bench or args.rotation_pairs:
         executable('/usr/bin/ps')
     executable(plugin, '/artifacts/hyprimate.so')
-    if args.swarm_acceptance:
-        probe = args.swarm_acceptance_probe.resolve(strict=True)
-        executable(probe, '/artifacts/swarm-native-pass-probe.so', plugin.parent)
     for library in ('/usr/lib/libEGL_mesa.so.0', '/usr/lib/gbm/dri_gbm.so',
                     '/usr/lib/dri/kms_swrast_dri.so', '/usr/lib/dri/swrast_dri.so',
                     '/usr/lib/dri/vkms_dri.so', *map(str, Path('/usr/lib').glob('libgallium-*.so'))):
@@ -856,11 +836,6 @@ def main():
             shutil.copytree(source.parent, stage / 'artifacts/cloth' / name)
         (stage / 'cloth-mode').write_text(str(args.cloth_bundled_root) + '\n')
         copy(HERE / 'private_vkms_cloth_guest.py', '/private_vkms_cloth_guest.py')
-    if args.swarm_acceptance:
-        # PID 1 uses the Swarm marker to mount writable evidence and staged fonts.
-        (stage / 'swarm-mode').write_text('acceptance\n')
-        shutil.copytree(args.swarm_package.resolve(strict=True).parent, stage / 'artifacts/swarm')
-        copy(HERE / 'private_vkms_swarm_acceptance_guest.py', '/private_vkms_swarm_acceptance_guest.py')
     if args.bubble_stock:
         # Stock-default route: stage the built package as bubble beneath
         # artifacts/bubble so the guest can symlink the plugin's compile-time
@@ -957,7 +932,6 @@ def main():
                    ['bubble_package_evidence', 'paper_scene', 'burn_evidence'] if args.bubble else
                    ['cube_coverage_evidence', 'workspace_swipe_evidence', 'paper_scene',
                     'burn_evidence'] if args.cube_coverage else
-                   ['swarm_acceptance_evidence', 'paper_scene', 'burn_evidence'] if args.swarm_acceptance else
                    ['swarm_open_evidence', 'swarm_close_evidence', 'swarm_move_evidence',
                     'swarm_resize_evidence', 'paper_scene'] if swarm else
                    ['smoke_native_evidence', 'concurrent_window_evidence', 'paper_scene',
@@ -1043,7 +1017,6 @@ def main():
                         'private_vkms_cube_guest.py' if args.cube_coverage else
                         'private_vkms_liquid_guest.py' if args.liquid_bench else
                         'private_vkms_paper_guest.py' if args.paper else
-                        'private_vkms_swarm_acceptance_guest.py' if args.swarm_acceptance else
                         'private_vkms_worker_guest.py' if args.worker_proof else
                         'private_vkms_bubble_stock_guest.py' if args.bubble_stock else
                         'private_vkms_bubble_wake_guest.py' if args.bubble_wake else
@@ -1085,8 +1058,8 @@ def main():
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'planet' if args.planet_live_witness else 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'worker-handoff' if args.worker_handoff else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
-        guest_name = ('smoke_live' if args.smoke_live else 'bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'worker_handoff' if args.worker_handoff else 'swarm_acceptance' if args.swarm_acceptance
+        kind = 'planet' if args.planet_live_witness else 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'worker-handoff' if args.worker_handoff else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm else 'smoke'
+        guest_name = ('smoke_live' if args.smoke_live else 'bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'worker_handoff' if args.worker_handoff
                       else 'bubble_wake' if args.bubble_wake else 'rotation_popup' if args.rotation_popup else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
@@ -1096,8 +1069,6 @@ def main():
             if args.planet_package_mode == 'automatic':
                 sources.extend([stage / 'planet-bundle.json',
                     *sorted((stage / str(PLANET_BUNDLE_ROOT).lstrip('/')).rglob('*'))])
-        if args.swarm_acceptance:
-            sources.append(stage / 'artifacts/swarm-native-pass-probe.so')
         if args.lava_cutover:
             sources.append(stage / 'artifacts/workspace-swipe-probe.so')
         if args.workspace_smoke:
@@ -1211,11 +1182,6 @@ def main():
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_PAPER_COMPLETE' not in text:
             raise RuntimeError(f'Paper workload failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private Paper evidence: {evidence_output}')
-        return
-    if args.swarm_acceptance:
-        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SWARM_ACCEPTANCE_COMPLETE' not in text:
-            raise RuntimeError(f'Swarm acceptance failed; evidence: {evidence_output}; serial log: {log}')
-        print(f'Private Swarm acceptance evidence: {evidence_output / "swarm-acceptance"}')
         return
     if swarm:
         from PIL import Image, ImageDraw

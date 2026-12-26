@@ -10,6 +10,7 @@
 #include <fstream>
 #include <limits>
 #include <numbers>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -23,16 +24,24 @@
 
 #include "../../../../tests/GlesOffscreenDevice.hpp"
 #include "GlHarness.hpp"
+#include "GoldenImage.hpp"
 #include "SwarmAcceptanceFixture.hpp"
 #include "SwarmAcceptanceStats.hpp"
-#include "SwarmRasterParity.hpp"
 #include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
+#include "window/swarm/SwarmMeshData.hpp"
 #include "window/swarm/SwarmSprite.hpp"
+
+#ifndef SWARM_TEST_SPRITE_DIR
+#error "Swarm replay test requires the sprite asset directory"
+#endif
+#ifndef HYPRIMATE_GOLDEN_DIR
+#error "Swarm replay test requires HYPRIMATE_GOLDEN_DIR"
+#endif
 
 namespace upload_probe {
     struct UploadedPrefix {
@@ -127,11 +136,13 @@ namespace {
         "body_vertices"};
     bool expanded_control = false;
     bool population_open_control = false;
+    bool update_golden = false;
     constexpr std::array<std::uint64_t, 3> OPEN_RASTER_TICKS{48, 84, 94};
     constexpr std::array<std::uint64_t, 5> MOVE_RASTER_TICKS{10, 40, 41, 80, 120};
     std::filesystem::path evidence_directory;
     nlohmann::json evidence = nlohmann::json::array();
     double evidence_scale = 1.0;
+    int evidence_population = 0;
     [[noreturn]] void fail(std::string message);
     void require(bool condition, std::string message);
 
@@ -217,48 +228,140 @@ namespace {
         }
     }
 
-    void save_evidence(const std::vector<std::uint8_t> &native,
-        const std::vector<std::uint8_t> &package,
+    void save_evidence(const std::vector<std::uint8_t> &package,
         unsigned width,
         unsigned height,
         std::uint64_t tick,
-        const char *scenario,
-        const swarm_acceptance::PixelStats &stats) {
+        const char *scenario) {
         if (evidence_directory.empty()) return;
         const auto stem = std::to_string(evidence.size());
-        const auto writePpm = [&](const std::vector<std::uint8_t> &pixels,
-                                  const std::string &name) {
-            std::ofstream out(evidence_directory / name, std::ios::binary);
-            if (!out) throw std::runtime_error("cannot create evidence image " + name);
-            out << "P6\n" << width << " " << height << "\n255\n";
-            for (unsigned y = height; y-- > 0;)
-                for (unsigned x = 0; x < width; ++x) {
-                    const auto offset = (static_cast<std::size_t>(y) * width + x) * 4;
-                    out.write(reinterpret_cast<const char *>(pixels.data() + offset), 3);
-                }
-            if (!out) throw std::runtime_error("cannot write evidence image " + name);
-        };
-        const auto nativeName = stem + "-native.ppm", packageName = stem + "-package.ppm";
-        writePpm(native, nativeName);
-        writePpm(package, packageName);
+        const auto packageName = stem + "-package.ppm";
+        std::ofstream out(evidence_directory / packageName, std::ios::binary);
+        if (!out) throw std::runtime_error("cannot create evidence image " + packageName);
+        out << "P6\n" << width << " " << height << "\n255\n";
+        for (unsigned y = height; y-- > 0;)
+            for (unsigned x = 0; x < width; ++x) {
+                const auto offset = (static_cast<std::size_t>(y) * width + x) * 4;
+                out.write(reinterpret_cast<const char *>(package.data() + offset), 3);
+            }
+        if (!out) throw std::runtime_error("cannot write evidence image " + packageName);
         evidence.push_back({{"scenario", scenario},
             {"tick", tick},
             {"scale", evidence_scale},
             {"width", width},
             {"height", height},
-            {"native", nativeName},
-            {"package", packageName},
-            {"max", stats.max},
-            {"mean", stats.mean},
-            {"fraction_over_5", stats.over5}});
+            {"package", packageName}});
         std::ofstream manifest(evidence_directory / "observations.json");
         manifest << evidence.dump(2) << '\n';
         if (!manifest) throw std::runtime_error("cannot write evidence observations");
     }
 
-    using Vertex = swarm_replay_test::Vertex;
-    using NativeRaster = swarm_replay_test::NativeRaster;
-    using RasterMeshes = swarm_replay_test::Meshes;
+    struct Vertex {
+        float x, y, u, v;
+    };
+    static_assert(sizeof(Vertex) == 4 * sizeof(float));
+    using RasterMeshes = hyprimate::SwarmMeshes<Vertex>;
+
+    bool is_llvmpipe_renderer(std::string_view renderer) {
+        return renderer.find("llvmpipe") != std::string_view::npos;
+    }
+
+    golden_image::Tolerance swarm_golden_tolerance(bool software) {
+        if (software) return {1, 0.01, 1, 0, false};
+        // Empirically calibrated against NVIDIA RTX 2070 SUPER GLES 3.2 vs Mesa llvmpipe GLES 3.0
+        // (measured worst across all 16 checkpoints: max=8, mean=0.0683, outliers(>8)=0).
+        return {12, 0.12, 8, 4, false};
+    }
+
+    const char *golden_stem_for(std::string_view scenario,
+        double scale,
+        int population,
+        unsigned width,
+        std::uint64_t tick) {
+        if (scale == 1.0) {
+            if (population == 400 && scenario == "Open" && width == 440 && tick == 48)
+                return "open-pop400-s100-t48";
+            if (population != 0) return nullptr;
+            if (scenario == "Open" && width == 440 && tick == 48) return "open-s100-t48";
+            if (scenario == "Open" && width == 440 && tick == 84) return "open-s100-t84";
+            if (scenario == "resized fresh Open" && width == 520 && tick == 48)
+                return "open-grown-s100-t48";
+            if (scenario == "translated Move" && width == 440 && tick == 10) return "move-s100-t10";
+            if (scenario == "translated Move" && width == 440 && tick == 40) return "move-s100-t40";
+            if (scenario == "translated Move" && width == 440 && tick == 80) return "move-s100-t80";
+            if (scenario == "fresh Close" && tick == 25) return "close-fresh-s100-t25";
+            if (scenario == "fresh Close" && tick == 49) return "close-fresh-s100-t49";
+            if (scenario == "resized fresh Close" && tick == 25) return "close-resized-s100-t25";
+            if (scenario == "Open-to-Close" && tick == 73) return "close-open-s100-t73";
+            if (scenario == "relatched Open-to-Close" && tick == 73)
+                return "close-relatched-s100-t73";
+            if (scenario == "Move-to-Close" && tick == 45) return "close-move-s100-t45";
+        } else if (scale == 1.25 && population == 0) {
+            if (scenario == "Open" && width == 440 && tick == 48) return "open-s125-t48";
+            if (scenario == "translated Move" && width == 440 && tick == 80) return "move-s125-t80";
+            if (scenario == "fractional extent fixed-scale Move-to-Close" && width == 402 &&
+                tick == 49)
+                return "fractional-move-s125-t49";
+        }
+        return nullptr;
+    }
+
+    class NativeRaster {
+      public:
+        NativeRaster(std::string_view sprite_name, std::string_view renderer, bool enable_goldens)
+            : m_golden_dir(HYPRIMATE_GOLDEN_DIR),
+              m_tolerance(swarm_golden_tolerance(is_llvmpipe_renderer(renderer))),
+              m_enable_goldens(enable_goldens) {
+            if (!hyprimate::bake_swarm_atlas(sprite_name, SWARM_TEST_SPRITE_DIR, m_sheet, m_atlas))
+                throw std::runtime_error(
+                    "cannot bake selected Swarm sprite atlas: " + std::string(sprite_name));
+        }
+        [[nodiscard]] std::span<const std::uint8_t> atlas_pixels() const noexcept {
+            return m_atlas;
+        }
+        [[nodiscard]] const hyprimate::SwarmSpriteSheet &sprite_sheet() const noexcept {
+            return m_sheet;
+        }
+        [[nodiscard]] unsigned atlas_width() const noexcept {
+            return (8U + hyprimate::swarm_geometry::SHAPE_CELLS) *
+                   hyprimate::swarm_geometry::CELL_PX;
+        }
+        [[nodiscard]] unsigned atlas_height() const noexcept {
+            return hyprimate::swarm_geometry::CELL_PX;
+        }
+        [[nodiscard]] bool goldens_enabled() const noexcept {
+            return m_enable_goldens;
+        }
+        [[nodiscard]] std::size_t verified_count() const noexcept {
+            return m_verified.size();
+        }
+        void verify_golden(const char *stem,
+            unsigned width,
+            unsigned height,
+            const std::vector<std::uint8_t> &pixels,
+            std::size_t nonzero_alpha) {
+            if (!m_enable_goldens || stem == nullptr) return;
+            if (nonzero_alpha <= 200)
+                throw std::runtime_error(
+                    std::string("golden ") + stem + " has insufficient alpha coverage");
+            if (m_verified.contains(stem))
+                throw std::runtime_error(
+                    std::string("duplicate golden checkpoint collision: ") + stem);
+            const auto path = m_golden_dir / (std::string(stem) + ".png");
+            if (!golden_image::verify_or_update(
+                    path, width, height, pixels.data(), m_tolerance, update_golden, stem))
+                throw std::runtime_error(std::string("golden mismatch for ") + stem);
+            m_verified.emplace(stem);
+        }
+
+      private:
+        hyprimate::SwarmSpriteSheet m_sheet{};
+        std::vector<std::uint8_t> m_atlas;
+        std::filesystem::path m_golden_dir;
+        golden_image::Tolerance m_tolerance{};
+        bool m_enable_goldens = false;
+        std::set<std::string> m_verified;
+    };
     static_assert(sizeof(hyprimate::SwarmSurfaceBody) == 5 * sizeof(float));
     static_assert(DURATION_SECONDS == FRAME_SECONDS * PUBLISHED_TICKS);
 
@@ -658,59 +761,39 @@ namespace {
                std::ranges::any_of(meshes.mask, frameUv);
     }
 
-    // Fractional device extents leave a few isolated antialiased fringe pixels on which the CPU
-    // reference and GL disagree, with no pattern in tick or position (Open is exact; integral
-    // Move stays within two steps). Measured on NVIDIA and llvmpipe across every Move step: at most
-    // 3 pixels over 5/255 and a worst single pixel of 88/255, all other pixels within 1/255. Accept
-    // a handful of such pixels, but keep the perceptual mean and coverage limits, so a misplaced
-    // creature or a wrong crop still fails.
-    constexpr std::size_t FRINGE_MAX_PIXELS = 6;
-    constexpr unsigned FRINGE_MAX_ERROR = 128;
-
-    bool fringe_gate(const swarm_acceptance::PixelStats &stats) {
-        const auto over8 =
-            static_cast<std::size_t>(std::llround(stats.over8 * static_cast<double>(stats.pixels)));
-        return stats.max <= FRINGE_MAX_ERROR && over8 <= FRINGE_MAX_PIXELS && stats.mean <= 0.25 &&
-               stats.over5 <= 0.001 && (!stats.native_empty || stats.max == 0);
-    }
-
     bool compare_raster_frame(NativeRaster &native_raster,
         const RasterMeshes &meshes,
-        const s::Source &source,
+        const s::Source &,
         const s::Target &target,
         std::uint64_t tick,
         const char *scenario,
-        bool bounded_fringe = false) {
-        const auto nativePixels = native_raster.render(source.texture,
-            source.width,
-            source.height,
-            static_cast<unsigned>(std::ceil(static_cast<double>(source.uv[2]) * source.width)),
-            static_cast<unsigned>(std::ceil(static_cast<double>(source.uv[3]) * source.height)),
-            meshes);
+        bool = false) {
         const auto packagePixels = read_rgba(target.framebuffer, target.width, target.height);
-        const auto stats = swarm_acceptance::compare_rgba(nativePixels, packagePixels);
-        save_evidence(
-            nativePixels, packagePixels, target.width, target.height, tick, scenario, stats);
-        std::printf(
-            "raster scenario=%s tick=%llu max_channel_error=%u mean_pixel_max=%.9g "
-            "fraction_over_5=%.9g\n",
-            scenario,
-            static_cast<unsigned long long>(tick),
-            stats.max,
-            stats.mean,
-            stats.over5);
-        const bool withinGate =
-            bounded_fringe ? fringe_gate(stats) : swarm_acceptance::perceptual_gate(stats);
-        require(withinGate,
-            std::string(scenario) + " tick " + std::to_string(tick) +
-                " native/package raster exceeds " +
-                (bounded_fringe ? "bounded fringe gate" : "perceptual gate"));
+        save_evidence(packagePixels, target.width, target.height, tick, scenario);
+        const bool emptyMeshes = meshes.creatures.empty() && meshes.pieces.empty() &&
+                                 meshes.mask.empty() && meshes.walking_cut.empty() &&
+                                 meshes.content.empty() && meshes.bodies.empty();
         bool transparent = false, translucent = false, colored = false;
-        for (std::size_t i = 0; i < nativePixels.size(); i += 4) {
-            const auto alpha = nativePixels[i + 3];
-            transparent |= alpha == 0;
+        std::size_t nonzero_alpha = 0;
+        for (std::size_t i = 0; i < packagePixels.size(); i += 4) {
+            const auto alpha = packagePixels[i + 3];
+            if (alpha == 0)
+                transparent = true;
+            else
+                ++nonzero_alpha;
             translucent |= alpha > 0 && alpha < 255;
-            colored |= nativePixels[i] != 0 || nativePixels[i + 1] != 0 || nativePixels[i + 2] != 0;
+            colored |=
+                packagePixels[i] != 0 || packagePixels[i + 1] != 0 || packagePixels[i + 2] != 0;
+        }
+        if (emptyMeshes) {
+            require(nonzero_alpha == 0,
+                std::string(scenario) + " tick " + std::to_string(tick) +
+                    " rendered non-empty pixels for empty meshes");
+        }
+        if (const char *stem = golden_stem_for(
+                scenario, evidence_scale, evidence_population, target.width, tick)) {
+            native_raster.verify_golden(
+                stem, target.width, target.height, packagePixels, nonzero_alpha);
         }
         return transparent && translucent && colored && contains_sprite_art(meshes);
     }
@@ -902,7 +985,9 @@ namespace {
             "replay mode: %s%s\n",
             expanded_control ? "expanded control" : "compact",
             population_open_control ? " population 400 Open only" : "");
-        NativeRaster native_raster(native_sprite);
+        const bool enableGoldens =
+            native_sprite == "spider" && !expanded_control && !population_open_control;
+        NativeRaster native_raster(native_sprite, actualRenderer, enableGoldens);
 
         const NativeAtlas atlas = load_native_atlas(metadata_path);
         compare_native_metadata(atlas, native_raster.sprite_sheet());
@@ -960,6 +1045,7 @@ namespace {
             const auto source = grown ? grownTargets.source() : targets.source();
             const auto target = grown ? grownTargets.target() : targets.target();
             evidence_scale = scale;
+            evidence_population = population;
             auto fixture_values = *defaults;
             auto fixture_params = nativeParams;
             if (population) {
@@ -1171,8 +1257,15 @@ namespace {
                 DURATION_SECONDS,
                 max_bounds_error);
         }
-        if (!population_open_control)
+        if (!population_open_control) {
+            evidence_population = 0;
             replay_fractional_origins(program, *defaults, nativeParams, atlas, native_raster);
+        }
+        if (native_raster.goldens_enabled()) {
+            require(native_raster.verified_count() == 16,
+                "expected 16 Swarm golden checkpoints, verified " +
+                    std::to_string(native_raster.verified_count()));
+        }
     }
 
     void replay_fractional_origins(s::Program &program,
@@ -2229,6 +2322,8 @@ int main(int argc, char **argv) try {
             expanded_control = true;
         else if (option == "--population-open-control" && !population_open_control)
             population_open_control = true;
+        else if (option == "--update-golden" && !update_golden)
+            update_golden = true;
         else if (option == "--require-renderer" && required_renderer.empty() && i + 1 < argc) {
             required_renderer = args[++i];
             if (required_renderer.empty()) {
