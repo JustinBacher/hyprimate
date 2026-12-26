@@ -60,6 +60,15 @@ software is freely granted, provided that this notice
 is preserved.
 ```
 
+**[PicoSHA2](https://github.com/okdshin/PicoSHA2)** v1.0.1 provides SHA-256
+for the optional GLES2 sidecar's shader cache. The sidecar install includes the
+[upstream license](https://github.com/okdshin/PicoSHA2/blob/v1.0.1/LICENSE)
+as `picosha2-LICENSE`.
+
+```text
+Copyright (C) 2017 okdshin
+```
+
 The following MIT terms apply to the notices above:
 
 ```text

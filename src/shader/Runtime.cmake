@@ -110,6 +110,16 @@ option(HYPRIMATE_BUILD_GLES2_COMPILER
 if(HYPRIMATE_INSTALL_GLES2_COMPAT AND NOT HYPRIMATE_BUILD_GLES2_COMPILER)
     message(FATAL_ERROR "HYPRIMATE_INSTALL_GLES2_COMPAT requires HYPRIMATE_BUILD_GLES2_COMPILER=ON")
 endif()
+if(BUILD_TESTING OR HYPRIMATE_BUILD_GLES2_COMPILER)
+    # PicoSHA2 v1.0.1. Only use the header; do not configure the upstream project.
+    FetchContent_Declare(picosha2
+        URL https://codeload.github.com/okdshin/PicoSHA2/tar.gz/161cb3fc4170fa7a3eca9e582cebd27cc4d1fe29
+        URL_HASH SHA256=6cf473a00c98298d3ddee0aed853e3c799791f49dbc01c996ea46cb248e85802
+        SOURCE_SUBDIR headers-only)
+    FetchContent_MakeAvailable(picosha2)
+    add_library(picosha2 INTERFACE)
+    target_include_directories(picosha2 SYSTEM INTERFACE "${picosha2_SOURCE_DIR}")
+endif()
 add_library(gles2-volume-atlas STATIC src/gl/Gles2VolumeAtlas.cpp)
 target_include_directories(gles2-volume-atlas PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(gles2-volume-atlas PRIVATE hyprimate-plugin-options)
@@ -163,7 +173,7 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
     target_compile_definitions(hyprimate-gles2-compat PRIVATE
         HYPRIMATE_GLES2_TRANSLATOR_REVISION="${gles2_revision}")
     target_link_libraries(hyprimate-gles2-compat PRIVATE
-        hyprimate-gles2-compiler hyprimate-gles2-source-frontend)
+        hyprimate-gles2-compiler hyprimate-gles2-source-frontend picosha2)
     set(sidecar_exports "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Gles2Sidecar.exports")
     set_target_properties(hyprimate-gles2-compat PROPERTIES
         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON

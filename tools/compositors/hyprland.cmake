@@ -143,6 +143,9 @@ if(HYPRIMATE_INSTALL_GLES2_COMPAT)
     install(FILES "${HYPRIMATE_SPIRV_CROSS_SOURCE_DIR}/LICENSE"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate"
         COMPONENT gles2-compat RENAME spirv-cross-LICENSE)
+    install(FILES "${picosha2_SOURCE_DIR}/LICENSE"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate"
+        COMPONENT gles2-compat RENAME picosha2-LICENSE)
 endif()
 # The plugin reads the copy of the sprites distributed with the shader package.
 install(FILES ${swarm_sprite_files} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/sprites")

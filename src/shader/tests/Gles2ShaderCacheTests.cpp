@@ -185,43 +185,43 @@ namespace {
             0xc1};
         CHECK(std::memcmp(digest.data(), K_EXPECTED, 32) == 0);
 
-        // Multi-block input crossing the 64-byte block boundary.
-        const std::string longMessage(1000, 'a');
+        // Standard million-'a' vector, spanning multiple cache hash chunks.
+        const std::string longMessage(1'000'000, 'a');
         const auto longDigest =
             hyprimate::shader::gles2_sha256(std::as_bytes(std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t *>(longMessage.data()), longMessage.size())));
-        static constexpr std::uint8_t K_LONG[32] = {0x41,
-            0xed,
-            0xec,
-            0xe4,
-            0x2d,
-            0x63,
-            0xe8,
-            0xd9,
-            0xbf,
-            0x51,
-            0x5a,
-            0x9b,
-            0xa6,
-            0x93,
-            0x2e,
-            0x1c,
+        static constexpr std::uint8_t K_LONG[32] = {0xcd,
+            0xc7,
+            0x6e,
+            0x5c,
+            0x99,
+            0x14,
+            0xfb,
+            0x92,
+            0x81,
+            0xa1,
+            0xc7,
+            0xe2,
+            0x84,
+            0xd7,
+            0x3e,
+            0x67,
+            0xf1,
+            0x80,
+            0x9a,
+            0x48,
+            0xa4,
+            0x97,
             0x20,
-            0xcb,
-            0xc9,
-            0xf5,
-            0xa5,
-            0xd1,
-            0x34,
-            0x64,
-            0x5a,
-            0xdb,
-            0x5d,
-            0xb1,
-            0xb9,
-            0x73,
-            0x7e,
-            0xa3};
+            0x0e,
+            0x04,
+            0x6d,
+            0x39,
+            0xcc,
+            0xc7,
+            0x11,
+            0x2c,
+            0xd0};
         CHECK(std::memcmp(longDigest.data(), K_LONG, 32) == 0);
     }
 

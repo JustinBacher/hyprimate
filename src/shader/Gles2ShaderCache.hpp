@@ -31,10 +31,8 @@
 
 namespace hyprimate::shader {
 
-    // FIPS 180-4 SHA-256 over one buffer. Pinned by known-answer tests in
-    // tests/Gles2ShaderCacheTests.cpp.
-    [[nodiscard]] std::array<std::uint8_t, 32> gles2_sha256(
-        std::span<const std::byte> data) noexcept;
+    // FIPS 180-4 SHA-256 over one buffer, using PicoSHA2.
+    [[nodiscard]] std::array<std::uint8_t, 32> gles2_sha256(std::span<const std::byte> data);
 
     // One cache key's inputs. All fields participate in the canonical key
     // serialization; changing any single field changes the key.

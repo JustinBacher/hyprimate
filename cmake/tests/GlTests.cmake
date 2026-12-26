@@ -38,6 +38,7 @@ add_executable(gles2-shader-cache-tests
     src/shader/tests/Gles2ShaderCacheTests.cpp src/shader/Gles2ShaderCache.cpp)
 target_include_directories(gles2-shader-cache-tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(gles2-shader-cache-tests PRIVATE picosha2)
 add_test(NAME gles2-shader-cache-tests COMMAND gles2-shader-cache-tests)
 
 add_executable(gl-storage-tests tests/GlStorageTests.cpp)

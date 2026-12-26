@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
 
+#include <picosha2.h>
 #include <unistd.h>
 
 #include "gl/Gles2Sidecar.h"
@@ -11,182 +13,6 @@
 
 namespace hyprimate::shader {
     namespace {
-        // ---- SHA-256 (FIPS 180-4) ----
-
-        constexpr std::array<std::uint32_t, 64> K_ROUND_CONSTANTS = {
-            0x428a2f98U,
-            0x71374491U,
-            0xb5c0fbcfU,
-            0xe9b5dba5U,
-            0x3956c25bU,
-            0x59f111f1U,
-            0x923f82a4U,
-            0xab1c5ed5U,
-            0xd807aa98U,
-            0x12835b01U,
-            0x243185beU,
-            0x550c7dc3U,
-            0x72be5d74U,
-            0x80deb1feU,
-            0x9bdc06a7U,
-            0xc19bf174U,
-            0xe49b69c1U,
-            0xefbe4786U,
-            0x0fc19dc6U,
-            0x240ca1ccU,
-            0x2de92c6fU,
-            0x4a7484aaU,
-            0x5cb0a9dcU,
-            0x76f988daU,
-            0x983e5152U,
-            0xa831c66dU,
-            0xb00327c8U,
-            0xbf597fc7U,
-            0xc6e00bf3U,
-            0xd5a79147U,
-            0x06ca6351U,
-            0x14292967U,
-            0x27b70a85U,
-            0x2e1b2138U,
-            0x4d2c6dfcU,
-            0x53380d13U,
-            0x650a7354U,
-            0x766a0abbU,
-            0x81c2c92eU,
-            0x92722c85U,
-            0xa2bfe8a1U,
-            0xa81a664bU,
-            0xc24b8b70U,
-            0xc76c51a3U,
-            0xd192e819U,
-            0xd6990624U,
-            0xf40e3585U,
-            0x106aa070U,
-            0x19a4c116U,
-            0x1e376c08U,
-            0x2748774cU,
-            0x34b0bcb5U,
-            0x391c0cb3U,
-            0x4ed8aa4aU,
-            0x5b9cca4fU,
-            0x682e6ff3U,
-            0x748f82eeU,
-            0x78a5636fU,
-            0x84c87814U,
-            0x8cc70208U,
-            0x90befffaU,
-            0xa4506cebU,
-            0xbef9a3f7U,
-            0xc67178f2U,
-        };
-
-        struct Sha256Digest {
-            std::array<std::uint32_t, 8> state{0x6a09e667U,
-                0xbb67ae85U,
-                0x3c6ef372U,
-                0xa54ff53aU,
-                0x510e527fU,
-                0x9b05688cU,
-                0x1f83d9abU,
-                0x5be0cd19U};
-            std::array<std::uint8_t, 64> block{};
-            std::size_t block_len = 0;
-            std::uint64_t total_bytes = 0;
-        };
-
-        [[nodiscard]] constexpr std::uint32_t rotr(
-            std::uint32_t value, std::uint32_t bits) noexcept {
-            return (value >> bits) | (value << (32U - bits));
-        }
-
-        void sha256_compress(Sha256Digest &digest, const std::uint8_t *block) noexcept {
-            std::uint32_t schedule[64];
-            for (std::size_t i = 0; i < 16; ++i) {
-                schedule[i] =
-                    (std::uint32_t(block[i * 4]) << 24) | (std::uint32_t(block[i * 4 + 1]) << 16) |
-                    (std::uint32_t(block[i * 4 + 2]) << 8) | std::uint32_t(block[i * 4 + 3]);
-            }
-            for (std::size_t i = 16; i < 64; ++i) {
-                const std::uint32_t s0 = rotr(schedule[i - 15], 7) ^ rotr(schedule[i - 15], 18) ^
-                                         (schedule[i - 15] >> 3);
-                const std::uint32_t s1 =
-                    rotr(schedule[i - 2], 17) ^ rotr(schedule[i - 2], 19) ^ (schedule[i - 2] >> 10);
-                schedule[i] = schedule[i - 16] + s0 + schedule[i - 7] + s1;
-            }
-            std::uint32_t a = digest.state[0];
-            std::uint32_t b = digest.state[1];
-            std::uint32_t c = digest.state[2];
-            std::uint32_t d = digest.state[3];
-            std::uint32_t e = digest.state[4];
-            std::uint32_t f = digest.state[5];
-            std::uint32_t g = digest.state[6];
-            std::uint32_t h = digest.state[7];
-            for (std::size_t i = 0; i < 64; ++i) {
-                const std::uint32_t s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-                const std::uint32_t ch = (e & f) ^ (~e & g);
-                const std::uint32_t temp1 = h + s1 + ch + K_ROUND_CONSTANTS[i] + schedule[i];
-                const std::uint32_t s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-                const std::uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
-                const std::uint32_t temp2 = s0 + maj;
-                h = g;
-                g = f;
-                f = e;
-                e = d + temp1;
-                d = c;
-                c = b;
-                b = a;
-                a = temp1 + temp2;
-            }
-            digest.state[0] += a;
-            digest.state[1] += b;
-            digest.state[2] += c;
-            digest.state[3] += d;
-            digest.state[4] += e;
-            digest.state[5] += f;
-            digest.state[6] += g;
-            digest.state[7] += h;
-        }
-
-        void sha256_update(
-            Sha256Digest &digest, const std::uint8_t *data, std::size_t size) noexcept {
-            digest.total_bytes += size;
-            while (size > 0) {
-                const std::size_t take = std::min(64U - digest.block_len, size);
-                std::memcpy(digest.block.data() + digest.block_len, data, take);
-                digest.block_len += take;
-                data += take;
-                size -= take;
-                if (digest.block_len == 64) {
-                    sha256_compress(digest, digest.block.data());
-                    digest.block_len = 0;
-                }
-            }
-        }
-
-        [[nodiscard]] std::array<std::uint8_t, 32> sha256_finish(Sha256Digest digest) noexcept {
-            const std::uint64_t bitCount = digest.total_bytes * 8U;
-            // One 0x80 byte, zero padding up to the 8-byte length field,
-            // then the 64-bit big-endian bit count. The padding fits in a
-            // single 128-byte buffer for every block_len.
-            std::uint8_t padding[128] = {0x80};
-            // 0x80 then zeros so the block reaches 56 (mod 64) bytes; the
-            // 8-byte length field then completes the 64-byte block.
-            const std::size_t padLen = (digest.block_len < 56 ? 56 : 120) - digest.block_len;
-            sha256_update(digest, padding, padLen);
-            std::uint8_t length_bytes[8];
-            for (std::size_t i = 0; i < 8; ++i)
-                length_bytes[i] = std::uint8_t(bitCount >> (56U - 8U * i));
-            sha256_update(digest, length_bytes, 8);
-            std::array<std::uint8_t, 32> out{};
-            for (std::size_t i = 0; i < 8; ++i) {
-                out[i * 4] = std::uint8_t(digest.state[i] >> 24);
-                out[i * 4 + 1] = std::uint8_t(digest.state[i] >> 16);
-                out[i * 4 + 2] = std::uint8_t(digest.state[i] >> 8);
-                out[i * 4 + 3] = std::uint8_t(digest.state[i]);
-            }
-            return out;
-        }
-
         // ---- Canonical little-endian serialization helpers ----
 
         void append_u32(std::string &out, std::uint32_t value) {
@@ -472,10 +298,20 @@ namespace hyprimate::shader {
 
     }  // namespace
 
-    std::array<std::uint8_t, 32> gles2_sha256(std::span<const std::byte> data) noexcept {
-        Sha256Digest digest;
-        sha256_update(digest, reinterpret_cast<const std::uint8_t *>(data.data()), data.size());
-        return sha256_finish(std::move(digest));
+    std::array<std::uint8_t, 32> gles2_sha256(std::span<const std::byte> data) {
+        // PicoSHA2 buffers each process() input. Limit the size of that copy.
+        constexpr std::size_t K_CHUNK_BYTES = 16U * 1024U;
+        picosha2::hash256_one_by_one hasher;
+        while (!data.empty()) {
+            const auto size = std::min(data.size(), K_CHUNK_BYTES);
+            const auto *first = reinterpret_cast<const unsigned char *>(data.data());
+            hasher.process(first, first + size);
+            data = data.subspan(size);
+        }
+        hasher.finish();
+        std::array<std::uint8_t, picosha2::k_digest_size> digest{};
+        hasher.get_hash_bytes(digest.begin(), digest.end());
+        return digest;
     }
 
     Gles2ShaderCache::Gles2ShaderCache(std::string base_dir) : m_base_dir(std::move(base_dir)) {
