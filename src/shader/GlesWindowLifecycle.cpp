@@ -6,7 +6,7 @@
 #include <ranges>
 
 #include "GlesRuntimePrivate.hpp"
-#include "diagnostics/ClothResizeTrace.hpp"
+#include "diagnostics/WindowResizeTrace.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "shared/ScopeExit.hpp"
 #include "window/ContinuationBroker.hpp"
@@ -1349,9 +1349,10 @@ namespace hyprimate::shader {
             const auto offered = worker.lease.offer(begin);
             if (offered != wasm::WindowWorkerPool::Offer::Accepted)
                 return reject("worker BEGIN offer failed");
-            if (profile.worker_version == 2 && hyprimate::diagnostics::cloth_resize_trace_enabled())
+            if (profile.worker_version == 2 &&
+                hyprimate::diagnostics::window_resize_trace_enabled())
                 std::fprintf(stderr,
-                    "[hyprimate] cloth resize offer BEGIN tick=%llu serial=%llu\n",
+                    "[hyprimate] window resize offer BEGIN tick=%llu serial=%llu\n",
                     static_cast<unsigned long long>(expected_tick),
                     static_cast<unsigned long long>(begin.serial));
             worker.receipts[begin.serial % worker.receipts.size()] = {begin.serial, worker.frame};

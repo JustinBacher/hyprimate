@@ -715,7 +715,7 @@ def main():
     runtime_root = args.runtime_root if args.runtime_root is not None else output
     if args.arm is not None:
         smoke_env = ({'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1',
-                      'HYPRIMATE_LIQUID_TIMING_TRACE': '1'}
+                      'HYPRIMATE_WINDOW_TIMING_TRACE': '1'}
                      if args.arm.startswith('close-') else {})
         result = evidence.session_run(
             output, effective_plugin, node, 'native',

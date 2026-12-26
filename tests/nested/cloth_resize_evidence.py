@@ -16,8 +16,8 @@ from swarm_open_evidence import SIZE, ORIGIN, changed_pixels_outside, stable_wal
 
 IDENT = 'cloth-resize-reference'
 EXTENT = (1280, 960)
-RASTER = re.compile(r'cloth resize raster tick=(\d+) serial=(\d+) receipt=([\d.]+)x([\d.]+) source=([-\d.]+),([-\d.]+),([\d.]+),([\d.]+)')
-OUTER = re.compile(r'cloth resize outer handle=(\d+):(\d+) source=([-\d.]+),([-\d.]+),([\d.]+),([\d.]+)')
+RASTER = re.compile(r'window resize raster tick=(\d+) serial=(\d+) receipt=([\d.]+)x([\d.]+) source=([-\d.]+),([-\d.]+),([\d.]+),([\d.]+)')
+OUTER = re.compile(r'window resize outer handle=(\d+):(\d+) source=([-\d.]+),([-\d.]+),([\d.]+),([\d.]+)')
 
 
 def require(condition, message):
@@ -147,7 +147,7 @@ def run(session, manifest):
     size_only_lines = session.instance_log.read_text(errors='replace').splitlines()[before:]
     require(not any(RASTER.search(line) for line in size_only_lines), 'size-only grab acquired a worker')
     offer_lines = (session.out / 'hyprland.log').read_text(errors='replace').splitlines()[before_offers:]
-    require(not any('cloth resize offer BEGIN' in line for line in offer_lines),
+    require(not any('window resize offer BEGIN' in line for line in offer_lines),
             'size-only grab offered a worker BEGIN')
     size_after = geometry(session)
     require(size_after[:2] == size_before[:2] and size_after[2:] != size_before[2:],
@@ -211,7 +211,7 @@ def main():
     args = parser.parse_args()
     node = evidence.resolve_render_node(args.render_node)
     require(node.is_char_device(), 'render node must be a DRM character device')
-    os.environ['HYPRIMATE_CLOTH_RESIZE_TRACE'] = '1'
+    os.environ['HYPRIMATE_WINDOW_RESIZE_TRACE'] = '1'
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'auto',
                                   lambda session: run(session, args.manifest.resolve(strict=True) if args.manifest else None),
                                   compute=False, runtime_root=args.runtime_root.resolve(strict=True))

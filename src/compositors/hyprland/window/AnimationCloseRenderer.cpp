@@ -91,8 +91,8 @@ namespace hyprimate::animation::close_detail {
     }
 
 #ifdef HYPRIMATE_DIAGNOSTICS
-    inline bool liquid_timing_trace_enabled() {
-        static const bool enabled = std::getenv("HYPRIMATE_LIQUID_TIMING_TRACE") != nullptr;
+    inline bool window_timing_trace_enabled() {
+        static const bool enabled = std::getenv("HYPRIMATE_WINDOW_TIMING_TRACE") != nullptr;
         return enabled;
     }
 #endif
@@ -834,11 +834,11 @@ void CAnimationCloseRenderer::draw_item(
                 }
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (queuedValue3 && guard.renderer.valid() && guard.model.valid() &&
-                    physical_monitor(ctx, monitor) && liquid_timing_trace_enabled()) {
+                    physical_monitor(ctx, monitor) && window_timing_trace_enabled()) {
                     const auto RECORD =
                         std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
-                    if (RECORD != m_state.records.end() && !RECORD->liquid_bench_close_reported) {
-                        RECORD->liquid_bench_close_reported = true;
+                    if (RECORD != m_state.records.end() && !RECORD->close_timing_reported) {
+                        RECORD->close_timing_reported = true;
                         const auto PRESENTATION = plan.source;
                         auto native_box = found->render_box;
                         if (item.fadeout) {
@@ -846,7 +846,7 @@ void CAnimationCloseRenderer::draw_item(
                             native_box = {box.x, box.y, box.w, box.h};
                         }
                         std::fprintf(stderr,
-                            "liquid-bench-close route=%s monitor=%llu fadeout=%llu revision=%llu "
+                            "window-timing-close route=%s monitor=%llu fadeout=%llu revision=%llu "
                             "scale=%.17g "
                             "source=%.17g,%.17g,%.17g,%.17g presentation=%.17g,%.17g,%.17g,%.17g "
                             "native_box=%.17g,%.17g,%.17g,%.17g\n",

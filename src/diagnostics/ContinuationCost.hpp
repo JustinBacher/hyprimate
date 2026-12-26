@@ -1,9 +1,9 @@
 #pragma once
 
 // Opt-in per-stage continuation cost records used by the window benchmark.
-// Requires HYPRIMATE_BURN_TAIL_DIAGNOSTICS and HYPRIMATE_BURN_TAIL_COST=1.
+// Requires HYPRIMATE_CONTINUATION_COST_DIAGNOSTICS and HYPRIMATE_CONTINUATION_COST=1.
 
-#ifdef HYPRIMATE_BURN_TAIL_DIAGNOSTICS
+#ifdef HYPRIMATE_CONTINUATION_COST_DIAGNOSTICS
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -12,24 +12,24 @@
 
 #include "window/ContinuationBroker.hpp"
 
-namespace hyprimate::diagnostics::burn_tail {
+namespace hyprimate::diagnostics::continuation_cost {
 
-#ifdef HYPRIMATE_BURN_TAIL_DIAGNOSTICS
-    class TailCost {
+#ifdef HYPRIMATE_CONTINUATION_COST_DIAGNOSTICS
+    class StageCost {
       public:
-        TailCost(const char *stage, const animation::SubmissionWitness &w) noexcept
+        StageCost(const char *stage, const animation::SubmissionWitness &w) noexcept
             : m_stage(stage),
               m_output(w.output.monitor),
               m_incarnation(w.output.incarnation),
               m_submission(w.serial) {
             static const bool enabled = [] {
-                const char *value = std::getenv("HYPRIMATE_BURN_TAIL_COST");
+                const char *value = std::getenv("HYPRIMATE_CONTINUATION_COST");
                 return value && std::strcmp(value, "1") == 0;
             }();
             m_enabled = enabled && clock_gettime(CLOCK_MONOTONIC, &m_wall) == 0 &&
                         clock_gettime(CLOCK_THREAD_CPUTIME_ID, &m_cpu) == 0;
         }
-        ~TailCost() {
+        ~StageCost() {
             if (!m_enabled) return;
             timespec cpu{}, wall{};
             if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) != 0 ||
@@ -61,22 +61,22 @@ namespace hyprimate::diagnostics::burn_tail {
     };
 
 #else
-    class TailCost {
+    class StageCost {
       public:
-        TailCost(const char *, const animation::SubmissionWitness &) noexcept {
+        StageCost(const char *, const animation::SubmissionWitness &) noexcept {
         }
-        ~TailCost() = default;
-        TailCost(const TailCost &) = delete;
-        TailCost &operator=(const TailCost &) = delete;
+        ~StageCost() = default;
+        StageCost(const StageCost &) = delete;
+        StageCost &operator=(const StageCost &) = delete;
     };
 
 #endif
 
-}  // namespace hyprimate::diagnostics::burn_tail
+}  // namespace hyprimate::diagnostics::continuation_cost
 
-#ifdef HYPRIMATE_BURN_TAIL_DIAGNOSTICS
-#define HYPRIMATE_BURN_TAIL_COST(name, stage, witness) \
-    ::hyprimate::diagnostics::burn_tail::TailCost name(stage, witness)
+#ifdef HYPRIMATE_CONTINUATION_COST_DIAGNOSTICS
+#define HYPRIMATE_CONTINUATION_COST(name, stage, witness) \
+    ::hyprimate::diagnostics::continuation_cost::StageCost name(stage, witness)
 #else
-#define HYPRIMATE_BURN_TAIL_COST(name, stage, witness) ((void)0)
+#define HYPRIMATE_CONTINUATION_COST(name, stage, witness) ((void)0)
 #endif

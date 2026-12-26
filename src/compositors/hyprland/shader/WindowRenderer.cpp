@@ -28,10 +28,10 @@
 #include "compositors/hyprland/shader/WindowRendererPrivate.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/shared/StockLowerScene.hpp"
-#include "diagnostics/ClothResizeTrace.hpp"
 #include "diagnostics/GpuResourceDiagnostics.hpp"
 #include "diagnostics/ResourceOwnershipDiagnostics.hpp"
 #include "diagnostics/WindowEvidence.hpp"
+#include "diagnostics/WindowResizeTrace.hpp"
 #include "gl/AlphaMatte.hpp"
 #include "gl/CloseSourceCrop.hpp"
 #include "gl/Storage.hpp"
@@ -1390,9 +1390,9 @@ namespace hyprimate::shader {
                     receiptTick,
                     static_cast<int>(pose->frame.width),
                     static_cast<int>(pose->frame.height));
-            if (!bridge && normalized && hyprimate::diagnostics::cloth_resize_trace_enabled())
+            if (!bridge && normalized && hyprimate::diagnostics::window_resize_trace_enabled())
                 LOG(Log::INFO,
-                    "[hyprimate] cloth resize raster tick={} serial={} receipt={}x{} "
+                    "[hyprimate] window resize raster tick={} serial={} receipt={}x{} "
                     "source={},{},{},{}",
                     receiptTick,
                     instance.window_worker_serial(false),

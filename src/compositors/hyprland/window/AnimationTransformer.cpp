@@ -38,8 +38,8 @@
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
-#include "diagnostics/ClothResizeTrace.hpp"
 #include "diagnostics/WindowEvidence.hpp"
+#include "diagnostics/WindowResizeTrace.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "gl/GlScopes.hpp"
 #include "perf/Diagnostics.hpp"
@@ -1296,9 +1296,9 @@ void CAnimationTransformer::CPublishController::stage_and_report(Frame &frame) {
 #endif
     }
     if (shader && transformedValue && !canvas.captures_pixels() &&
-        hyprimate::diagnostics::cloth_resize_trace_enabled())
+        hyprimate::diagnostics::window_resize_trace_enabled())
         LOG(Log::INFO,
-            "[hyprimate] cloth resize outer handle={}:{} source={},{},{},{}",
+            "[hyprimate] window resize outer handle={}:{} source={},{},{},{}",
             m_handle.index,
             m_handle.generation,
             sourceValue.x,

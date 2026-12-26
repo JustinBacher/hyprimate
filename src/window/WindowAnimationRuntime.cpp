@@ -30,8 +30,8 @@ namespace hyprimate::animation {
 
 #ifdef HYPRIMATE_DIAGNOSTICS
     namespace {
-        bool liquid_timing_trace_enabled() {
-            static const bool ENABLED = std::getenv("HYPRIMATE_LIQUID_TIMING_TRACE") != nullptr;
+        bool window_timing_trace_enabled() {
+            static const bool ENABLED = std::getenv("HYPRIMATE_WINDOW_TIMING_TRACE") != nullptr;
             return ENABLED;
         }
     }  // namespace
@@ -292,12 +292,12 @@ namespace hyprimate::animation {
         }
         attempt([&] { m_port.recheck_scanout(monitorValue); });
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (liquid_timing_trace_enabled()) {
+        if (window_timing_trace_enabled()) {
             const auto monotonicNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 Clock::now().time_since_epoch())
                                          .count();
             std::fprintf(stderr,
-                "liquid-bench-end style=%u monitor=%llu handle=%u:%u phase=%s monotonic_ns=%lld\n",
+                "window-timing-end style=%u monitor=%llu handle=%u:%u phase=%s monotonic_ns=%lld\n",
                 static_cast<unsigned>(handleValue.style),
                 static_cast<unsigned long long>(monitorValue),
                 handleValue.index,

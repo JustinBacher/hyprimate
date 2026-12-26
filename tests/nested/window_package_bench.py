@@ -251,12 +251,12 @@ def place_at_centered_candidate(session, ident, candidate):
     return actual
 
 
-# Opt-in Liquid timing trace (HYPRIMATE_LIQUID_TIMING_TRACE=1): first successful
+# Opt-in window timing trace (HYPRIMATE_WINDOW_TIMING_TRACE=1): first successful
 # physical guarded QUEUED submission per fadeout. Boxes are comma-separated
 # emitted doubles with no spaces; revision is the pose receipt revision
 # (native 0), not GPU completion.
 LIQUID_CLOSE_RECEIPT = re.compile(
-    r'liquid-bench-close route=(native|package) monitor=(\d+) fadeout=(\d+) '
+    r'window-timing-close route=(native|package) monitor=(\d+) fadeout=(\d+) '
     r'revision=(\d+) scale=(\S+) '
     r'source=([-\d.eE+]+),([-\d.eE+]+),([-\d.eE+]+),([-\d.eE+]+) '
     r'presentation=([-\d.eE+]+),([-\d.eE+]+),([-\d.eE+]+),([-\d.eE+]+) '
@@ -265,8 +265,8 @@ LIQUID_CLOSE_RECEIPT = re.compile(
 
 # Terminal boundary (LiquidTraceCompletion): emitted after full end teardown,
 # with the OutsideOutputScope retire interval recorded before teardown.
-LIQUID_BENCH_END = re.compile(
-    r'liquid-bench-end style=(\d+) monitor=(\d+) handle=(\d+):(\d+) '
+WINDOW_TIMING_END = re.compile(
+    r'window-timing-end style=(\d+) monitor=(\d+) handle=(\d+):(\d+) '
     r'phase=(mapped|close) monotonic_ns=(\d+)')
 
 
@@ -275,10 +275,10 @@ def equivalent_device_boxes(source, presentation):
     return all(abs(a - b) <= 0.5 for a, b in zip(source, presentation, strict=True))
 
 
-def parse_liquid_bench_end(log_text):
+def parse_window_timing_end(log_text):
     receipts = []
     for line in log_text.splitlines():
-        match = LIQUID_BENCH_END.search(line)
+        match = WINDOW_TIMING_END.search(line)
         if not match:
             continue
         receipts.append({'style': int(match.group(1)), 'monitor': int(match.group(2)),
@@ -457,14 +457,14 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out,
             'basis': 'candidate placement is a heuristic fixture setup only (exact integer '
                      'center of the measured monitor logical box at scale 1; measured client '
                      'source must equal it on both routes); equivalence proof is the emitted '
-                     'liquid-bench-close receipt requiring source/presentation within half a device pixel '
+                     'window-timing-close receipt requiring source/presentation within half a device pixel '
                      'on both routes (source extents include border and are NOT compared to '
                      'the 440x300 client box); both routes also require a drawn close row '
                      '(route-exclusive, >= min_samples) and no fallback lines',
             'limitation': 'candidate center is derived from the measured monitor logical '
                           'box and verified against the measured client source geometry '
                           '(heuristic placement only); presentation proof comes from the '
-                          'liquid-bench-close receipt (source/presentation/native_box '
+                          'window-timing-close receipt (source/presentation/native_box '
                           'emitted doubles); continuation receipts are irrelevant to '
                           'Liquid and not used; receipt revision is the pose receipt '
                           'revision (native 0), not GPU completion'}
@@ -562,7 +562,7 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out,
         matching = [receipt for receipt in liquid_close_receipts if receipt['route'] == route]
         if not matching:
             raise RuntimeError(('liquid close geometry receipt unavailable: no route-matching '
-                                'liquid-bench-close receipt in measured window',
+                                'window-timing-close receipt in measured window',
                                 route, len(liquid_close_receipts)))
         receipt = matching[0]
         if receipt['monitor'] != monitors[0].get('id'):
@@ -585,7 +585,7 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out,
     liquid_end_receipts = []
     liquid_end_by_handle = {}
     if style == 'liquid':
-        liquid_end_receipts = parse_liquid_bench_end(stderr)
+        liquid_end_receipts = parse_window_timing_end(stderr)
         expected_phase = 'close' if phase == 'close' else 'mapped'
         # Actual acquired handle kinds: native Liquid=0, package Shader=8.
         expected_style = 8 if route == 'package' else 0
@@ -594,7 +594,7 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out,
                         and receipt['monitor'] == monitors[0].get('id')
                         and request_ns <= receipt['monotonic_ns'] <= stopped_ns]
         if not matching_end:
-            raise RuntimeError(('liquid terminal boundary unavailable: no liquid-bench-end '
+            raise RuntimeError(('liquid terminal boundary unavailable: no window-timing-end '
                                 'receipt for phase', phase, expected_phase,
                                 len(liquid_end_receipts)))
         # Mapped marker fires per completed end() teardown of a still-Mapped
@@ -1059,12 +1059,12 @@ def main():
                           'required_evidence': 'measured client source == centered candidate '
                           '(heuristic placement only) on both routes; positive route-exclusive '
                           'close draws; no fallback lines; first route-matching '
-                          'liquid-bench-close receipt with current monitor and '
+                          'window-timing-close receipt with current monitor and '
                           'source/presentation within half a device pixel (border-inclusive, not '
                           'the 440x300 client box); revision is pose receipt revision, not '
                           'GPU completion; trial raises an error when evidence is missing',
                           'limitation': 'native_box now comes from the emitted '
-                          'liquid-bench-close receipt; candidate placement remains a '
+                          'window-timing-close receipt; candidate placement remains a '
                           'heuristic verified against measured client geometry; '
                           'see per-trial close_equivalence'}
                          if args.style == 'liquid' else None),
@@ -1090,7 +1090,7 @@ def main():
         'cpu_affinity': args.cpu_affinity, 'es30': args.es30, 'after_cost': args.after_cost,
         'continuation_update': args.continuation_update,
         'HYPRIMATE_CONTINUATION_BUFFER_UPDATE': '1' if args.continuation_update == 'buffer' else '0',
-        'HYPRIMATE_LIQUID_TIMING_TRACE': '1' if args.style == 'liquid' else '0',
+        'HYPRIMATE_WINDOW_TIMING_TRACE': '1' if args.style == 'liquid' else '0',
         'minimum_bounded_samples': min_samples, 'qualification_minimum_samples': MIN_SAMPLES,
         'diagnostic_short': args.diagnostic_short,
         'profiling_mode': ('diagnostic_short_nonqualification' if args.diagnostic_short
@@ -1134,8 +1134,8 @@ def main():
                 cpu_affinity=args.cpu_affinity, es30=args.es30,
                 child_env={'HYPRIMATE_OUTPUT_TIMING': '1',
                            'HYPRIMATE_CONTINUATION_BUFFER_UPDATE': '1' if args.continuation_update == 'buffer' else '0',
-                           **({'HYPRIMATE_BURN_TAIL_COST': '1'} if args.after_cost else {}),
-                           **({'HYPRIMATE_LIQUID_TIMING_TRACE': '1',
+                           **({'HYPRIMATE_CONTINUATION_COST': '1'} if args.after_cost else {}),
+                           **({'HYPRIMATE_WINDOW_TIMING_TRACE': '1',
                                'HYPRIMATE_BENCHMARK_FIXED_SEED': '1'} if args.style == 'liquid' else {})})
             evidence.save(path / 'paired-result.json', result)
             phase_results = {phase: matched_pair(result[phase], args.duration_ms,

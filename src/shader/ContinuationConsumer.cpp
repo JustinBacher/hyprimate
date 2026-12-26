@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "ContinuationConsumer.hpp"
-#include "diagnostics/BurnTailObserver.hpp"
+#include "diagnostics/ContinuationCost.hpp"
 #include "shared/ScopeExit.hpp"
 
 namespace hyprimate::shader {
@@ -394,7 +394,7 @@ namespace hyprimate::shader {
         bool updated = false;
         if (m_initialized && m_instance.can_update_continuation_buffers() &&
             m_host.supports_buffer_update()) {
-            HYPRIMATE_BURN_TAIL_COST(cost, "consumer_buffer_update", w);
+            HYPRIMATE_CONTINUATION_COST(cost, "consumer_buffer_update", w);
             updated = m_host.with_buffer_update(w, *m_tick, &UpdateCall::run_buffers, &state);
         } else {
             auto scratch = lease(0, scratch_geometry(w));
@@ -403,7 +403,7 @@ namespace hyprimate::shader {
                 return false;
             }
             {
-                HYPRIMATE_BURN_TAIL_COST(cost, "consumer_update", w);
+                HYPRIMATE_CONTINUATION_COST(cost, "consumer_update", w);
                 updated = m_initialized
                               ? m_host.with_initialized_layer_target(
                                     w, *scratch, &UpdateCall::run, &state)
@@ -529,7 +529,7 @@ namespace hyprimate::shader {
 
     bool ContinuationConsumer::raster(Draw &item, unsigned index, std::uint64_t token) {
         if (!item.geometry.clip.width || !item.geometry.clip.height) return false;
-        HYPRIMATE_BURN_TAIL_COST(cost, "consumer_raster", m_witness);
+        HYPRIMATE_CONTINUATION_COST(cost, "consumer_raster", m_witness);
         auto layer = lease(token, item.geometry);
         if (!layer) return false;
         std::optional<OriginalWallpaperRequest> wallpaper_request;

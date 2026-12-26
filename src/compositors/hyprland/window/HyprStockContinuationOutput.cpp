@@ -21,7 +21,7 @@
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/shader/HyprWallpaperSource.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
-#include "diagnostics/BurnTailObserver.hpp"
+#include "diagnostics/ContinuationCost.hpp"
 
 using namespace hyprimate::animation;
 
@@ -1552,7 +1552,7 @@ bool CHyprStockContinuationOutput::promote_layer(
 bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
     std::uint64_t token,
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
-    HYPRIMATE_BURN_TAIL_COST(cost, "stock_paint", w);
+    HYPRIMATE_CONTINUATION_COST(cost, "stock_paint", w);
     auto *out = m_draw_output;
     auto *ctx = m_draw_context;
     if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || !token ||
