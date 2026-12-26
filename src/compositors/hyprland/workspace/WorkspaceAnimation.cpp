@@ -78,6 +78,7 @@
 #include "compositors/hyprland/workspace/WorkspaceSafetyOracle.hpp"
 #include "gl/FramebufferAllocationState.hpp"
 #include "perf/LiveProfiler.hpp"
+#include "shader/WorkspaceEffectRequest.hpp"
 #include "workspace/WorkspaceCallbackScope.hpp"
 #include "workspace/WorkspaceCapturePlan.hpp"
 #include "workspace/WorkspaceIdentity.hpp"
@@ -1661,17 +1662,17 @@ void CWorkspaceAnimation::shutdown() {
     impl->shutdown();
 }
 void CWorkspaceAnimation::configure(
-    const hyprimate::config::SWorkspaceSettings &settings, bool force) {
+    hyprimate::workspace::WorkspaceEffectRequest request, bool force) {
     const auto impl = m_impl;
-    impl->configure(settings, force);
-}
-void CWorkspaceAnimation::set_effect(std::string path,
-    std::shared_ptr<const hyprimate::shader::Package> package,
-    hyprimate::shader::Values values) {
-    const auto impl = m_impl;
-    impl->m_effect_package = std::move(package);
-    impl->m_effect_values = std::move(values);
-    impl->m_effect_path = std::move(path);
+    const bool changed = force || impl->m_effect_package != request.package ||
+                         impl->m_effect_path != request.path ||
+                         impl->m_effect_values != request.values;
+    if (changed) {
+        impl->m_effect_package = std::move(request.package);
+        impl->m_effect_path = std::move(request.path);
+        impl->m_effect_values = std::move(request.values);
+    }
+    impl->configure(request.settings, changed);
 }
 void CWorkspaceAnimation::on_render_pre_checks(const PHLMONITOR &monitor) {
     const auto impl = m_impl;

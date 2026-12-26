@@ -13,11 +13,11 @@
 #include "FakeHyprlandConfig.hpp"
 #include "shader/EffectSetup.hpp"
 #include "shader/RegisteredEffects.hpp"
-#include "shader/WorkspaceHostOptions.hpp"
+#include "shader/WorkspaceEffectRequest.hpp"
 
 namespace fs = std::filesystem;
 using namespace hyprimate::shader;
-namespace backend = hyprimate::backend;
+namespace workspace = hyprimate::workspace;
 
 namespace {
     using Entries = std::vector<std::pair<std::string, Config::Values::Entry *>>;
@@ -177,10 +177,16 @@ namespace {
             expected.planetHop.planetLayout != hyprimate::config::PlanetHopPlanetLayout::Focused ||
             expected.planetHop.windowMode != hyprimate::config::PlanetHopWindowMode::Floating;
         check(supported == bool(prepared.package), where + "support differs");
+        const auto request = workspace::prepare_workspace_request({}, prepared);
+        const auto &host = request.settings;
+        check(host.enabled == supported, where + "host support differs");
+        check(host.effect.empty(), where + "host effect differs: " + host.effect);
+        check(host.effectDuration == prepared.duration_ms,
+            where + "host effect duration differs: " + std::to_string(host.effectDuration));
+        check(request.package == prepared.package && request.path == prepared.path &&
+                  request.values == prepared.values,
+            where + "host effect preparation differs");
         if (!supported) return effects;
-
-        hyprimate::config::SWorkspaceSettings host;
-        backend::apply_workspace_host(host, prepared);
         check(host.style == style, where + "style differs");
         const auto same = [&](const auto &now, const auto &before, const char *field) {
             check(now == before, where + "host option differs: " + field);
@@ -323,6 +329,34 @@ int main(int argc, char *const *argv) {
                   .at(static_cast<std::size_t>(Event::Workspace))
                   .enabled,
             "enabling workspace effects selects none");
+        {
+            auto custom = config;
+            custom.workspace.effect = (roots.shipped / "workspace/effect.json").string();
+            custom.workspace.effectDuration = 850;
+            custom.workspace.effectParameters = "{}";
+            const auto selected = prepare_effects(registered_effects(custom, {}), roots);
+            const auto &effect = selected[static_cast<std::size_t>(Event::Workspace)];
+            check(effect.error.empty(), effect.error);
+            auto request = workspace::prepare_workspace_request(custom.workspace, effect);
+            check(request.settings.enabled && request.package,
+                "custom workspace package is not enabled");
+            check(request.settings.style == WorkspaceStyle::Rotation,
+                "custom workspace package does not default to Rotation");
+            check(request.path == custom.workspace.effect &&
+                      request.settings.effect == custom.workspace.effect,
+                "custom workspace package path differs");
+            check(request.settings.effectDuration == 850,
+                "custom workspace package duration differs");
+            check(request.settings.effectParameters == "{}",
+                "custom workspace package parameters differ");
+            check(request.package == effect.package && request.values == effect.values,
+                "custom workspace package preparation differs");
+            auto cube = custom.workspace;
+            cube.style = WorkspaceStyle::Cube;
+            request = workspace::prepare_workspace_request(cube, effect);
+            check(request.settings.style == WorkspaceStyle::Cube,
+                "custom workspace package does not preserve Cube");
+        }
         config.workspace.enabled = false;
         config.style = Style::Liquid;
         config.open.effect = "bundled:fade";

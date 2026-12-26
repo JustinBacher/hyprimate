@@ -57,7 +57,7 @@
 #include "perf/LiveProfiler.hpp"
 #include "shader/EffectSetup.hpp"
 #include "shader/RegisteredEffects.hpp"
-#include "shader/WorkspaceHostOptions.hpp"
+#include "shader/WorkspaceEffectRequest.hpp"
 #include "shared/Trace.hpp"
 #include "window/ContinuationBroker.hpp"
 
@@ -74,7 +74,7 @@ namespace {
         return (std::uint64_t{entropy()} << 32U) | entropy();
     }
 
-    // Gives the animation code the events and workspace effect that were prepared.
+    // Gives the animation code the window events that were prepared.
     void apply_effect_config(hyprimate::config::SConfig &config,
         const hyprimate::shader::EffectConfig &effects,
         const hyprimate::shader::PreparedEffects &prepared) {
@@ -89,12 +89,6 @@ namespace {
         config.movement.workspaceMovement = effects.workspace_movement;
         config.enabled = config.open.enabled || config.close.enabled || config.movement.enabled;
         config.duringWorkspaceSwitch = effects.during_workspace_switch;
-        const auto &workspace = of(Event::Workspace);
-        config.workspace.enabled = workspace.enabled && workspace.package;
-        config.workspace.effect = workspace.workspace_host.empty() ? workspace.path : "";
-        config.workspace.effectParameters = "{}";
-        config.workspace.effectDuration = workspace.duration_ms;
-        hyprimate::backend::apply_workspace_host(config.workspace, workspace);
     }
 
     std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT> effect_requests(
@@ -601,7 +595,10 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
 }
 
 void CPluginRuntime::Impl::configure_workspace(bool force) {
-    m_workspace->configure(m_config.workspace, force || std::exchange(m_workspace_changed, false));
+    const auto &effect = m_effects[static_cast<std::size_t>(hyprimate::shader::Event::Workspace)];
+    m_workspace->configure(
+        hyprimate::workspace::prepare_workspace_request(m_config.workspace, effect),
+        force || std::exchange(m_workspace_changed, false));
 }
 
 void CPluginRuntime::Impl::configure_wallpaper(bool force) {
@@ -641,9 +638,6 @@ void CPluginRuntime::Impl::read_config(bool refresh) {
                 LOG(Log::WARN, "[hyprimate] {}", effect.error);
                 notify("[hyprimate] " + effect.error);
             }
-        const auto &workspace =
-            m_effects[static_cast<std::size_t>(hyprimate::shader::Event::Workspace)];
-        m_workspace->set_effect(workspace.path, workspace.package, workspace.values);
         m_workspace_changed = true;
         m_prepared_config = std::move(config);
     }
