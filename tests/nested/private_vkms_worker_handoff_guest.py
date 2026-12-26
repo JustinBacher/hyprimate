@@ -7,19 +7,13 @@ import sys
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import worker_handoff_witness as handoff
-
-
-class GuestDrmSession(evidence.DrmSession):
-    # The VM has its own devices, runtime and input namespace.
-    def wrap_argv(self, argv):
-        return argv
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 
 def main():
-    if any(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
+    require_no_input_devices()
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
-    evidence.DrmSession = GuestDrmSession
+    install_guest_drm_session()
     node = evidence.vkms_device()
     sys.argv = ['worker_handoff_witness.py', '/evidence/worker-handoff',
                 '--plugin', '/mnt/artifacts/hyprimate.so',

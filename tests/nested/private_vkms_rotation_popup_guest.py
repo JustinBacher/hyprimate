@@ -9,24 +9,18 @@ import traceback
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import rotation_popup_blur_evidence as popup
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 OUT = Path('/evidence/rotation-popup')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
 MANIFEST = Path('/mnt/artifacts/rotation/effect-live-layers.json')
 os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
 
-
-class GuestDrmSession(evidence.DrmSession):
-    def wrap_argv(self, argv):
-        return argv
-
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session()
 
 
 def main():
-    if list(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
+    require_no_input_devices()
     root_file = Path('/mnt/rotation-bundled-root')
     routes = ('native', 'package')
     if root_file.exists():

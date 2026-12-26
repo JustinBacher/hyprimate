@@ -33,6 +33,7 @@ from bubble_package_evidence import BubbleReadback, configure, drag_bottom_right
 from private_vkms_liquid_guest import require_mesa
 from swarm_close_evidence import count_frames, profile, require
 from swarm_open_evidence import stable_wallpaper
+from vkms_guest import GuestDrmSession as BaseGuestDrmSession
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -42,9 +43,8 @@ DURATION = 8000
 WAKE_DURATION = 6000
 
 
-class GuestDrmSession(BubbleReadback, evidence.DrmSession):
-    def wrap_argv(self, argv):
-        return argv
+class GuestDrmSession(BubbleReadback, BaseGuestDrmSession):
+    pass
 
 
 def active(on):

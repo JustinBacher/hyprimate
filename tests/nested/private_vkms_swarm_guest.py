@@ -12,6 +12,7 @@ import swarm_open_evidence as opening
 import swarm_close_evidence as closing
 import swarm_move_evidence as moving
 import swarm_resize_evidence as resizing
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -20,19 +21,11 @@ NODE = Path('/dev/dri/card0')
 BACKEND_FILE = Path('/mnt/swarm-backend')
 BACKENDS = ('drm-vkms', 'nested-wayland')
 
-class GuestDrmSession(evidence.DrmSession):
-    # The VM has its own devtmpfs and no input device passthrough. Avoid a
-    # bubblewrap supervisor so peer credential checks identify Hyprland itself.
-    def wrap_argv(self, argv):
-        return argv
-
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session()
 
 
 def main():
-    if list(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
+    require_no_input_devices()
     backend = (BACKEND_FILE.read_text().strip() if BACKEND_FILE.exists() else
                os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'drm-vkms'))
     if backend not in BACKENDS:

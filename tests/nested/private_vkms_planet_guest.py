@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import planet_popup_blur_evidence as planet
+from vkms_guest import GuestDrmSession as BaseGuestDrmSession, install_guest_drm_session
 
 OUT = Path('/evidence')
 OPTIONS = Path('/mnt/planet-live.json')
@@ -24,11 +25,7 @@ HUD_MANIFEST_SHA256 = {'focused': '18a0000f691e49d3552f99740320db5f2c81a09bd8594
                        'wide': '8cd7ac14b566a83da0e06ce80375e59244fffb28705749c757c50c3e9521d013'}
 
 
-class GuestDrmSession(evidence.DrmSession):
-    # The VM's devtmpfs contains only guest vkms, never host GPU devices.
-    def wrap_argv(self, argv):
-        return argv
-
+class GuestDrmSession(BaseGuestDrmSession):
     def cleanup(self):
         try:
             super().cleanup()
@@ -38,7 +35,7 @@ class GuestDrmSession(evidence.DrmSession):
                 shutil.copyfile(source, self.out / f'boot-instance-{index}.log')
 
 
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session(GuestDrmSession)
 
 
 def guest_preflight():

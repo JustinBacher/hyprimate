@@ -7,19 +7,13 @@ import sys
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import retained_close_recenter_witness as retained
-
-
-class GuestDrmSession(evidence.DrmSession):
-    # The VM has its own devices, runtime and input namespace.
-    def wrap_argv(self, argv):
-        return argv
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 
 def main():
-    if any(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
+    require_no_input_devices()
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
-    evidence.DrmSession = GuestDrmSession
+    install_guest_drm_session()
     node = evidence.vkms_device()
     for name, checks in (('glsl', []), ('wasm', ['--fault-first'])):
         sys.argv = ['retained_close_recenter_witness.py', f'/evidence/{name}',

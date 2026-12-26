@@ -9,12 +9,7 @@ import sys
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import window_package_bench as bench
-
-
-class GuestDrmSession(evidence.DrmSession):
-    # The guest has no input passthrough; keep Hyprland's peer credentials direct.
-    def wrap_argv(self, argv):
-        return argv
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 
 def require_mesa(result, source):
@@ -26,9 +21,8 @@ def require_mesa(result, source):
 
 
 def main():
-    if list(Path('/dev/input').glob('event*')):
-        raise RuntimeError('unexpected guest input devices')
-    evidence.DrmSession = GuestDrmSession
+    require_no_input_devices()
+    install_guest_drm_session()
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
     options = json.loads(Path('/mnt/liquid-mode').read_text())
     if options['visual_only']:

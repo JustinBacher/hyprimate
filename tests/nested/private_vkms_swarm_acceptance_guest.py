@@ -6,30 +6,25 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, '/mnt/project/tests/nested')
-import compute_evidence as evidence
 import swarm_acceptance_evidence as acceptance
+from vkms_guest import GuestDrmSession as BaseGuestDrmSession, install_guest_drm_session, require_no_input_devices
 
 OUT = Path('/evidence')
 os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
 os.environ['LP_NUM_THREADS'] = '2'
 
 
-class GuestDrmSession(evidence.DrmSession):
+class GuestDrmSession(BaseGuestDrmSession):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Session deliberately clears host loader paths. This guest-only path
         # resolves the probe's hyprimate.so dependency to the staged plugin.
         self.env['LD_LIBRARY_PATH'] = '/mnt/artifacts'
 
-    def wrap_argv(self, argv):
-        # The guest has its own devtmpfs and no input passthrough.
-        return argv
-
 
 def main():
-    if list(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
-    evidence.DrmSession = GuestDrmSession
+    require_no_input_devices()
+    install_guest_drm_session(GuestDrmSession)
     config = {'evidence_backend': 'drm-vkms', 'driver_backend': 'mesa',
               'require_es30': True, 'LP_NUM_THREADS': 2,
               'render_node': '/dev/dri/card0', 'loader_path': '/mnt/artifacts'}

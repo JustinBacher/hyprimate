@@ -18,15 +18,11 @@ from cube_package_evidence import configure
 from private_vkms_liquid_guest import require_mesa
 from swarm_close_evidence import count_frames, profile, require
 from swarm_open_evidence import ORIGIN, SIZE, stable_wallpaper
+from vkms_guest import GuestDrmSession
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
 IDENT = cloth.IDENT
-
-
-class GuestDrmSession(evidence.DrmSession):
-    def wrap_argv(self, argv):
-        return argv
 
 
 def select(session, opening, movement, closing):

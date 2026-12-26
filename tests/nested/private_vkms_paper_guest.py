@@ -21,6 +21,7 @@ import paper_close_package_evidence as paper
 from paper_worker_evidence import print_fiducial, printed_pixels
 from swarm_close_evidence import count_frames, profile, require
 from swarm_open_evidence import ORIGIN, SIZE, stable_wallpaper
+from vkms_guest import install_guest_drm_session
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -30,15 +31,7 @@ OUTPUT = (1920, 1440)
 SAMPLE_INTERVAL = .25
 SAMPLE_WINDOW = 4.0
 
-
-class GuestDrmSession(evidence.DrmSession):
-    # The VM has its own devtmpfs and no input device passthrough. Avoid a
-    # bubblewrap supervisor so peer credential checks identify Hyprland itself.
-    def wrap_argv(self, argv):
-        return argv
-
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session()
 
 
 def set_scale(session, scale):

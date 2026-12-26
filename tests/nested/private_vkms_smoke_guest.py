@@ -19,6 +19,7 @@ sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import concurrent_window_evidence as concurrent
 import smoke_native_evidence as smoke
+from vkms_guest import GuestDrmSession as BaseGuestDrmSession, install_guest_drm_session
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -28,18 +29,14 @@ NODE = Path('/dev/dri/card0')
 os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
 
 
-class GuestDrmSession(evidence.DrmSession):
+class GuestDrmSession(BaseGuestDrmSession):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if Path('/mnt/private-capture-timing').exists():
             self.env.update(LD_LIBRARY_PATH='/mnt/private-lib', HYPRLAND_PRIVATE_CAPTURE_TIMING='1')
 
-    # The VM has private devtmpfs and no host input devices or compositor sockets.
-    def wrap_argv(self, argv):
-        return argv
 
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session(GuestDrmSession)
 
 
 def visual(session, scale, manifest):

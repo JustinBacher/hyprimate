@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
+from vkms_guest import install_guest_drm_session
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -31,14 +32,7 @@ NODE = Path('/dev/dri/card0')
 BEHAVIORS = ('rotation_still', 'rotation_morph', 'rotation_background', 'rotation_wallpaper')
 os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
 
-
-class GuestDrmSession(evidence.DrmSession):
-    # The VM has private devtmpfs and no host input devices or compositor sockets.
-    def wrap_argv(self, argv):
-        return argv
-
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session()
 
 # The guest vkms device is a primary-mode card, not a render node, so the
 # host-side render-node attribution cannot apply; the bench records this

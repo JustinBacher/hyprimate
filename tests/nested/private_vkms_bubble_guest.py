@@ -8,6 +8,7 @@ import traceback
 sys.path.insert(0, '/mnt/project/tests/nested')
 import bubble_package_evidence as bubble
 import compute_evidence as evidence
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -16,19 +17,11 @@ os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
 if Path('/mnt/close-diagnostics').exists():
     os.environ['HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE'] = '1'
 
-
-class GuestDrmSession(evidence.DrmSession):
-    # The guest has private devtmpfs and no input or host compositor sockets.
-    def wrap_argv(self, argv):
-        return argv
-
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session()
 
 
 def main():
-    if list(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
+    require_no_input_devices()
     node = Path(evidence.vkms_device())
     modes = {p.parent.name: p.read_text() for p in Path('/sys/class/drm').glob('card*-*/modes')}
     evidence.save(OUT / 'available-modes.json', modes)

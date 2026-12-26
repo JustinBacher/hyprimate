@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import lava_cutover_evidence as cutover
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -21,19 +22,11 @@ PACKAGES = Path('/mnt/artifacts/lava')
 PROBE = Path('/mnt/artifacts/workspace-swipe-probe.so')
 NODE = Path('/dev/dri/card0')
 
-
-class GuestDrmSession(evidence.DrmSession):
-    # The VM has private devtmpfs and no host input or compositor sockets.
-    def wrap_argv(self, argv):
-        return argv
-
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session()
 
 
 def main():
-    if list(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
+    require_no_input_devices()
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
     case_file = Path('/mnt/lava-case.json')
     if case_file.exists():

@@ -5,20 +5,14 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, '/mnt/project/tests/nested')
-import compute_evidence as evidence
 import smoke_live_phase_evidence as live
-
-
-class GuestDrmSession(evidence.DrmSession):
-    def wrap_argv(self, argv):
-        return argv
+from vkms_guest import install_guest_drm_session, require_no_input_devices
 
 
 def main():
-    if any(Path('/dev/input').glob('event*')):
-        raise RuntimeError('guest unexpectedly has input devices')
+    require_no_input_devices()
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
-    evidence.DrmSession = GuestDrmSession
+    install_guest_drm_session()
     manifest = Path('/mnt/artifacts/smoke') / Path('/mnt/smoke-manifest').read_text().strip()
     sys.argv = ['smoke_live_phase_evidence.py', '--out', '/evidence/smoke-live',
                 '--plugin', '/mnt/artifacts/hyprimate.so', '--package', str(manifest),

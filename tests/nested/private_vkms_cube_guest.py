@@ -16,6 +16,7 @@ sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import cube_coverage_evidence as coverage
 import workspace_swipe_evidence as swipe
+from vkms_guest import GuestDrmSession, install_guest_drm_session
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
@@ -24,14 +25,7 @@ PROBE = Path('/mnt/artifacts/workspace-swipe-probe.so')
 NODE = Path('/dev/dri/card0')
 os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
 
-
-class GuestDrmSession(evidence.DrmSession):
-    # The VM has private devtmpfs and no host input devices or compositor sockets.
-    def wrap_argv(self, argv):
-        return argv
-
-
-evidence.DrmSession = GuestDrmSession
+install_guest_drm_session()
 
 
 def swipe_gesture_cases(results, failed):
