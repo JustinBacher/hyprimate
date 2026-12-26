@@ -40,6 +40,17 @@ namespace hyprimate::animation {
     template <class Port, class List>
     class WindowAnimationBinding;
 
+    template <class... Styles>
+    constexpr bool has_distinct_style_kinds() {
+        constexpr std::array<config::Style, sizeof...(Styles)> kinds{Styles::KIND...};
+        for (std::size_t left = 0; left < kinds.size(); ++left) {
+            for (std::size_t right = left + 1; right < kinds.size(); ++right) {
+                if (kinds[left] == kinds[right]) return false;
+            }
+        }
+        return true;
+    }
+
     // Native types and concrete styles are adapted at this boundary. The
     // storage base keeps the port and ordered backend instances alive for the
     // entire lifetime of the compiled runtime base.
@@ -51,16 +62,7 @@ namespace hyprimate::animation {
         static_assert(WindowPort<Port>);
         static_assert((WindowStyle<Styles, typename Port::Canvas> && ...));
         static_assert(
-            [] {
-                constexpr std::array<config::Style, sizeof...(Styles)> kinds{Styles::KIND...};
-                for (std::size_t left = 0; left < kinds.size(); ++left) {
-                    for (std::size_t right = left + 1; right < kinds.size(); ++right) {
-                        if (kinds[left] == kinds[right]) return false;
-                    }
-                }
-                return true;
-            }(),
-            "Window styles must have distinct IDs");
+            has_distinct_style_kinds<Styles...>(), "Window styles must have distinct IDs");
 
       public:
         using Canvas = Port::Canvas;

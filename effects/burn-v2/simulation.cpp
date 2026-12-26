@@ -244,7 +244,7 @@ namespace {
             return true;  // Continue the window timeline, but stage no observation.
         HyprimateContinuationObserveGeometryV1 geometry{};
         if (hyprimate_continuation_observe_geometry(&geometry)) return false;
-        BurnGroundRecord r{};
+        BurnV2GroundRecord r{};
         HyprimateParameterV1 color{};
         if (hyprimate_parameter(PARAM_FIRE_COLOR, &color) || color.type != HyprimateVeC4)
             return false;

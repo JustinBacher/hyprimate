@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -516,44 +517,52 @@ namespace {
 
 int main(int argc, char *const *argv) {
     if (argc < 2) return 2;
-    bool require_es30 = false, require_fp16 = false, quick = false;
-    std::filesystem::path evidence;
-    for (int i = 2; i < argc; ++i) {
-        const std::string_view arg{argv[i]};
-        if (arg == "--require-es30")
-            require_es30 = true;
-        else if (arg == "--require-fp16")
-            require_fp16 = true;
-        else if (arg == "--quick")
-            quick = true;
-        else if (!arg.starts_with("--") && evidence.empty())
-            evidence = argv[i];
-        else
-            return 2;
-    }
-    const gl_harness::CContext context(1, 1);
-    if (!context.valid()) return 77;
-    std::printf("%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
-    if (const auto version =
-            std::string_view{reinterpret_cast<const char *>(glGetString(GL_VERSION))};
-        require_es30 && !version.starts_with("OpenGL ES 3.0 "))
+    try {
+        bool require_es30 = false, require_fp16 = false, quick = false;
+        std::filesystem::path evidence;
+        for (int i = 2; i < argc; ++i) {
+            const std::string_view arg{argv[i]};
+            if (arg == "--require-es30")
+                require_es30 = true;
+            else if (arg == "--require-fp16")
+                require_fp16 = true;
+            else if (arg == "--quick")
+                quick = true;
+            else if (!arg.starts_with("--") && evidence.empty())
+                evidence = argv[i];
+            else
+                return 2;
+        }
+        const gl_harness::CContext context(1, 1);
+        if (!context.valid()) return 77;
+        std::printf("%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+        if (const auto version =
+                std::string_view{reinterpret_cast<const char *>(glGetString(GL_VERSION))};
+            require_es30 && !version.starts_with("OpenGL ES 3.0 "))
+            return 1;
+        const auto package = shader::load_package(argv[1]);
+        if (!package) {
+            std::fprintf(stderr, "%s\n", package.error().c_str());
+            return 1;
+        }
+        Material native;
+        if (!native.initialize()) return 1;
+        if (!evidence.empty()) std::filesystem::create_directories(evidence);
+        bool matched = verify(native, *package, evidence, quick);
+        bool fp16_executed = false;
+        if (matched) matched = extended_range(native, *package, fp16_executed);
+        native.release();
+        if (matched)
+            std::printf("Cube paired frames matched (%s); RGBA16F %s\n",
+                quick ? "quick" : "full",
+                fp16_executed ? "executed" : "skipped");
+        if (matched && require_fp16 && !fp16_executed) return 77;
+        return matched ? 0 : 1;
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
         return 1;
-    const auto package = shader::load_package(argv[1]);
-    if (!package) {
-        std::fprintf(stderr, "%s\n", package.error().c_str());
+    } catch (...) {
+        std::fprintf(stderr, "non-std exception escaped main\n");
         return 1;
     }
-    Material native;
-    if (!native.initialize()) return 1;
-    if (!evidence.empty()) std::filesystem::create_directories(evidence);
-    bool matched = verify(native, *package, evidence, quick);
-    bool fp16_executed = false;
-    if (matched) matched = extended_range(native, *package, fp16_executed);
-    native.release();
-    if (matched)
-        std::printf("Cube paired frames matched (%s); RGBA16F %s\n",
-            quick ? "quick" : "full",
-            fp16_executed ? "executed" : "skipped");
-    if (matched && require_fp16 && !fp16_executed) return 77;
-    return matched ? 0 : 1;
 }

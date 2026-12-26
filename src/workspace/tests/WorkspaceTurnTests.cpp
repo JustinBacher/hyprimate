@@ -1,5 +1,7 @@
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <span>
@@ -1735,50 +1737,58 @@ namespace {
 }  // namespace
 
 int main() {
-    identity_and_direction();
-    landing_revision_distinguishes_supersession();
-    frame_damage_reentrancy_is_superseded();
-    latched_shader_pair_lands_after_effect_disable();
-    capture_plan_tests::run();
-    returning_to_destination_discards_pending();
-    repeated_endpoint_keeps_the_visual_timeline();
-    staging_and_capture_failures();
-    snapshot_endpoints_are_reused_through_reversal();
-    gate_and_unpresented_retarget();
-    reversal_and_coalescing();
-    reversal_ignores_a_sample_that_never_reached_the_output();
-    reversal_rebases_the_clock_before_the_first_return_frame();
-    reversal_index_matrix();
-    repeated_opposite_retarget_keeps_pair_and_wheel();
-    endpoint_sample_can_be_reversed_before_or_after_display();
-    destination_swap_and_stall();
-    completed_render_is_not_a_clock_stall();
-    bundled_style_timing_slow_frame_preserves_only_the_builtin_journey();
-    adaptive_capture_and_queued_distance();
-    cancellation_and_monitors();
-    lifetime_and_curve_latching();
-    registry_settings_and_reload();
-    zero_duration_releases_turn_to_native();
-    wallpaper_identity_matching();
-    drawing_and_fallback();
-    queued_presentation_obeys_current_policy();
-    policy_revoked_inside_successful_draw_is_not_presented();
-    replacement_during_package_draw_cannot_present_the_old_frame();
-    callback_invalidation_does_not_resurrect_work();
-    capture_and_curve_callbacks_cannot_revive_cancelled_turns();
-    queued_ticket_is_claimed_before_callbacks();
-    package_presentation_preserves_reversal_and_rejects_stale_tickets();
-    package_presentation_restarts_for_a_queued_pair();
-    queued_sample_is_exact_and_nonconsuming();
-    blend_handoff_and_failures();
-    inactive_source_guards();
-    queue_and_hud_order();
-    context_and_safety_gates();
-    blend_state_does_not_escape_its_leg();
-    failure_diagnostics_and_recovery();
-    composite_style_request_lifecycle();
-    returning_to_current_target_preserves_timeline();
-    logical_rank_survives_mutation();
-    floating_presentation_commands();
-    return g_failures == 0 ? 0 : 1;
+    try {
+        identity_and_direction();
+        landing_revision_distinguishes_supersession();
+        frame_damage_reentrancy_is_superseded();
+        latched_shader_pair_lands_after_effect_disable();
+        capture_plan_tests::run();
+        returning_to_destination_discards_pending();
+        repeated_endpoint_keeps_the_visual_timeline();
+        staging_and_capture_failures();
+        snapshot_endpoints_are_reused_through_reversal();
+        gate_and_unpresented_retarget();
+        reversal_and_coalescing();
+        reversal_ignores_a_sample_that_never_reached_the_output();
+        reversal_rebases_the_clock_before_the_first_return_frame();
+        reversal_index_matrix();
+        repeated_opposite_retarget_keeps_pair_and_wheel();
+        endpoint_sample_can_be_reversed_before_or_after_display();
+        destination_swap_and_stall();
+        completed_render_is_not_a_clock_stall();
+        bundled_style_timing_slow_frame_preserves_only_the_builtin_journey();
+        adaptive_capture_and_queued_distance();
+        cancellation_and_monitors();
+        lifetime_and_curve_latching();
+        registry_settings_and_reload();
+        zero_duration_releases_turn_to_native();
+        wallpaper_identity_matching();
+        drawing_and_fallback();
+        queued_presentation_obeys_current_policy();
+        policy_revoked_inside_successful_draw_is_not_presented();
+        replacement_during_package_draw_cannot_present_the_old_frame();
+        callback_invalidation_does_not_resurrect_work();
+        capture_and_curve_callbacks_cannot_revive_cancelled_turns();
+        queued_ticket_is_claimed_before_callbacks();
+        package_presentation_preserves_reversal_and_rejects_stale_tickets();
+        package_presentation_restarts_for_a_queued_pair();
+        queued_sample_is_exact_and_nonconsuming();
+        blend_handoff_and_failures();
+        inactive_source_guards();
+        queue_and_hud_order();
+        context_and_safety_gates();
+        blend_state_does_not_escape_its_leg();
+        failure_diagnostics_and_recovery();
+        composite_style_request_lifecycle();
+        returning_to_current_target_preserves_timeline();
+        logical_rank_survives_mutation();
+        floating_presentation_commands();
+        return g_failures == 0 ? 0 : 1;
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    } catch (...) {
+        std::fprintf(stderr, "non-std exception escaped main\n");
+        return 1;
+    }
 }

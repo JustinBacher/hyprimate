@@ -50,7 +50,7 @@ namespace {
     float fire_distance = 0.F, fire_size = 1.F;
     float fire_lifetime = 0.F, char_lifetime = 0.F;
     float since_sweep = 1.F;  // Seconds without motion; a pause starts a new drag.
-    std::array<BurnGroundRecord, MAX_RECORDS> records{};
+    std::array<BurnV2GroundRecord, MAX_RECORDS> records{};
     std::array<HyprimateContinuationRecordInfoV1, MAX_RECORDS> metadata{};
     std::array<HyprimateContinuationNoticeV1, MAX_RECORDS> notices{};
     std::array<PieceInstance, BurnTrail::MAX_PIECES> pieces{};

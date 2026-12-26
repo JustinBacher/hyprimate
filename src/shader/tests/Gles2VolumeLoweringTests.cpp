@@ -640,7 +640,17 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
 }  // namespace
 
 int main(int argc, char *const *argv) {
-    if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
+    if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") {
+        try {
+            return reference_process();
+        } catch (const std::exception &error) {
+            std::cerr << error.what() << '\n';
+            return EXIT_FAILURE;
+        } catch (...) {
+            std::cerr << "reference process failed with an unknown error\n";
+            return EXIT_FAILURE;
+        }
+    }
     if (!glslang::InitializeProcess()) {
         std::cerr << "glslang process initialization failed\n";
         return EXIT_FAILURE;

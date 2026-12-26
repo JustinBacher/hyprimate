@@ -725,7 +725,7 @@ namespace hyprimate::shader {
             });
             return found;
         }
-        void add_binding(Effect &effect, EffectOption &option, OptionBinding binding) {
+        void add_binding(const Effect &effect, EffectOption &option, OptionBinding binding) {
             const bool found = visit_parameters(effect,
                 binding.parameter,
                 binding.events,

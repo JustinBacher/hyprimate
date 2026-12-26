@@ -277,17 +277,17 @@ namespace {
     // is returned.
     bool publish_result(
         const char *source, hyprimate_gles2_result &result, PendingPayload &payload) {
-        const auto extensions = payload.owned_extensions.empty()
-                                    ? nullptr
-                                    : new (std::nothrow)
-                                          const char *[payload.owned_extensions.size()];
-        if (!extensions && !payload.owned_extensions.empty()) {
-            delete[] source;
-            release_payload(payload);
-            return false;
+        const char **extensions = nullptr;
+        if (!payload.owned_extensions.empty()) {
+            extensions = new (std::nothrow) const char *[payload.owned_extensions.size()];
+            if (!extensions) {
+                delete[] source;
+                release_payload(payload);
+                return false;
+            }
+            for (std::size_t index = 0; index < payload.owned_extensions.size(); ++index)
+                extensions[index] = payload.owned_extensions[index];
         }
-        for (std::size_t index = 0; index < payload.owned_extensions.size(); ++index)
-            extensions[index] = payload.owned_extensions[index];
 
         const auto bindings = payload.bindings.empty()
                                   ? nullptr

@@ -622,7 +622,17 @@ void main() {
 }  // namespace
 
 int main(int argc, char *const *argv) {
-    if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
+    if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") {
+        try {
+            return reference_process();
+        } catch (const std::exception &error) {
+            std::cerr << error.what() << '\n';
+            return EXIT_FAILURE;
+        } catch (...) {
+            std::cerr << "non-std exception escaped the GLES 3 reference process\n";
+            return EXIT_FAILURE;
+        }
+    }
     if (!glslang::InitializeProcess()) {
         std::cerr << "glslang process initialization failed\n";
         return EXIT_FAILURE;

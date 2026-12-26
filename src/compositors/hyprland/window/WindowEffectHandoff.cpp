@@ -265,7 +265,7 @@ std::optional<CWindowEffectHandoff::Layer> CWindowEffectHandoff::mix(Handle inco
     const auto found = std::ranges::find_if(
         m_entries, [&](const Entry &entry) { return entry.incoming == incoming; });
     auto &entry = *found;
-    auto &from = entry.outgoing.layer;
+    const auto &from = entry.outgoing.layer;
     auto &shown = entry.shown;
     const auto now = Clock::now();
     const bool ready = gl::native_current(from.color) &&

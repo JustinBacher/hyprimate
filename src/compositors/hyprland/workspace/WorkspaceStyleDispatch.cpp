@@ -80,7 +80,7 @@ void CWorkspaceAnimation::Impl::configure(
     }
     const bool explicitEffect = !settings.effect.empty() && settings.effectDuration > 0.0;
     std::string effective_effect = explicitEffect ? settings.effect : std::string{};
-    std::string effective_parameters = settings.effectParameters;
+    const auto &effective_parameters = settings.effectParameters;
     // A style may adjust the prepared package from its own options; explicit effects never do.
     bool style_bundle = false;
     bool same_style_options = false;

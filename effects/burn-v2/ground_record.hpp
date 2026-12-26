@@ -4,7 +4,7 @@
 
 // All coordinates are world logical pixels. Scope and owner are host metadata,
 // not guest assertions; two words preserve the exact native 64-bit front seed.
-struct BurnGroundRecord {
+struct BurnV2GroundRecord {
     std::uint32_t event, flags, motion_flags, seed_lo, seed_hi;
     float capture[4], from_capture[4], to_capture[4];
     float progress, sample_s, elapsed_s;
@@ -16,4 +16,4 @@ struct BurnGroundRecord {
     float char_opacity;
     float fire_distance, fire_size;
 };
-static_assert(sizeof(BurnGroundRecord) == 168);
+static_assert(sizeof(BurnV2GroundRecord) == 168);

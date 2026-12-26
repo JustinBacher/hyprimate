@@ -53,8 +53,8 @@ namespace {
         v[3] = float(b.h);
     }
 
-    BurnGroundRecord record(unsigned event, Box from, Box to, float progress, unsigned seed) {
-        BurnGroundRecord r{};
+    BurnV2GroundRecord record(unsigned event, Box from, Box to, float progress, unsigned seed) {
+        BurnV2GroundRecord r{};
         r.event = event;
         r.seed_lo = seed;
         r.flags = HyprimateWindowWorkspaceVisible | HyprimateWindowMovementEnabled;
@@ -137,7 +137,7 @@ namespace {
         std::vector<HyprimateContinuationNoticeV1> notices;  // Sent with the next tick only.
 
         // Returns false when the runtime rejects the tick; `error` names the reason.
-        bool advance(const std::vector<BurnGroundRecord> &batch,
+        bool advance(const std::vector<BurnV2GroundRecord> &batch,
             double dt,
             HyprimateContinuationFrameResultV1 &result) {
             time += dt;
@@ -171,7 +171,7 @@ namespace {
         }
 
         HyprimateContinuationFrameResultV1 step(
-            const std::vector<BurnGroundRecord> &batch, double dt) {
+            const std::vector<BurnV2GroundRecord> &batch, double dt) {
             HyprimateContinuationFrameResultV1 result{};
             require(advance(batch, dt, result), "update: " + error);
             return result;
@@ -470,7 +470,7 @@ int main(int argc, char *const *argv) try {
                 b.x += 500.0 * std::min(i + 1, SAMPLES) / SAMPLES;
                 auto r = record(HyprimateMove, a, b, 1.F, 11);
                 if (tinted) r.fire_color = {0.F, .533F, 1.F, 1.F};
-                stage.step(i < SAMPLES ? std::vector{r} : std::vector<BurnGroundRecord>{}, FRAME);
+                stage.step(i < SAMPLES ? std::vector{r} : std::vector<BurnV2GroundRecord>{}, FRAME);
                 warm[tinted] += stage.warm(STRIP_LEFT);
             }
         }
@@ -521,8 +521,8 @@ int main(int argc, char *const *argv) try {
             Box a{100, 150, 1000, 400}, b = a;
             a.x -= 600.0 * std::min(i, 20) / 20;
             b.x -= 600.0 * std::min(i + 1, 20) / 20;
-            auto open = record(HyprimateOpen, opening, opening, float(i) / 60, 1302);
-            std::vector<BurnGroundRecord> batch{open};
+            std::vector<BurnV2GroundRecord> batch{
+                record(HyprimateOpen, opening, opening, float(i) / 60, 1302)};
             if (i < 20) batch.insert(batch.begin(), record(HyprimateMove, a, b, 1.F, 1301));
             stage.step(batch, FRAME);
             below = std::max(below, stage.painted(ground));
@@ -548,7 +548,7 @@ int main(int argc, char *const *argv) try {
                 r.char_color = {0.F, 1.F, 0.F, cases[c][0]};
                 r.char_opacity = cases[c][1];
                 r.fragment_density = 0;  // Flying pieces keep their char; a few ash flakes remain.
-                stage.step(i < SAMPLES ? std::vector{r} : std::vector<BurnGroundRecord>{}, FRAME);
+                stage.step(i < SAMPLES ? std::vector{r} : std::vector<BurnV2GroundRecord>{}, FRAME);
                 green[c] += stage.green(STRIP_LEFT);
                 charred[c] += stage.charred(STRIP_LEFT);
             }
@@ -617,7 +617,7 @@ int main(int argc, char *const *argv) try {
                     r.fragment_density = 0;
                     r.ember_density = 0;
                     const auto result = stage.step(
-                        i < SAMPLES ? std::vector{r} : std::vector<BurnGroundRecord>{}, FRAME);
+                        i < SAMPLES ? std::vector{r} : std::vector<BurnV2GroundRecord>{}, FRAME);
                     most = std::max(most, stage.flames({0, 0, SW, 380}));
                     const int top = int(result.footprint[1]);
                     while (over < top && stage.painted({0, 0, SW, top - over}) > 0) over += 5;

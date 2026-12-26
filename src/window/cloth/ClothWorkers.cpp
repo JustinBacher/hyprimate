@@ -111,10 +111,10 @@ namespace hyprimate {
                             }
                             // Drop emitting ownership before publishing: finished() then implies
                             // this capture is gone. The runs entry retains Run (this thread is
-                            // joined before that entry is erased), keeping raw valid here.
-                            Run *const raw = run.get();
+                            // joined before that entry is erased), keeping state valid here.
+                            Run &state = *run;
                             run.reset();
-                            raw->terminal.store(reason, std::memory_order_release);
+                            state.terminal.store(reason, std::memory_order_release);
                             wake();
                         });
                 } catch (...) {

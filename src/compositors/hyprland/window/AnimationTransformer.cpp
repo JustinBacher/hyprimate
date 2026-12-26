@@ -1148,7 +1148,7 @@ bool CAnimationTransformer::CPublishController::materialize(Frame &frame) {
 }
 
 void CAnimationTransformer::CPublishController::prepare_handoff(Frame &frame) {
-    auto &handoff = m_port.effect_handoff();
+    const auto &handoff = m_port.effect_handoff();
     const auto monitor = frame.context.monitor.lock();
     const auto &ctx = frame.ctx;
     const auto &canvas = *frame.canvas;

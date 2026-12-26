@@ -480,6 +480,9 @@ void operator delete[](
 }
 
 namespace {
+    // Wall-clock bound for completion waits. Waits return as soon as the run finishes; the bound
+    // only detects stalls, and Valgrind needs more headroom than native runs.
+    constexpr double WAIT_SECONDS = 120.0;
     using namespace hyprimate;
     constexpr Box WINDOW{.x = 0, .y = 0, .w = 640, .h = 480};
     constexpr unsigned MAX_ALLOCATIONS = 256;
@@ -522,8 +525,9 @@ namespace {
             current_attempt() = nullptr;
             allocations = attempt.allocations;
             if (fail_at == 0) {
-                real_simulation = startup == Startup::Movement ? cloth.wait_for_snapshots(2)
-                                                               : cloth.wait_for_recording();
+                real_simulation = startup == Startup::Movement
+                                      ? cloth.wait_for_snapshots(2, WAIT_SECONDS)
+                                      : cloth.wait_for_recording(WAIT_SECONDS);
             }
             active = cloth.active();
             cloth.reset();
@@ -531,8 +535,9 @@ namespace {
         const unsigned remainingValue = wait_for_reclamation(attempt);
         ClothFlutter retry;
         start(retry, startup);
-        const bool retriedValue =
-            startup == Startup::Movement ? retry.wait_for_snapshots(2) : retry.wait_for_recording();
+        const bool retriedValue = startup == Startup::Movement
+                                      ? retry.wait_for_snapshots(2, WAIT_SECONDS)
+                                      : retry.wait_for_recording(WAIT_SECONDS);
         return {
             .active = active,
             .real_simulation = real_simulation,
@@ -612,7 +617,8 @@ namespace {
         start(cloth, recording ? Startup::Transition : Startup::Movement);
         s_launch_fault = nullptr;
         if (!cloth.active() ||
-            returned.wait_for(std::chrono::seconds(10)) != std::future_status::ready ||
+            returned.wait_for(std::chrono::duration<double>(WAIT_SECONDS)) !=
+                std::future_status::ready ||
             !returned.get()) {
             return false;
         }
@@ -642,7 +648,8 @@ namespace {
         const bool recovered = !cloth.active() && cloth.opacity() == 1 &&
                                (!recording || (!retained.active() && retained.opacity() == 1));
         start(cloth, recording ? Startup::Transition : Startup::Movement);
-        const bool retried = recording ? cloth.wait_for_recording() : cloth.wait_for_snapshots(2);
+        const bool retried = recording ? cloth.wait_for_recording(WAIT_SECONDS)
+                                       : cloth.wait_for_snapshots(2, WAIT_SECONDS);
         return retainedFallback && recovered && retried && capture.matches(expected);
     }
 
@@ -655,7 +662,8 @@ namespace {
         auto retained = keep_retained ? cloth : ClothFlutter{};
         // Replace the completed failure without advancing its playback.
         start(cloth, Startup::Movement);
-        const bool quiet = cloth.wait_for_snapshots(2) && cloth.advance(0) && capture.matches("");
+        const bool quiet =
+            cloth.wait_for_snapshots(2, WAIT_SECONDS) && cloth.advance(0) && capture.matches("");
         if (!keep_retained) {
             return quiet;
         }
@@ -708,12 +716,12 @@ namespace {
     bool restart_allocation_failure() {
         ClothFlutter cloth;
         cloth.begin_movement({}, 1, WINDOW);
-        bool ready = cloth.wait_for_snapshots(2);
+        bool ready = cloth.wait_for_snapshots(2, WAIT_SECONDS);
         for (int step = 1; step <= 64 && ready; ++step) {
             // At step 64 the sheet has reached the settling fallback, before it expires.
             cloth.advance(1.0 / 120);
             if (step < 60) {
-                ready = cloth.wait_for_snapshots(step + 2);
+                ready = cloth.wait_for_snapshots(step + 2, WAIT_SECONDS);
             }
         }
         Attempt attempt;
@@ -724,13 +732,13 @@ namespace {
         const bool failedSafely =
             ready && attempt.injected && !cloth.active() && wait_for_reclamation(attempt) == 0;
         cloth.begin_movement({}, 2, WINDOW);
-        return failedSafely && cloth.wait_for_snapshots(2);
+        return failedSafely && cloth.wait_for_snapshots(2, WAIT_SECONDS);
     }
 
     bool interrupted_close_allocation_failure() {
         ClothFlutter cloth;
         cloth.begin_movement({}, 1, WINDOW);
-        if (!cloth.wait_for_snapshots(2)) {
+        if (!cloth.wait_for_snapshots(2, WAIT_SECONDS)) {
             return false;
         }
         Attempt attempt;
@@ -741,7 +749,7 @@ namespace {
         const bool failedSafely =
             attempt.injected && !cloth.active() && wait_for_reclamation(attempt) == 0;
         cloth.begin(Transition::Close, {}, 3, WINDOW, {});
-        return failedSafely && cloth.wait_for_recording();
+        return failedSafely && cloth.wait_for_recording(WAIT_SECONDS);
     }
 
     struct Launch {
@@ -779,7 +787,7 @@ namespace {
         current_attempt() = &attempt;
         start(producer, Startup::Movement);
         current_attempt() = nullptr;
-        if (!attempt.first_allocation || !producer.wait_for_snapshots(2)) {
+        if (!attempt.first_allocation || !producer.wait_for_snapshots(2, WAIT_SECONDS)) {
             return false;
         }
         auto retained = producer;
@@ -873,8 +881,9 @@ namespace {
         const bool noRuntimeIdle = !launch.cloth.active();
         const ClothPhysics retry;
         start(launch.cloth, startup);
-        const bool ready = startup == Startup::Movement ? launch.cloth.wait_for_snapshots(2)
-                                                        : launch.cloth.wait_for_recording();
+        const bool ready = startup == Startup::Movement
+                               ? launch.cloth.wait_for_snapshots(2, WAIT_SECONDS)
+                               : launch.cloth.wait_for_recording(WAIT_SECONDS);
         return launchEntered && shutdownEntered && shutdownBlocked && !launch.gate.timed_out &&
                noRuntimeIdle && ready;
     }
@@ -915,7 +924,7 @@ namespace {
         ClothFlutter cloth;
         start(cloth, Startup::Movement);
         first.reset();
-        return cloth.wait_for_snapshots(2);
+        return cloth.wait_for_snapshots(2, WAIT_SECONDS);
     }
 }  // namespace
 
@@ -1002,7 +1011,7 @@ int main() {
     {
         ClothFlutter cloth;
         cloth.begin_movement({}, 123, WINDOW);
-        const bool ready = cloth.wait_for_snapshots(2);
+        const bool ready = cloth.wait_for_snapshots(2, WAIT_SECONDS);
         Attempt retune_attempt;
         retune_attempt.fail_at = 1;
         current_attempt() = &retune_attempt;
@@ -1024,8 +1033,9 @@ int main() {
         s_spawn_gate = nullptr;
         const bool failedSafely = failure.entered && !cloth.active();
         start(cloth, startupValue);
-        const bool retriedValue = startupValue == Startup::Movement ? cloth.wait_for_snapshots(2)
-                                                                    : cloth.wait_for_recording();
+        const bool retriedValue = startupValue == Startup::Movement
+                                      ? cloth.wait_for_snapshots(2, WAIT_SECONDS)
+                                      : cloth.wait_for_recording(WAIT_SECONDS);
         if (!failedSafely || !retriedValue) {
             (void)std::fprintf(stderr, "thread spawn failure/retry failed\n");
             passed = false;
