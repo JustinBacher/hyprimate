@@ -3,7 +3,8 @@
 
 Usage: offline-validation.py VALIDATOR_BINARY CHECKOUT_ROOT [PACKAGE=BUILT_DIR...]
 
-Validates every package manifest under effects and examples/shaders, plus
+Validates every package manifest under effects, examples/shaders, and
+src/shader/tests/fixtures, plus
 every built package passed by the build. Packages with a WASM module are
 validated from their built copies; a package that has none fails by name.
 Shader files that no validated manifest uses also fail by name.
@@ -37,7 +38,7 @@ from pathlib import Path
 INVALID_EGL_PLATFORM = "hyprimate-invalid-offline-platform"
 
 SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
-PACKAGE_ROOTS = ("effects", "examples/shaders")
+PACKAGE_ROOTS = ("effects", "examples/shaders", "src/shader/tests/fixtures")
 # Shader files that no built package uses, with the reason. They are reported by
 # name on every run; an entry fails once its file is gone.
 UNUSED_SHADERS = {
@@ -51,7 +52,7 @@ BLUEPRINT_VERTEX_ID_SOURCES = (
     "effects/bubble/microbubble.vert",
     "effects/bubble/particle.vert",
     "effects/burn/visual.vert",
-    "examples/shaders/compute/compose.vert",
+    "src/shader/tests/fixtures/compute/compose.vert",
 )
 BLUEPRINT_UINT_SOURCES = (
     "effects/compute-particles/seed.glsl",

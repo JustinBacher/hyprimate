@@ -14,7 +14,7 @@ cmake --build build-wasm --target hyprimate swarm-package shader-wasm-package-te
 ctest --test-dir build-wasm -R "^shader-wasm-" --output-on-failure
 ```
 
-The normal build generates the complete built-in `swarm` package; `cmake --install` installs it. The combined `compute` example remains a separately staged package at `build-wasm/compute/effect.json`; it is not a replacement for the built-in package or a config default. Copy that package directory to any location, and select it using the existing [effect path configuration](shaders.md#select-effects-independently).
+The normal build generates the complete built-in `swarm` package; `cmake --install` installs it. The combined `compute` test fixture (`src/shader/tests/fixtures/compute`) remains a separately staged package at `build-wasm/compute/effect.json` for runtime tests and nested evidence; it is not a replacement for the built-in package or a config default. For an author-facing WASM + compute example, see [Aperture](../examples/shaders/window-compute/) or the standalone [package SDK](../sdk/README.md).
 
 For a standalone 1920×1080 submission sample, build `shader-runtime-bench`
 and pass `--package build-wasm/compute/effect.json`. This does not measure
@@ -31,7 +31,7 @@ python tests/nested/wasm_evidence.py /tmp/wasm-evidence \
 Choose the render node expected by the private compute harness. Use `--backend slibs`
 to request the raster backend in that same hardware compositor.
 
-To build the same module without CMake, copy the [example package](../examples/shaders/compute/) into an authoring directory and use Clang with its `wasm32` target plus LLD:
+To build a freestanding module without CMake, copy [the `compute` test fixture](../src/shader/tests/fixtures/compute/) (or an author-facing package such as [Aperture](../examples/shaders/window-compute/)) into a working directory and use Clang with its `wasm32` target plus LLD:
 
 ```sh
 clang --target=wasm32 -O2 -ffreestanding -I /path/to/hyprimate/sdk/include \
@@ -60,7 +60,7 @@ Version `1` is unchanged; version `2` supports the same graphics/compute syntax 
 
 * `wasm` declares exactly one package-relative regular file (maximum 512 KiB). The asset path cannot traverse parents or use symlinks. A module with no CPU pass is rejected. Without CPU passes use the ordinary GLSL fragment form, or declare graphics/compute passes as before.
 * A CPU pass accepts `name`, `phase`, `cpu`, optional `iterations` (default 1), `parameters` (array of writable parameter names), and `outputs` (ordered declared persistent buffers, fields, or index streams). It cannot specify shaders, GPU inputs/blocks, a mesh, blend, clear, or feedback. Each invocation must publish every output once. Buffers and fields are uploaded in full. Single resources are named directly; ping-pong producers must use `name.write`, with consumers using `name.read`. Each iteration publishes successful writes before the next pass or iteration.
-* A named mesh may read WASM-populated vertex or instance buffers. In v2 it can also take bounded `int` parameters for the submitted vertex or immutable index prefix and instance count. The [WASM mesh example](../examples/shaders/mesh/effect.json) uploads per-instance locations and controls both counts without compute. Build it with `cmake --build build-wasm --target shader-mesh-example`; load `build-wasm/mesh/effect.json`.
+* A named mesh may read WASM-populated vertex or instance buffers. In v2 it can also take bounded `int` parameters for the submitted vertex or immutable index prefix and instance count. The [WASM mesh test fixture](../src/shader/tests/fixtures/mesh/effect.json) uploads per-instance locations and controls both counts without compute. Build it with `cmake --build build-wasm --target shader-mesh-fixture`; load `build-wasm/mesh/effect.json`.
 * A compute kernel may consume the CPU's typed field on either backend, and vertex/fragment shaders can sample the result without a readback.
 * Initialization runs once for a newly allocated instance. Update runs at most once per live tick (with the pass iteration count inside it); render uses the last committed simulation state. Captures never execute a CPU pass. Changes to the resource extents replace state; release/cancellation does not call guest code.
 
@@ -76,10 +76,10 @@ that mesh. An empty upload draws no geometry. `draw_instances` still applies.
 Streamed indices cannot be used as shader blocks, compute inputs or
 transform-feedback storage.
 
-The [streaming example](../examples/shaders/indexed/effect.json) changes
-which triangle renders without changing its vertex data or index count,
+The [streaming test fixture](../src/shader/tests/fixtures/indexed/effect.json)
+changes which triangle renders without changing its vertex data or index count,
 then publishes an empty stream. Build it with
-`cmake --build build-wasm --target shader-indexed-example`; load
+`cmake --build build-wasm --target shader-indexed-fixture`; load
 `build-wasm/indexed/effect.json`.
 
 ## ABI v1

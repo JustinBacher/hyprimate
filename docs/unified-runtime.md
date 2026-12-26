@@ -1427,7 +1427,7 @@ the existing ABI. A zero count issues no draw, and advancing a pending tick
 does not change the counts seen by a read-only replay. This does not add
 mutable indices or variable-size buffer allocation.
 
-The [WASM mesh example](../examples/shaders/mesh/effect.json) passed the
+The [WASM mesh fixture](../src/shader/tests/fixtures/mesh/effect.json) passed the
 indexed prefix, instancing, capture replay, and zero-draw target preservation
 checks on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. The Wasmtime-enabled plugin
 passed its import check and the seven focused package/GLES/WASM cases passed.
@@ -1774,7 +1774,7 @@ a single buffer update. Replay uses the already-published draw count and
 indices. Cloth and Construction no longer require a fixed superset of
 indices to express topology changes, but their native engines are unchanged.
 
-The [streamed-index example](../examples/shaders/indexed/effect.json)
+The [streamed-index fixture](../src/shader/tests/fixtures/indexed/effect.json)
 and focused tests passed on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. Tests
 cover both widths, topology changes at constant index count, an empty
 upload, replay, out-of-range values, independent instances and transfer

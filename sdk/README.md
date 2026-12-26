@@ -52,14 +52,17 @@ fresh destination for a release.
 
 Install a compatible local WASI SDK separately; it is not downloaded or
 bundled. To compile C++, use a WASI SDK with Clang supporting C++26 (`c++2c`).
-For example, copy `examples/shaders/compute` to a working
-directory, then build outside the Hyprimate source tree:
+The staged SDK ships four author-facing packages under `examples/shaders/`:
+`worker` (minimal `window_lifecycle` worker v1 starter), `window-compute`
+(*Aperture*, a WASM + portable compute Open reveal), `compute-stencil`, and
+`compute-particles`. For example, copy `examples/shaders/window-compute` to a
+working directory, then build outside the Hyprimate source tree:
 
 ```sh
 python3 /absolute/path/to/sdk/bin/build-package.py \
-    /absolute/path/to/compute \
+    /absolute/path/to/window-compute \
     /absolute/path/to/output \
-    --source simulation.c
+    --source aperture.c
 ```
 
 `--source` may be repeated. The output directory must be empty or absent and
@@ -117,11 +120,14 @@ sdk/tests/standalone.sh /var/tmp/new-evidence-directory
 ```
 
 The test relocates the SDK and hides the checkout while compiling and validating
-its examples and a mixed C/C++ no-I/O guest. It checks worker BEGIN/ADVANCE and
-native and SLIBS output, proves the relocated validator loads Wasmtime from the
-staged `lib/` directory and excludes EGL, GLES, and shared glslang via
-`LD_TRACE_LOADED_OBJECTS=1`, and validates the preserved invalid-Wasm case and
-both native and ES30 Mesa runtime proofs separately.
+its author-facing examples (`worker`, `window-compute`, `compute-stencil`,
+`compute-particles`), internal runtime test fixtures, and a mixed C/C++ no-I/O
+guest. It confirms internal test fixtures are excluded from the staged SDK,
+checks worker BEGIN/ADVANCE and native and SLIBS output, proves the relocated
+validator loads Wasmtime from the staged `lib/` directory and excludes EGL,
+GLES, and shared glslang via `LD_TRACE_LOADED_OBJECTS=1`, and validates the
+preserved invalid-Wasm case and both native and ES30 Mesa runtime proofs
+separately.
 
 Package-backed Hyprimate styles load their runtime packages in the compositor.
 Building or staging the author SDK does not install or select those packages.
