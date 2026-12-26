@@ -21,7 +21,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Install dependencies
-        run: pacman -Syu --noconfirm git cmake clang python
+        run: pacman -Syu --noconfirm git cmake clang python python-pytest python-numpy python-pillow
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Format ratchet
@@ -45,6 +45,11 @@ jobs:
           tests/test_dev_coverage_profile.py
           tests/test_diagnostics_noise.py
           tests/test_static_analysis_gate.py
+      - name: Nested harness unit tests
+        run: >-
+          python3 -m pytest -q
+          tests/nested/test_hyprland_session.py
+          tests/nested/test_compute_unload_receipt.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
