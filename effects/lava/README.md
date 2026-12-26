@@ -24,6 +24,6 @@ The shared helper uses function arguments for material vectors because
 
 The package candidate has offscreen RGBA8 comparisons for all four materials
 and both capture modes, plus private compositor evidence. It does not replace
-the native style; see the [qualification record](../../../docs/unified-runtime.md#authored-workspace-views-and-lava).
+the native style; see the [qualification record](../../docs/unified-runtime.md#authored-workspace-views-and-lava).
 
 The `hashCell` hash is from David Hoskins' Hash without Sine (MIT; Copyright (c) 2014 David Hoskins). See the exact attribution and license terms in the repository's `THIRD_PARTY_NOTICES.md`.

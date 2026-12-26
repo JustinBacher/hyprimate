@@ -17,8 +17,8 @@ only has to describe its own simulation and drawing.
 | window guest | builds records from the body animation and emits them |
 | screen guest | advances one owner's state and draws it |
 
-Everything else is in [`hyprimate_screen_layer_v1.hpp`](../examples/shaders/hyprimate_screen_layer_v1.hpp).
-[`examples/shaders/bubble`](../examples/shaders/bubble/) is the reference.
+Everything else is in [`hyprimate_screen_layer_v1.hpp`](../sdk/include/hyprimate_screen_layer_v1.hpp).
+[`effects/bubble`](../effects/bubble/) is the reference.
 
 ### Manifest
 

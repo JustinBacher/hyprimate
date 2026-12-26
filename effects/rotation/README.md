@@ -14,7 +14,7 @@ same shaders. Set a positive `workspace.effect_duration` for an override.
 
 The `rotation-package-tests` compare all four gap fills, both directions,
 and static-HUD replay against an independent raster reference on NVIDIA
-and Mesa GLES. See the [cutover record](../../../docs/unified-runtime.md#rotation-package-only-cutover)
+and Mesa GLES. See the [cutover record](../../docs/unified-runtime.md#rotation-package-only-cutover)
 for live coverage and timing limits.
 
 Set `workspace.effect_parameters` to a JSON object to override:

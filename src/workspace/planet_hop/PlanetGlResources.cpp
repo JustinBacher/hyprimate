@@ -237,19 +237,6 @@ namespace hyprimate::workspace {
         m_index_count = mesh.count;
         return true;
     }
-    void PlanetGlRenderer::abandon_raw() {
-        m_planet = {};
-        m_quad = {};
-        m_sky = {};
-        m_vao = m_mesh_vao = m_sampler = m_depth_texture = 0;
-        m_mip_sampler = m_neutral_texture = m_framebuffer = 0;
-        m_output_texture = m_output_depth = 0;
-        m_depth_buffers = {};
-        m_meshes = {};
-        m_index_count = 0;
-        m_next_depth_buffer = 0;
-        m_depth_dirty = true;
-    }
     bool PlanetGlRenderer::bind_output(const PlanetFrameTextures &textures) {
         // Replace storage transactionally: a failed growth must retain cached sizes.
         auto *depth_buffer = std::ranges::find_if(m_depth_buffers, [&](const auto &buffer) {

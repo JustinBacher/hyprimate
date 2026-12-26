@@ -101,7 +101,6 @@ namespace hyprimate::workspace {
         PlanetGlRenderer &operator=(PlanetGlRenderer &&) = delete;
         bool initialize_raw(PlanetPrograms programs);
         void release_raw();
-        void abandon_raw();
         bool prepare_depth(const std::string &path);
         [[nodiscard]] const std::string &depth_error() const {
             return m_depth_error;

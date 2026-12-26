@@ -34,7 +34,7 @@ to request the raster backend in that same hardware compositor.
 To build the same module without CMake, copy the [example package](../examples/shaders/compute/) into an authoring directory and use Clang with its `wasm32` target plus LLD:
 
 ```sh
-clang --target=wasm32 -O2 -ffreestanding -I /path/to/hyprimate/examples/shaders \
+clang --target=wasm32 -O2 -ffreestanding -I /path/to/hyprimate/sdk/include \
   -c simulation.c -o simulation.o
 wasm-ld --no-entry --export-memory simulation.o -o simulation.wasm
 ```
@@ -86,7 +86,7 @@ then publishes an empty stream. Build it with
 
 Declare exports as `() -> i32` and export one unshared `wasm32` linear memory named `memory`. A nonzero result or trap faults the instance. There is no module start function; use an explicit `initialize` pass. Guest linear memory and globals survive between passes for that instance and are not shared across instances. Seed a guest PRNG from the deterministic instance seed; the engine provides no ambient clock or random source.
 
-The module name for the imports is `hyprimate_v1`. Each returns `i32` (zero means success); invalid invocations fault, not an optional status the guest can ignore. All arguments are WebAssembly `i32` interpreted as unsigned offsets, counts, or slots. Pointers must be 4-byte aligned, sizes must fit within the current memory, and no borrowed address survives the import. Structures below use little-endian 32/64-bit integers and IEEE-754 binary32, no host pointers or C++ layout. [The C header](../examples/shaders/hyprimate_wasm_v1.h) is the field-order and enum reference.
+The module name for the imports is `hyprimate_v1`. Each returns `i32` (zero means success); invalid invocations fault, not an optional status the guest can ignore. All arguments are WebAssembly `i32` interpreted as unsigned offsets, counts, or slots. Pointers must be 4-byte aligned, sizes must fit within the current memory, and no borrowed address survives the import. Structures below use little-endian 32/64-bit integers and IEEE-754 binary32, no host pointers or C++ layout. [The C header](../sdk/include/hyprimate_wasm_v1.h) is the field-order and enum reference.
 
 | Import | Meaning |
 |---|---|
@@ -212,7 +212,7 @@ action. A compositor callback can invalidate that presentation after
 settling the host fade; the package still falls back safely, but the
 finished host fade cannot be undone.
 
-The [window ABI header](../examples/shaders/hyprimate_window_v1.h) specifies
+The [window ABI header](../sdk/include/hyprimate_window_v1.h) specifies
 the little-endian wire layout, import names, offsets, and flag values.
 The same store and acquisition seed span compatible selected events; the
 new event supplies a separate seed and parameter bank. The profile keeps
@@ -304,7 +304,7 @@ an exact post-composition receipt. Blur capability does not override native
 policy, protected-source denial or recentered snapshot proof. See
 [Native blur](shaders.md#native-blur) for route and capture restrictions.
 
-The [Liquid candidate](../examples/shaders/liquid/) demonstrates the
+The [Liquid candidate](../effects/liquid/) demonstrates the
 profile with reproducible WASM builds. It remains an opt-in candidate rather
 than a qualified replacement for native Liquid.
 
@@ -418,7 +418,7 @@ their existing progress semantics.
 ```
 
 Implement `simulate() -> i32` using
-[`hyprimate_window_worker_v1.h`](../examples/shaders/hyprimate_window_worker_v1.h).
+[`hyprimate_window_worker_v1.h`](../sdk/include/hyprimate_window_worker_v1.h).
 The entry returns zero and reads one 8-byte-aligned, little-endian,
 568-byte job with `hyprimate_window_worker_v1.job(ptr)`. The job contains
 the copied, authorized Project observation, a monotonic serial, and
@@ -461,7 +461,7 @@ across Initialize, Observe and Project), or 131,072 calls per worker quantum,
 independent of the ordinary host-call and transfer budgets. Exceeding the
 limit or producing a non-finite value traps the call; a worker trap retires
 the worker. These imports are not available to legacy profiles. Guest
-declarations are in `examples/shaders/hyprimate_math_v1.h`.
+declarations are in `sdk/include/hyprimate_math_v1.h`.
 
 A single-operation batch may cost more than a scalar import. Choose batch
 sizes that amortize packing and crossing costs for your workload.
@@ -540,7 +540,7 @@ payload. The producer and consumer own the payload schema and must validate
 its contents, including the serial; the host never borrows guest pointers.
 An interrupted opted-in motion without a successfully drawn handoff does not
 silently become a flat Close. See
-[`hyprimate_window_worker_v3.h`](../examples/shaders/hyprimate_window_worker_v3.h)
+[`hyprimate_window_worker_v3.h`](../sdk/include/hyprimate_window_worker_v3.h)
 for the wire declarations.
 
 A synchronous lifecycle that keeps its pose in a field can set
@@ -641,12 +641,12 @@ that order, the effect retires. Deferred inputs neither extend the 250 ms
 progress deadline nor transfer to Close; only exact scene acceptance can
 authorize a receipt-dependent handoff.
 
-See the [Paper movement example](../examples/shaders/paper-worker/)
-and the opt-in [Paper Open package](../examples/shaders/paper-crumple/).
+See the [Paper movement example](../effects/paper-worker/)
+and the opt-in [Paper Open package](../effects/paper-crumple/).
 
 
-The opt-in [`cloth-resize`](../examples/shaders/cloth-resize/) and
-[`cloth`](../examples/shaders/cloth-gpu/) packages use v3 normalized
+The opt-in [`cloth-resize`](../effects/cloth-resize/) and
+[`cloth`](../effects/cloth-gpu/) packages use v3 normalized
 motion with Cloth-owned drawn-pose handoffs. Resize retains ordered target
 segments under bounded integration debt. Earlier v2 Resize fuel measurements
 do not qualify the v3 build; its fuel and presentation costs need new evidence.
@@ -725,7 +725,7 @@ for source eligibility, availability, and coordinate conventions. Optional
 compositor admission.
 
 The opt-in `hyprimate_continuation_v1` imports are declared in
-[`hyprimate_continuation_v1.h`](../examples/shaders/hyprimate_continuation_v1.h).
+[`hyprimate_continuation_v1.h`](../sdk/include/hyprimate_continuation_v1.h).
 Producers can query availability and stage bounded, typed records; eligible
 Observe calls can also read host-certified translated geometry. Each consumer
 has a separate Store, receives bounded record and metadata batches followed by

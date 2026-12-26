@@ -4,15 +4,15 @@ Use a field when an effect's simulation has persistent, independently writable e
 
 ## Run the examples
 
-Install or point your Hyprland effect settings at either of the v1 packages in `examples/shaders/`. Use absolute paths in your configuration:
+Install or point your Hyprland effect settings at either of the v1 packages in `effects/`. Use absolute paths in your configuration:
 
 ```lua
-local examples = "/absolute/path/to/hyprimate/examples/shaders/"
+local effects = "/absolute/path/to/hyprimate/effects/"
 hl.config({plugin = {hyprimate = {
     window = {
-        open = {effect = examples .. "compute-stencil/effect.json", effect_duration = 850,
+        open = {effect = effects .. "compute-stencil/effect.json", effect_duration = 850,
                 effect_parameters = '{"diffusion":0.20}'},
-        close = {effect = examples .. "compute-particles/effect.json", effect_duration = 850},
+        close = {effect = effects .. "compute-particles/effect.json", effect_duration = 850},
     },
 }}})
 ```
@@ -32,7 +32,7 @@ EGL_PLATFORM=surfaceless "$B/compute-example" auto
 
 ## Fields and passes
 
-Example from [the stencil manifest](../examples/shaders/compute-stencil/effect.json):
+Example from [the stencil manifest](../effects/compute-stencil/effect.json):
 
 ```json
 "fields": {
@@ -62,7 +62,7 @@ for a WASM-driven gate and a field consumed by GLSL without CPU readback.
 
 ## Kernel ABI
 
-Write GLSL ES 3.00-compatible arithmetic and helpers and one entry point. From [the stencil step](../examples/shaders/compute-stencil/step.glsl):
+Write GLSL ES 3.00-compatible arithmetic and helpers and one entry point. From [the stencil step](../effects/compute-stencil/step.glsl):
 
 ```glsl
 void kernel(ivec3 id, inout float energy) {
@@ -75,7 +75,7 @@ void kernel(ivec3 id, inout float energy) {
 }
 ```
 
-Each call sees a valid logical output coordinate. Outputs start at typed zero, including when the kernel returns early. The wrapper stores them once after return. `hc_domain` is the output domain; `hc_index(id)` gives its x-fastest linear index. Each input has `hc_size_ALIAS` and two overloads of `hc_read_ALIAS`: `ivec3` coordinates and a signed linear `int`. Both give typed zero outside the input's own domain. In a render pass, the same helpers are injected for field bindings in both stages. For example, [`particles.vert`](../examples/shaders/compute-particles/particles.vert) uses `hc_read_position(gl_InstanceID)` and `hc_read_velocity(gl_InstanceID)`.
+Each call sees a valid logical output coordinate. Outputs start at typed zero, including when the kernel returns early. The wrapper stores them once after return. `hc_domain` is the output domain; `hc_index(id)` gives its x-fastest linear index. Each input has `hc_size_ALIAS` and two overloads of `hc_read_ALIAS`: `ivec3` coordinates and a signed linear `int`. Both give typed zero outside the input's own domain. In a render pass, the same helpers are injected for field bindings in both stages. For example, [`particles.vert`](../effects/compute-particles/particles.vert) uses `hc_read_position(gl_InstanceID)` and `hc_read_velocity(gl_InstanceID)`.
 
 Package parameters appear as uniforms under their declared names. A manifest `bool` is an `int` 0/1 inside a kernel; use `enabled != 0`. The frame uniforms are `hypr_delta`, `hypr_elapsed`, `hypr_progress` (float), `hypr_iteration`/`hypr_iterations` (int, zero-based iteration), and `hypr_seed` (vec4). Kernels do not inherit other package shader bodies or arbitrary renderer resources.
 

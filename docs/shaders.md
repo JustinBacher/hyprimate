@@ -354,8 +354,8 @@ special-workspace effects. Protected content, lock, and capture/snapshot
 restrictions still apply. Ordinary capture profiles do not grant access to
 other outputs, individual windows, stale scene resources, or readback.
 The experimental Planet-specific scene contract below is a limited exception.
-See [Cube](../examples/shaders/cube/effect.json) and
-[Lava](../examples/shaders/lava/README.md) for real package uses.
+See [Cube](../effects/cube/effect.json) and
+[Lava](../effects/lava/README.md) for real package uses.
 
 ### Layered scene stacks
 
@@ -407,7 +407,7 @@ not comparable and return false.
 These two uniforms and previous samplers only exist for raster render passes
 under `scene_stack`. History consumes the normal capture budget; an invalid
 or over-budget stack declines rather than reducing capture quality or
-reusing stale images. The [scene stack example](../examples/shaders/workspace-stack/effect.json)
+reusing stale images. The [scene stack example](../effects/workspace-stack/effect.json)
 visualizes the stages without WASM or compute.
 
 ### Experimental Planet Hop scene items
@@ -442,7 +442,7 @@ Scene render passes also receive `hypr_scene_projection` and
 (relative center and curvature), `hypr_scene_camera` (camera position and
 envelope), `hypr_scene_origin` (world origin and travel progress), and
 `hypr_scene_options` (radius, coverage, rotation limit, elevation). The
-[wide Planet manifests](../examples/shaders/planet-hop/effect-wide.json)
+[wide Planet manifests](../effects/planet-hop/effect-wide.json)
 show the ordered preview, opaque and foreground passes sharing named private
 depth. This experimental route is not a native renderer retirement claim.
 
@@ -456,9 +456,9 @@ may sample a field directly in its vertex or fragment shader. In v1 only
 kernels can write fields; v2 also permits declared WASM uploads. Packages
 without fields retain the existing texture and render-pass ABI.
 
-Try [`compute-stencil`](../examples/shaders/compute-stencil/effect.json) as an
+Try [`compute-stencil`](../effects/compute-stencil/effect.json) as an
 open/close effect or a wallpaper, and
-[`compute-particles`](../examples/shaders/compute-particles/effect.json) as an
+[`compute-particles`](../effects/compute-particles/effect.json) as an
 open/close effect. See [Portable GPU compute](compute.md) for the manifest
 syntax, run commands, GLSL ABI, and standalone C++ example.
 
@@ -483,7 +483,7 @@ nondefault clip control, or depth clamping; Hyprimate does not change those
 compositor controls.
 
 The scratch storage is charged to the instance budget at four bytes per texel.
-The [`depth` example](../examples/shaders/depth/effect.json) crosses two quads
+The [`depth` example](../effects/depth/effect.json) crosses two quads
 through one another, then composites the private color result over the source.
 It runs without WASM or portable compute.
 
@@ -500,7 +500,7 @@ must resolve to the same color attachment extent. Color blending and
 Each named attachment is private D24 scratch charged once; different
 names do not share contents even at equal resolution. Replay executes the
 render phase's declared clears and tests, not initialization or update.
-[The layered example](../examples/shaders/depth/layers.json) shows both
+[The layered example](../effects/depth/layers.json) shows both
 an occluded translucent strip and a later foreground draw that would
 be incorrectly hidden if the strip wrote depth.
 
@@ -627,9 +627,9 @@ simulating. Arbitrary shader output can extend over the whole output, so
 running simulations schedule full output damage; absence of an environment
 request adds no collector, atlas, or extra pass.
 
-See [refraction](../examples/shaders/refraction/), [reactive water](../examples/shaders/reactive-water/),
-[reactive burn](../examples/shaders/reactive-burn/), and the matching
-[environment emitter](../examples/shaders/environment-emitter/).
+See [refraction](../effects/refraction/), [reactive water](../effects/reactive-water/),
+[reactive burn](../effects/reactive-burn/), and the matching
+[environment emitter](../effects/environment-emitter/).
 
 ## Native blur
 
@@ -915,7 +915,7 @@ with `clear: false`, all raster writers to that texture must also output
 Blending into a 32-bit float attachment requires `GL_EXT_float_blend`.
 Later passes must set `clear: false` to blend into an earlier result
 rather than transparent black. The
-[private blending example](../examples/shaders/private-blend/effect.json)
+[private blending example](../effects/private-blend/effect.json)
 accumulates two soft masks, clips and colors them, adds a backdrop, and
 presents the result over the ordinary window source.
 
@@ -996,7 +996,7 @@ fail explicitly.
 
 A ping-pong resource is read as `state.read` and written as `state.write`. After a successful writing pass/iteration, the runtime swaps handles. It does not copy texture contents. Non-ping-pong resources use their bare name. Texture assets cannot be outputs. Multiple outputs must have compatible dimensions and fit actual draw-buffer/attachment limits.
 
-See [the diffusion example](../examples/shaders/diffusion/effect.json): initialization seeds heat; four quarter-resolution update passes diffuse it; the rendering pass reads the current heat state while presenting the original window.
+See [the diffusion example](../effects/diffusion/effect.json): initialization seeds heat; four quarter-resolution update passes diffuse it; the rendering pass reads the current heat state while presenting the original window.
 
 ## Buffers, meshes, instancing, and transform feedback
 
@@ -1041,7 +1041,7 @@ Feedback is interleaved into one declared buffer. Rasterization is disabled. The
 
 Feedback passes must name a mesh and emit complete primitives. A transient feedback destination must be filled exactly; partially written transient buffers cannot carry undefined data into later passes.
 
-See [the particle example](../examples/shaders/particles/effect.json): a feedback initialization pass creates particles, another updates their positions, a `std140` block supplies forces, and instanced custom vertex shaders expand the GPU-resident state into quads. No CPU particle update is required.
+See [the particle example](../effects/particles/effect.json): a feedback initialization pass creates particles, another updates their positions, a `std140` block supplies forces, and instanced custom vertex shaders expand the GPU-resident state into quads. No CPU particle update is required.
 
 ## Bounds, resizing, and lifetime
 
