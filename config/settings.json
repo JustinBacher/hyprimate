@@ -1539,7 +1539,7 @@
     "min": 0,
     "max": 1,
     "inherit": false,
-    "description": "Changes how closely the main smoke body follows the pointer while dragging. At zero it lags and coasts; at 1 it follows exactly, while the loose tail remains unaffected."
+    "description": "Changes how closely the main smoke body follows the dragged window. At zero it lags and coasts; at 1 it stays centred on the window regardless of where you grab it. The loose tail keeps its inertia."
   },
   {
     "path": "window.movement.options.smoke.trail_length",

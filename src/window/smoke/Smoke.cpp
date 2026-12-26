@@ -57,11 +57,7 @@ namespace hyprimate {
         m_motion_speed = 0;
     }
 
-    void Smoke::advance(double elapsed,
-        Vec2 size,
-        SmokeParams params,
-        bool pointer_drag,
-        std::optional<Vec2> cursor_from_centre) noexcept {
+    void Smoke::advance(double elapsed, Vec2 size, SmokeParams params, bool pointer_drag) noexcept {
         m_frame.size = safe_size(size);
         m_params.strength = safe_param(params.strength, 0.85, 0.0, 1.5);
         m_params.turbulence = safe_param(params.turbulence, 0.65, 0.0, 1.0);
@@ -98,15 +94,6 @@ namespace hyprimate {
             m_carry_velocity = {};
             m_layout_pending = {};
         }
-        const bool anchorDrag = pointer_drag && !transition && !m_closed && cursor_from_centre &&
-                                finite(*cursor_from_centre);
-        if (anchorDrag) {
-            const Vec2 halfValue = mul(m_frame.size, 0.5);
-            m_frame.drag_anchor =
-                Vec2{.x = std::clamp(cursor_from_centre->x, -halfValue.x, halfValue.x),
-                    .y = std::clamp(cursor_from_centre->y, -halfValue.y, halfValue.y)};
-            m_frame.drag_anchor_weight = 1.0;
-        }
         if (!std::isfinite(elapsed) || elapsed <= 0 || m_closed) {
             return;
         }
@@ -119,10 +106,6 @@ namespace hyprimate {
             if (!followDrag) {
                 m_frame.drag_follow =
                     std::max(0.0, m_frame.drag_follow - dragFollow * (STEP / DRAG_RELEASE_SECONDS));
-            }
-            if (!anchorDrag && m_frame.drag_anchor_weight > 0.0) {
-                m_frame.drag_anchor_weight =
-                    std::max(0.0, m_frame.drag_anchor_weight - STEP / DRAG_RELEASE_SECONDS);
             }
             const Vec2 delta = mul(m_pending, STEP / m_accumulator);
             const double resizeDelta = m_resize_pending * STEP / m_accumulator;
@@ -293,13 +276,6 @@ namespace hyprimate {
         const double limitValue = 0.35 * std::min(window.x, window.y);
         body.offset = mul(limit(mul(sub(frame.lag, frame.velocity), 0.1), limitValue),
             massValue * (1.0 - frame.drag_follow));
-        // The shader positions the body relative to the carried window. Aim at the cursor
-        // in capture space as the window contracts, without moving the fluid domain.
-        if (frame.drag_anchor_weight > 0.0) {
-            const double anchor = smoothstep(0.0, 1.0, frame.drag_anchor_weight);
-            body.offset =
-                blend(body.offset, sub(frame.drag_anchor, frame.carry), massValue * anchor);
-        }
         const double speed = length(frame.lag);
         if (speed > 1e-6) {
             body.stretch =

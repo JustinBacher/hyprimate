@@ -780,13 +780,7 @@ namespace {
             const bool pointerDrag = !(wire.flags & HyprimateWindowDying) &&
                 (wire.flags & HyprimateWindowMovementEnabled) &&
                 (wire.flags & HyprimateWindowMoveHeld);
-            std::optional<Vec2> cursor_from_centre;
-            if (pointerDrag && (wire.flags & HyprimateWindowPointerValid) &&
-                !(wire.flags & HyprimateWindowResizeHeld))
-                cursor_from_centre = Vec2{wire.pointer[0] - wire.capture[0] - wire.capture[2] * .5,
-                    wire.pointer[1] - wire.capture[1] - wire.capture[3] * .5};
-            native.advance(std::min(wire.delta_s, hyprimate::STALL_SECONDS), size, params,
-                pointerDrag, cursor_from_centre);
+            native.advance(std::min(wire.delta_s, hyprimate::STALL_SECONDS), size, params, pointerDrag);
             const SmokeFrame frame = native.frame(size);
             const bool active = native.active();
             const auto expectedStatus = active ? HyprimateWindowDraw : HyprimateWindowComplete;
@@ -1723,22 +1717,28 @@ namespace {
                 "input contract mismatch: synthetic capture cannot resolve configured Bottom Open");
             compareOpen("bottom", bottom_open_values, bottomOpenEdge);
 
+            // Native Close uses transition turbulence and never inherits movement settle speed.
+            auto close_params = params;
+            close_params.turbulence = scalar(program.package(), *values, "cfg_transit_turbulence");
+            close_params.settle_speed = SmokeParams{}.settle_speed;
+            // Hyprland repeats the desktop grab point throughout the drag. An off-centre
+            // grab must still contract around the moving window, as in native Smoke.
+            const Vec2 eventPointer{source_box.x + .23 * source_box.w, source_box.y + .20 * source_box.h};
             const auto runObservation = [&](s::Event event, std::uint32_t prior_event,
                 std::uint32_t flags, double delta, double elapsed, const Box &now, const Box &goal,
                 const std::optional<std::pair<Box, Box>> &motion,
-                const std::optional<hyprimate::EdgeFrame> &edge,
-                std::optional<Vec2> grab_uv = std::nullopt) {
+                const std::optional<hyprimate::EdgeFrame> &edge) {
                 const std::uint64_t eventSeed = ACQUISITION_SEED +
                     (event == s::Event::Move ? 1U : event == s::Event::Close ? 2U : 3U);
                 auto wire = make_observation(++tick, event, prior_event, flags, delta, elapsed,
                     now, goal, screen, motion, eventSeed, edge);
                 wire.scale = scale;
-                if (grab_uv) {
-                    wire.flags |= HyprimateWindowMoveHeld | HyprimateWindowPointerValid;
-                    wire.pointer[0] = now.x + now.w * grab_uv->x;
-                    wire.pointer[1] = now.y + now.h * grab_uv->y;
+                if (flags & HyprimateWindowPointerValid) {
+                    wire.pointer[0] = eventPointer.x;
+                    wire.pointer[1] = eventPointer.y;
                 }
-                return observe_project(instance, native, params, *values, wire, event_native_origin, error);
+                return observe_project(instance, native, event == s::Event::Close ? close_params : params,
+                    *values, wire, event_native_origin, error);
             };
 
             std::printf("Offscreen phase-locked Smoke comparator; no live-compositor eligibility claim. "
@@ -1757,9 +1757,10 @@ namespace {
                 const auto state = runObservation(s::Event::Move,
                     HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
                     HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
+                        HyprimateWindowMoveHeld | HyprimateWindowPointerValid |
                         HyprimateWindowWorkspaceVisible | (sample == 0 ? HyprimateWindowEventEntry : 0),
                     delta, move_elapsed, source_box, source_box,
-                    std::pair{previous, source_box}, std::nullopt, Vec2{.x = 0.23, .y = 0.2});
+                    std::pair{previous, source_box}, std::nullopt);
                 require(!state.terminal, "Smoke Move became terminal before Prime/positive replay");
                 const auto nativeTarget = targetFor(source_box);
                 const auto source = sourceFor(source_box);

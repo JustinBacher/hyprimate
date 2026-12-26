@@ -24,7 +24,7 @@ namespace hyprimate {
         if (direction != Transition::Close || m_frame.transit >= 1.0) {
             m_frame.close_source_body.reset();
         } else if (!m_frame.close_source_body) {
-            m_frame.close_source_body = smoke_body(frame(size));
+            m_frame.close_source_body = smoke_body(m_frame);
         }
         m_frame.drag_follow = 0;
         m_frame.trail_length = 0;

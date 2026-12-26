@@ -3,7 +3,6 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <optional>
 
 #include "hyprimate_window_v1.h"
 #include "parameter_indices.hpp"
@@ -277,14 +276,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         params.turbulence = opening_turbulence;
     }
     if (!dying && !movement) params.strength = 0;
-    std::optional<Vec2> cursor_from_centre;
-    if (pointerDrag && (o.flags & HyprimateWindowPointerValid) &&
-        !(o.flags & HyprimateWindowResizeHeld)) {
-        cursor_from_centre = Vec2{
-            o.pointer[0] - o.capture[0] - size.x * .5, o.pointer[1] - o.capture[1] - size.y * .5};
-    }
-    model.advance(
-        std::min(o.delta_s, STALL_SECONDS), size, params, pointerDrag, cursor_from_centre);
+    model.advance(std::min(o.delta_s, STALL_SECONDS), size, params, pointerDrag);
     HyprimateWindowStepResultV1 result{};
     result.status = model.active() ? HyprimateWindowDraw : HyprimateWindowComplete;
     if (result.status == HyprimateWindowDraw && (o.flags & HyprimateWindowEventEntry) &&

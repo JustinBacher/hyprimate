@@ -1,5 +1,5 @@
 // Included inside the simulation's private namespace.
-using CaptureVectors = std::array<std::array<float, 4>, 16>;
+using CaptureVectors = std::array<std::array<float, 4>, 15>;
 
 template <std::size_t N>
 int write_vectors(unsigned first, const std::array<std::array<float, 4>, N> &vectors) {
@@ -43,8 +43,7 @@ int publish_model(const SmokeFrame &f) {
         {float(f.transit),float(f.head_radius),float(f.order),float(f.attract)},
         {float(f.wind),float(f.density),float(f.variation),f.close_source_body ? 1.f : 0.f},
         {float(b.half.x),float(b.half.y),float(b.radius),float(b.offset.x)},
-        {float(b.offset.y),float(b.stretch.x),float(b.stretch.y),0.f},
-        {float(f.drag_anchor.x),float(f.drag_anchor.y),float(f.drag_anchor_weight),0.f}
+        {float(b.offset.y),float(b.stretch.x),float(b.stretch.y),0.f}
     }};
     return write_vectors(WRITE_OBSERVE_CAPTURE_MODEL_00, v) ||
         put_int(WRITE_OBSERVE_CAPTURE_MODEL_COLOR, f.color);
@@ -72,7 +71,6 @@ bool read_model(SmokeFrame &f) {
         f.close_source_body=SmokeBody{{v[13][0],v[13][1]},v[13][2],
             {v[13][3],v[14][0]},{v[14][1],v[14][2]}};
     }
-    f.drag_anchor={v[15][0],v[15][1]}; f.drag_anchor_weight=v[15][2];
     return true;
 }
 
