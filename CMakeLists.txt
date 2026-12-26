@@ -27,38 +27,8 @@ foreach(compositor IN LISTS HYPRIMATE_SUPPORTED_COMPOSITORS)
     include(${CMAKE_CURRENT_SOURCE_DIR}/tools/compositors/${compositor}-detect.cmake)
 endforeach()
 hyprimate_select_compositors("${HYPRIMATE_COMPOSITORS}" "${HYPRIMATE_SUPPORTED_COMPOSITORS}" HYPRIMATE_ENABLED_COMPOSITORS)
-# -----------------------------------------------------------------
-# Third-party dependencies: use system packages when available,
-# otherwise vendor them at build time via FetchContent.
-# -----------------------------------------------------------------
-include(FetchContent)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/HyprimateTracy.cmake)
-find_package(PNG QUIET)
-if(NOT PNG_FOUND)
-    message(STATUS "libpng not found -- vendoring it")
-    FetchContent_Declare(
-        libpng
-        GIT_REPOSITORY https://github.com/glennrp/libpng.git
-        GIT_TAG ed217e3e601d8e462f7fd1e04bed43ac42212429
-    )
-    set(PNG_STATIC ON CACHE BOOL "" FORCE)
-    set(PNG_SHARED OFF CACHE BOOL "" FORCE)
-    set(PNG_TESTS OFF CACHE BOOL "" FORCE)
-    set(PNG_EXECUTABLES OFF CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(libpng)
-    set_property(DIRECTORY "${libpng_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL TRUE)
-    add_library(PNG::PNG ALIAS png_static)
-endif()
-find_package(nlohmann_json QUIET)
-if(NOT nlohmann_json_FOUND)
-    message(STATUS "nlohmann-json not found -- vendoring it")
-    FetchContent_Declare(
-        nlohmann_json
-        GIT_REPOSITORY https://github.com/nlohmann/json.git
-        GIT_TAG 9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03
-    )
-    FetchContent_MakeAvailable(nlohmann_json)
-endif()
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LibraryDependencies.cmake)
 
 # WASM guests need a WASI SDK and the runtime needs Wasmtime 51's C API; use installed copies when
 # present and fetch pinned, hash-checked releases otherwise (see tools/fetch_wasm_sdks.cmake).
