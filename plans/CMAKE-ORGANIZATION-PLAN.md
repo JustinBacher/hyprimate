@@ -6,6 +6,42 @@ Make the build easier to navigate and align source and target boundaries with ac
 
 Preserve behavior. Do not assume that every use of `core` or `shared` is wrong, that a directory determines a library boundary, or that a file's name alone proves its ownership. Separate observed facts, recommendations, and unresolved questions in the audit.
 
+## Progress on main
+
+| Area | Landed | Current decision |
+| --- | --- | --- |
+| CMake layout | Test declarations split into `cmake/tests/` (`22b80b8`); `cmake/LibraryDependencies.cmake`, `cmake/PicoSHA2.cmake`, and `cmake/MuslMath.cmake` own the corresponding setup (`8f4c115`, `0bf5396`, `7e033b2`). | Keep discovery ordering; no broader move selected. |
+| Ownership | Swarm package asset preparation and workspace policy/request preparation moved out of the Hyprland bridge (`3eecbf0`, `52b4e42`, `43fb605`). | Extract the Planet scene only; keep the rest of the core boundary. |
+| Profiling and validation | Optional Tracy already has `cmake/HyprimateTracy.cmake` and the live profiler still lives in `src/perf/`; existing separation is observed. | Keep the existing separation; see the evidence below. |
+
+The workspace follow-up reported all 16 style-independence checks passing and a nested run for Rotation, Cube, Lava, focused/floating Planet Hop and a custom manifest; the musl migration reported native/WASM math parity, Paper and Swarm checks. These are scoped results, not completion of Phase 3. The Planet Hop target decision below is scoped; it does not reopen the broader layout.
+
+## Planet Hop audit and decision
+
+| Finding | Detail |
+| --- | --- |
+| CPU scene | `src/workspace/planet_hop/PlanetScene.cpp` implements layout, journey/progress, projection, tint and floating frame in `planet_hop`; its dependencies are value types and inline/vector/direction helpers in `shared/Core.hpp`, `WorkspaceJourney.hpp`, and `WorkspaceDirection.hpp`, not compiled runtime. |
+| Live | `WorkspaceStyleList.hpp` reaches `PlanetHopStyle.hpp` (ownership/travel and inventory) and `PlanetPackageScene.hpp` (journey/scene uniforms), resolving symbols through `hyprimate → hyprimate-core` before the split; `planet-package` handles manifest/depth parameters and does not call the scene. `workspace-style-coverage-tests` only compiles the registry, with no final link. |
+| Tests | `planet-scene-tests` needs scene plus header-defined workspace helpers; test-only native `planet-gl` consumes and exposes scene types and provides the edge for `planet-renderer-tests` and `planet-package-tests`. `PlanetRendererHandoffTests` and Hyprland-only `planet-spring-tests` actually instantiate compiled `workspace::Transition` and must keep core in addition to scene. `planet-material-tests` uses generated GLSL, not scene; `planet-depth-io-tests` uses only depth. |
+| Baseline compile | The isolated Release build rules listed C++26, PIC, project warnings, RTTI and GNU `-fno-gnu-unique` for this source in `hyprimate-core`; no per-source config snapshot or diagnostics setting applies, and there are no Tracy call sites. |
+
+Compare the options:
+
+- **Keep in `hyprimate-core`:** `PlanetScene.cpp` stays in the core target, the smallest diff and no extra archive, but scene/renderer clients reach it through unrelated host runtime and broad public headers; static archives already avoid pulling unused objects, so there is no size gain to claim.
+- **Add a static `planet-scene` target:** declared in `src/workspace/planet_hop/Style.cmake`, it keeps the same source path, namespace, source flags and plugin import check, produces one small archive, and gives explicit consumer edges with no cycle.
+
+The recommendation is the static scene target: the plugin and spring/scene consumers will link the scene target, `planet-gl` will expose it publicly, and the renderer test needing `Transition` will attach core alongside it. The target will be added outside `BUILD_TESTING`, will use private plugin compile options and public `src` headers only, and will not introduce a `core → planet-scene` backedge or an object-library injection. The selected split does not make the shipped effect standalone and does not change package/install or C++ interfaces. Implementation will be validated with generated compile/link commands and archive symbols.
+
+## Wider audit and scope
+
+- **Core/shared vocabulary:** `hyprimate-core` builds the window orchestration, lifecycle/tracker/edge utilities, workspace turn/transition and live metrics, so core is a composition boundary rather than a universal utility home. `src/shared` is project-scope headers and registries, `src/window/shared` is window-domain geometry/sheet helpers, and a `SHARED` plugin is a linkage type, not an ownership claim.
+- **Build ownership:** these and the existing role/path names stay, with no new `src/core`, `window/core`, `workspace/core` or mechanical renames. Local `Style.cmake` files and `effects/*.cmake`, `Gl.cmake`, `Compute.cmake`, `Wasm.cmake`, `Runtime.cmake`, `PackageSdk.cmake`, `tools/compositors/hyprland.cmake` and `cmake/tests` correspond to their owners: style models/oracles/package generation, GL sidecar and compute, Wasmtime and shader packages, optional SDK, compositor adapter/plugin, and cross-cutting tests respectively.
+- **Layout:** keep explicit compilable source lists and root ordering (options/discovery → core and GL/compute/WASM/shader/SDK → styles/tests → host/plugin and generated aggregation); formatting glob is not source discovery. A local `target_sources()` helper without a target boundary would just hide the Planet edge; a central sources helper adds navigation, and `add_subdirectory()` now would require re-anchoring generated paths, directory-scoped flags/warnings and Python discovery. Keep the `window-animations-tests` core guard as is.
+
+**Discovery:** backend PkgConfig probes precede selection/host link; the common EGL/GLES test check, desktop GL, and backend-specific pixman/hyprutils checks are test discovery scoped to their tests (Python discovery is also used by package tools in production), while the Hyprland detector independently probes EGL for the production plugin; WASI SDK and Wasmtime 51 system/env/cache then pinned fetch values must be established before `Wasm.cmake`; PNG/JSON fallbacks are already in `LibraryDependencies.cmake` and PicoSHA2/musl are consumer helpers. Prefer keeping root orchestration and localized discovery instead of one "dependencies" catch-all; revisit repeated production vs test discovery only with a concrete problem.
+
+**Profiling:** `LiveProfiler.cpp` remains in core (`perf/LiveProfiler.hpp` consumed by window/workspace and Hyprland runtime, wallpaper and renderer; `perf/GpuTimer.hpp` is live integration); `cmake/HyprimateTracy.cmake` gates and builds `hyprimate-tracy` in Debug/RelWithDebInfo and `shared/Trace.hpp` instruments core/plugin/shader-gles/shader-wasm; keep distinct and no new `src/perf` helper. Broader decisions left open only for a concrete consumer/discovery problem; don't touch analysis/CI/Memcheck or shared build directories.
+
 ## Phase 1: Audit the whole project
 
 - Inventory project-owned source directories, build targets and CMake files, especially names containing `core`, `shared`, or similar concepts. Include window, workspace, effects, compositor backends, shader, WASM, SDK, tests, and profiling. Distinguish conceptual names from unrelated uses such as shared-library linkage or ordinary variables.
@@ -69,11 +105,11 @@ Check off a sub-step when its work is complete; check off its parent when all ap
 | ☐ | 8.2 | Document tradeoffs, migration steps, risks, build impact, a recommendation, and unresolved decisions. |
 | ☐ | 8.3 | Select an approach before implementation. |
 | ☐ | 9 | **Implementation, if selected** |
-| ☐ | 9.1 | Apply changes in coherent steps and update paths, links, tests, and tooling as needed. |
+| ◐ | 9.1 | CMake discovery and bridge ownership changes landed in coherent steps; broader source and target work is not selected. |
 | ☐ | 9.2 | Preserve options, generated targets, compiler settings, diagnostics, and configuration include paths. |
 | ☐ | 10 | **Validation and handoff** |
 | ☐ | 10.1 | Configure and build the normal plugin and a `BUILD_TESTING` configuration. |
 | ☐ | 10.2 | Run relevant core, workspace, and Planet Hop tests; exercise affected optional configurations. |
 | ☐ | 10.3 | Verify links, outputs, and references after target splits or source moves. |
 | ☐ | 10.4 | Record checks, results, and unresolved limitations. |
-| ☐ | 10.5 | Verify the style-independence link assertion and Python discovery after CMake moves; confirm the named guard runs. |
+| ☑ | 10.5 | Style-independence checks passed for the workspace follow-up: the direct command and CTest wrapper both ran 16 tests, including `test_window_animation_orchestration_is_compiled_in_core`, in the current local layout. |
