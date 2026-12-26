@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <EGL/egl.h>
@@ -13,20 +15,23 @@
 
 #include "Check.hpp"
 #include "GlHarness.hpp"
+#include "GoldenImage.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
+#include "workspace/WorkspaceTransition.hpp"
 #include "workspace/rotation/GapFill.hpp"
-#include "workspace/rotation/RotationRenderer.hpp"
-#include "workspace/rotation/RotationShaders.hpp"
+#include "workspace/rotation/RotationGeometry.hpp"
 
 #ifndef HYPRIMATE_ROTATION_PACKAGE
 #error HYPRIMATE_ROTATION_PACKAGE must name the rotation effect.json
+#endif
+#ifndef HYPRIMATE_ROTATION_GOLDEN_DIR
+#error HYPRIMATE_ROTATION_GOLDEN_DIR must name the rotation golden directory
 #endif
 
 namespace {
     using namespace hyprimate;
     using workspace::Direction;
-    using workspace::GapFill;
     using workspace::GapFillStyle;
     using Pixel = std::array<std::uint8_t, 4>;
     using shader::WorkspaceView;
@@ -44,12 +49,12 @@ namespace {
         return reinterpret_cast<shader::GlProc>(eglGetProcAddress(name));
     }
 
-    GLuint make_texture(const std::vector<Pixel> &pixels) {
+    GLuint make_texture(const std::vector<Pixel> &pixels, GLint filter = GL_LINEAR) {
         GLuint name = 0;
         glGenTextures(1, &name);
         glBindTexture(GL_TEXTURE_2D, name);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexImage2D(
@@ -94,6 +99,50 @@ namespace {
         }
     };
 
+    struct GlState {
+        std::array<GLint, 13> values{};
+        std::array<GLint, 4> viewport{};
+        std::array<GLboolean, 4> mask{};
+        std::array<GLboolean, 5> enabled{};
+        bool operator==(const GlState &) const = default;
+    };
+
+    GlState capture_gl_state() {
+        GlState current;
+        const std::array<GLenum, 13> names{GL_READ_FRAMEBUFFER_BINDING,
+            GL_DRAW_FRAMEBUFFER_BINDING,
+            GL_CURRENT_PROGRAM,
+            GL_VERTEX_ARRAY_BINDING,
+            GL_ARRAY_BUFFER_BINDING,
+            GL_ACTIVE_TEXTURE,
+            GL_TEXTURE_BINDING_2D,
+            GL_BLEND_SRC_RGB,
+            GL_BLEND_DST_RGB,
+            GL_BLEND_SRC_ALPHA,
+            GL_BLEND_DST_ALPHA,
+            GL_BLEND_EQUATION_RGB,
+            GL_BLEND_EQUATION_ALPHA};
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            glGetIntegerv(names[i], &current.values[i]);
+        }
+        glGetIntegerv(GL_VIEWPORT, current.viewport.data());
+        glGetBooleanv(GL_COLOR_WRITEMASK, current.mask.data());
+        const std::array<GLenum, 5> caps{
+            GL_SCISSOR_TEST, GL_STENCIL_TEST, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND};
+        for (std::size_t i = 0; i < caps.size(); ++i) {
+            current.enabled[i] = glIsEnabled(caps[i]);
+        }
+        return current;
+    }
+
+    GLuint make_dummy_program() {
+        const GLuint programId =
+            gl_harness::build_program("#version 300 es\nvoid main(){gl_Position=vec4(0.0);}",
+                "#version 300 es\nprecision mediump float; out vec4 c; void main(){c=vec4(1.0);}");
+        CHECK(programId != 0);
+        return programId;
+    }
+
     struct Endpoint {
         std::vector<Pixel> wallpaper;
         std::vector<Pixel> bottom;
@@ -117,10 +166,9 @@ namespace {
     }
 
     // Static HUD panels as the host replays them after the scene draw
-    // (native keep_overlays_static / package live layers): the authorized
-    // capture planes exclude the panels, and the same premultiplied panels
-    // are composited over every frame, so they stay fixed while the scene
-    // moves beneath. Rows follow the texture/readback order used above.
+    // (package live layers): the authorized capture planes exclude the panels,
+    // and the same premultiplied panels are composited over every frame, so
+    // they stay fixed while the scene moves beneath.
     bool in_hud(int x, int y) {
         return (x >= 4 && x < 40 && y >= 6 && y < 26) || (x >= 56 && x < 92 && y >= 38 && y < 58);
     }
@@ -173,8 +221,6 @@ namespace {
                                              255};
                 endpoint.wallpaper[index] = wall;
 
-                // Three non-aliasing coverage masks. RGB is premultiplied at each
-                // stage, as in the compositor's accumulated workspace captures.
                 const bool bottomCovered = x > 8 && x < 53 && y > 9 && y < 56;
                 const bool windowCovered =
                     x > 31 && x < 83 && y > 17 && y < 49 && ((x + y) % 5 != 0);
@@ -193,8 +239,6 @@ namespace {
                 const Pixel bottom = layer(bottomCovered, red, 177);
                 const Pixel window = layer(windowCovered, green, 151);
                 const Pixel shell = layer(shellCovered, blue, 199);
-                // Package capture planes contain the accumulated scene color
-                // over wallpaper, but alpha records only the last stage.
                 endpoint.bottom[index] = over(bottom, wall);
                 endpoint.windows[index] = over(window, endpoint.bottom[index]);
                 endpoint.shell[index] = over(shell, endpoint.windows[index]);
@@ -209,59 +253,10 @@ namespace {
         return endpoint;
     }
 
-    class Native {
-      public:
-        bool initialize() {
-            program =
-                gl_harness::build_program(workspace::VERTEX_SHADER, workspace::FRAGMENT_SHADER);
-            if (!program || !workspace::rotation_uniforms(program, uniforms)) return false;
-            glGenVertexArrays(1, &vao);
-            return vao != 0;
-        }
-        void release() {
-            glDeleteVertexArrays(1, &vao);
-            glDeleteProgram(program);
-        }
-        bool draw(GLuint source,
-            GLuint destination,
-            GLuint output,
-            GLuint source_fb,
-            GLuint output_fb,
-            double phase,
-            Direction direction,
-            const GapFill &gap,
-            bool matching,
-            GLuint source_wall,
-            GLuint destination_wall) const {
-            return workspace::draw_rotation(program,
-                vao,
-                uniforms,
-                source,
-                destination,
-                output,
-                source_fb,
-                output_fb,
-                WIDTH,
-                HEIGHT,
-                phase,
-                direction,
-                gap,
-                matching,
-                source_wall,
-                destination_wall);
-        }
-
-      private:
-        GLuint program = 0, vao = 0;
-        workspace::RotationUniforms uniforms{};
-    };
-
     struct Pair {
         Endpoint source;
         Endpoint destination;
         std::array<GLuint, 8> textures{};
-        Target output;
-        Target native_source, native_destination;
         Target package_output;
 
         explicit Pair(bool matching_wallpaper)
@@ -275,8 +270,6 @@ namespace {
                 make_texture(destination.bottom),
                 make_texture(destination.windows),
                 make_texture(destination.shell)};
-            upload_target(native_source, source.aggregate);
-            upload_target(native_destination, destination.aggregate);
         }
         Pair(const Pair &) = delete;
         Pair &operator=(const Pair &) = delete;
@@ -284,11 +277,6 @@ namespace {
             glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
         }
 
-        static void upload_target(const Target &target, const std::vector<Pixel> &pixels) {
-            glBindTexture(GL_TEXTURE_2D, target.texture);
-            glTexSubImage2D(
-                GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-        }
         std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> views() const {
             std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> result{};
             for (const bool isDestination : {false, true}) {
@@ -325,10 +313,7 @@ namespace {
 
     bool pixels_match(const std::vector<Pixel> &reference,
         const std::vector<Pixel> &candidate,
-        bool exact,
         const char *label) {
-        std::size_t outliers = 0;
-        std::uint64_t total = 0;
         int largest = 0;
         for (std::size_t i = 0; i < reference.size(); ++i) {
             if (candidate[i] == CANARY) {
@@ -336,33 +321,454 @@ namespace {
                 return false;
             }
             for (std::size_t c = 0; c < 4; ++c) {
-                const int delta = std::abs(static_cast<int>(reference[i][c]) - candidate[i][c]);
-                largest = std::max(largest, delta);
-                total += static_cast<unsigned>(delta);
-                outliers += delta > 3;
+                largest = std::max(
+                    largest, std::abs(static_cast<int>(reference[i][c]) - candidate[i][c]));
             }
         }
-        const double mean = static_cast<double>(total) / (4 * reference.size());
-        const bool passed = exact ? largest == 0 : largest <= 3 && mean <= 0.55 && outliers == 0;
-        if (!passed)
-            std::fprintf(stderr,
-                "%s mismatch mean=%.4f max=%d pixels=%zu\n",
-                label,
-                mean,
-                largest,
-                outliers);
-        return passed;
+        if (largest != 0) std::fprintf(stderr, "%s mismatch max=%d\n", label, largest);
+        return largest == 0;
+    }
+
+    std::vector<Pixel> opaque_copy(const std::vector<Pixel> &pixels) {
+        auto result = pixels;
+        for (auto &pixel : result) pixel[3] = 255;
+        return result;
+    }
+
+    Pixel sample_linear(const std::vector<Pixel> &image, double px, double py) {
+        const double tx = std::clamp(px - 0.5, 0.0, static_cast<double>(WIDTH - 1));
+        const double ty = std::clamp(py - 0.5, 0.0, static_cast<double>(HEIGHT - 1));
+        const int x0 = static_cast<int>(std::floor(tx));
+        const int y0 = static_cast<int>(std::floor(ty));
+        const int x1 = std::min(x0 + 1, WIDTH - 1);
+        const int y1 = std::min(y0 + 1, HEIGHT - 1);
+        const double fx = tx - x0;
+        const double fy = ty - y0;
+        const auto at = [&](int x, int y) -> const Pixel & {
+            return image[static_cast<std::size_t>(y) * WIDTH + static_cast<std::size_t>(x)];
+        };
+        const Pixel &p00 = at(x0, y0);
+        const Pixel &p10 = at(x1, y0);
+        const Pixel &p01 = at(x0, y1);
+        const Pixel &p11 = at(x1, y1);
+        Pixel result{};
+        for (std::size_t c = 0; c < 4; ++c) {
+            const double top = p00[c] * (1.0 - fx) + p10[c] * fx;
+            const double bottom = p01[c] * (1.0 - fx) + p11[c] * fx;
+            const double value = top * (1.0 - fy) + bottom * fy;
+            result[c] = static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0, 255.0)));
+        }
+        return result;
+    }
+
+    bool render_package(const shader::Package &package,
+        const std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> &workspace_views,
+        const Target &target,
+        GapFillStyle style,
+        std::array<float, 4> straight_color,
+        float blur,
+        double phase,
+        Direction direction,
+        bool matching,
+        std::uint64_t tick,
+        std::vector<Pixel> &out) {
+        const auto values = values_for(package, style, straight_color, blur);
+        if (values.empty()) return false;
+        std::string error;
+        shader::Program program;
+        if (!program.initialize(package, values, error, resolve)) {
+            std::fprintf(stderr, "rotation package prepare: %s\n", error.c_str());
+            return false;
+        }
+        shader::Instance instance;
+        if (!instance.initialize(program, WIDTH, HEIGHT, error)) {
+            std::fprintf(stderr, "rotation instance prepare: %s\n", error.c_str());
+            return false;
+        }
+        target.clear();
+        instance.advance({.tick = tick,
+            .event = shader::Event::Workspace,
+            .progress = static_cast<float>(phase),
+            .width = static_cast<float>(WIDTH),
+            .height = static_cast<float>(HEIGHT),
+            .direction = direction == Direction::Forward ? 1.F : -1.F});
+        const shader::Source source{.width = WIDTH,
+            .height = HEIGHT,
+            .workspace_views = workspace_views,
+            .workspace_same_wallpaper = matching};
+        const shader::Target destination{.framebuffer = target.framebuffer,
+            .texture = target.texture,
+            .width = WIDTH,
+            .height = HEIGHT};
+        if (!instance.render(source, destination, true, error)) {
+            std::fprintf(stderr, "rotation package draw: %s\n", error.c_str());
+            return false;
+        }
+        out = target.read();
+        return glGetError() == GL_NO_ERROR;
+    }
+
+    // Analytical checks ported from the retired native RotationRendererTests:
+    // exact endpoints, analytical RotationGeometry projection placement,
+    // Transition retargeting (including 240 Hz 4.8 ms segments), all four
+    // gap-fill behaviors (straight-color premultiplication, blur, still
+    // wallpaper matching), and GL state preservation across instance.render().
+    struct AnalyticalScene {
+        std::vector<Pixel> source;
+        std::vector<Pixel> dest;
+        std::vector<Pixel> wall_a;
+        std::vector<Pixel> wall_b;
+        std::vector<Pixel> empty;
+        std::array<GLuint, 8> textures{};
+        Target output;
+
+        AnalyticalScene()
+            : source(PIXEL_COUNT),
+              dest(PIXEL_COUNT),
+              wall_a(PIXEL_COUNT),
+              wall_b(PIXEL_COUNT),
+              empty(PIXEL_COUNT, Pixel{0, 0, 0, 0}) {
+            for (int row = 0; row < HEIGHT; ++row) {
+                for (int col = 0; col < WIDTH; ++col) {
+                    const auto index =
+                        static_cast<std::size_t>(row) * WIDTH + static_cast<std::size_t>(col);
+                    const bool window = col > 25 && col < 70 && row > 15 && row < 50;
+                    wall_a[index] = {
+                        static_cast<std::uint8_t>(((col / 4) % 2 != 0) ? 180 : 20), 40, 20, 255};
+                    wall_b[index] = {
+                        20, static_cast<std::uint8_t>(((col / 4) % 2 != 0) ? 180 : 20), 40, 255};
+                    for (std::size_t channel = 0; channel < 3; ++channel) {
+                        const std::uint8_t windowColor = channel == 2 ? 240 : 0;
+                        source[index][channel] = window ? windowColor : wall_a[index][channel];
+                        dest[index][channel] = window ? windowColor : wall_b[index][channel];
+                    }
+                    source[index][3] = dest[index][3] = window ? 255 : 0;
+                }
+            }
+            textures = {make_texture(wall_a, GL_LINEAR),
+                make_texture(wall_b, GL_LINEAR),
+                make_texture(source, GL_LINEAR),
+                make_texture(dest, GL_LINEAR),
+                make_texture(empty, GL_LINEAR),
+                make_texture(empty, GL_LINEAR),
+                make_texture(empty, GL_LINEAR),
+                make_texture(empty, GL_LINEAR)};
+        }
+        AnalyticalScene(const AnalyticalScene &) = delete;
+        AnalyticalScene &operator=(const AnalyticalScene &) = delete;
+        ~AnalyticalScene() {
+            glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
+        }
+
+        std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> views() const {
+            std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> result{};
+            result[shader::workspace_view_index(false, WorkspaceView::Wallpaper)] = textures[0];
+            result[shader::workspace_view_index(false, WorkspaceView::BeforeWindows)] = textures[4];
+            result[shader::workspace_view_index(false, WorkspaceView::AfterWindows)] = textures[5];
+            result[shader::workspace_view_index(false, WorkspaceView::AfterShell)] = textures[2];
+            result[shader::workspace_view_index(true, WorkspaceView::Wallpaper)] = textures[1];
+            result[shader::workspace_view_index(true, WorkspaceView::BeforeWindows)] = textures[6];
+            result[shader::workspace_view_index(true, WorkspaceView::AfterWindows)] = textures[7];
+            result[shader::workspace_view_index(true, WorkspaceView::AfterShell)] = textures[3];
+            return result;
+        }
+    };
+
+    bool verify_analytical_and_state(const shader::Package &package) {
+        const AnalyticalScene scene;
+        const auto workspaceViews = scene.views();
+
+        // Prepare one long-lived Program/Instance per style+blur+color combination
+        // for state-preservation and geometry verification.
+        GLuint vao = 0;
+        glGenVertexArrays(1, &vao);
+        const GLuint dummyProgram = make_dummy_program();
+        const Target extraReadTarget;
+        const Target extraDrawTarget;
+        glUseProgram(dummyProgram);
+        glBindVertexArray(vao);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, extraReadTarget.framebuffer);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, extraDrawTarget.framebuffer);
+        for (int unit = 0; unit < 4; ++unit) {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_2D, scene.textures[static_cast<std::size_t>(unit)]);
+        }
+        glViewport(3, 4, 17, 19);
+        glColorMask(GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
+        glEnable(GL_SCISSOR_TEST);
+        glEnable(GL_STENCIL_TEST);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
+        glEnable(GL_BLEND);
+
+        // Verify GL state preservation across instance.render().
+        {
+            const auto values =
+                values_for(package, GapFillStyle::Background, {0.5F, 0.0F, 0.0F, 0.5F}, 0.F);
+            CHECK(!values.empty());
+            std::string error;
+            shader::Program program;
+            shader::Instance instance;
+            CHECK(program.initialize(package, values, error, resolve));
+            CHECK(instance.initialize(program, WIDTH, HEIGHT, error));
+            // Re-establish dirty caller state right before render().
+            glUseProgram(dummyProgram);
+            glBindVertexArray(vao);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, extraReadTarget.framebuffer);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, extraDrawTarget.framebuffer);
+            for (int unit = 0; unit < 4; ++unit) {
+                glActiveTexture(GL_TEXTURE0 + unit);
+                glBindTexture(GL_TEXTURE_2D, scene.textures[static_cast<std::size_t>(unit)]);
+            }
+            glViewport(3, 4, 17, 19);
+            glColorMask(GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
+            glEnable(GL_SCISSOR_TEST);
+            glEnable(GL_STENCIL_TEST);
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_CULL_FACE);
+            glEnable(GL_BLEND);
+            const GlState before = capture_gl_state();
+
+            instance.advance({.tick = 1,
+                .event = shader::Event::Workspace,
+                .progress = 0.5F,
+                .width = static_cast<float>(WIDTH),
+                .height = static_cast<float>(HEIGHT),
+                .direction = 1.F});
+            const shader::Source source{.width = WIDTH,
+                .height = HEIGHT,
+                .workspace_views = workspaceViews,
+                .workspace_same_wallpaper = false};
+            const shader::Target destination{.framebuffer = scene.output.framebuffer,
+                .texture = scene.output.texture,
+                .width = WIDTH,
+                .height = HEIGHT};
+            CHECK(instance.render(source, destination, true, error));
+            CHECK(capture_gl_state() == before);
+            for (int unit = 0; unit < 4; ++unit) {
+                glActiveTexture(GL_TEXTURE0 + unit);
+                GLint binding = 0;
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+                CHECK(std::cmp_equal(
+                    static_cast<GLuint>(binding), scene.textures[static_cast<std::size_t>(unit)]));
+            }
+            glDisable(GL_SCISSOR_TEST);
+            glDisable(GL_STENCIL_TEST);
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_CULL_FACE);
+            glDisable(GL_BLEND);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glViewport(0, 0, WIDTH, HEIGHT);
+            glUseProgram(0);
+            glBindVertexArray(0);
+            glActiveTexture(GL_TEXTURE0);
+        }
+
+        std::uint64_t tick = 10;
+        const auto render = [&](double position,
+                                Direction direction,
+                                GapFillStyle style,
+                                std::array<float, 4> straight_color,
+                                float blur,
+                                bool matching) {
+            std::vector<Pixel> pixels;
+            CHECK(render_package(package,
+                workspaceViews,
+                scene.output,
+                style,
+                straight_color,
+                blur,
+                position,
+                direction,
+                matching,
+                ++tick,
+                pixels));
+            return pixels;
+        };
+
+        const auto opaqueSource = opaque_copy(scene.source);
+        const auto opaqueDest = opaque_copy(scene.dest);
+        constexpr std::array<float, 4> halfRedStraight{0.5F, 0.0F, 0.0F, 0.5F};
+
+        for (const Direction direction : {Direction::Forward, Direction::Backward}) {
+            const auto start =
+                render(0.0, direction, GapFillStyle::Background, halfRedStraight, 0.F, false);
+            const auto end =
+                render(1.0, direction, GapFillStyle::Background, halfRedStraight, 0.F, false);
+            CHECK(pixels_match(opaqueSource, start, "analytical start"));
+            CHECK(pixels_match(opaqueDest, end, "analytical end"));
+
+            // Analytical geometric placement via RotationGeometry::make_frame().
+            const auto project = [](const auto &matrix, double xpos, double ypos) {
+                return std::array{(matrix[0] * xpos) + (matrix[3] * ypos) + matrix[6],
+                    (matrix[1] * xpos) + (matrix[4] * ypos) + matrix[7]};
+            };
+            const auto inside = [](const auto &point) {
+                return point[0] >= 0.0 && point[0] <= WIDTH && point[1] >= 0.0 &&
+                       point[1] <= HEIGHT;
+            };
+            for (const double position : {0.1, 0.25, 0.5, 0.75, 0.9}) {
+                const auto frame = workspace::rotation::make_frame(
+                    {.width = WIDTH, .height = HEIGHT}, position, direction);
+                const auto image = render(
+                    position, direction, GapFillStyle::Background, halfRedStraight, 0.F, false);
+                std::size_t checkedProjected = 0;
+                for (int row = 0; row < HEIGHT; ++row) {
+                    for (int col = 0; col < WIDTH; ++col) {
+                        const auto sourcePoint = project(frame.source, col + 0.5, row + 0.5);
+                        const auto destPoint = project(frame.destination, col + 0.5, row + 0.5);
+                        if (!inside(sourcePoint) && !inside(destPoint)) continue;
+                        const bool first = inside(sourcePoint);
+                        const auto &point = first ? sourcePoint : destPoint;
+                        // Skip the 1-px outer border where float rounding can straddle inside().
+                        if (point[0] < 1.0 || point[0] > WIDTH - 1.0 || point[1] < 1.0 ||
+                            point[1] > HEIGHT - 1.0)
+                            continue;
+                        const Pixel expected =
+                            sample_linear(first ? scene.source : scene.dest, point[0], point[1]);
+                        const auto index =
+                            static_cast<std::size_t>(row) * WIDTH + static_cast<std::size_t>(col);
+                        for (std::size_t c = 0; c < 3; ++c) {
+                            CHECK(std::abs(static_cast<int>(image[index][c]) - expected[c]) <= 4);
+                        }
+                        CHECK(image[index][3] == 255);
+                        ++checkedProjected;
+                    }
+                }
+                CHECK(checkedProjected > 1000);
+                for (const auto styleValue :
+                    {GapFillStyle::Morph, GapFillStyle::Wallpaper, GapFillStyle::Still}) {
+                    const auto styled =
+                        render(position, direction, styleValue, halfRedStraight, 0.F, false);
+                    for (std::size_t i = 0; i < image.size(); ++i) {
+                        CHECK((styled[i][2] > 220) == (image[i][2] > 220));
+                    }
+                }
+            }
+
+            // Transition interruption/retargeting and 240 Hz 4.8 ms segment checks.
+            for (const auto styleValue : STYLES) {
+                workspace::Transition motion;
+                CHECK(motion.begin(direction, 0.8, [](double time) { return time; }));
+                motion.advance(0.2);
+                const auto interrupted =
+                    render(motion.progress(), direction, styleValue, halfRedStraight, 0.F, false);
+                motion.retarget(false, 0.8, motion.motion());
+                CHECK(render(motion.progress(),
+                          motion.direction(),
+                          styleValue,
+                          halfRedStraight,
+                          0.F,
+                          false) == interrupted);
+                motion.advance(0.012);
+                const auto braking = render(
+                    motion.progress(), motion.direction(), styleValue, halfRedStraight, 0.F, false);
+                CHECK(braking != interrupted && braking != end);
+                motion.advance(0.189);
+                CHECK(!motion.active());
+                CHECK(render(motion.progress(),
+                          motion.direction(),
+                          styleValue,
+                          halfRedStraight,
+                          0.F,
+                          false) == start);
+                CHECK(motion.begin(direction, 0.8, [](double time) { return time; }));
+                motion.advance(0.0048);
+                motion.retarget(false, 0.8, motion.motion());
+                motion.advance(1.0 / 240.0);
+                CHECK(motion.active());  // At 240 Hz a 4.8 ms segment straddles two frames.
+                motion.advance(1.0 / 240.0);
+                CHECK(!motion.active() && render(motion.progress(),
+                                              motion.direction(),
+                                              styleValue,
+                                              halfRedStraight,
+                                              0.F,
+                                              false) == start);
+            }
+
+            // Gap-fill mode differentiation, straight-color premultiplication, blur, and still.
+            std::array<std::vector<Pixel>, 4> results;
+            for (std::size_t style = 0; style < 4; ++style) {
+                results[style] = render(
+                    0.5, direction, static_cast<GapFillStyle>(style), halfRedStraight, 0.F, false);
+            }
+            int windows = 0;
+            int gaps = 0;
+            for (std::size_t i = 0; i < PIXEL_COUNT; ++i) {
+                if (results[0][i][2] > 220) {
+                    ++windows;
+                    for (std::size_t style = 1; style < 4; ++style) {
+                        CHECK(results[style][i][2] > 220);
+                    }
+                }
+                if (results[1][i][3] < 255) {
+                    ++gaps;
+                    // Straight {0.5, 0, 0, 0.5} premultiplies to {0.25, 0, 0, 0.5} -> {64, 0, 0,
+                    // 128}.
+                    CHECK(std::abs(static_cast<int>(results[1][i][0]) - 64) <= 1);
+                    CHECK(results[1][i][1] == 0 && results[1][i][2] == 0);
+                    CHECK(std::abs(static_cast<int>(results[1][i][3]) - 128) <= 1);
+                }
+            }
+            CHECK(windows > 0);
+            CHECK(gaps > 0);
+
+            const auto blurred =
+                render(0.5, direction, GapFillStyle::Wallpaper, halfRedStraight, 16.F, false);
+            CHECK(blurred != results[2]);
+            for (std::size_t i = 0; i < PIXEL_COUNT; ++i) {
+                if (results[2][i][2] > 220) CHECK(blurred[i][2] == results[2][i][2]);
+            }
+
+            const auto same =
+                render(0.5, direction, GapFillStyle::Still, halfRedStraight, 0.F, true);
+            CHECK(same != results[3]);
+            for (std::size_t i = 0; i < PIXEL_COUNT; ++i) {
+                if (results[3][i][2] > 220) CHECK(same[i][2] == results[3][i][2]);
+            }
+        }
+
+        glDeleteProgram(dummyProgram);
+        glDeleteVertexArrays(1, &vao);
+        return glGetError() == GL_NO_ERROR;
+    }
+
+    const char *golden_name(GapFillStyle style,
+        Direction direction,
+        bool matching,
+        bool include_effects,
+        bool hud,
+        double phase) {
+        if (phase != 0.5) return nullptr;
+        if (!hud && !matching && !include_effects && direction == Direction::Forward) {
+            if (style == GapFillStyle::Morph) return "morph_fwd_diff.png";
+            if (style == GapFillStyle::Background) return "background_fwd_diff.png";
+            if (style == GapFillStyle::Wallpaper) return "wallpaper_fwd_diff_blur0.png";
+            if (style == GapFillStyle::Still) return "still_fwd_diff.png";
+        }
+        if (!hud && !matching && !include_effects && direction == Direction::Backward &&
+            style == GapFillStyle::Morph)
+            return "morph_bwd_diff.png";
+        if (!hud && !matching && include_effects && direction == Direction::Forward &&
+            style == GapFillStyle::Wallpaper)
+            return "wallpaper_fwd_diff_blur13.png";
+        if (!hud && matching && !include_effects && direction == Direction::Forward &&
+            style == GapFillStyle::Still)
+            return "still_fwd_same.png";
+        if (hud && !matching && !include_effects && direction == Direction::Backward &&
+            style == GapFillStyle::Still)
+            return "still_bwd_diff_hud.png";
+        return nullptr;
     }
 
     bool run_case(const shader::Package &package,
-        const Native &native,
         GapFillStyle style,
         Direction direction,
         bool matching,
         bool include_effects,
-        bool hud) {
+        bool hud,
+        bool update_golden) {
         constexpr std::array<float, 4> straightColor{0.42F, 0.18F, 0.08F, 0.4F};
-        constexpr std::array<float, 4> premultipliedColor{0.168F, 0.072F, 0.032F, 0.4F};
         const float blur = include_effects ? 13.F : 0.F;
         const auto values = values_for(package, style, straightColor, blur);
         CHECK(!values.empty());
@@ -383,25 +789,10 @@ namespace {
             .texture = pair.package_output.texture,
             .width = WIDTH,
             .height = HEIGHT};
-        const GapFill gap{.style = style, .color = premultipliedColor, .blur = blur};
+        const auto opaqueSource = opaque_copy(pair.source.aggregate);
+        const auto opaqueDest = opaque_copy(pair.destination.aggregate);
         std::vector<std::vector<Pixel>> raw_candidates;
         for (const double phase : PHASES) {
-            pair.output.clear();
-            if (!native.draw(pair.native_source.texture,
-                    pair.native_destination.texture,
-                    pair.output.texture,
-                    pair.native_source.framebuffer,
-                    pair.output.framebuffer,
-                    phase,
-                    direction,
-                    gap,
-                    matching,
-                    pair.textures[0],
-                    pair.textures[4])) {
-                std::fprintf(stderr, "native rotation draw rejected phase %.3f\n", phase);
-                return false;
-            }
-            const auto reference = pair.output.read();
             pair.package_output.clear();
             instance.advance({.tick = static_cast<std::uint64_t>(phase * 1000 + 1),
                 .event = shader::Event::Workspace,
@@ -428,25 +819,76 @@ namespace {
                 phase,
                 blur,
                 hud ? 1 : 0);
-            const bool exact = phase == 0.0 || phase == 1.0;
-            CHECK(pixels_match(reference, candidate, exact, label));
+            for (const Pixel &p : candidate) CHECK(p != CANARY);
+            if (phase == 0.0) {
+                CHECK(pixels_match(opaqueSource, candidate, label));
+            } else if (phase == 1.0) {
+                CHECK(pixels_match(opaqueDest, candidate, label));
+            } else {
+                std::size_t diffSource = 0;
+                std::size_t diffDest = 0;
+                std::size_t bgGapPixels = 0;
+                for (std::size_t i = 0; i < PIXEL_COUNT; ++i) {
+                    if (candidate[i] != opaqueSource[i]) ++diffSource;
+                    if (candidate[i] != opaqueDest[i]) ++diffDest;
+                    if (style == GapFillStyle::Background && candidate[i][3] < 255) {
+                        ++bgGapPixels;
+                        // Straight {0.42, 0.18, 0.08, 0.4} -> premultiplied {43, 18, 8, 102}.
+                        CHECK(std::abs(static_cast<int>(candidate[i][0]) - 43) <= 1);
+                        CHECK(std::abs(static_cast<int>(candidate[i][1]) - 18) <= 1);
+                        CHECK(std::abs(static_cast<int>(candidate[i][2]) - 8) <= 1);
+                        CHECK(std::abs(static_cast<int>(candidate[i][3]) - 102) <= 1);
+                    }
+                }
+                CHECK(diffSource > 100 && diffDest > 100);
+                if (style == GapFillStyle::Background) CHECK(bgGapPixels > 0);
+            }
             if (hud) {
                 const std::string hudLabel = std::string(label) + " hud-replay";
-                const auto replayedReference = replay_hud(reference);
                 const auto replayedCandidate = replay_hud(candidate);
-                CHECK(pixels_match(replayedReference, replayedCandidate, exact, hudLabel.c_str()));
-                if (exact) {
+                if (phase == 0.0 || phase == 1.0) {
                     const auto &settled =
                         phase == 0.0 ? pair.source.aggregate : pair.destination.aggregate;
                     CHECK(pixels_match(
-                        settled_with_hud(settled), replayedCandidate, true, hudLabel.c_str()));
+                        settled_with_hud(settled), replayedCandidate, hudLabel.c_str()));
+                }
+                if (const char *golden =
+                        golden_name(style, direction, matching, include_effects, hud, phase)) {
+                    const std::filesystem::path goldenPath =
+                        std::filesystem::path(HYPRIMATE_ROTATION_GOLDEN_DIR) / golden;
+                    const golden_image::Tolerance tolerance{.max_delta = 2,
+                        .mean_delta = 0.10,
+                        .outlier_threshold = 1,
+                        .max_outliers = 0,
+                        .exact_alpha = true};
+                    CHECK(golden_image::verify_or_update(goldenPath,
+                        WIDTH,
+                        HEIGHT,
+                        replayedCandidate.data()->data(),
+                        tolerance,
+                        update_golden,
+                        golden));
                 }
                 raw_candidates.push_back(candidate);
+            } else if (const char *golden =
+                           golden_name(style, direction, matching, include_effects, hud, phase)) {
+                const std::filesystem::path goldenPath =
+                    std::filesystem::path(HYPRIMATE_ROTATION_GOLDEN_DIR) / golden;
+                const golden_image::Tolerance tolerance{.max_delta = 2,
+                    .mean_delta = 0.10,
+                    .outlier_threshold = 1,
+                    .max_outliers = 0,
+                    .exact_alpha = true};
+                CHECK(golden_image::verify_or_update(goldenPath,
+                    WIDTH,
+                    HEIGHT,
+                    candidate.data()->data(),
+                    tolerance,
+                    update_golden,
+                    golden));
             }
         }
         if (hud) {
-            // The panels are static, so this only witnesses that the scene moved
-            // beneath them between phases 0.2 and 0.8; replay_hud holds them fixed.
             std::size_t moved = 0;
             if (raw_candidates.size() == PHASES.size()) {
                 for (int y = 0; y < HEIGHT; ++y) {
@@ -466,39 +908,41 @@ namespace {
         return glGetError() == GL_NO_ERROR;
     }
 
-    bool prove(const shader::Package &package) {
-        Native native;
-        if (!native.initialize()) {
-            std::fprintf(stderr, "native rotation program initialization failed\n");
-            return false;
-        }
-        bool passed = true;
+    bool prove(const shader::Package &package, bool update_golden) {
+        bool passed = verify_analytical_and_state(package);
         for (const Direction direction : {Direction::Forward, Direction::Backward}) {
             for (const auto style : STYLES) {
                 for (const bool matching : {false, true}) {
-                    // Baseline checks every style and wallpaper metadata state;
-                    // effect cases explicitly prove blur and straight-color conversion.
-                    passed &= run_case(package, native, style, direction, matching, false, false);
+                    passed &=
+                        run_case(package, style, direction, matching, false, false, update_golden);
                     if (style == GapFillStyle::Wallpaper || style == GapFillStyle::Background)
-                        passed &=
-                            run_case(package, native, style, direction, matching, true, false);
-                    // Static-HUD cases replay the same fixed panels over the native and
-                    // package frames; endpoints must settle to the captured workspace
-                    // plus those panels, for every gap fill including blur/colour.
-                    passed &= run_case(package, native, style, direction, matching, false, true);
+                        passed &= run_case(
+                            package, style, direction, matching, true, false, update_golden);
+                    passed &=
+                        run_case(package, style, direction, matching, false, true, update_golden);
                     if (style == GapFillStyle::Wallpaper || style == GapFillStyle::Background)
-                        passed &= run_case(package, native, style, direction, matching, true, true);
+                        passed &= run_case(
+                            package, style, direction, matching, true, true, update_golden);
                 }
             }
         }
-        native.release();
         return passed;
     }
 }  // namespace
 
 int main(int argc, char *const *argv) {
-    const bool requireEs30 = argc == 2 && std::string_view(argv[1]) == "--require-es30";
-    if (argc > 2 || (argc == 2 && !requireEs30)) return 2;
+    bool requireEs30 = false;
+    bool updateGolden = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--require-es30") {
+            requireEs30 = true;
+        } else if (arg == "--update-golden") {
+            updateGolden = true;
+        } else {
+            return 2;
+        }
+    }
     const gl_harness::CContext context{WIDTH, HEIGHT};
     if (!context.valid()) return 77;
     const auto version = std::string_view{reinterpret_cast<const char *>(glGetString(GL_VERSION))};
@@ -509,10 +953,10 @@ int main(int argc, char *const *argv) {
         std::fprintf(stderr, "rotation package load: %s\n", package.error().c_str());
         return 1;
     }
-    const bool passed = prove(*package);
+    const bool passed = prove(*package, updateGolden);
     if (passed)
         std::puts(
-            "rotation native/package frames matched across directions, gap modes, endpoints, "
-            "seams, effects, and static-HUD replay");
+            "rotation package verified across analytical geometry, transitions, GL state, "
+            "directions, gap modes, endpoints, effects, golden references, and static-HUD replay");
     return passed && g_failures == 0 ? 0 : 1;
 }

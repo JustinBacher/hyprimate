@@ -10,19 +10,12 @@ if(BUILD_TESTING)
     target_include_directories(rotation-geometry-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME rotation-geometry-tests COMMAND rotation-geometry-tests)
 
-    add_executable(rotation-renderer-tests src/workspace/rotation/tests/RotationRendererTests.cpp
-        src/workspace/rotation/RotationRenderer.cpp)
-    target_include_directories(rotation-renderer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(rotation-renderer-tests PRIVATE rotation-oracle PkgConfig::TEST_EGL)
-    add_test(NAME rotation-renderer-tests COMMAND rotation-renderer-tests)
-    set_tests_properties(rotation-renderer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-
-    add_executable(rotation-package-tests src/workspace/rotation/tests/RotationPackageTests.cpp
-        src/workspace/rotation/RotationRenderer.cpp)
+    add_executable(rotation-package-tests src/workspace/rotation/tests/RotationPackageTests.cpp)
     target_compile_definitions(rotation-package-tests PRIVATE
-        HYPRIMATE_ROTATION_PACKAGE="${CMAKE_CURRENT_SOURCE_DIR}/effects/rotation/effect.json")
+        HYPRIMATE_ROTATION_PACKAGE="${CMAKE_CURRENT_SOURCE_DIR}/effects/rotation/effect.json"
+        HYPRIMATE_ROTATION_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/rotation/tests/golden")
     target_include_directories(rotation-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(rotation-package-tests PRIVATE rotation-oracle shader-gles PkgConfig::TEST_EGL)
+    target_link_libraries(rotation-package-tests PRIVATE rotation-oracle shader-gles PkgConfig::TEST_EGL PNG::PNG)
     add_test(NAME rotation-package-tests COMMAND rotation-package-tests)
     set_tests_properties(rotation-package-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless"
         SKIP_RETURN_CODE 77)
