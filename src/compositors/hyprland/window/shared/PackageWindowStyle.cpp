@@ -14,6 +14,7 @@
 #include "diagnostics/WindowEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "wasm/WasmRuntime.hpp"
 #include "window/WindowAnimationGeometry.hpp"
 #include "window/shared/EdgeFrame.hpp"
 #include "window/shared/PackageEdgeFrame.hpp"

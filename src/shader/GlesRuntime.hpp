@@ -14,13 +14,14 @@
 
 #include "../compute/Compute.hpp"
 #include "../shared/CornerRadii.hpp"
-#include "../wasm/WasmRuntime.hpp"
 #include "ContinuationHost.hpp"
 #include "GlesRenderExecution.hpp"
 #include "Package.hpp"
 #include "PresentationTracker.hpp"
 #include "WindowLifecycle.hpp"
 #include "hyprimate_continuation_v1.h"
+#include "hyprimate_window_worker_v3.h"
+#include "wasm/WasmExecutionStatistics.hpp"
 #include "window/WindowAnimationHandle.hpp"
 
 namespace hyprimate::wasm {
