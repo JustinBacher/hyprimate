@@ -86,16 +86,6 @@ float trailReach(vec2 rel, float sd, float scale) {
     return max(wake, fringe);
 }
 
-// Full attachment through the rounded body's core, feathering to ordinary world-space flow.
-float dragAttachment(vec2 rel) {
-    float feather = max(.18 * bodyScale(), 4.0);
-    return 1.0 - smoothstep(-feather, feather, bodyDistance(rel));
-}
-float dragRetention(vec2 rel, vec2 displacement) {
-    float destination = dragAttachment(rel) * p08.xyz.z;
-    float source = dragAttachment(rel + p08.xyz.xy - displacement) * p08.xyz.z;
-    return 1.0 - max(source - destination, 0.0);
-}
 
 // Content resolves only inside the growing head and where live smoke has gathered.
 // The last part of the clock settles any remaining thin pockets into the exact surface.

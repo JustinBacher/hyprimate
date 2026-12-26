@@ -13,9 +13,6 @@
 #include "window/smoke/SmokeMaterial.hpp"
 
 namespace {
-    // Cells along the domain's longer side: fine enough for curling filaments, small enough
-    // that every pass costs a fraction of a millisecond.
-    constexpr GLsizei GRID_LONG = 320;
     constexpr int PRESSURE_ITERATIONS = 22;
     constexpr double MAX_STEP = 1.0 / 20.0;
 
@@ -42,7 +39,7 @@ void CSmokeField::release() {
     m_age = AgeA;
     m_pressure = PressureA;
     m_time = m_smoke = 0;
-    m_centre = m_position = m_domain = m_size = m_resize_rate = {};
+    m_centre = m_domain = m_size = m_resize_rate = {};
     m_primed = false;
 }
 
@@ -72,7 +69,6 @@ bool CSmokeMaterial::initialize(const SSmokePrograms &programs) {
         "u_half",
         "u_carry",
         "u_velocity",
-        "u_drag_motion",
         "u_source",
         "u_size",
         "u_tex_origin",
@@ -189,8 +185,7 @@ void CSmokeMaterial::use(Program program) const {
     glUniform1i(uniforms[PredictedAgeField], 6);
 }
 
-void CSmokeMaterial::motion(
-    Program program, const hyprimate::SmokeFrame &frame, hyprimate::Vec2 drag_delta) const {
+void CSmokeMaterial::motion(Program program, const hyprimate::SmokeFrame &frame) const {
     const auto f = [](double value) { return static_cast<GLfloat>(value); };
     const auto &u = m_uniforms[program];
     // Only the composite draws solid pixels; the fluid still follows the growing head.
@@ -202,7 +197,6 @@ void CSmokeMaterial::motion(
     glUniform1f(u[TrailLength], f(frame.trail_length));
     glUniform1f(u[TrailThickness], f(frame.trail_thickness));
     glUniform2f(u[Lag], f(frame.lag.x), f(frame.lag.y));
-    glUniform3f(u[DragMotion], f(drag_delta.x), f(drag_delta.y), f(frame.drag_follow));
     glUniform2f(u[Position], f(frame.position.x), f(frame.position.y));
     glUniform2f(u[Offset], f(frame.offset.x), f(frame.offset.y));
     glUniform2f(u[BodyHalf], f(body.half.x), f(body.half.y));
@@ -328,11 +322,7 @@ bool CSmokeMaterial::simulate(CSmokeField &field,
     // Keep the allocation for this field's lifetime. Resizing changes its world-space
     // domain, not its storage; the advection passes remap the previous domain below.
     if (field.m_framebuffer == 0) {
-        const bool wide = domain.x >= domain.y;
-        const double ratio = wide ? domain.y / domain.x : domain.x / domain.y;
-        const auto shortValue = static_cast<GLsizei>(std::max(16.0, std::round(GRID_LONG * ratio)));
-        const GLsizei width = wide ? GRID_LONG : shortValue;
-        const GLsizei height = wide ? shortValue : GRID_LONG;
+        const auto [width, height] = hyprimate::smoke_grid(domain);
         if (!allocate(field, width, height)) {
             restore();
             return false;
@@ -345,7 +335,6 @@ bool CSmokeMaterial::simulate(CSmokeField &field,
         field.m_smoke = frame.smoke;
         field.m_centre = {
             .x = frame.position.x + frame.offset.x, .y = frame.position.y + frame.offset.y};
-        field.m_position = frame.position;
         field.m_domain = domain;
         field.m_size = frame.size;
         restore();
@@ -355,8 +344,6 @@ bool CSmokeMaterial::simulate(CSmokeField &field,
     const auto f = [](double value) { return static_cast<GLfloat>(value); };
     const hyprimate::Vec2 centre{
         .x = frame.position.x + frame.offset.x, .y = frame.position.y + frame.offset.y};
-    const hyprimate::Vec2 dragDelta{
-        .x = frame.position.x - field.m_position.x, .y = frame.position.y - field.m_position.y};
     const hyprimate::Vec2 shift{.x = (centre.x - field.m_centre.x) / field.m_domain.x,
         .y = (centre.y - field.m_centre.y) / field.m_domain.y};
     const double elapsed = frame.time - field.m_time;
@@ -381,7 +368,7 @@ bool CSmokeMaterial::simulate(CSmokeField &field,
         glUniform2f(u[DomainScale], f(domain.x / field.m_domain.x), f(domain.y / field.m_domain.y));
         glUniform2f(u[ResizeRate], f(field.m_resize_rate.x), f(field.m_resize_rate.y));
         glUniform2f(u[Half], f(frame.size.x * 0.5), f(frame.size.y * 0.5));
-        motion(program, frame, dragDelta);
+        motion(program, frame);
         glUniform1f(u[Dt], f(dt));
         glUniform1f(u[PreviousSmoke], f(field.m_smoke));
         glUniform1f(u[Presence], f(frame.presence));
@@ -448,7 +435,6 @@ bool CSmokeMaterial::simulate(CSmokeField &field,
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     field.m_time = frame.time;
     field.m_smoke = frame.smoke;
-    field.m_position = frame.position;
     field.m_centre = centre;
     field.m_domain = domain;
     field.m_size = frame.size;
@@ -464,10 +450,6 @@ void CSmokeMaterial::draw(const CSmokeField &field,
         return;
     }
     const auto f = [](double value) { return static_cast<GLfloat>(value); };
-    const hyprimate::Vec2 dragDelta =
-        field.m_primed ? hyprimate::Vec2{.x = frame.position.x - field.m_position.x,
-                             .y = frame.position.y - field.m_position.y}
-                       : hyprimate::Vec2{};
     use(Composite);
     glBindVertexArray(m_vao);
     bind(GL_TEXTURE1, GL_TEXTURE_3D, m_noise);
@@ -492,7 +474,7 @@ void CSmokeMaterial::draw(const CSmokeField &field,
         return static_cast<GLfloat>((color >> shift) & 0xFFU) / 255.F;
     };
     glUniform4f(u[Tint], channel(16), channel(8), channel(0), channel(24));
-    motion(Composite, frame, dragDelta);
+    motion(Composite, frame);
     if (field.m_primed) {
         glUniform2f(u[Offset],
             f(field.m_centre.x - frame.position.x),

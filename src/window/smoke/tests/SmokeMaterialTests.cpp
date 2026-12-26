@@ -647,47 +647,6 @@ namespace {
         harness.frame = {};
     }
 
-    void test_dragged_core_tracks_between_steps(Harness &harness) {
-        CSmokeField field;
-        const auto origin = harness.target.source_pos;
-        harness.target.source_pos = {120, 68};
-        harness.frame = {};
-        harness.frame.size = {TW, TH};
-        harness.frame.mass = 1;
-        harness.frame.drag_follow = 1;
-        harness.convert(field);
-        const auto coreOpacity = [&](const Image &image, hyprimate::Vec2 position) {
-            const int xValue = static_cast<int>(position.x) + TW / 2;
-            const int yValue = static_cast<int>(position.y) + TH / 2;
-            int sum = 0;
-            for (int y = yValue - 4; y <= yValue + 4; ++y) {
-                for (int x = xValue - 4; x <= xValue + 4; ++x) sum += at(image, x, y)[3];
-            }
-            return sum;
-        };
-        const auto start = harness.target.source_pos;
-        const int before = coreOpacity(harness.render(field), start);
-        CHECK(before > 5000);
-        harness.frame.position.x += 55;
-        harness.target.source_pos.x += 55;
-        const Image between = harness.render(field);
-        CHECK(coreOpacity(between, harness.target.source_pos) > 0.85 * before);
-        CHECK(coreOpacity(between, start) < 0.30 * before);
-        harness.frame.time += 1.0 / 120;
-        const Image stepped = harness.render(field);
-        CHECK(coreOpacity(stepped, harness.target.source_pos) > 0.75 * before);
-        CHECK(coreOpacity(stepped, start) < 0.40 * before);
-
-        // A perpendicular change of direction follows the next observed drag sample.
-        harness.frame.position.y += 45;
-        harness.target.source_pos.y += 45;
-        harness.frame.time += 1.0 / 120;
-        CHECK(coreOpacity(harness.render(field), harness.target.source_pos) > 0.65 * before);
-        field.release();
-        harness.target.source_pos = origin;
-        harness.frame = {};
-    }
-
     void test_substep(Harness &harness) {
         // A display frame between fluid substeps draws the stepped smoke where the world has
         // it: moving the window without stepping must not carry detached smoke along with it.
@@ -1241,7 +1200,6 @@ int main(int argc, char *const *argv) {
 
         test_wake(h);
         test_wake_controls(h);
-        test_dragged_core_tracks_between_steps(h);
 
         test_substep(h);
 

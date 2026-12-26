@@ -142,9 +142,6 @@ namespace {
         bool advance) {
         const auto body = smoke_body(f);
         const auto compositeBody = f.close_source_body.value_or(body);
-        const Vec2 drag = old.primed ? Vec2{f.position.x - old.frame.position.x,
-                                           f.position.y - old.frame.position.y}
-                                     : Vec2{};
         const std::uint32_t tint = f.color;
         const std::array<std::array<float, 4>, 22> p{{
             {float(width), float(height), float(domain_now.x), float(domain_now.y)},
@@ -158,7 +155,7 @@ namespace {
             {float(f.position.x), float(f.position.y), float(f.offset.x), float(f.offset.y)},
             {float(body.half.x), float(body.half.y), float(body.offset.x), float(body.offset.y)},
             {float(body.stretch.x), float(body.stretch.y), float(body.radius), float(f.mass)},
-            {float(drag.x), float(drag.y), float(f.drag_follow), float(f.contraction)},
+            {0, 0, 0, float(f.contraction)},
             {float(f.settle), float(f.transit), float(f.order), float(f.attract)},
             {float(f.head_velocity.x),
                 float(f.head_velocity.y),
@@ -189,10 +186,7 @@ namespace {
                 float(presented.centre.y - f.position.y),
                 float(f.size.x),
                 float(f.size.y)},
-            {float(presented.domain.x),
-                float(presented.domain.y),
-                float(f.position.x - presented.frame.position.x),
-                float(f.position.y - presented.frame.position.y)},
+            {float(presented.domain.x), float(presented.domain.y), 0, 0},
         }};
         if (put_bool(WRITE_PROJECT_ADVANCE_FLUID, advance) ||
             put_int(WRITE_PROJECT_GRID_WIDTH, width) || put_int(WRITE_PROJECT_GRID_HEIGHT, height))
@@ -323,12 +317,9 @@ namespace {
             width = acknowledged.width;
             height = acknowledged.height;
         } else {
-            const bool wide = d.x >= d.y;
-            const double ratio = wide ? d.y / d.x : d.x / d.y;
-            const auto shortSide =
-                static_cast<std::uint32_t>(std::max(16.0, std::round(320 * ratio)));
-            width = wide ? 320U : shortSide;
-            height = wide ? shortSide : 320U;
+            const auto grid = smoke_grid(d);
+            width = static_cast<std::uint32_t>(grid.width);
+            height = static_cast<std::uint32_t>(grid.height);
         }
         FluidHistory staged = acknowledged;
         if (kind == PendingKind::Prime || kind == PendingKind::Step)

@@ -86,17 +86,6 @@ float trailReach(vec2 rel, float sd, float scale) {
     return max(wake, fringe);
 }
 
-// Full attachment through the rounded body's core, feathering to ordinary world-space flow.
-float dragAttachment(vec2 rel) {
-    float feather = max(.18 * bodyScale(), 4.0);
-    return 1.0 - smoothstep(-feather, feather, bodyDistance(rel));
-}
-float dragRetention(vec2 rel, vec2 displacement) {
-    float destination = dragAttachment(rel) * p08.xyz.z;
-    float source = dragAttachment(rel + p08.xyz.xy - displacement) * p08.xyz.z;
-    return 1.0 - max(source - destination, 0.0);
-}
-
 // Content resolves only inside the growing head and where live smoke has gathered.
 // The last part of the clock settles any remaining thin pockets into the exact surface.
 float openingMaterial(vec2 rel, vec2 luv, float dye, float smoke, float seed, float extent) {
@@ -181,14 +170,8 @@ void main() {
     vec2 rel = (uv - .5) * p00.zw + p05.zw - p03.zw;
     vec2 v = texture(u_velocity_field, uv).xy + gatherDrift(rel, p03.xy);
     vec2 displacement = p12.x * v;
-    float retained = 1.0;
-    if (p08.xyz.z > 0.0 && p07.w > 0.0 && dot(p08.xyz.xy, p08.xyz.xy) > 0.0) {
-        float attached = dragAttachment(rel) * p08.xyz.z;
-        displacement = mix(displacement, p08.xyz.xy, attached);
-        retained = dragRetention(rel, displacement);
-    }
     vec2 source = previousUV(uv, p01.xy) - displacement / p01.zw;
     vec2 inbounds = step(vec2(0.0), source) * step(source, vec2(1.0));
-    frag = texture(u_dye, source) * inbounds.x * inbounds.y * retained;
-    aged = vec4(texture(u_age, source).r * inbounds.x * inbounds.y * retained, 0.0, 0.0, 1.0);
+    frag = texture(u_dye, source) * inbounds.x * inbounds.y;
+    aged = vec4(texture(u_age, source).r * inbounds.x * inbounds.y, 0.0, 0.0, 1.0);
 }

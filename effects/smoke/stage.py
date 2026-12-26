@@ -47,8 +47,8 @@ parameters = {
     'cfg_transit_turbulence':fl(.65, 0, 1),
     'cfg_turbulence':fl(.65, 0, 1), 'cfg_variation':fl(.5, 0, 1),
     'direction':{'type':'int','default':-1,'min':-1,'max':4},
-    'grid_width':{'type':'int','default':320,'min':16,'max':320},
-    'grid_height':{'type':'int','default':320,'min':16,'max':320},
+    'grid_width':{'type':'int','default':320,'min':16,'max':640},
+    'grid_height':{'type':'int','default':320,'min':16,'max':640},
     'advance_fluid':{'type':'bool','default':False},
 }
 for i in range(22):

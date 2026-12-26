@@ -32,12 +32,6 @@ void main() {
     // range so filaments stay crisp without ringing. The velocity is already scrolled.
     vec2 v = texture(u_velocity_field, uv).xy + gatherDrift(rel, u_half);
     vec2 displacement = u_dt * v;
-    float retained = 1.0;
-    if (u_drag_motion.z > 0.0 && u_mass > 0.0 && dot(u_drag_motion.xy, u_drag_motion.xy) > 0.0) {
-        float attached = dragAttachment(rel) * u_drag_motion.z;
-        displacement = mix(displacement, u_drag_motion.xy, attached);
-        retained = dragRetention(rel, displacement);
-    }
     vec2 source = previousUV(uv, u_shift) - displacement / u_previous_domain;
     vec4 predicted = texture(u_predicted, uv);
     vec4 dye = predicted + .5 * (texture(u_dye, previousUV(uv, u_shift)) -
@@ -59,9 +53,9 @@ void main() {
     float ageD = texelFetch(u_age, clamp(base + ivec2(1, 1), ivec2(0), last), 0).r;
     ageMass = clamp(ageMass, min(min(ageA, ageB), min(ageC, ageD)), max(max(ageA, ageB), max(ageC, ageD)));
     vec2 inbounds = step(vec2(0.0), source) * step(source, vec2(1.0));
-    dye *= inbounds.x * inbounds.y * retained;
+    dye *= inbounds.x * inbounds.y;
     float lifetime = max(u_life, .05);
-    float age = clamp(ageMass * inbounds.x * inbounds.y * retained / max(dye.a, 1e-4), 0.0, 1.6 * lifetime);
+    float age = clamp(ageMass * inbounds.x * inbounds.y / max(dye.a, 1e-4), 0.0, 1.6 * lifetime);
 
     vec2 w = (uv - .5) * u_domain + u_offset;
     vec2 wuv = rel / (2.0 * u_half) + .5;

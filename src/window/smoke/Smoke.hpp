@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 
@@ -41,7 +42,7 @@ namespace hyprimate {
         double dispersal = 0;  // closing: outward breakup and accelerated decay
         double fade = 0;  // residual smoke visibility once nothing feeds the fluid
         double mass = 0;  // 0 resting window shape, 1 fully contracted moving body
-        double drag_follow = 0;  // active attachment weight, fades back to free smoke on release
+        double drag_follow = 0;  // how closely the body tracks the drag; fades out on release
         double contraction = 0;  // body shrink rate in 1/s; negative while expanding
         double settle = 0;  // reforming after motion: strength of wisps peeling off the body
         double mass_size = 0.45;
@@ -102,6 +103,20 @@ namespace hyprimate {
                                   ? std::max(autoMargin, trail_length + 64.0 + 0.6 * autoMargin)
                                   : autoMargin;
         return {.x = size.x + (2.0 * margin), .y = size.y + (2.0 * margin)};
+    }
+
+    struct SmokeGrid {
+        int width = 0, height = 0;
+    };
+    // Fluid cells over the domain: about the same size for every window, so the smoke of a large
+    // window is as detailed as a small one's. The cap bounds the solver's cost.
+    [[nodiscard]] inline SmokeGrid smoke_grid(Vec2 domain) noexcept {
+        const double longest = std::max(domain.x, domain.y);
+        const double cells = std::clamp(std::round(longest / 3.75), 320.0, 640.0);
+        const auto along = [&](double side) {
+            return static_cast<int>(std::max(16.0, std::round(cells * side / longest)));
+        };
+        return {.width = along(domain.x), .height = along(domain.y)};
     }
 
     class Smoke {

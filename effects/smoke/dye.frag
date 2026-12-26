@@ -86,16 +86,7 @@ float trailReach(vec2 rel, float sd, float scale) {
     return max(wake, fringe);
 }
 
-// Full attachment through the rounded body's core, feathering to ordinary world-space flow.
-float dragAttachment(vec2 rel) {
-    float feather = max(.18 * bodyScale(), 4.0);
-    return 1.0 - smoothstep(-feather, feather, bodyDistance(rel));
-}
-float dragRetention(vec2 rel, vec2 displacement) {
-    float destination = dragAttachment(rel) * p08.xyz.z;
-    float source = dragAttachment(rel + p08.xyz.xy - displacement) * p08.xyz.z;
-    return 1.0 - max(source - destination, 0.0);
-}
+
 
 // Content resolves only inside the growing head and where live smoke has gathered.
 // The last part of the clock settles any remaining thin pockets into the exact surface.
@@ -199,12 +190,7 @@ void main() {
     // range so filaments stay crisp without ringing. The velocity is already scrolled.
     vec2 v = texture(u_velocity_field, uv).xy + gatherDrift(rel, p03.xy);
     vec2 displacement = p12.x * v;
-    float retained = 1.0;
-    if (p08.xyz.z > 0.0 && p07.w > 0.0 && dot(p08.xyz.xy, p08.xyz.xy) > 0.0) {
-        float attached = dragAttachment(rel) * p08.xyz.z;
-        displacement = mix(displacement, p08.xyz.xy, attached);
-        retained = dragRetention(rel, displacement);
-    }
+
     vec2 source = previousUV(uv, p01.xy) - displacement / p01.zw;
     vec4 predicted = texture(u_predicted, uv);
     vec4 dye = predicted + .5 * (texture(u_dye, previousUV(uv, p01.xy)) -
@@ -226,9 +212,9 @@ void main() {
     float ageD = texelFetch(u_age, clamp(base + ivec2(1, 1), ivec2(0), last), 0).r;
     ageMass = clamp(ageMass, min(min(ageA, ageB), min(ageC, ageD)), max(max(ageA, ageB), max(ageC, ageD)));
     vec2 inbounds = step(vec2(0.0), source) * step(source, vec2(1.0));
-    dye *= inbounds.x * inbounds.y * retained;
+    dye *= inbounds.x * inbounds.y;
     float lifetime = max(p15.x, .05);
-    float age = clamp(ageMass * inbounds.x * inbounds.y * retained / max(dye.a, 1e-4), 0.0, 1.6 * lifetime);
+    float age = clamp(ageMass * inbounds.x * inbounds.y / max(dye.a, 1e-4), 0.0, 1.6 * lifetime);
 
     vec2 w = (uv - .5) * p00.zw + p05.zw;
     vec2 wuv = rel / (2.0 * p03.xy) + .5;

@@ -86,17 +86,6 @@ float trailReach(vec2 rel, float sd, float scale) {
     return max(wake, fringe);
 }
 
-// Full attachment through the rounded body's core, feathering to ordinary world-space flow.
-float dragAttachment(vec2 rel) {
-    float feather = max(.18 * bodyScale(), 4.0);
-    return 1.0 - smoothstep(-feather, feather, bodyDistance(rel));
-}
-float dragRetention(vec2 rel, vec2 displacement) {
-    float destination = dragAttachment(rel) * vec3(p21.zw, p08.z).z;
-    float source = dragAttachment(rel + vec3(p21.zw, p08.z).xy - displacement) * vec3(p21.zw, p08.z).z;
-    return 1.0 - max(source - destination, 0.0);
-}
-
 // Content resolves only inside the growing head and where live smoke has gathered.
 // The last part of the clock settles any remaining thin pockets into the exact surface.
 float openingMaterial(vec2 rel, vec2 luv, float dye, float smoke, float seed, float extent) {
@@ -231,13 +220,7 @@ void main() {
 
     vec2 texel = 1.0 / p00.xy;
     vec2 guv = (w - p20.xy) / p21.xy + .5;
-    float retained = 1.0;
-    if (vec3(p21.zw, p08.z).z > 0.0 && p07.w > 0.0 && dot(vec3(p21.zw, p08.z).xy, vec3(p21.zw, p08.z).xy) > 0.0) {
-        float attached = dragAttachment(rel) * vec3(p21.zw, p08.z).z;
-        guv -= vec3(p21.zw, p08.z).xy * attached / p21.xy;
-        retained = dragRetention(rel, vec3(p21.zw, p08.z).xy * attached);
-    }
-    vec4 dye = texture(u_dye, guv) * retained;
+    vec4 dye = texture(u_dye, guv);
     vec4 smoke = vec4(0.0);
     vec2 fluid = vec2(0.0);
     float wake = 1.0;
@@ -273,7 +256,7 @@ void main() {
         fibres = smoothstep(.22, .78, fibres * .25);
         float thin = 1.0 - smoothstep(.15, 1.3, dye.a);
         // Ageing smoke is drawn out into ever finer strands as it thins away.
-        float aged = smoothstep(.3, .9, texture(u_age, guv).r * retained / dye.a / max(p15.x, .05));
+        float aged = smoothstep(.3, .9, texture(u_age, guv).r / dye.a / max(p15.x, .05));
         float density = dye.a * mix(1.0, .2 + 1.6 * fibres, min(.3 + .55 * thin + .3 * aged, 1.0));
         // The fluid ends at its domain, which travels with the window. Smoke thins out across
         // a ragged, world-anchored band before that edge, so no straight cut shows however

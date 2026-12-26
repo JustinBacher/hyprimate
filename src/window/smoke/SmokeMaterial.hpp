@@ -126,7 +126,6 @@ class CSmokeMaterial {
         Half,
         Carry,
         WindowVelocity,
-        DragMotion,
         Source,
         Size,
         TextureOrigin,
@@ -173,8 +172,7 @@ class CSmokeMaterial {
     };
     void use(Program program) const;
     // Uniforms every pass reads from the frame: motion, scrolling and the body shape.
-    void motion(
-        Program program, const hyprimate::SmokeFrame &frame, hyprimate::Vec2 drag_delta) const;
+    void motion(Program program, const hyprimate::SmokeFrame &frame) const;
     static void pass(GLuint target);
     // Writes the density and its age together.
     static void pass(GLuint target, GLuint age);
