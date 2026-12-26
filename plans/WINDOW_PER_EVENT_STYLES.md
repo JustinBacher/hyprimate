@@ -15,5 +15,21 @@ The implementation run reported 22/22 live mixed-effect checks and a passing liv
 
 **Planet evidence tooling (fixed):** The three older Planet Hop evidence tools (`planet_memory_diagnostic.py`, `planet_popup_blur_evidence.py`, and `private_vkms_hypr_evidence.py`) were failing against the CMake-installed `shaders/planet_hop` tree. The correction was applied across the memory, popup, and VKMS host and guest scripts. The shipped `config.json` is included in the strict frozen set. `effects/planet-hop` source paths and `bundled:planet-hop/...` aliases are unchanged. 37 targeted Python tests passed. Direct checks accepted real installed files through the memory and popup preflights and VKMS staging/frozen validation (fixture plugin). This does not imply live VM/GPU coverage: the optimized plugin did not contain the NUL-terminated root literal required by the older VKMS provenance guard, which remains unchanged.
 
-- The implementation run reported an intermittent first Paper Open after a configuration change. The live cases were not run in this follow-up: Hyprland IPC was unavailable for render-node discovery. Retry with an explicitly selected compatible render node and current staged packages before changing handoff logic.
+### Paper Open: reproduced
+
+On source `9c77357`, the stock opaque `mixed_effect_evidence.py` passed 22/22 without the fault. It counts Open setup as a start and aggregates mapped draws across Open and Move, so a pass does not prove Paper rendered during Open. The private session used Hyprland 0.57.2 under KWin on a verified RTX 2070 SUPER (`/dev/dri/renderD130`), with packages staged from the same source.
+
+The focused trial design transitioned configuration to `paper/swarm/bubble` and `paper/cloth/paper`, each compared with a second Open without reconfiguration, with profiling before the first Move and full compositor logs retained. Raw logs reported the exact `shader open instance fault: worker window made no progress or failed` by window title.
+
+| Configuration | First Open after change | Second Open, unchanged |
+| --- | ---: | ---: |
+| Opaque | 4/12 | 1/12 |
+| Blur | 4/8 | 1/8 |
+
+No Paper trial drew a mapped frame in the pre-Move sample (0/40), while all 20 preceding Swarm/Liquid controls did; the scope is the sampled interval, not a claim that Paper never draws.
+
+The fault does not require reconfiguration. Next, run Paper Open without a Move or Close interruption and record time to first usable pose and whether the worker failed or hit the 250 ms no-progress deadline. The warning does not distinguish those cases, so it does not justify changing handoff policy. Logs, per-trial profiles, and summary are retained under `build-paper-open/` in the `paper-open-repro` checkout.
+
+### Remaining handoff qualification
+
 - The implementation run does not independently qualify every exclusion in the original acceptance matrix. In a future handoff change, specifically verify output changes, lock/protected windows, and capture fallback; a normal or blurred live pass is not evidence for those cases.
