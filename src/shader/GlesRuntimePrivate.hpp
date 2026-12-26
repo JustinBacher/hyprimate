@@ -49,7 +49,7 @@ namespace hyprimate::shader::gles_detail {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
     inline bool smoke_live_timing_enabled() noexcept {
         static const bool enabled = [] {
-            const auto *value = std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS");
+            const auto *value = std::getenv("HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS");
             return value && std::string_view{value} == "timing";
         }();
         return enabled;

@@ -660,9 +660,9 @@ def main():
     parser.add_argument('--resume', action='store_true', help='continue a matching existing run')
     parser.add_argument('--max-new-pairs', type=int, metavar='N',
                         help='run at most N missing pairs in this invocation')
-    diagnostic_mode = os.environ.get('HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS')
+    diagnostic_mode = os.environ.get('HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS')
     if diagnostic_mode not in (None, '', 'lifecycle', 'timing'):
-        parser.error('HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS must be lifecycle or timing')
+        parser.error('HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS must be lifecycle or timing')
     args = parser.parse_args()
     if args.pairs < MIN_PAIRS or args.warmup < 1:
         parser.error(f'--pairs must be at least {MIN_PAIRS} and --warmup must be positive')
@@ -784,7 +784,7 @@ def main():
                 cpu_affinity=args.cpu_affinity,
                 child_env={
                     'HYPRIMATE_OUTPUT_TIMING': '1' if args.output_timing else '0',
-                    **({'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': diagnostic_mode}
+                    **({'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': diagnostic_mode}
                        if diagnostic_mode else {})},
                 parent_mode=(1440, 900))
             atomic_save(path / 'paired-result.json', paired)

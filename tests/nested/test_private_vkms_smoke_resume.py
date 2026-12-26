@@ -158,9 +158,9 @@ class SmokeVmResumeTests(unittest.TestCase):
                         'private_vkms_smoke_guest.py', mode))
                     subprocess.run(['bash', '-n', str(script)], check=True)
                     exports = [line for line in script.read_text().splitlines()
-                               if line.startswith('export HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS=')]
+                               if line.startswith('export HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS=')]
                     self.assertEqual(exports, [] if expected is None else [
-                        f'export HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS={expected}'])
+                        f'export HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS={expected}'])
 
 
 if __name__ == '__main__':

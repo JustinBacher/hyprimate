@@ -42,7 +42,7 @@ DURATION = 6000
 # Diagnostics actually emitted by current sources (no other close line exists;
 # in particular there is NO "close-diagnostics ready", "close-confirm" or
 # "close-deny/native" line -- do not wait for one):
-#   confirm: "[hyprimate] smoke-evidence close ... fadeout=<id> revision=<n>
+#   confirm: "[hyprimate] window-evidence close ... fadeout=<id> revision=<n>
 #     ... route=lifecycle-pose-owner" (CloseRenderGuard::physical_presented,
 #     pose-owner branch only, emitted only after
 #     confirm_lifecycle_close_presented succeeds for that fadeout+revision;
@@ -54,7 +54,7 @@ DURATION = 6000
 #     asserting a confirm for them would be a false positive.
 #   probe:   "[hyprimate] close-guard-probe kind=<k> fadeout=<id> denied=<0|1>"
 #     WindowAnimationPass diagnostics probe. Requires HYPRIMATE_DIAGNOSTICS,
-#     HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE, close_guard.public_close_only,
+#     HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE, close_guard.public_close_only,
 #     native and a snapshot texture (transform also needs guard.monitor);
 #     otherwise the draw is silently dropped and no line is emitted. The
 #     probe consumes the draw and, when denied=1, calls physical_failure.
@@ -71,9 +71,9 @@ DURATION = 6000
 # such as the copy count land in private-hyprland.log. Parsing only the
 # private log therefore reports zero confirms on a passing lifecycle
 # Close; parse_arm_logs reads each kind from the file that carries it.
-DIAG_ENV = {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
-            'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'}
-CONFIRM_RE = re.compile(r'\[hyprimate\] smoke-evidence close .*?fadeout=(\d+) revision=(\d+)')
+DIAG_ENV = {'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1',
+            'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'lifecycle'}
+CONFIRM_RE = re.compile(r'\[hyprimate\] window-evidence close .*?fadeout=(\d+) revision=(\d+)')
 ROUTE_RE = re.compile(r'\broute=(\S+)')
 PROBE_RE = re.compile(r'\[hyprimate\] close-guard-probe kind=(\S+).*?fadeout=(\d+).*?denied=(\d+)(?: unchanged=(\d+))?(?: restored=(\d+))?(?: replacement=(\d+))?')
 COPY_RE = r'shader close source copies=(\d+) copy_bytes=(\d+)'
@@ -636,7 +636,7 @@ def check_r5_arm(arm, lifecycle, hs):
         else:
             unverified.append(f'{arm}: plain display package emits no lifecycle confirm '
                               'line (confirm_public_close_presented is void and '
-                              'smoke-evidence close is lifecycle-pose-owner only); '
+                              'window-evidence close is lifecycle-pose-owner only); '
                               'pixels only, confirm aspect unverified')
     elif arm == 'forbidden-capture':
         require(not hs['copies'], ('protected owner captured', hs['copies']))

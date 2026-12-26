@@ -11,7 +11,7 @@
 #include "WindowMappedLifecycle.hpp"
 #include "WindowMappedPresentation.hpp"
 #include "WindowTracker.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "perf/Diagnostics.hpp"
 #include "shared/ScopeExit.hpp"
 
@@ -485,9 +485,9 @@ namespace hyprimate::animation {
             if (!current || !current->is_mapped()) return;
             if (plan.interrupt_current) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (plan.profile && observation.no_screen_share && smoke_evidence::enabled())
+                if (plan.profile && observation.no_screen_share && window_evidence::enabled())
                     std::fprintf(stderr,
-                        "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u "
+                        "[hyprimate] window-evidence denied window=%llu handle=%u:%u "
                         "reason=protected\n",
                         static_cast<unsigned long long>(window->id),
                         current->IDENTITY_HANDLE.index,
@@ -763,9 +763,9 @@ namespace hyprimate::animation {
                 if (!active || !active->is_mapped()) return;
                 if (decision == MappedLifecycleDecision::Interrupt) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                    if (observation->no_screen_share && smoke_evidence::enabled())
+                    if (observation->no_screen_share && window_evidence::enabled())
                         std::fprintf(stderr,
-                            "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u "
+                            "[hyprimate] window-evidence denied window=%llu handle=%u:%u "
                             "reason=protected\n",
                             static_cast<unsigned long long>(window->id),
                             active->IDENTITY_HANDLE.index,
@@ -994,9 +994,10 @@ namespace hyprimate::animation {
         if (!entry || !entry->is_mapped()) return;
         if (denied) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (observation->no_screen_share && smoke_evidence::enabled())
+            if (observation->no_screen_share && window_evidence::enabled())
                 std::fprintf(stderr,
-                    "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
+                    "[hyprimate] window-evidence denied window=%llu handle=%u:%u "
+                    "reason=protected\n",
                     static_cast<unsigned long long>(window->id),
                     currentHandle.index,
                     currentHandle.generation);
@@ -1152,10 +1153,10 @@ namespace hyprimate::animation {
         const bool observationRequested = entry->current.publish_continuation_observation;
         const bool observationNativeInterval = entry->current.native_presentation;
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (lifecycle && smoke_evidence::enabled() &&
+        if (lifecycle && window_evidence::enabled() &&
             (workspaceBypass || observationNativeInterval)) {
             std::fprintf(stderr,
-                "[hyprimate] smoke-evidence bypass window=%llu handle=%u:%u frame=%llu\n",
+                "[hyprimate] window-evidence bypass window=%llu handle=%u:%u frame=%llu\n",
                 static_cast<unsigned long long>(windowId),
                 currentHandle.index,
                 currentHandle.generation,

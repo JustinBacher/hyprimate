@@ -609,7 +609,7 @@ def main():
                 '--hyprland must name an executable Hyprland')
         os.environ['PATH'] = str(host.parent) + os.pathsep + os.environ.get('PATH', '')
     if args.record_after_drawn:
-        require(args.cases == ['open'] and os.environ.get('HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE'),
+        require(args.cases == ['open'] and os.environ.get('HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE'),
                 '--record-after-drawn requires only --cases open and diagnostic tracing')
         global DURATION
         DURATION = 5000

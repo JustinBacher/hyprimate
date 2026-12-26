@@ -1927,7 +1927,7 @@ namespace {
 
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
     void smoke_live_timing(const std::string &wasm, SourceImage &source, bool enabled) {
-        const auto *setting = std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS");
+        const auto *setting = std::getenv("HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS");
         CHECK(enabled ? setting && std::string_view{setting} == "timing" : setting == nullptr);
         auto package = make_first_owner_extent_package(wasm);
         package.events.push_back(Event::Close);

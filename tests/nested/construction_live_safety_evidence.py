@@ -160,7 +160,7 @@ def wait_end(session, backend, effect, detail, timeout=10.0):
         # Native Style::end also emits a seed-scoped renderer snapshot after
         # clearing its site, even when no site-specific end log was emitted.
         text = soak.read_since(session.out / "hyprland.log", effect["draw_offset"])
-        pattern = (r"\[hyprimate\] construction ownership backend=native "
+        pattern = (r"\[hyprimate\] resource ownership backend=native "
                    r"scope=shared-cache event=snapshot seed=" + str(effect["seed"]) +
                    r"\s+owner=\d+ live_owners=\d+ resource_count=\d+ mono_ns=(\d+)")
         match = re.search(pattern, text)
@@ -374,8 +374,8 @@ def run_backend(output, plugin, manifest, recorder, backend,
     backend_out.mkdir()
     with tempfile.TemporaryDirectory(prefix="c.", dir="/tmp") as runtime:
         session = evidence.Session(Path(runtime), backend_out, plugin, recorder, capture_boot=True)
-        session.env["HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE"] = "1"
-        session.env["HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS"] = "lifecycle"
+        session.env["HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE"] = "1"
+        session.env["HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS"] = "lifecycle"
         try:
             session.boot()
             privacy = run_privacy_revocation(session, backend, manifest, capture_client,

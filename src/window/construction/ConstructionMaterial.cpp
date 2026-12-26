@@ -11,13 +11,13 @@
 #include <png.h>
 
 #include "construction_atlas_generated.hpp"
-#include "diagnostics/ConstructionGpuDiagnostics.hpp"
+#include "diagnostics/GpuResourceDiagnostics.hpp"
 #include "gl/Storage.hpp"
 #include "shared/ScopeExit.hpp"
 #include "window/construction/ConstructionMaterial.hpp"
 
 namespace hyprimate {
-    namespace gpu_diagnostics = construction::gpu_diagnostics;
+    namespace gpu_diagnostics = diagnostics::gpu_resources;
     namespace {
 
         static_assert(

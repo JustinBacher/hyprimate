@@ -722,10 +722,10 @@ def main():
                                    evidence.recorder_path(os.environ.get("WF_RECORDER")),
                                    capture_boot=True)
         session.env["KWIN_DRM_DEVICES"] = TARGET_GPU["kwin_device_env"]
-        session.env["HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE"] = "1"
-        session.env["HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS"] = "lifecycle"
-        run["diagnostic_environment"] = {"HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE": "1",
-                                         "HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS": "lifecycle"}
+        session.env["HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE"] = "1"
+        session.env["HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS"] = "lifecycle"
+        run["diagnostic_environment"] = {"HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE": "1",
+                                         "HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS": "lifecycle"}
         sampler = None
         try:
             instance = session.boot()

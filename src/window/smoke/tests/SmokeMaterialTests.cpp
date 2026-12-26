@@ -915,10 +915,10 @@ int main(int argc, char *const *argv) {
         return 2;
     }
     if (solver_comparison && (std::getenv("HYPRIMATE_RASTER_PASS_PROFILE") != nullptr ||
-                                 std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS") != nullptr)) {
+                                 std::getenv("HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS") != nullptr)) {
         std::fprintf(stderr,
             "solver comparison requires HYPRIMATE_RASTER_PASS_PROFILE and "
-            "HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS unset from process startup\n");
+            "HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS unset from process startup\n");
         return 2;
     }
     if (render_node.empty() != required_pci.empty() ||

@@ -75,7 +75,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='smoke-manifest-audit-') as audit_dir:
         audit_env, count_opens = manifest_open_audit(
             audit_dir, ['/usr/local/share/hyprimate/shaders/smoke/effect.json'])
-        hyprland_env = audit_env | {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'}
+        hyprland_env = audit_env | {'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1'}
         result = smoke_gpu_session.session_run(
             args.out, plugin, lambda session: (run(session, None, recorder, True, 'default') |
                                               {'protected_source': protected_source(session)}),

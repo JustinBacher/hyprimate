@@ -41,7 +41,7 @@
 #include "WindowAnimationPass.hpp"
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "window/WindowAnimationGeometry.hpp"
 
 namespace hyprimate::animation::close_detail {
@@ -125,7 +125,7 @@ CAnimationCloseRenderer::CAnimationCloseRenderer(
     HANDLE handle, HyprWindowAnimations &animations, CHyprWindowPort &port)
     : m_handle(handle), m_animations(animations), m_port(port) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (hyprimate::smoke_evidence::lifecycle_enabled()) {
+    if (hyprimate::window_evidence::lifecycle_enabled()) {
         m_fadeout_tick = Event::bus()->m_events.tick.listen([this] { drain_expired_fadeouts(); });
     }
 #endif
@@ -755,10 +755,10 @@ void CAnimationCloseRenderer::draw_item(
                 [&] { native.draw_backdrop(effectsValue, guard); },
                 submit);
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (queuedValue2 && hyprimate::smoke_evidence::enabled() &&
+            if (queuedValue2 && hyprimate::window_evidence::enabled() &&
                 physical_monitor(ctx, monitor))
                 std::fprintf(stderr,
-                    "[hyprimate] smoke-evidence fallback fadeout=%llu handle=%u:%u "
+                    "[hyprimate] window-evidence fallback fadeout=%llu handle=%u:%u "
                     "reason=workspace\n",
                     static_cast<unsigned long long>(item.fadeout_id),
                     guard.handle ? guard.handle->index : 0,
@@ -910,9 +910,9 @@ void CAnimationCloseRenderer::draw_item(
             [&] { native.draw_backdrop(effectsValue2, guard); },
             submit);
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (QUEUED && hyprimate::smoke_evidence::enabled() && physical_monitor(ctx, monitor))
+    if (QUEUED && hyprimate::window_evidence::enabled() && physical_monitor(ctx, monitor))
         std::fprintf(stderr,
-            "[hyprimate] smoke-evidence fallback fadeout=%llu handle=0:0 reason=native\n",
+            "[hyprimate] window-evidence fallback fadeout=%llu handle=0:0 reason=native\n",
             static_cast<unsigned long long>(m_port.fadeout_identity(item.fadeout)));
 #endif
 }

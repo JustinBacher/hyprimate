@@ -18,7 +18,7 @@
 #include "compositors/hyprland/window/AnimationCloseRendererPrivate.hpp"
 #include "compositors/hyprland/window/CloseRenderGuard.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 
 namespace hyprimate::diagnostics {
     // Diagnostics only. Forming &Derived::m_framebuffer inside this derived
@@ -78,7 +78,7 @@ namespace hyprimate::diagnostics {
         // Exercise the actual deferred guard with transient host-state changes in an
         // isolated evidence run. Restore before any lifecycle callback can reenter.
         static const char *const probe = std::getenv("HYPRIMATE_CLOSE_GUARD_PROBE");
-        if (probe && hyprimate::smoke_evidence::enabled() && close_guard &&
+        if (probe && hyprimate::window_evidence::enabled() && close_guard &&
             close_guard->is_public_close_only() && close_guard->native && close_guard->snapshot &&
             close_guard->snapshot->getTexture()) {
             auto &guard = *close_guard;

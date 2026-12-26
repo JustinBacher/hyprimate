@@ -76,9 +76,9 @@ namespace {
         require(std::ranges::find(solverStates, selectedSolverState) != solverStates.end(), "unknown solver state");
         if (!solver_baseline_path.empty()) {
             require(std::getenv("HYPRIMATE_RASTER_PASS_PROFILE") == nullptr &&
-                std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS") == nullptr,
-                "solver comparison requires HYPRIMATE_RASTER_PASS_PROFILE and HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS unset from process startup");
-            std::puts("Solver provenance: HYPRIMATE_RASTER_PASS_PROFILE=unset HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS=unset");
+                std::getenv("HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS") == nullptr,
+                "solver comparison requires HYPRIMATE_RASTER_PASS_PROFILE and HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS unset from process startup");
+            std::puts("Solver provenance: HYPRIMATE_RASTER_PASS_PROFILE=unset HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS=unset");
         }
         require(!experimental_pressure_iterations || baseline_path.empty(),
             "experimental pressure schedules cannot use same-state --baseline-package replay");
@@ -124,7 +124,7 @@ namespace {
                 << ",\"package_pressure_iterations\":" << pressureIterations;
             if (!solver_baseline_path.empty())
                 timings << ",\"solver_environment\":{\"HYPRIMATE_RASTER_PASS_PROFILE\":\"unset\","
-                    "\"HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS\":\"unset\"}";
+                    "\"HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS\":\"unset\"}";
             timings << ",\"records\":[";
         }
         const auto record = [&](std::string_view kind, std::string_view owner, unsigned width, unsigned height,

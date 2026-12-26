@@ -44,7 +44,7 @@ def group_gpu_resource_records(lines):
     return sorted(groups.values(), key=lambda row: (row["backend"], row["scope"], row["seed"], row["allocation_id"]))
 
 DRAW = re.compile(r"\[hyprimate\] (?:construction|package-window) draw seed=(\d+) backend=(native|package) mono_ns=(\d+) monitor=([^ ]+) output_generation=(\d+) real_pass=1 site=([^ ]+) source_x=([-+0-9.eE]+) source_y=([-+0-9.eE]+) source_w=([-+0-9.eE]+) source_h=([-+0-9.eE]+)")
-OWNER = re.compile(r"\[hyprimate\] (?:construction|package-window) ownership backend=(native|package) scope=(shared-cache|animation) event=(acquire|release|snapshot) seed=(\d+) owner=(\d+) live_owners=(\d+) resource_count=(\d+) mono_ns=(\d+)")
+OWNER = re.compile(r"\[hyprimate\] resource ownership backend=(native|package) scope=(shared-cache|animation) event=(acquire|release|snapshot) seed=(\d+) owner=(\d+) live_owners=(\d+) resource_count=(\d+) mono_ns=(\d+)")
 SECONDARY = "CONSTRUCTION-RECREATE-CONTROL"
 
 
@@ -490,7 +490,7 @@ def main():
                   "backend": args.backend, "reason": "capture has not completed"})
     with tempfile.TemporaryDirectory(prefix="c.", dir="/tmp") as tmp:
         session = evidence.Session(Path(tmp), out, plugin, evidence.recorder_path(os.environ.get("WF_RECORDER")), capture_boot=False)
-        session.env["HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE"] = "1"
+        session.env["HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE"] = "1"
         try:
             session.boot()
             result = run(session, args.duration, args.backend, manifest)

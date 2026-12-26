@@ -105,7 +105,7 @@ def main():
             else:
                 shutil.copyfile(fault, bundle / 'simulation.wasm')
             audit_env, count_opens = manifest_open_audit(work / (kind + '-audit'), [INSTALLED_MANIFEST])
-            hyprland_env = audit_env | {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'}
+            hyprland_env = audit_env | {'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1'}
 
             def callback(session):
                 failure = exercise_failure(session, kind, count_opens)

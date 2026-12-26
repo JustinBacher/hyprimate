@@ -13,7 +13,7 @@
 #include "WindowCloseAdmission.hpp"
 #include "WindowCloseBind.hpp"
 #include "WindowDyingFrame.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "perf/Diagnostics.hpp"
 #include "shared/ScopeExit.hpp"
 
@@ -21,7 +21,7 @@ namespace hyprimate::animation {
     void WindowAnimationRuntime::close(WindowId window_id, Clock::time_point now) {
         auto *window = tracked(window_id);
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (hyprimate::smoke_evidence::enabled())
+        if (hyprimate::window_evidence::enabled())
             std::fprintf(stderr,
                 "[hyprimate] close request window=%llu tracked=%d\n",
                 static_cast<unsigned long long>(window_id),
@@ -197,7 +197,7 @@ namespace hyprimate::animation {
                 .report_rejected =
                     [&]([[maybe_unused]] const CloseRejectionFacts &rejected) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                        if (hyprimate::smoke_evidence::enabled())
+                        if (hyprimate::window_evidence::enabled())
                             std::fprintf(stderr,
                                 "[hyprimate] close admission rejected enabled=%d inert=%d "
                                 "closing=%d available=%d observation=%d mapped=%d fullscreen=%d "
@@ -247,7 +247,7 @@ namespace hyprimate::animation {
                 const perf::CpuScope profile{
                     profile_key(backend.kind(), "close"), perf::Phase::Setup};
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (hyprimate::smoke_evidence::enabled()) {
+                if (hyprimate::window_evidence::enabled()) {
                     if (const auto duration = backend.close_duration())
                         std::fprintf(stderr,
                             "[hyprimate] close effective duration seconds=%.6f\n",
@@ -269,7 +269,7 @@ namespace hyprimate::animation {
             });
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (hyprimate::smoke_evidence::enabled())
+        if (hyprimate::window_evidence::enabled())
             std::fprintf(stderr,
                 "[hyprimate] smoke close admission result=%u public=%d lifecycle=%d\n",
                 static_cast<unsigned>(result),
@@ -277,9 +277,9 @@ namespace hyprimate::animation {
                 caps.window_lifecycle);
 #endif
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (hyprimate::smoke_evidence::lifecycle_enabled() && result == CloseStart::Declined)
+        if (hyprimate::window_evidence::lifecycle_enabled() && result == CloseStart::Declined)
             std::fprintf(stderr,
-                "[hyprimate] smoke-lifecycle admission branch=style-declined window=%llu "
+                "[hyprimate] window-lifecycle admission branch=style-declined window=%llu "
                 "handle=%u:%u monitor=%llu fadeout=0\n",
                 static_cast<unsigned long long>(window_id),
                 handle.index,
@@ -306,7 +306,7 @@ namespace hyprimate::animation {
         WindowId window_id, const FadeoutFacts &fadeout, OwnedWindowImage image) {
         auto *window = tracked(window_id);
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (hyprimate::smoke_evidence::enabled())
+        if (hyprimate::window_evidence::enabled())
             std::fprintf(stderr,
                 "[hyprimate] close bind request window=%llu fadeout=%llu tracked=%d handle=%d\n",
                 static_cast<unsigned long long>(window_id),
@@ -323,7 +323,7 @@ namespace hyprimate::animation {
         const auto &callback = native.ticket();
         auto *entry = record(currentHandle);
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (hyprimate::smoke_evidence::enabled())
+        if (hyprimate::window_evidence::enabled())
             std::fprintf(stderr,
                 "[hyprimate] smoke close bind pending=%d\n",
                 entry != nullptr && entry->is_pending());
@@ -406,7 +406,7 @@ namespace hyprimate::animation {
         if (!bindPlan.proceed) {
             if (bindPlan.reason == PendingCloseBindPlan::Reason::Stale) return;
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (hyprimate::smoke_evidence::enabled()) {
+            if (hyprimate::window_evidence::enabled()) {
                 if (bindPlan.reason == PendingCloseBindPlan::Reason::Facts)
                     std::fprintf(stderr,
                         "[hyprimate] smoke close bind rejected facts: observation=%d "
@@ -458,7 +458,7 @@ namespace hyprimate::animation {
         if (!stillPending()) return;
         if (!retained) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (hyprimate::smoke_evidence::enabled())
+            if (hyprimate::window_evidence::enabled())
                 std::fputs("[hyprimate] smoke close bind rejected retained image\n", stderr);
 #endif
             abort_capture(currentHandle);
@@ -467,11 +467,11 @@ namespace hyprimate::animation {
 #ifdef HYPRIMATE_DIAGNOSTICS
         const auto lifecycle_bind_terminal = [&](const char *branch) {
             const auto *current = record(currentHandle);
-            if (!hyprimate::smoke_evidence::lifecycle_enabled() || !current ||
+            if (!hyprimate::window_evidence::lifecycle_enabled() || !current ||
                 !current->window_lifecycle)
                 return;
             std::fprintf(stderr,
-                "[hyprimate] smoke-lifecycle terminal branch=%s window=%llu handle=%u:%u "
+                "[hyprimate] window-lifecycle terminal branch=%s window=%llu handle=%u:%u "
                 "monitor=%llu fadeout=%llu frame=0\n",
                 branch,
                 static_cast<unsigned long long>(current->ORIGIN),
@@ -556,7 +556,7 @@ namespace hyprimate::animation {
             if (!stillPending()) return;
             if (entry->current.interrupted) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (hyprimate::smoke_evidence::enabled())
+                if (hyprimate::window_evidence::enabled())
                     std::fputs("[hyprimate] smoke close bind rejected initial frame\n", stderr);
 #endif
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -571,7 +571,7 @@ namespace hyprimate::animation {
         auto dying = WindowCloseBind::plan_dying(
             pending, fadeout, centeredClose, closeInteriorOnly, entry->window_lifecycle);
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (hyprimate::smoke_evidence::enabled())
+        if (hyprimate::window_evidence::enabled())
             std::fprintf(stderr,
                 "[hyprimate] smoke close bound initialized=%d running=%d\n",
                 initializeStyle,
@@ -604,7 +604,7 @@ namespace hyprimate::animation {
         if (bindGeometry == WindowCloseBind::GeometryRollback::Stale) return;
         if (bindGeometry == WindowCloseBind::GeometryRollback::RolledBack) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (hyprimate::smoke_evidence::enabled())
+            if (hyprimate::window_evidence::enabled())
                 std::fputs("[hyprimate] close bind rejected lifecycle geometry\n", stderr);
             lifecycle_bind_terminal("initial-geometry-rejected");
 #endif
@@ -780,10 +780,10 @@ namespace hyprimate::animation {
 #ifdef HYPRIMATE_DIAGNOSTICS
         const auto lifecycle_terminal = [&](const char *branch) {
             const auto *current = record(currentHandle);
-            if (!smoke_evidence::lifecycle_enabled() || !current || !current->window_lifecycle)
+            if (!window_evidence::lifecycle_enabled() || !current || !current->window_lifecycle)
                 return;
             std::fprintf(stderr,
-                "[hyprimate] smoke-lifecycle terminal branch=%s window=%llu handle=%u:%u "
+                "[hyprimate] window-lifecycle terminal branch=%s window=%llu handle=%u:%u "
                 "monitor=%llu fadeout=%llu frame=%llu\n",
                 branch,
                 static_cast<unsigned long long>(current->ORIGIN),
@@ -949,7 +949,7 @@ namespace hyprimate::animation {
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
         const bool lifecycle_clock_log =
-            smoke_evidence::lifecycle_enabled() && entry.window_lifecycle;
+            window_evidence::lifecycle_enabled() && entry.window_lifecycle;
         const double clock_elapsed =
             lifecycle_clock_log && entry.stepped
                 ? std::chrono::duration<double>(stamp.now - entry.last_step).count()
@@ -969,7 +969,7 @@ namespace hyprimate::animation {
                                      : clock_elapsed > STALL_WINDOW_SECONDS ? "long-gap"
                                                                             : "stall-limit";
                 std::fprintf(stderr,
-                    "[hyprimate] smoke-lifecycle clock branch=%s window=%llu handle=%u:%u "
+                    "[hyprimate] window-lifecycle clock branch=%s window=%llu handle=%u:%u "
                     "monitor=%llu fadeout=%llu frame=%llu elapsed_s=%.17g stall_count=%zu "
                     "stalls_age_s=[",
                     reason,

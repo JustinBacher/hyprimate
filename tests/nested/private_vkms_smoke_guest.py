@@ -127,7 +127,7 @@ def run_paired_smoke():
     output_timing = options.get('output_timing', False)
     private_diagnostics = options.get('private_diagnostics')
     if private_diagnostics:
-        os.environ['HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS'] = private_diagnostics
+        os.environ['HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS'] = private_diagnostics
     cases = []
     if options['resize_pairs']:
         cases.append(('resize-pairs', lambda: resize_pairs(output_timing)))

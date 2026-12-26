@@ -152,21 +152,21 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(phase['profile_seconds_from_request'], 62.35)
         
     def test_private_diagnostic_provenance_resume_and_environment(self):
-        with patch.dict('os.environ', {'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'}):
+        with patch.dict('os.environ', {'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'lifecycle'}):
             self.run_bench('--max-new-pairs', '1')
         provenance = json.loads((self.out / 'provenance.json').read_text())
         self.assertEqual(provenance['private_diagnostics'], 'lifecycle')
-        with patch.dict('os.environ', {'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'timing'}):
+        with patch.dict('os.environ', {'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'timing'}):
             with self.assertRaises(SystemExit):
                 self.run_bench('--resume')
-        with patch.dict('os.environ', {'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'bogus'}):
+        with patch.dict('os.environ', {'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'bogus'}):
             with self.assertRaises(SystemExit):
                 self.run_bench()
         self.calls.clear()
         self.out = self.out.with_name('timing-output')
-        with patch.dict('os.environ', {'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'timing'}):
+        with patch.dict('os.environ', {'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'timing'}):
             self.run_bench('--max-new-pairs', '1')
-        self.assertEqual(self.child_env['HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS'], 'timing')
+        self.assertEqual(self.child_env['HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS'], 'timing')
 
 
 if __name__ == '__main__':

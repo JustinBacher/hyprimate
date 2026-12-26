@@ -10,14 +10,14 @@
 
 #include "shared/Core.hpp"
 
-namespace hyprimate::smoke_evidence {
+namespace hyprimate::window_evidence {
     inline bool enabled() noexcept {
-        static const bool value = std::getenv("HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE") != nullptr;
+        static const bool value = std::getenv("HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE") != nullptr;
         return value;
     }
     inline bool lifecycle_enabled() noexcept {
         static const bool value = [] {
-            const char *mode = std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS");
+            const char *mode = std::getenv("HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS");
             return mode && std::strcmp(mode, "lifecycle") == 0;
         }();
         return value;
@@ -73,5 +73,5 @@ namespace hyprimate::smoke_evidence {
     inline void raster(const Raster &value) noexcept {
         if (current) current->raster = value;
     }
-}  // namespace hyprimate::smoke_evidence
+}  // namespace hyprimate::window_evidence
 #endif

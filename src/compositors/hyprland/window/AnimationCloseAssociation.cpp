@@ -23,7 +23,7 @@
 #include "StyleTypes.hpp"
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "window/WindowAnimationGeometry.hpp"
 
@@ -145,7 +145,7 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     }
     const auto fadeoutValue = created ? m_port.register_fadeout(created) : 0;
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (fadeoutValue && hyprimate::smoke_evidence::lifecycle_enabled() &&
+    if (fadeoutValue && hyprimate::window_evidence::lifecycle_enabled() &&
         std::ranges::none_of(m_state.fadeout_receipts,
             [&](const FadeoutReceipt &receipt) { return receipt.fadeout == fadeoutValue; })) {
         try {
@@ -196,7 +196,7 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
             created->source().type != Desktop::eFadeoutSource::WINDOW ||
             !supported_close_effects(created->effects())) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (hyprimate::smoke_evidence::enabled())
+            if (hyprimate::window_evidence::enabled())
                 std::fprintf(stderr,
                     "[hyprimate] close association rejected snapshot=%d monitor=%d image=%d\n",
                     snapshot.has_value(),

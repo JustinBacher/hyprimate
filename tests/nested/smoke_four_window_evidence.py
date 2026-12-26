@@ -184,7 +184,7 @@ def main():
     hashes = {str(p.relative_to(package)): construction.digest(p)
               for p in sorted(package.rglob('*')) if p.is_file()}
     plugin_hash = construction.digest(args.plugin)
-    os.environ['HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE'] = '1'
+    os.environ['HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE'] = '1'
     os.environ.pop('HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE', None)
     result = evidence.session_run(args.output.resolve(), args.plugin, args.render_node, 'native',
                                   lambda session: run(session, args), es30=args.es30,

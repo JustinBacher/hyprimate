@@ -4,7 +4,7 @@
 here). No selector is set: effects asserted unset via getoption, style=
 "liquid" alone selects bundled:liquid; durations follow
 window_backend_duration_ms. Ordering comes from the single process log:
-smoke-lifecycle observe-failed names target handle/fadeout, close/mapped
+window-lifecycle observe-failed names target handle/fadeout, close/mapped
 receipts are split by line position around it, and the one instance-fault
 warning is counted in the instance log. Fault scope is per-instance only.
 Limitations: windowsIn is disabled, so no Open shader proof is expected or
@@ -33,8 +33,8 @@ SIZE = (440, 300)
 FAULT_AT, SIBLING_AT = (32, 96), (560, 96)
 HEALTHY_AT, RELOADED_AT = (72, 300), (72, 96)
 MOVER_START, MOVER_POST = (72, 620), (340, 620)
-DIAG_ENV = {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
-            'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'}
+DIAG_ENV = {'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1',
+            'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'lifecycle'}
 WARNING = '[hyprimate] shader close instance fault:'
 FIELD_RE = re.compile(r'(\w+)=([^\s]+)')
 
@@ -154,14 +154,14 @@ def vec(fields, key):
 def parse_log(text):
     closes, mapped, life = [], [], []
     for pos, line in enumerate(text.splitlines()):
-        if 'smoke-evidence ' not in line and 'smoke-lifecycle model ' not in line:
+        if 'window-evidence ' not in line and 'window-lifecycle model ' not in line:
             continue
         f = dict(FIELD_RE.findall(line))
-        if 'smoke-evidence close ' in line:
+        if 'window-evidence close ' in line:
             closes.append(dict(pos=pos, fadeout=int(f['fadeout']), handle=f['handle'], route=f.get('route'), source=vec(f, 'source'), bounds=vec(f, 'bounds')))
-        elif 'smoke-evidence mapped ' in line:
+        elif 'window-evidence mapped ' in line:
             mapped.append(dict(pos=pos, address=f['address'], handle=f['handle'], event=int(f['event']), source=vec(f, 'source'), bounds=vec(f, 'bounds')))
-        elif 'smoke-lifecycle model ' in line:
+        elif 'window-lifecycle model ' in line:
             life.append(dict(pos=pos, branch=f['branch'], handle=f['handle'], fadeout=int(f['fadeout']), event=int(f['event'])))
     return closes, mapped, life
 

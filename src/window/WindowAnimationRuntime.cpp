@@ -12,7 +12,7 @@
 
 #include "Profiling.hpp"
 #include "WindowAnimationGeometry.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "perf/Diagnostics.hpp"
 
 namespace hyprimate::animation {
@@ -204,9 +204,10 @@ namespace hyprimate::animation {
         };
         if (why == End::Interrupted) attempt([&] { m_port.interrupt_continuation(handleValue); });
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (smoke_evidence::enabled() && item.window_lifecycle) {
+        if (window_evidence::enabled() && item.window_lifecycle) {
             std::fprintf(stderr,
-                "[hyprimate] smoke-evidence end window=%llu handle=%u:%u monitor=%llu fadeout=%llu "
+                "[hyprimate] window-evidence end window=%llu handle=%u:%u monitor=%llu "
+                "fadeout=%llu "
                 "life=%u ownership=%u why=%u\n",
                 static_cast<unsigned long long>(originValue),
                 handleValue.index,
@@ -331,10 +332,10 @@ namespace hyprimate::animation {
         };
         const auto retire = [this](Handle handle) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (const auto *entry = record(handle); smoke_evidence::lifecycle_enabled() && entry &&
+            if (const auto *entry = record(handle); window_evidence::lifecycle_enabled() && entry &&
                                                     entry->window_lifecycle && !entry->is_mapped())
                 std::fprintf(stderr,
-                    "[hyprimate] smoke-lifecycle terminal branch=policy-reconfigure window=%llu "
+                    "[hyprimate] window-lifecycle terminal branch=policy-reconfigure window=%llu "
                     "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
                     static_cast<unsigned long long>(entry->ORIGIN),
                     handle.index,
@@ -673,9 +674,9 @@ namespace hyprimate::animation {
         for_each_entry_reverse([&](const Record &entry) {
             if (entry.monitor == monitor && !entry.is_mapped()) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle)
+                if (window_evidence::lifecycle_enabled() && entry.window_lifecycle)
                     std::fprintf(stderr,
-                        "[hyprimate] smoke-lifecycle terminal branch=monitor-changed window=%llu "
+                        "[hyprimate] window-lifecycle terminal branch=monitor-changed window=%llu "
                         "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
                         static_cast<unsigned long long>(entry.ORIGIN),
                         entry.IDENTITY_HANDLE.index,
@@ -756,9 +757,10 @@ namespace hyprimate::animation {
         const auto needsFrameOp = [this](MonitorId monitor) { return needs_frame(monitor); };
         const auto retire = [this](const Record &entry) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle && !entry.is_mapped())
+            if (window_evidence::lifecycle_enabled() && entry.window_lifecycle &&
+                !entry.is_mapped())
                 std::fprintf(stderr,
-                    "[hyprimate] smoke-lifecycle terminal branch=stop-cleanup window=%llu "
+                    "[hyprimate] window-lifecycle terminal branch=stop-cleanup window=%llu "
                     "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
                     static_cast<unsigned long long>(entry.ORIGIN),
                     entry.IDENTITY_HANDLE.index,

@@ -39,7 +39,7 @@
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "gl/GlScopes.hpp"
 #include "perf/Diagnostics.hpp"
@@ -997,7 +997,7 @@ class CAnimationTransformer::CPublishController {
         CWindowEffectHandoff::Output handoff_output;
         std::optional<MappedSceneCandidate> candidate;
 #ifdef HYPRIMATE_DIAGNOSTICS
-        std::optional<hyprimate::smoke_evidence::Scope> evidence_scope;
+        std::optional<hyprimate::window_evidence::Scope> evidence_scope;
 #endif
     };
 
@@ -1099,12 +1099,12 @@ void CAnimationTransformer::CPublishController::prepare(Frame &frame) {
         m_port.stage_continuation_owner(m_handle, m_window, ctx);
 #ifdef HYPRIMATE_DIAGNOSTICS
     auto &evidence_scope = frame.evidence_scope;
-    if (shader && hyprimate::smoke_evidence::enabled() &&
+    if (shader && hyprimate::window_evidence::enabled() &&
         ctx.m_mode == Render::RENDER_MODE_NORMAL && !ctx.m_renderingSnapshot &&
         !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
         !WorkspaceCaptureScope::for_context(ctx) &&
         !WorkspaceCaptureScope::is_destination_live(ctx) &&
-        hyprimate::smoke_evidence::frame(frame.draw->monitor, &ctx))
+        hyprimate::window_evidence::frame(frame.draw->monitor, &ctx))
         evidence_scope.emplace();
 #endif
 }
@@ -1267,7 +1267,8 @@ void CAnimationTransformer::CPublishController::stage_and_report(Frame &frame) {
             const auto &r = evidence_scope->raster;
             const auto window = m_window.lock();
             std::fprintf(stderr,
-                "[hyprimate] smoke-evidence mapped window=%llu address=%p handle=%u:%u renderer=%p "
+                "[hyprimate] window-evidence mapped window=%llu address=%p handle=%u:%u "
+                "renderer=%p "
                 "context=%p monitor=%llu frame=%llu output=%llu event=%u tick=%llu "
                 "acquisition=%llu source=%.17g,%.17g,%.17g,%.17g bounds=%.17g,%.17g,%.17g,%.17g\n",
                 static_cast<unsigned long long>(r.window),
@@ -1279,7 +1280,7 @@ void CAnimationTransformer::CPublishController::stage_and_report(Frame &frame) {
                 static_cast<unsigned long long>(r.monitor),
                 static_cast<unsigned long long>(r.model_frame),
                 static_cast<unsigned long long>(
-                    hyprimate::smoke_evidence::frame(r.monitor, &frame.ctx)),
+                    hyprimate::window_evidence::frame(r.monitor, &frame.ctx)),
                 r.event,
                 static_cast<unsigned long long>(r.tick),
                 static_cast<unsigned long long>(r.acquisition),

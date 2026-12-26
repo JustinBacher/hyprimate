@@ -11,7 +11,7 @@
 
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "window/WindowAnimationGeometry.hpp"
@@ -47,7 +47,7 @@ namespace {
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
     void trace_package_window_event(const char *event, std::uint64_t seed) noexcept {
-        if (!smoke_evidence::enabled()) return;
+        if (!window_evidence::enabled()) return;
         const auto ns =
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch());
         std::fprintf(stderr,
@@ -1148,9 +1148,11 @@ namespace {
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
         const auto lifecycle_log = [&](const char *branch) {
-            if (!smoke_evidence::lifecycle_enabled() || state.event != shader::Event::Close) return;
+            if (!window_evidence::lifecycle_enabled() || state.event != shader::Event::Close)
+                return;
             std::fprintf(stderr,
-                "[hyprimate] smoke-lifecycle model branch=%s window=%llu handle=%u:%u monitor=%llu "
+                "[hyprimate] window-lifecycle model branch=%s window=%llu handle=%u:%u "
+                "monitor=%llu "
                 "fadeout=%llu frame=%llu tick=%llu event=%u requested_duration_s=%.17g "
                 "delta_s=%.17g event_elapsed_s=%.17g\n",
                 branch,
@@ -1169,11 +1171,12 @@ namespace {
         if (state.event_entry) lifecycle_log("entry");
 #endif
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (smoke_evidence::enabled() && state.event == shader::Event::Close && state.event_entry) {
+        if (window_evidence::enabled() && state.event == shader::Event::Close &&
+            state.event_entry) {
             const auto *committed =
                 state.renderer->window_pose(shader::WindowPoseSelection::Committed);
             std::fprintf(stderr,
-                "[hyprimate] smoke-evidence entry renderer=%p window=%llu handle=%u:%u "
+                "[hyprimate] window-evidence entry renderer=%p window=%llu handle=%u:%u "
                 "monitor=%llu frame=%llu tick=%llu incoming=%llu acquisition=%llu previous=%u "
                 "retained=%u fadeout=%llu\n",
                 static_cast<void *>(state.renderer.get()),
@@ -2028,14 +2031,14 @@ bool SPackageWindowBackend::draw(
         return false;
     const bool live = draw.real_pass && !draw.canvas->captures_pixels();
 #ifdef HYPRIMATE_DIAGNOSTICS
-    const bool capture_evidence = smoke_evidence::enabled() && draw.canvas->captures_pixels() &&
+    const bool capture_evidence = window_evidence::enabled() && draw.canvas->captures_pixels() &&
                                   draw.canvas->workspace_switch();
     const auto capture_result = [&](const char *result, const char *path, const char *reason) {
         if (!capture_evidence) return;
         const auto *committed = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
         const auto *staged = state.renderer->window_pose(shader::WindowPoseSelection::Staged);
         std::fprintf(stderr,
-            "[hyprimate] smoke-evidence workspace-capture window=%llu renderer=%p monitor=%llu "
+            "[hyprimate] window-evidence workspace-capture window=%llu renderer=%p monitor=%llu "
             "frame=%llu pass=%u result=%s path=%s committed=%llu staged=%llu event=%u reason=%s\n",
             static_cast<unsigned long long>(draw.window),
             static_cast<void *>(state.renderer.get()),
@@ -2096,7 +2099,7 @@ bool SPackageWindowBackend::draw(
                            : state.renderer->draw(
                                  draw, state.event == shader::Event::Close, error))) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (live && state.plain_timing.seed && smoke_evidence::enabled()) {
+            if (live && state.plain_timing.seed && window_evidence::enabled()) {
                 const auto monitor = draw.canvas->context().m_data.pMonitor.lock();
                 if (monitor) {
                     const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(

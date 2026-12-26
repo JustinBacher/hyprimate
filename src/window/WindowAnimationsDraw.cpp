@@ -13,7 +13,7 @@
 #include "WindowCloseDraw.hpp"
 #include "WindowMappedDrawAdmission.hpp"
 #include "WindowMappedPublication.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 
 namespace hyprimate::animation {
     bool WindowAnimationRuntime::mapped_blur_safe(Handle handle) const {
@@ -106,12 +106,12 @@ namespace hyprimate::animation {
         const auto refuse = [&](const char *reason,
                                 const Observation *actual = nullptr,
                                 const Observation *previous = nullptr) {
-            if (!smoke_evidence::current || !smoke_evidence::enabled()) return;
+            if (!window_evidence::current || !window_evidence::enabled()) return;
             const Box actual_source = actual ? detail::source_device(*actual) : Box{};
             const Box previous_source = previous ? detail::source_device(*previous) : Box{};
             const Box bounds = entry ? entry->current.bounds : Box{};
             std::fprintf(stderr,
-                "[hyprimate] smoke-evidence draw-refused reason=%s handle=%u:%u window=%llu "
+                "[hyprimate] window-evidence draw-refused reason=%s handle=%u:%u window=%llu "
                 "draw_window=%llu monitor=%llu owner_monitor=%llu frame=%llu owner_frame=%llu "
                 "scale=%.17g owner_scale=%.17g lifecycle=%d publication=%d owner_pending=%d "
                 "real_pass=%d desktop_pixels=%d actual=%d previous=%d "

@@ -5,16 +5,16 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 
-namespace hyprimate::construction::ownership_diagnostics {
+namespace hyprimate::diagnostics::resource_ownership {
     inline std::atomic<std::uint64_t> next_owner{1};
     inline std::atomic<std::uint64_t> native_shared_owners{0};
     inline std::atomic<std::uint64_t> package_animation_owners{0};
 
     inline bool enabled() noexcept {
 #ifdef HYPRIMATE_DIAGNOSTICS
-        return smoke_evidence::enabled();
+        return window_evidence::enabled();
 #else
         return false;
 #endif
@@ -41,11 +41,8 @@ namespace hyprimate::construction::ownership_diagnostics {
             std::chrono::steady_clock::now().time_since_epoch())
                             .count();
         std::fprintf(stderr,
-            backend[0] == 'p'
-                ? "[hyprimate] package-window ownership backend=%s scope=%s event=%s seed=%llu "
-                  "owner=%llu live_owners=%llu resource_count=%llu mono_ns=%llu\n"
-                : "[hyprimate] construction ownership backend=%s scope=%s event=%s seed=%llu "
-                  "owner=%llu live_owners=%llu resource_count=%llu mono_ns=%llu\n",
+            "[hyprimate] resource ownership backend=%s scope=%s event=%s seed=%llu "
+            "owner=%llu live_owners=%llu resource_count=%llu mono_ns=%llu\n",
             backend,
             scope,
             event,
@@ -93,4 +90,4 @@ namespace hyprimate::construction::ownership_diagnostics {
             counter(backend).load(std::memory_order_relaxed),
             owner_live ? 1 : 0);
     }
-}  // namespace hyprimate::construction::ownership_diagnostics
+}  // namespace hyprimate::diagnostics::resource_ownership

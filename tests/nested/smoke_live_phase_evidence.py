@@ -25,7 +25,7 @@ def digest(path):
 
 
 def run(session, manifest, recorder, receipts, route):
-    if receipts and '[hyprimate] smoke-evidence ready' not in (session.out / 'hyprland.log').read_text(errors='replace'):
+    if receipts and '[hyprimate] window-evidence ready' not in (session.out / 'hyprland.log').read_text(errors='replace'):
         raise RuntimeError('diagnostic receipts requested but plugin lacks HYPRIMATE_DIAGNOSTICS')
     monitor = scaled_monitor(session, 1)
     result = {'monitor': monitor, 'output': session.output, 'routes': [],
@@ -202,7 +202,7 @@ def main():
     recorder = construction.recorder_path(args.recorder)
     if manifest.name != 'effect.json' or not (manifest.parent / 'simulation.wasm').is_file():
         raise ValueError('package must be a built Smoke effect.json with simulation.wasm')
-    child_env = ({'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'} if args.receipts else {}) | (
+    child_env = ({'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1'} if args.receipts else {}) | (
         {'HYPRIMATE_SMOKE_PHASE_MARKER': '1'} if args.phase_marker else {})
     if args.gpu_preflight and not args.gpu_pci:
         parser.error('--gpu-preflight requires --gpu-pci')

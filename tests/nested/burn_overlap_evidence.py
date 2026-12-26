@@ -255,8 +255,8 @@ def main():
         result = evidence.session_run(out, plugin, node, 'native',
                                       lambda session: observe(session),
                                       runtime_root=args.runtime_root.resolve(strict=True),
-                                      child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
-                                                 'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'})
+                                      child_env={'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1',
+                                                 'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'lifecycle'})
         result['stock_default'] = True
         result['manifest_path'] = str(manifest)
     except Exception as error:

@@ -14,7 +14,7 @@ PLUGIN = Path('/mnt/artifacts/hyprimate.so')
 PACKAGE = Path('/mnt/artifacts/bubble') / Path('/mnt/bubble-manifest').read_text().strip()
 os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
 if Path('/mnt/close-diagnostics').exists():
-    os.environ['HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE'] = '1'
+    os.environ['HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE'] = '1'
 
 
 class GuestDrmSession(evidence.DrmSession):

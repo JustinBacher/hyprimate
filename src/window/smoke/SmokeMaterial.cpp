@@ -482,13 +482,13 @@ void CSmokeMaterial::draw(const CSmokeField &field,
     }
     glUniform1f(u[Fade], f(field.m_primed ? frame.fade : 0.0));
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (std::getenv("HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE") &&
+    if (std::getenv("HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE") &&
         std::getenv("HYPRIMATE_SMOKE_PHASE_MARKER")) {
         GLfloat actual = 0;
         const GLint location = u[Time];
         if (location >= 0) glGetUniformfv(m_programs[Composite], location, &actual);
         std::fprintf(stderr,
-            "[hyprimate] smoke-evidence native-uniform program=%u location=%d actual_time=%.9g "
+            "[hyprimate] window-evidence native-uniform program=%u location=%d actual_time=%.9g "
             "frame_time=%.17g field=%p source=%.17g,%.17g,%.17g,%.17g\n",
             m_programs[Composite],
             location,

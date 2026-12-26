@@ -135,7 +135,7 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
         return None
 
     def fixture_owner(start, end, window):
-        lines = scoped_receipts(start, end, '[hyprimate] smoke-evidence mapped')
+        lines = scoped_receipts(start, end, '[hyprimate] window-evidence mapped')
         address = int(window['address'], 16)
         matches = []
         for line in lines:
@@ -282,7 +282,7 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
                                  '[hyprimate] scoped observation accepted reason=current_output ' in line),
                                 'no matching owner approval or acceptance before seal')
         ended = prerequisite('close_record_ended', lambda line: owner is not None and
-                             '[hyprimate] smoke-evidence end ' in line and
+                             '[hyprimate] window-evidence end ' in line and
                              fields(line).get('window') == owner and
                              fields(line).get('life') == '2' and
                              fields(line).get('ownership') == '0' and
@@ -542,7 +542,7 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
     first = session.open(IDENT, image=True)
     first_identity = fixture_owner(concurrent_start, stderr_log.stat().st_size, first)
     if first_identity.get('owner_id') is None:
-        wait_receipt(concurrent_start, lambda line: '[hyprimate] smoke-evidence mapped ' in line, .5)
+        wait_receipt(concurrent_start, lambda line: '[hyprimate] window-evidence mapped ' in line, .5)
         first_identity = fixture_owner(concurrent_start, stderr_log.stat().st_size, first)
     first_id = first_identity.get('owner_id')
     wait_receipt(concurrent_start, lambda line: first_id is not None and
@@ -605,7 +605,7 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
     lock_identity = fixture_owner(lock_start, stderr_log.stat().st_size, lock_owner)
     lock_id = lock_identity.get('owner_id')
     if lock_id is None:
-        wait_receipt(lock_start, lambda line: '[hyprimate] smoke-evidence mapped ' in line, .5)
+        wait_receipt(lock_start, lambda line: '[hyprimate] window-evidence mapped ' in line, .5)
         lock_identity = fixture_owner(lock_start, stderr_log.stat().st_size, lock_owner)
         lock_id = lock_identity.get('owner_id')
     acceptance = wait_receipt(lock_start, lambda line: lock_id is not None and
@@ -784,7 +784,7 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
     revoked['protected_denial']['identity_scope'] = (
         'unavailable: denial receipt does not identify its owner')
     protected_window_denials = scoped_receipts(
-        owner_interval['toggle_start'], owner_interval['end'], '[hyprimate] smoke-evidence denied')
+        owner_interval['toggle_start'], owner_interval['end'], '[hyprimate] window-evidence denied')
     protected_window_denials = [line for line in protected_window_denials if prior_owner is not None
         and fields(line).get('window') == prior_owner and 'reason=protected' in line]
     revoked['protected_window_denial'] = {
@@ -1132,9 +1132,9 @@ def verify_arm(session, arm, native_reference=False):
 
     def close_pose_receipts(offset):
         # Actual Close pose receipts from the raw hyprland.log: the
-        # smoke-evidence close lines carry source= and bounds= device
+        # window-evidence close lines carry source= and bounds= device
         # geometry for a presented lifecycle close pose.
-        pattern = re.compile(r'smoke-evidence close .*?source=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+) '
+        pattern = re.compile(r'window-evidence close .*?source=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+) '
                              r'bounds=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+)')
         receipts = []
         for line in raw_log_lines(offset):
@@ -1327,7 +1327,7 @@ def verify_arm(session, arm, native_reference=False):
         with (session.out / 'hyprland.log').open('rb') as log:
             log.seek(offset)
             recent = log.read().decode(errors='replace').splitlines()
-        moved = [line for line in recent if 'smoke-evidence mapped ' in line and 'event=2 ' in line]
+        moved = [line for line in recent if 'window-evidence mapped ' in line and 'event=2 ' in line]
         if not native_reference and not moved:
             raise RuntimeError((arm, 'no package Move receipt before Close'))
         result['move_receipts'] = moved
@@ -1487,7 +1487,7 @@ def main():
             parser.error('bundled Burn package must declare open, close, move and resize events')
         effective_plugin = old_binary if args.native_reference else plugin
         if args.arm == 'close-interrupted':
-            os.environ['HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE'] = '1'
+            os.environ['HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE'] = '1'
         out = args.output.resolve()
         out.mkdir(parents=True, exist_ok=False)
         with private_session(out, effective_plugin, node, root,

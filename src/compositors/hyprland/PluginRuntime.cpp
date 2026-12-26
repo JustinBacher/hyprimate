@@ -52,7 +52,7 @@
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
 #include "compositors/hyprland/window/StyleTypes.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "hyprland_config_generated.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/EffectSetup.hpp"
@@ -222,8 +222,8 @@ void CPluginRuntime::Impl::initialize() {
     m_port.bind(m_animations);
     m_resources.get<PackageRouteModule>().wallpaper = &m_wallpaper;
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (hyprimate::smoke_evidence::enabled())
-        std::fprintf(stderr, "[hyprimate] smoke-evidence ready\n");
+    if (hyprimate::window_evidence::enabled())
+        std::fprintf(stderr, "[hyprimate] window-evidence ready\n");
 #endif
     m_continuation_broker = std::make_unique<hyprimate::animation::ContinuationBroker>();
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
@@ -573,7 +573,7 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
     for (std::size_t index = 0; index < errors.size(); ++index) {
         if (!errors[index].empty()) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (hyprimate::smoke_evidence::enabled())
+            if (hyprimate::window_evidence::enabled())
                 std::fprintf(stderr,
                     "[hyprimate] external effect %s%s\n",
                     eventNames[index],
@@ -708,8 +708,8 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
             .frame = ++m_frame,
             .now = hyprimate::animation::Clock::now()};
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (hyprimate::smoke_evidence::enabled())
-            hyprimate::smoke_evidence::prepare(stamp.monitor, stamp.frame);
+        if (hyprimate::window_evidence::enabled())
+            hyprimate::window_evidence::prepare(stamp.monitor, stamp.frame);
 #endif
         if (m_continuation) m_continuation->frame(monitor, stamp);
         m_port.effect_handoff().damage(monitor, stamp.monitor);
@@ -736,8 +736,8 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
         }
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (!event.monitor && event.stage == RENDER_POST && hyprimate::smoke_evidence::enabled())
-        hyprimate::smoke_evidence::clear();
+    if (!event.monitor && event.stage == RENDER_POST && hyprimate::window_evidence::enabled())
+        hyprimate::window_evidence::clear();
 #endif
     if (!event.monitor) {
         if (m_profiler && event.stage == RENDER_POST) m_profiler->output_post(event.monitor);
@@ -745,7 +745,7 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
     }
     const auto monitorValue = m_port.monitor_identity(event.monitor);
 #ifdef HYPRIMATE_DIAGNOSTICS
-    if (hyprimate::smoke_evidence::enabled()) {
+    if (hyprimate::window_evidence::enabled()) {
         if (event.stage == RENDER_BEGIN) {
             const void *context = nullptr;
             if (event.context) {
@@ -755,9 +755,9 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
                     ctx.m_data.pMonitor.lock() == event.monitor)
                     context = &ctx;
             }
-            hyprimate::smoke_evidence::begin(monitorValue, context);
+            hyprimate::window_evidence::begin(monitorValue, context);
         } else if (event.stage == RENDER_POST) {
-            hyprimate::smoke_evidence::end(monitorValue);
+            hyprimate::window_evidence::end(monitorValue);
         }
     }
 #endif

@@ -12,7 +12,7 @@
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 
 using namespace hyprimate::animation;
@@ -50,18 +50,18 @@ void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool subm
 #ifdef HYPRIMATE_DIAGNOSTICS
             // Diagnostics only: key the receipt to this guard's fadeout and
             // pose revision, and emit it only after the real lifecycle
-            // confirmation above succeeded. The smoke raster is recorded
+            // confirmation above succeeded. Raster evidence is recorded
             // only for non-worker draws (WindowRenderer), so a worker pose
             // must not lose the receipt; with no raster its fields are 0
             // rather than borrowed from another frame. Plain and bridge
             // routes emit no line here.
-            if (confirmed && hyprimate::smoke_evidence::enabled()) {
-                const auto *scope = hyprimate::smoke_evidence::current;
+            if (confirmed && hyprimate::window_evidence::enabled()) {
+                const auto *scope = hyprimate::window_evidence::current;
                 const bool have_raster = scope && scope->raster.valid;
                 const auto monitor_id = port->monitor_identity(monitor);
-                const auto output_frame = hyprimate::smoke_evidence::frame(monitor_id, &ctx);
+                const auto output_frame = hyprimate::window_evidence::frame(monitor_id, &ctx);
                 std::fprintf(stderr,
-                    "[hyprimate] smoke-evidence close window=%llu handle=%u:%u renderer=%p "
+                    "[hyprimate] window-evidence close window=%llu handle=%u:%u renderer=%p "
                     "context=%p monitor=%llu frame=%llu output=%llu event=%u tick=%llu "
                     "acquisition=%llu fadeout=%llu revision=%llu source=%.17g,%.17g,%.17g,%.17g "
                     "bounds=%.17g,%.17g,%.17g,%.17g route=lifecycle-pose-owner\n",

@@ -176,7 +176,7 @@ def run_case(session, name, origin, destination, dx, count, fixture, route, *,
             stream.seek(log_offset)
             lines = list(stream)
         capture_lines = [line for line in lines
-                         if line.startswith('[hyprimate] smoke-evidence workspace-capture ')]
+                         if line.startswith('[hyprimate] window-evidence workspace-capture ')]
         case['fallback_lines'] = [line.rstrip() for line in lines if 'using native fallback' in line]
         projected_capture_lines = [line for line in capture_lines
                                    if 'result=drawn' in line and 'path=isolated-capture' in line]
@@ -297,7 +297,7 @@ def main():
                 session = (compute.DrmSession if drm else compute.Session)(
                     runtime, folder, native_plugin if manifest is None else plugin, args.render_node, 'native',
                     es30=args.es30 or drm,
-                    child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'})
+                    child_env={'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1'})
                 session.parent_mode = (None if drm else (1440, 900))
                 try:
                     instance = swipe.boot(session, 'rotation', probe, False, drm=drm)

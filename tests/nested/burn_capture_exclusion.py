@@ -48,7 +48,7 @@ def owner_mapping(lines, window):
     address = int(window['address'], 16)
     matches = []
     for line in lines:
-        if '[hyprimate] smoke-evidence mapped ' in line:
+        if '[hyprimate] window-evidence mapped ' in line:
             pattern = r'\bwindow=(\d+)\s+address=(0x[0-9a-fA-F]+)\b'
         elif '[hyprimate] native fadeout tracked ' in line:
             pattern = r'\bowner=(\d+)\b.*\bowner_address=(0x[0-9a-fA-F]+)\b'
@@ -88,8 +88,8 @@ class PrivateDisplaySession(evidence.Session):
 
     def __init__(self, runtime, out, plugin, node):
         super().__init__(runtime, out, plugin, node, 'native', capture_boot=False,
-                         child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
-                                    'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'})
+                         child_env={'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1',
+                                    'HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS': 'lifecycle'})
         self.parent_mode = SIZE
         for key in ('SWAYSOCK', 'I3SOCK', 'WLR_BACKENDS', 'WLR_RENDERER',
                     'WLR_RENDER_DRM_DEVICE', 'WLR_LIBINPUT_NO_DEVICES', 'XAUTHORITY',

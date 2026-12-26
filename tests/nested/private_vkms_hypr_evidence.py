@@ -96,7 +96,7 @@ def smoke_guest_script(guest_script, private_diagnostics=None):
     return ('#!/usr/bin/bash\nset -eu\n'
             'export PATH=/usr/bin HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/runtime\n'
             'export PYTHONDONTWRITEBYTECODE=1\n'
-            + (f'export HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS={private_diagnostics}\n'
+            + (f'export HYPRIMATE_WINDOW_PRIVATE_DIAGNOSTICS={private_diagnostics}\n'
                if private_diagnostics else '')
             + f'exec /usr/bin/python /mnt/{guest_script}\n')
 PLANET_BUNDLE_ROOT = Path('/usr/local/share/hyprimate/shaders')

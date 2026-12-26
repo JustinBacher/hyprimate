@@ -90,7 +90,7 @@ def close_capabilities(manifest_data):
 
 
 SMOKE_CLOSE_RECEIPT = re.compile(
-    r'smoke-evidence close .*?source=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+) '
+    r'window-evidence close .*?source=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+) '
     r'bounds=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+)')
 
 
@@ -501,7 +501,7 @@ def verify_arm(session, manifest, arm, native_reference=False, close_expect=None
         # Production declaration is fixed + optional retained_close_recenter
         # + partial_close_source: placement alone proves nothing. Unclipped
         # close-recenter starts on-screen and off-center so recentering is
-        # observable in the smoke-evidence receipt (bounds centered on the
+        # observable in the window-evidence receipt (bounds centered on the
         # output, source at the original crop); clipped arms use the fixed
         # path with the partial source, recentered or not.
         ident = 'liquid-close'
@@ -533,7 +533,7 @@ def verify_arm(session, manifest, arm, native_reference=False, close_expect=None
                         and abs((receipt['source'][0] + receipt['source'][2] / 2)
                                 - (receipt['bounds'][0] + receipt['bounds'][2] / 2)) > 20]
             if not matching:
-                raise RuntimeError((arm, 'no smoke-evidence receipt shows observed recentering '
+                raise RuntimeError((arm, 'no window-evidence receipt shows observed recentering '
                                          '(bounds centered on output, source off-center); '
                                          'raw fixed close_placement is not contrary evidence',
                                     result['smoke_close_receipts']))
@@ -714,7 +714,7 @@ def main():
     output = args.output.resolve()
     runtime_root = args.runtime_root if args.runtime_root is not None else output
     if args.arm is not None:
-        smoke_env = ({'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
+        smoke_env = ({'HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE': '1',
                       'HYPRIMATE_LIQUID_TIMING_TRACE': '1'}
                      if args.arm.startswith('close-') else {})
         result = evidence.session_run(

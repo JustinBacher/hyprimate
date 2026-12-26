@@ -19,7 +19,7 @@
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "gl/CloseSourceCrop.hpp"
 #include "gl/Storage.hpp"
 #include "perf/Diagnostics.hpp"
@@ -273,10 +273,10 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             }
         };
 #ifdef HYPRIMATE_DIAGNOSTICS
-        std::optional<hyprimate::smoke_evidence::Scope> evidence_scope;
+        std::optional<hyprimate::window_evidence::Scope> evidence_scope;
         if (shader && !(m_data.close_guard && m_data.close_guard->bridge_route()) &&
-            hyprimate::smoke_evidence::enabled() &&
-            hyprimate::smoke_evidence::frame(m_data.monitor, &ctx))
+            hyprimate::window_evidence::enabled() &&
+            hyprimate::window_evidence::frame(m_data.monitor, &ctx))
             evidence_scope.emplace();
 #endif
         if (m_data.retained_tail) {

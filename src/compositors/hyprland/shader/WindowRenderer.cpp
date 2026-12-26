@@ -29,8 +29,9 @@
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/shared/StockLowerScene.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
-#include "diagnostics/ConstructionGpuDiagnostics.hpp"
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/GpuResourceDiagnostics.hpp"
+#include "diagnostics/ResourceOwnershipDiagnostics.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 #include "gl/AlphaMatte.hpp"
 #include "gl/CloseSourceCrop.hpp"
 #include "gl/Storage.hpp"
@@ -39,10 +40,9 @@
 #include "shader/WindowReceiptViewport.hpp"
 #include "shared/ScopeExit.hpp"
 #include "window/WindowAnimationGeometry.hpp"
-#include "window/construction/ConstructionOwnershipDiagnostics.hpp"
 
-namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
-namespace gpu_diagnostics = hyprimate::construction::gpu_diagnostics;
+namespace ownership_diagnostics = hyprimate::diagnostics::resource_ownership;
+namespace gpu_diagnostics = hyprimate::diagnostics::gpu_resources;
 namespace hyprimate::shader {
     namespace {
         using hyprland::alpha_format;
@@ -1360,9 +1360,9 @@ namespace hyprimate::shader {
                 }
             }
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (!bridge && smoke_evidence::enabled() && smoke_evidence::current && physicalOwner &&
-                !request.renderer->uses_window_worker()) {
-                smoke_evidence::raster({.renderer = request.renderer,
+            if (!bridge && window_evidence::enabled() && window_evidence::current &&
+                physicalOwner && !request.renderer->uses_window_worker()) {
+                window_evidence::raster({.renderer = request.renderer,
                     .window = draw.window,
                     .monitor = draw.monitor,
                     .model_frame = draw.frame,

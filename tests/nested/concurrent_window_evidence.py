@@ -160,9 +160,9 @@ def smoke_rows(session):
     for line in (session.out / 'hyprland.log').read_text(errors='replace').splitlines(keepends=True):
         if not line.endswith('\n'):
             continue
-        if '[hyprimate] smoke-evidence ' not in line:
+        if '[hyprimate] window-evidence ' not in line:
             continue
-        text = line.split('[hyprimate] smoke-evidence ', 1)[1]
+        text = line.split('[hyprimate] window-evidence ', 1)[1]
         parts = text.split()
         if not parts:
             continue
@@ -926,7 +926,7 @@ def main():
             swarm_package = package_artifacts(args.swarm)
     if args.strict_smoke:
         os.environ.pop('HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE', None)
-        os.environ['HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE'] = '1'
+        os.environ['HYPRIMATE_WINDOW_SYNCHRONOUS_EVIDENCE'] = '1'
         package = args.smoke.parent
         manifest = json.loads(args.smoke.read_text())
         lifecycle = manifest.get('window_lifecycle', {})

@@ -9,9 +9,9 @@
 #endif
 #include <time.h>
 
-#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WindowEvidence.hpp"
 
-namespace hyprimate::construction::gpu_diagnostics {
+namespace hyprimate::diagnostics::gpu_resources {
     inline std::atomic<std::uint64_t> next_allocation{1};
     inline std::atomic<std::uint64_t> native_objects{0}, package_objects{0};
     inline std::atomic<std::uint64_t> native_known_bytes{0}, package_known_bytes{0};
@@ -19,7 +19,7 @@ namespace hyprimate::construction::gpu_diagnostics {
 
     inline bool enabled() noexcept {
 #ifdef HYPRIMATE_DIAGNOSTICS
-        return smoke_evidence::enabled();
+        return window_evidence::enabled();
 #else
         return false;
 #endif
@@ -371,4 +371,4 @@ namespace hyprimate::construction::gpu_diagnostics {
             known_bytes(backend).load(std::memory_order_relaxed),
             unknown_bytes(backend).load(std::memory_order_relaxed));
     }
-}  // namespace hyprimate::construction::gpu_diagnostics
+}  // namespace hyprimate::diagnostics::gpu_resources
