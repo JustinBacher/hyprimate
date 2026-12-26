@@ -33,6 +33,10 @@
 #include "window/cloth/ClothWorkers.hpp"
 
 namespace {
+    // Wall-clock bound for completion waits. Waits return as soon as the run finishes; the bound
+    // only detects stalls, and Valgrind needs more headroom than native runs.
+    constexpr double WAIT_SECONDS = 120.0;
+
     struct SpawnGate {
         pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
         pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
@@ -54,7 +58,7 @@ namespace {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     std::atomic<ReaperGate *> s_reaper_gate{nullptr};
 
-    timespec deadline();
+    timespec deadline(time_t seconds = 10);
 
     void note_reaper_wait() {
         auto *gate = s_reaper_gate.load(std::memory_order_acquire);
@@ -110,15 +114,15 @@ namespace {
         return result;
     }
 
-    timespec deadline() {
+    timespec deadline(time_t seconds) {
         timespec value{};
         clock_gettime(CLOCK_REALTIME, &value);
-        value.tv_sec += 10;
+        value.tv_sec += seconds;
         return value;
     }
 
     bool wait_for_flag(SpawnGate &gate, const bool &flag) {
-        const auto limit = deadline();
+        const auto limit = deadline(static_cast<time_t>(WAIT_SECONDS));
         pthread_mutex_lock(&gate.mutex);
         while (!flag) {
             if (pthread_cond_timedwait(&gate.changed, &gate.mutex, &limit) != 0) {
@@ -482,9 +486,6 @@ void operator delete[](
 }
 
 namespace {
-    // Wall-clock bound for completion waits. Waits return as soon as the run finishes; the bound
-    // only detects stalls, and Valgrind needs more headroom than native runs.
-    constexpr double WAIT_SECONDS = 120.0;
     using namespace hyprimate;
     constexpr Box WINDOW{.x = 0, .y = 0, .w = 640, .h = 480};
     constexpr unsigned MAX_ALLOCATIONS = 256;
@@ -880,8 +881,8 @@ namespace {
         }
         const bool launchEntered = wait_for_flag(launch.gate, launch.gate.entered);
         pthread_t closer{};
-        const bool closerStarted =
-            pthread_create(&closer, nullptr, shutdown_thread, &shutdown) == 0;
+        const int closerError = pthread_create(&closer, nullptr, shutdown_thread, &shutdown);
+        const bool closerStarted = closerError == 0;
         const bool shutdownEntered =
             closerStarted && wait_for_flag(shutdown.gate, shutdown.gate.entered);
         pthread_mutex_lock(&shutdown.gate.mutex);
@@ -906,12 +907,13 @@ namespace {
             const char *const name = startup == Startup::Movement ? "movement" : "transition";
             (void)std::fprintf(stderr,
                 "%s shutdown during launch failed: "
-                "launch_entered=%d shutdown_entered=%d "
+                "launch_entered=%d shutdown_entered=%d closer_error=%d "
                 "shutdown_blocked=%d launch_wait_failed=%d "
                 "no_runtime_idle=%d ready=%d\n",
                 name,
                 static_cast<int>(launchEntered),
                 static_cast<int>(shutdownEntered),
+                static_cast<int>(closerError),
                 static_cast<int>(shutdownBlocked),
                 static_cast<int>(launch.gate.wait_failed),
                 static_cast<int>(noRuntimeIdle),
