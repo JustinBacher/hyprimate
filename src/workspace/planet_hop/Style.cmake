@@ -1,3 +1,7 @@
+add_library(planet-scene STATIC src/workspace/planet_hop/PlanetScene.cpp)
+target_include_directories(planet-scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(planet-scene PRIVATE hyprimate-plugin-options)
+
 add_library(planet-depth STATIC src/workspace/planet_hop/PlanetDepth.cpp)
 target_include_directories(planet-depth PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(planet-depth PRIVATE PNG::PNG hyprimate-plugin-options)
@@ -35,7 +39,7 @@ if(BUILD_TESTING)
         src/workspace/planet_hop/PlanetGlResources.cpp
         src/workspace/planet_hop/PlanetGlPasses.cpp)
     target_include_directories(planet-gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::GLES PRIVATE planet-depth hyprimate-plugin-options)
+    target_link_libraries(planet-gl PUBLIC planet-scene PkgConfig::GLES PRIVATE planet-depth hyprimate-plugin-options)
 
     add_executable(planet-depth-io-tests
         src/workspace/planet_hop/tests/PlanetDepthIoTests.cpp)
@@ -50,7 +54,7 @@ if(BUILD_TESTING)
     add_executable(planet-scene-tests src/workspace/planet_hop/tests/PlanetSceneTests.cpp
         src/workspace/planet_hop/tests/PlanetSceneLayoutTests.cpp
         src/workspace/planet_hop/tests/PlanetSceneSurfaceTests.cpp)
-    target_link_libraries(planet-scene-tests PRIVATE hyprimate-core)
+    target_link_libraries(planet-scene-tests PRIVATE planet-scene)
     target_include_directories(planet-scene-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME planet-scene-tests COMMAND planet-scene-tests)
 
@@ -72,7 +76,7 @@ if(BUILD_TESTING)
     target_include_directories(planet-renderer-tests PRIVATE ${CONFIG_GENERATED_DIR})
     target_include_directories(planet-renderer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(planet-renderer-tests PRIVATE GL_GLEXT_PROTOTYPES)
-    target_link_libraries(planet-renderer-tests PRIVATE planet-gl PkgConfig::TEST_EGL PkgConfig::TEST_PLANET_GL gl-allocation-fault)
+    target_link_libraries(planet-renderer-tests PRIVATE planet-gl hyprimate-core PkgConfig::TEST_EGL PkgConfig::TEST_PLANET_GL gl-allocation-fault)
     add_test(NAME planet-renderer-tests COMMAND planet-renderer-tests)
     set_tests_properties(planet-renderer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_executable(planet-package-tests src/workspace/planet_hop/tests/PlanetPackageTests.cpp)

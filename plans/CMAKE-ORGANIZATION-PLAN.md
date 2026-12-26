@@ -30,7 +30,7 @@ Compare the options:
 - **Keep in `hyprimate-core`:** `PlanetScene.cpp` stays in the core target, the smallest diff and no extra archive, but scene/renderer clients reach it through unrelated host runtime and broad public headers; static archives already avoid pulling unused objects, so there is no size gain to claim.
 - **Add a static `planet-scene` target:** declared in `src/workspace/planet_hop/Style.cmake`, it keeps the same source path, namespace, source flags and plugin import check, produces one small archive, and gives explicit consumer edges with no cycle.
 
-The recommendation is the static scene target: the plugin and spring/scene consumers will link the scene target, `planet-gl` will expose it publicly, and the renderer test needing `Transition` will attach core alongside it. The target will be added outside `BUILD_TESTING`, will use private plugin compile options and public `src` headers only, and will not introduce a `core → planet-scene` backedge or an object-library injection. The selected split does not make the shipped effect standalone and does not change package/install or C++ interfaces. Implementation will be validated with generated compile/link commands and archive symbols.
+The recommendation is the static scene target: the plugin and spring/scene consumers link the scene target, `planet-gl` exposes it publicly, and the renderer test needing `Transition` attaches core alongside it. The target is added outside `BUILD_TESTING`, uses private plugin compile options and public `src` headers only, and does not introduce a `core → planet-scene` backedge or an object-library injection. The selected split does not make the shipped effect standalone and does not change package/install or C++ interfaces. Plugin and test links are explicit, except package and renderer tests receive the scene through `planet-gl`. See validation below.
 
 ## Wider audit and scope
 
@@ -73,43 +73,51 @@ Evaluate these previously discussed directions without treating their exact impl
 
 This document is a plan for investigation and design; it does not itself authorize an assumption that a particular source move or target split has already been validated.
 
+## Validation and remaining scope
+
+- Isolated CMake/Ninja Release `BUILD_TESTING=OFF` and `BUILD_TESTING=ON` builds linked `hyprimate` and passed the post-link import audit; the test-enabled workspace style-coverage object also compiled.
+- Verified the new archive contains `PlanetScene.cpp.o`, core does not, the plugin has no unresolved `planet_hop` symbols, generated link lines for plugin, scene, renderer, package, and spring match the documented edges, and compile rules preserve C++26, PIC, project warnings, RTTI and GNU uniqueness settings (unused `sdk/include` no longer inherited on the scene).
+- 12/12 CTest cases passed (software EGL for GL cases): Planet depth, scene, material, renderer, spring, four package variants including ES3.0, workspace turn/transition, window animations; both the direct unittest command and verbose CTest wrapper ran all 16 tests, including the core guard with the unchanged discovery path.
+- A separate RelWithDebInfo no-compositor configuration with Tracy and diagnostics ON built `planet-scene`; compile rules show neither flag on it and both on `WindowAnimationRuntime.cpp`.
+- No full Tracy-enabled plugin or live compositor run was performed, and generated assets/install layout, optional SDK, discovery and static-analysis/Memcheck infrastructure were not changed by the CMake split. No wider moves are pending without a demonstrated need; live witness caveats are tracked in `WINDOW_PER_EVENT_STYLES.md`.
+
 ## Progress checklist
 
 Check off a sub-step when its work is complete; check off its parent when all applicable sub-steps are complete. Record evidence and mark inapplicable work with a reason.
 
 | Status | Step | Area / work |
 | --- | --- | --- |
-| ☐ | 1 | **Project inventory and ownership** |
-| ☐ | 1.1 | Inventory project-owned source areas, CMake files, targets, and configurations. |
-| ☐ | 1.2 | Map responsibilities, consumers, dependencies, interfaces, and tests; document uncertain evidence. |
-| ☐ | 2 | **Core and shared naming** |
-| ☐ | 2.1 | Inventory relevant uses and distinguish architectural names from unrelated uses. |
-| ☐ | 2.2 | Compare meanings and scope; propose evidence-based naming conventions. |
-| ☐ | 3 | **Source layout and target boundaries** |
-| ☐ | 3.1 | Assess ownership and responsibilities of `hyprimate-core` and its sources. |
-| ☐ | 3.2 | Compare existing locations, domain-specific directories, and role-based alternatives. |
-| ☐ | 4 | **Planet Hop** |
-| ☐ | 4.1 | Trace `PlanetScene.cpp`, its dependencies, and all plugin and test consumers. |
-| ☐ | 4.2 | Compare scene target boundaries and linking options, including cycles and standalone-package implications. |
-| ☐ | 5 | **Dependencies and build configuration** |
-| ☐ | 5.1 | Inventory discovery and fallback behavior, including WASM, pkg-config, and test-only dependencies. |
-| ☐ | 5.2 | Compare a dependencies helper, other groupings, and retaining root setup; account for ordering and target behavior. |
-| ☐ | 6 | **Profiling** |
-| ☐ | 6.1 | Map Tracy and the live profiler, their consumers, targets, and configurations. |
-| ☐ | 6.2 | Compare their file and build organization, including whether `src/perf/` needs a helper. |
-| ☐ | 7 | **CMake helpers and source lists** |
-| ☐ | 7.1 | Compare local helpers, a central helper, and other target structures; consider `add_subdirectory()` where appropriate. |
-| ☐ | 7.2 | Compare explicit source lists and globs for correctness and maintainability. |
-| ☐ | 8 | **Solution design** |
-| ☐ | 8.1 | Produce a findings table and at least two viable approaches, including a minimally disruptive option. |
-| ☐ | 8.2 | Document tradeoffs, migration steps, risks, build impact, a recommendation, and unresolved decisions. |
-| ☐ | 8.3 | Select an approach before implementation. |
-| ☐ | 9 | **Implementation, if selected** |
-| ◐ | 9.1 | CMake discovery and bridge ownership changes landed in coherent steps; broader source and target work is not selected. |
-| ☐ | 9.2 | Preserve options, generated targets, compiler settings, diagnostics, and configuration include paths. |
-| ☐ | 10 | **Validation and handoff** |
-| ☐ | 10.1 | Configure and build the normal plugin and a `BUILD_TESTING` configuration. |
-| ☐ | 10.2 | Run relevant core, workspace, and Planet Hop tests; exercise affected optional configurations. |
-| ☐ | 10.3 | Verify links, outputs, and references after target splits or source moves. |
-| ☐ | 10.4 | Record checks, results, and unresolved limitations. |
-| ☑ | 10.5 | Style-independence checks passed for the workspace follow-up: the direct command and CTest wrapper both ran 16 tests, including `test_window_animation_orchestration_is_compiled_in_core`, in the current local layout. |
+| ☑ | 1 | **Project inventory and ownership** |
+| ☑ | 1.1 | Inventory project-owned source areas, CMake files, targets, and configurations. |
+| ☑ | 1.2 | Map responsibilities, consumers, dependencies, interfaces, and tests; document uncertain evidence. |
+| ☑ | 2 | **Core and shared naming** |
+| ☑ | 2.1 | Inventory relevant uses and distinguish architectural names from unrelated uses. |
+| ☑ | 2.2 | Compare meanings and scope; propose evidence-based naming conventions. |
+| ☑ | 3 | **Source layout and target boundaries** |
+| ☑ | 3.1 | Assess ownership and responsibilities of `hyprimate-core` and its sources. |
+| ☑ | 3.2 | Compare existing locations, domain-specific directories, and role-based alternatives. |
+| ☑ | 4 | **Planet Hop** |
+| ☑ | 4.1 | Trace `PlanetScene.cpp`, its dependencies, and all plugin and test consumers. |
+| ☑ | 4.2 | Compare scene target boundaries and linking options, including cycles and standalone-package implications. |
+| ☑ | 5 | **Dependencies and build configuration** |
+| ☑ | 5.1 | Inventory discovery and fallback behavior, including WASM, pkg-config, and test-only dependencies. |
+| ☑ | 5.2 | Compare a dependencies helper, other groupings, and retaining root setup; account for ordering and target behavior. |
+| ☑ | 6 | **Profiling** |
+| ☑ | 6.1 | Map Tracy and the live profiler, their consumers, targets, and configurations. |
+| ☑ | 6.2 | Compare their file and build organization, including whether `src/perf/` needs a helper. |
+| ☑ | 7 | **CMake helpers and source lists** |
+| ☑ | 7.1 | Compare local helpers, a central helper, and other target structures; consider `add_subdirectory()` where appropriate. |
+| ☑ | 7.2 | Compare explicit source lists and globs for correctness and maintainability. |
+| ☑ | 8 | **Solution design** |
+| ☑ | 8.1 | Produce a findings table and at least two viable approaches, including a minimally disruptive option. |
+| ☑ | 8.2 | Document tradeoffs, migration steps, risks, build impact, a recommendation, and unresolved decisions. |
+| ☑ | 8.3 | Select an approach before implementation. |
+| ☑ | 9 | **Implementation, if selected** |
+| ☑ | 9.1 | Extracted the `planet-scene` target and updated its consumers without moving source files; no broader layout change selected. |
+| ☑ | 9.2 | Preserve options, generated targets, compiler settings, diagnostics, and configuration include paths. |
+| ☑ | 10 | **Validation and handoff** |
+| ☑ | 10.1 | Configure and build the normal plugin and a `BUILD_TESTING` configuration. |
+| ☑ | 10.2 | Run relevant core, workspace, and Planet Hop tests; exercise affected optional configurations. |
+| ☑ | 10.3 | Verify links, outputs, and references after target splits or source moves. |
+| ☑ | 10.4 | Record checks, results, and unresolved limitations. |
+| ☑ | 10.5 | Style-independence checks passed: the direct command and CTest wrapper each ran all 16 tests, including the guard `test_window_animation_orchestration_is_compiled_in_core`, in the current local layout. |

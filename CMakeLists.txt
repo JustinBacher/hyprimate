@@ -106,7 +106,6 @@ add_library(hyprimate-core STATIC
     src/workspace/WorkspaceTurn.cpp
     src/window/WindowTracker.cpp
     src/perf/LiveProfiler.cpp
-    src/workspace/planet_hop/PlanetScene.cpp
 )
 target_include_directories(hyprimate-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 find_package(Threads REQUIRED)
