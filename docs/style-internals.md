@@ -96,12 +96,12 @@ Sweeps a complete journey with cached workspace layers across all three `samplin
 
 `burn_up` captures the scene before and after the app-window pass together with overlying layer coverage. While any special workspace is visible or animating (or its dimming/blur is active), Lava stays native on all outputs. Cursor, lock screens, `no_screen_share` content, and unsupported capture paths remain under native compositor control.
 
-### Inspecting the renderer
+### Inspecting the package tests
 
 ```sh
-cmake --build build --target lava-renderer-tests
-EGL_PLATFORM=surfaceless build/lava-renderer-tests --capture /tmp/hyprimate-lava
-EGL_PLATFORM=surfaceless build/lava-renderer-tests --profile
+cmake --build build --target lava-package-tests
+EGL_PLATFORM=surfaceless build/lava-package-tests effects/lava/melt.json effects/lava/burn-up.json
+EGL_PLATFORM=surfaceless build/lava-package-tests effects/lava/melt.json effects/lava/burn-up.json --context-recreate
 ```
 
-Uses two synthetic desktops (not a live compositor session) and profiles warmed 1920×1080 draw time without compositor capture, display, or scanout overhead.
+Uses two synthetic desktops (not a live compositor session) to verify golden reference frames, endpoints, material variants, direction/retrace, parameter controls, aspect ratios, GL state restoration, and unshared context recreation.
