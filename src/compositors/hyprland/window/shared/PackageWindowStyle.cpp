@@ -13,6 +13,7 @@
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
 #include "diagnostics/WindowEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
+#include "shader/ContinuationHost.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "wasm/WasmRuntime.hpp"

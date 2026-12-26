@@ -4,6 +4,7 @@
 #include <optional>
 #include <vector>
 
+#include "ContinuationHost.hpp"
 #include "GlesInstances.hpp"
 #include "GlesRuntime.hpp"
 #include "PackageTypes.hpp"

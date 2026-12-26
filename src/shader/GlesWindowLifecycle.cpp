@@ -5,6 +5,7 @@
 #include <cstring>
 #include <ranges>
 
+#include "ContinuationHost.hpp"
 #include "GlesRuntimePrivate.hpp"
 #include "diagnostics/WindowResizeTrace.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"

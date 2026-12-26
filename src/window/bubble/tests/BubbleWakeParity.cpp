@@ -28,6 +28,7 @@
 #include "GlHarness.hpp"
 #include "bubble_shaders_generated.hpp"
 #include "shader/ContinuationConsumer.hpp"
+#include "shader/ContinuationHost.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "window/ContinuationBroker.hpp"

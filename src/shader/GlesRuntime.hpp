@@ -15,21 +15,32 @@
 
 #include "../compute/Compute.hpp"
 #include "../shared/CornerRadii.hpp"
-#include "ContinuationHost.hpp"
-#include "GlesRenderExecution.hpp"
 #include "PackageTypes.hpp"
 #include "PresentationTracker.hpp"
 #include "WindowLifecycle.hpp"
 #include "hyprimate_continuation_v1.h"
 #include "hyprimate_window_worker_v3.h"
 #include "wasm/WasmExecutionStatistics.hpp"
+#include "window/ContinuationFacts.hpp"
+#include "window/WindowAnimationFacts.hpp"
 #include "window/WindowAnimationHandle.hpp"
 
 namespace hyprimate::wasm {
     class WindowWorkerPool;
 }
 
+namespace hyprimate::shader::gles_detail {
+    struct ContinuationDrawRequest;
+    struct ContinuationUpdateRequest;
+    struct DiagnosticSolverRequest;
+    struct LifecycleRequest;
+    struct OrdinaryRequest;
+    struct RetiredRequest;
+    struct SourceFreeRequest;
+}  // namespace hyprimate::shader::gles_detail
+
 namespace hyprimate::shader {
+    class ContinuationHost;
     struct Package;
 
     struct Frame {
