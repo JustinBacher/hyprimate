@@ -1,26 +1,36 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
-#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "config_settings_generated.hpp"
-#include "shared/StyleSettingsCache.hpp"
+#include "workspace/WorkspaceJourney.hpp"
 #include "workspace/WorkspaceTransition.hpp"
 
 namespace hyprimate::workspace {
-    struct CubeStyle {
-        static constexpr config::WorkspaceStyle KIND = config::WorkspaceStyle::Cube;
-        static constexpr std::string_view NAME = "cube";
-        static constexpr bool USES_WALLPAPER = false;
+    template <class NativeTiming>
+    struct LavaStyle {
+        static constexpr config::WorkspaceStyle KIND = config::WorkspaceStyle::Lava;
+        static constexpr std::string_view NAME = "lava";
+        static constexpr bool USES_WALLPAPER = false;  // Unified mode uses complete scene RGB.
         static constexpr bool LAYERED = false;
+        static constexpr bool USES_NATIVE_DIRECTION = true;
 
-        struct Prepared {
-            double duration = 0.0;
+        struct Timing {
+            double duration = 0;
             std::string curve;
         };
+        struct Settings {
+            // The turn compares this value on reload: option changes clear latched turns.
+            std::optional<config::SWorkspaceLava> last;
+            Timing prepared;
+        };
+        // Lava is package-only; native workspace timing is kept so missing or
+        // faulted bundles still resolve the same curve and duration.
         struct Resources {
-            SStyleSettingsCache<config::SWorkspaceCube, Prepared> settings;
+            Settings settings;
+            NativeTiming curves;
         };
 
         static double duration(const Resources &resources,
@@ -45,12 +55,18 @@ namespace hyprimate::workspace {
         }
 
         static const auto &options(const config::SWorkspaceSettings &settings) {
-            return settings.cube;
+            return settings.lava;
         }
         static void prepare(Resources &resources, const config::SWorkspaceSettings &settings) {
-            resources.settings.update(options(settings), [](const auto &value) {
-                return Prepared{.duration = value.duration / 1000.0, .curve = value.curve};
-            });
+            resources.settings.last = settings.lava;
+            refresh_timing(resources);
+        }
+
+        static bool refresh_timing(Resources &resources) {
+            const bool changed = resources.curves.update();
+            resources.settings.prepared.duration = resources.curves.duration;
+            resources.settings.prepared.curve = resources.curves.curve;
+            return changed;
         }
     };
 }  // namespace hyprimate::workspace

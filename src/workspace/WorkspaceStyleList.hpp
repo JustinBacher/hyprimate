@@ -6,13 +6,14 @@
 #include <type_traits>
 #include <utility>
 
-#include "compositors/hyprland/workspace/cube/CubeStyle.hpp"
-#include "compositors/hyprland/workspace/lava/LavaStyle.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetHopStyle.hpp"
-#include "compositors/hyprland/workspace/rotation/RotationStyle.hpp"
+#include "shader/Package.hpp"
 #include "shared/WindowStyleList.hpp"
 #include "workspace/WorkspaceTransition.hpp"
 #include "workspace/WorkspaceTurn.hpp"
+#include "workspace/cube/CubeStyle.hpp"
+#include "workspace/lava/LavaStyle.hpp"
+#include "workspace/planet_hop/PlanetHopStyle.hpp"
+#include "workspace/rotation/RotationStyle.hpp"
 
 namespace hyprimate::shader {
     class SceneProgram;
@@ -229,7 +230,7 @@ namespace hyprimate::workspace {
         }
     };
 
-    using WorkspaceStyles =
-        animation::StyleList<RotationStyle, PlanetHopStyle, CubeStyle, LavaStyle>;
-    static_assert(WorkspaceStyleCoverage<WorkspaceStyles>::valid());
+    template <class NativeTiming, class NamedCurves>
+    using WorkspaceStyles = animation::
+        StyleList<RotationStyle, PlanetHopStyle<NamedCurves>, CubeStyle, LavaStyle<NativeTiming>>;
 }  // namespace hyprimate::workspace

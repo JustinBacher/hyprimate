@@ -591,8 +591,28 @@ namespace {
                         .native_hud = m_live_layers,
                         .source_view = {},
                         .destination_view = {}};
+                    if (!scene_frame.presentation || scene_frame.presentation->m_size.y <= 0)
+                        return false;
+                    const GLuint output = texture_name(scene_frame.presentation);
+                    if (!output) return false;
+                    const double aspect =
+                        scene_frame.presentation->m_size.x / scene_frame.presentation->m_size.y;
                     const GLuint liveOutput = texture_name(ctx.m_data.outFB);
                     const GLuint liveCurrent = texture_name(ctx.m_data.currentFB);
+                    // Non-exportable or feedback textures (mirrors, non-normal transforms, or
+                    // textures that alias the scene output or live buffers) return zero.
+                    const auto texture = [&](const SP<Render::IFramebuffer> &image) -> GLuint {
+                        if (!image) return 0;
+                        const auto tex = image->getTexture();
+                        if (!image->isAllocated() || !hyprimate::gl::native_current(image) ||
+                            image->getMirrorTexture() || !tex || !tex->m_texID ||
+                            tex->m_type != Render::TEXTURE_RGBA ||
+                            tex->m_transform != HYPRUTILS_TRANSFORM_NORMAL ||
+                            tex->m_texID == output || tex->m_texID == liveOutput ||
+                            tex->m_texID == liveCurrent)
+                            return 0;
+                        return tex->m_texID;
+                    };
                     bool prepared = false;
                     owner.m_styles.for_each([&]<class Style>(const auto &resources) {
                         if (Style::KIND != owner.m_style_kind) return;
@@ -601,15 +621,15 @@ namespace {
                                               entry.package_scene,
                                               scene_frame,
                                               sample.progress,
-                                              liveOutput,
-                                              liveCurrent);
+                                              aspect,
+                                              texture);
                                       }) {
                             prepared = Style::prepare_package_scene(resources,
                                 entry.package_scene,
                                 scene_frame,
                                 sample.progress,
-                                liveOutput,
-                                liveCurrent);
+                                aspect,
+                                texture);
                         }
                     });
                     if (!prepared || !authorized()) return false;

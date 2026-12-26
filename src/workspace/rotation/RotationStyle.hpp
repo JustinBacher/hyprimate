@@ -1,9 +1,12 @@
 #pragma once
 
-#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
+#include <string>
+#include <string_view>
+
 #include "config_settings_generated.hpp"
 #include "shared/StyleSettingsCache.hpp"
 #include "workspace/WorkspaceJourney.hpp"
+#include "workspace/WorkspaceTransition.hpp"
 
 namespace hyprimate::workspace {
     struct RotationStyle {

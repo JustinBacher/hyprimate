@@ -145,7 +145,7 @@ def workspace_orchestration_style_violations(source_root):
     for ws_root in roots:
         for source in sorted(ws_root.rglob('*')):
             if (source.relative_to(ws_root).parts[0] in {*styles, 'tests'} or
-                    source == ws_root / 'WorkspaceStyleList.hpp' or
+                    source == workspace / 'WorkspaceStyleList.hpp' or
                     not source.is_file() or source.suffix not in SOURCE_EXTENSIONS):
                 continue
             for line_number, line in enumerate(source.read_text(encoding='utf-8').splitlines(), 1):
@@ -204,11 +204,14 @@ class StyleIndependenceTests(unittest.TestCase):
             (workspace / 'core').mkdir()
             (workspace / 'core' / 'Scheduling.hpp').write_text('using Timing = TestStyleTiming;\n')
             (workspace / 'WorkspaceStyleList.hpp').write_text('using Styles = RotationStyle;\n')
+            bridge = source_root / 'compositors' / 'hyprland' / 'workspace'
+            bridge.mkdir(parents=True)
+            (bridge / 'WorkspaceStyleList.hpp').write_text('using Styles = RotationStyle;\n')
             (workspace / 'WorkspaceTurn.cpp').write_text(
                 '#include "workspace/rotation/RotationStyle.hpp"\n'
                 'auto style = RotationStyle{};\n')
             violations = workspace_orchestration_style_violations(source_root)
-            self.assertEqual(len(violations), 3, violations)
+            self.assertEqual(len(violations), 4, violations)
 
     def test_workspace_independence_rules_detect_violations(self):
         with tempfile.TemporaryDirectory() as tmp:

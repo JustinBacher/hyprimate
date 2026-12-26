@@ -7,14 +7,15 @@
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <lua.hpp>
 
+#include "compositors/hyprland/workspace/WorkspaceNamedCurves.hpp"
 #include "compositors/hyprland/workspace/WorkspaceSpring.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetCurves.hpp"
 
-namespace hyprimate::workspace::planet_hop {
-    PlanetCurves *PlanetCurves::s_owner = nullptr;
+namespace hyprimate::workspace {
+    WorkspaceNamedCurves *WorkspaceNamedCurves::s_owner = nullptr;
 
-    bool PlanetCurves::install(void *handle, std::function<void()> changed) {
-        if (!HyprlandAPI::addLuaFunction(handle, "planet_hop", "curve", &define)) {
+    bool WorkspaceNamedCurves::install(
+        void *handle, const char *lua_namespace, std::function<void()> changed) {
+        if (!HyprlandAPI::addLuaFunction(handle, lua_namespace, "curve", &define)) {
             return false;
         }
         s_owner = this;
@@ -24,15 +25,15 @@ namespace hyprimate::workspace::planet_hop {
         return true;
     }
 
-    PlanetCurves::~PlanetCurves() {
+    WorkspaceNamedCurves::~WorkspaceNamedCurves() {
         if (s_owner == this) {
             s_owner = nullptr;
         }
     }
 
-    int PlanetCurves::define(lua_State *state) {
+    int WorkspaceNamedCurves::define(lua_State *state) {
         if (s_owner == nullptr) {
-            return luaL_error(state, "planet_hop is not loaded");
+            return luaL_error(state, "workspace curve registry is not loaded");
         }
         std::size_t name_length = 0;
         const char *name = luaL_checklstring(state, 1, &name_length);
@@ -65,7 +66,8 @@ namespace hyprimate::workspace::planet_hop {
         return 0;
     }
 
-    PlanetCurves::Selection PlanetCurves::resolve(const std::string &name, double seconds) const {
+    WorkspaceNamedCurves::Selection WorkspaceNamedCurves::resolve(
+        const std::string &name, double seconds) const {
         constexpr std::string_view prefix = "spring:";
         const bool explicitValue = name.starts_with(prefix);
         const std::string suffix = explicitValue ? name.substr(prefix.size()) : std::string{};
@@ -95,4 +97,4 @@ namespace hyprimate::workspace::planet_hop {
         auto curve = spring_curve(*manager->getSpring(key), seconds);
         return curve ? Selection{Selection::Kind::Spring, std::move(curve)} : Selection{};
     }
-}  // namespace hyprimate::workspace::planet_hop
+}  // namespace hyprimate::workspace

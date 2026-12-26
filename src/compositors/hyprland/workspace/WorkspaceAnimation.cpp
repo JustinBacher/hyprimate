@@ -76,7 +76,6 @@
 #include "compositors/hyprland/workspace/WorkspaceHookTrampolines.hpp"
 #include "compositors/hyprland/workspace/WorkspacePresentationPass.hpp"
 #include "compositors/hyprland/workspace/WorkspaceSafetyOracle.hpp"
-#include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
 #include "gl/FramebufferAllocationState.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "workspace/WorkspaceCallbackScope.hpp"

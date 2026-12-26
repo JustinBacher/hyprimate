@@ -9,7 +9,7 @@
 #include <lua.hpp>
 
 #include "Check.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetCurves.hpp"
+#include "compositors/hyprland/workspace/WorkspaceNamedCurves.hpp"
 
 // Hyprland headers instantiate these globals before main; no compositor is present.
 Log::CLogger::CLogger() = default;
@@ -45,7 +45,7 @@ bool wrapped_bezier(Manager *manager, const std::string &name) {
 }
 
 namespace {
-    using hyprimate::workspace::planet_hop::PlanetCurves;
+    using hyprimate::workspace::WorkspaceNamedCurves;
     using Spring = Hyprutils::Animation::SSpringCurve;
 
     // Exercise the registered Lua callback without installing a compositor plugin.
@@ -60,21 +60,21 @@ namespace {
         friend type get(Define);
     };
     struct Owner {
-        using type = PlanetCurves **;
+        using type = WorkspaceNamedCurves **;
         friend type get(Owner);
     };
     struct Springs {
-        using type = std::unordered_map<std::string, Spring> PlanetCurves::*;
+        using type = std::unordered_map<std::string, Spring> WorkspaceNamedCurves::*;
         friend type get(Springs);
     };
     struct Changed {
-        using type = std::function<void()> PlanetCurves::*;
+        using type = std::function<void()> WorkspaceNamedCurves::*;
         friend type get(Changed);
     };
-    template struct Access<Define, &PlanetCurves::define>;
-    template struct Access<Owner, &PlanetCurves::s_owner>;
-    template struct Access<Springs, &PlanetCurves::m_springs>;
-    template struct Access<Changed, &PlanetCurves::m_changed>;
+    template struct Access<Define, &WorkspaceNamedCurves::define>;
+    template struct Access<Owner, &WorkspaceNamedCurves::s_owner>;
+    template struct Access<Springs, &WorkspaceNamedCurves::m_springs>;
+    template struct Access<Changed, &WorkspaceNamedCurves::m_changed>;
 
     int define(
         lua_State *state, const std::string &name, const std::string &type, float stiffness) {
@@ -99,14 +99,14 @@ int main() {
     if (state == nullptr) {
         return 1;
     }
-    PlanetCurves curves;
+    WorkspaceNamedCurves curves;
     *get(Owner{}) = &curves;
     int changes = 0;
     curves.*get(Changed{}) = [&changes] { ++changes; };
     CHECK(define(state, "orbit", "spring", 100) == LUA_OK);
     const auto &springs = curves.*get(Springs{});
     CHECK(springs.contains("orbit"));
-    using Kind = PlanetCurves::Selection::Kind;
+    using Kind = WorkspaceNamedCurves::Selection::Kind;
     auto &manager = Animation::mgr();
     manager->addBezierWithName("spring:missing", {0, 0}, {1, 1});
     manager->addBezierWithName("orbit", {0, 0}, {1, 1});

@@ -102,7 +102,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspaceSafetyOracle.cpp
     src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
-    src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
+    src/compositors/hyprland/workspace/WorkspaceNamedCurves.cpp
     src/compositors/hyprland/EffectConfigLua.cpp
 )
 # Off for development, where one edit would recompile its whole batch.
@@ -264,7 +264,7 @@ if(BUILD_TESTING)
 
     add_executable(planet-curves-tests
         src/compositors/hyprland/workspace/planet_hop/tests/PlanetCurvesTests.cpp
-        src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
+        src/compositors/hyprland/workspace/WorkspaceNamedCurves.cpp
         src/compositors/hyprland/workspace/WorkspaceSpring.cpp)
     target_include_directories(planet-curves-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(planet-curves-tests PRIVATE -ffunction-sections -fdata-sections)

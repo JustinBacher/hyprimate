@@ -74,10 +74,10 @@
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "compositors/hyprland/workspace/WorkspaceHookBridge.hpp"
 #include "compositors/hyprland/workspace/WorkspaceInputMethodWatcher.hpp"
+#include "compositors/hyprland/workspace/WorkspaceNamedCurves.hpp"
 #include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
 #include "compositors/hyprland/workspace/WorkspaceRenderOutputState.hpp"
 #include "compositors/hyprland/workspace/WorkspaceSafetyOracle.hpp"
-#include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
 #include "gl/FramebufferAllocationState.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "workspace/WorkspaceCallbackScope.hpp"
@@ -87,6 +87,7 @@
 #include "workspace/WorkspaceIdentity.hpp"
 #include "workspace/WorkspacePackageScene.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
+#include "workspace/WorkspaceStyleList.hpp"
 #include "workspace/WorkspaceTurn.hpp"
 
 namespace workspace_animation_detail {
@@ -707,7 +708,11 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     hyprimate::workspace::CompositionIdentities<PHLWORKSPACE, PHLWORKSPACEREF> m_compositions;
     hyprimate::workspace::CompositionPlacements m_placements;
     hyprimate::config::WorkspaceStyle m_style_kind{};
-    hyprimate::animation::StyleResources<hyprimate::workspace::WorkspaceStyles> m_styles;
+    using WorkspaceStyles =
+        hyprimate::workspace::WorkspaceStyles<hyprimate::workspace::WorkspaceNativeTiming,
+            hyprimate::workspace::WorkspaceNamedCurves>;
+    static_assert(hyprimate::workspace::WorkspaceStyleCoverage<WorkspaceStyles>::valid());
+    hyprimate::animation::StyleResources<WorkspaceStyles> m_styles;
     hyprimate::workspace::CompositionIdentities<PHLWINDOW, PHLWINDOWREF> m_window_identities;
     std::optional<hyprimate::workspace::WorkspaceSceneCapturer> m_scene_capturer;
     hyprimate::workspace::WorkspaceCaptureBank m_capture_bank;

@@ -1,5 +1,5 @@
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
-#include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
+#include "workspace/WorkspaceStyleList.hpp"
 
 namespace {
     using hyprimate::shader::hyprland::alpha_format;

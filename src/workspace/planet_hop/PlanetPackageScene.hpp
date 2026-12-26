@@ -4,8 +4,6 @@
 #include <array>
 #include <cmath>
 
-#include "compositors/hyprland/gl/NativeResource.hpp"
-#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "config_settings_generated.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "workspace/WorkspacePackageScene.hpp"
@@ -13,20 +11,18 @@
 
 namespace hyprimate::workspace {
     struct PlanetPackageScene {
-        template <class Settings>
+        // Frame duck type: source, destination, neighbors, native_hud.
+        // Texture resolver: maps a framebuffer handle to a GLuint, or 0 when unusable.
+        template <class Settings, class Frame, class TextureResolver>
         static bool prepare(WorkspacePackageScene &storage,
-            const WorkspaceFrame &frame,
+            const Frame &frame,
             const Settings &settings,
             double progress,
-            GLuint live_output,
-            GLuint live_current) {
+            double aspect,
+            const TextureResolver &texture) {
             auto &inputs = storage.inputs;
             auto &previews = storage.previews;
             auto &foreground = storage.foreground;
-            if (!frame.presentation || frame.presentation->m_size.y <= 0) return false;
-            const auto output = frame.presentation->getTexture();
-            if (!output || !output->m_texID) return false;
-            const double aspect = frame.presentation->m_size.x / frame.presentation->m_size.y;
             const auto journey = planet_hop::make_journey(
                 frame.source.endpoint, frame.destination.endpoint, settings.scene, aspect);
             const auto scene = planet_hop::evaluate(journey, progress, aspect);
@@ -49,18 +45,6 @@ namespace hyprimate::workspace {
                 static_cast<float>(settings.scene.elevation)};
             previews.clear();
             foreground.clear();
-            const auto texture = [&](const SP<Render::IFramebuffer> &image) -> GLuint {
-                if (!image) return 0;
-                const auto tex = image->getTexture();
-                if (!image->isAllocated() || !gl::native_current(image) ||
-                    image->getMirrorTexture() || !tex || !tex->m_texID ||
-                    tex->m_type != Render::TEXTURE_RGBA ||
-                    tex->m_transform != HYPRUTILS_TRANSFORM_NORMAL ||
-                    tex->m_texID == output->m_texID || tex->m_texID == live_output ||
-                    tex->m_texID == live_current)
-                    return 0;
-                return tex->m_texID;
-            };
             if (settings.scene.planet_layout != planet_hop::Layout::Focused && frame.neighbors) {
                 previews.reserve(frame.neighbors->size());
                 for (const auto &preview : *frame.neighbors) {
@@ -127,8 +111,8 @@ namespace hyprimate::workspace {
                     previews.push_back(item);
                 }
             }
-            const auto layer = [&](const WorkspaceLayer &current,
-                                   const WorkspaceLayer *old,
+            const auto layer = [&](const auto &current,
+                                   const auto *old,
                                    int kind,
                                    int side,
                                    float opacity,
@@ -145,7 +129,7 @@ namespace hyprimate::workspace {
                 foreground.push_back(item);
                 return true;
             };
-            const auto endpoint = [&](const WorkspaceCapture &capture, int side) {
+            const auto endpoint = [&](const auto &capture, int side) {
                 const auto *old = capture.previous.get();
                 const float mix = old ? static_cast<float>(capture.live_mix) : 1.F;
                 const float d = static_cast<float>(side == 0 ? progress : 1 - progress);

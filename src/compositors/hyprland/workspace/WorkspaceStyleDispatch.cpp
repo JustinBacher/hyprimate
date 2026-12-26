@@ -15,8 +15,10 @@ CWorkspaceAnimation::Impl::Impl(HANDLE handle, CHyprWindowPort &port)
                 configure(*m_last_settings, false);
             }
         };
-        if constexpr (requires { resources.curves.install(m_handle, changed); }) {
-            if (!resources.curves.install(m_handle, changed)) {
+        if constexpr (requires {
+                          resources.curves.install(m_handle, Style::CURVE_NAMESPACE, changed);
+                      }) {
+            if (!resources.curves.install(m_handle, Style::CURVE_NAMESPACE, changed)) {
                 HyprlandAPI::addNotification(m_handle,
                     "[hyprimate] Workspace style Lua curve registration unavailable",
                     CHyprColor(1.F, 0.35F, 0.2F, 1.F),

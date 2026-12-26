@@ -4,19 +4,20 @@
 #include <string_view>
 #include <utility>
 
-#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetCurves.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetPackageScene.hpp"
 #include "config_settings_generated.hpp"
 #include "shared/StyleSettingsCache.hpp"
+#include "workspace/WorkspaceJourney.hpp"
 #include "workspace/WorkspaceTransition.hpp"
 #include "workspace/planet_hop/PlanetPackage.hpp"
+#include "workspace/planet_hop/PlanetPackageScene.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
 
 namespace hyprimate::workspace {
+    template <class NamedCurves>
     struct PlanetHopStyle {
         static constexpr config::WorkspaceStyle KIND = config::WorkspaceStyle::PlanetHop;
         static constexpr std::string_view NAME = "planet_hop";
+        static constexpr const char *CURVE_NAMESPACE = "planet_hop";
         static constexpr bool USES_WALLPAPER = true;
         static constexpr bool LAYERED = true;
         struct Prepared {
@@ -32,7 +33,7 @@ namespace hyprimate::workspace {
             planet_hop::SceneOptions scene;
         };
         struct Resources {
-            planet_hop::PlanetCurves curves;
+            NamedCurves curves;
             SStyleSettingsCache<config::SWorkspacePlanetHop, Prepared> settings;
         };
         static auto prepare_package(shader::Package package,
@@ -127,14 +128,15 @@ namespace hyprimate::workspace {
             return scene == shader::WorkspaceScene::ItemCards &&
                    uses_native_hud(resources) == live_layers;
         }
+        template <class Frame, class TextureResolver>
         static bool prepare_package_scene(const Resources &resources,
             WorkspacePackageScene &storage,
-            const WorkspaceFrame &frame,
+            const Frame &frame,
             double progress,
-            GLuint live_output,
-            GLuint live_current) {
+            double aspect,
+            const TextureResolver &texture) {
             return PlanetPackageScene::prepare(
-                storage, frame, resources.settings.prepared, progress, live_output, live_current);
+                storage, frame, resources.settings.prepared, progress, aspect, texture);
         }
     };
 }  // namespace hyprimate::workspace

@@ -11,27 +11,27 @@
 
 struct lua_State;
 
-namespace hyprimate::workspace::planet_hop {
-    class PlanetCurves {
+namespace hyprimate::workspace {
+    class WorkspaceNamedCurves {
       public:
         using Selection = Transition::CurveSelection;
 
-        bool install(void *handle, std::function<void()> changed);
-        ~PlanetCurves();
-        PlanetCurves() = default;
-        PlanetCurves(const PlanetCurves &) = delete;
-        PlanetCurves &operator=(const PlanetCurves &) = delete;
-        PlanetCurves(PlanetCurves &&) = delete;
-        PlanetCurves &operator=(PlanetCurves &&) = delete;
+        bool install(void *handle, const char *lua_namespace, std::function<void()> changed);
+        ~WorkspaceNamedCurves();
+        WorkspaceNamedCurves() = default;
+        WorkspaceNamedCurves(const WorkspaceNamedCurves &) = delete;
+        WorkspaceNamedCurves &operator=(const WorkspaceNamedCurves &) = delete;
+        WorkspaceNamedCurves(WorkspaceNamedCurves &&) = delete;
+        WorkspaceNamedCurves &operator=(WorkspaceNamedCurves &&) = delete;
 
         [[nodiscard]] Selection resolve(const std::string &name, double seconds) const;
 
       private:
         static int define(lua_State *state);
         // addLuaFunction takes a plain C function, without an instance context.
-        static PlanetCurves *s_owner;
+        static WorkspaceNamedCurves *s_owner;
         std::unordered_map<std::string, Hyprutils::Animation::SSpringCurve> m_springs;
         std::function<void()> m_changed;
         CHyprSignalListener m_pre_reload;
     };
-}  // namespace hyprimate::workspace::planet_hop
+}  // namespace hyprimate::workspace
