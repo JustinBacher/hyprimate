@@ -28,7 +28,16 @@ The focused trial design transitioned configuration to `paper/swarm/bubble` and 
 
 No Paper trial drew a mapped frame in the pre-Move sample (0/40), while all 20 preceding Swarm/Liquid controls did; the scope is the sampled interval, not a claim that Paper never draws.
 
-The fault does not require reconfiguration. Next, run Paper Open without a Move or Close interruption and record time to first usable pose and whether the worker failed or hit the 250 ms no-progress deadline. The warning does not distinguish those cases, so it does not justify changing handoff policy. Logs, per-trial profiles, and summary are retained under `build-paper-open/` in the `paper-open-repro` checkout.
+The fault does not require reconfiguration. Logs, per-trial profiles, and summary are retained under `build-paper-open/` in the `paper-open-repro` checkout.
+
+### Open-only isolation
+
+On the same verified nested hardware and staged assets, Move, Resize and Close were disabled. Each window stayed mapped for 1.8 s before profiling stopped and teardown began.
+
+- Stock opaque: all 12 Paper windows hit the warning and recorded no mapped draw (six after switching from Liquid, six unchanged); all 6 Liquid controls drew.
+- Temporary diagnostics-only plugin (one production-equivalent shader-runtime object rebuilt with added trace statements, plugin import audit passed): all 12 opaque and all 8 blur Paper Opens hit the no-progress branch at 250–266 ms since the last observed progress; none hit the lease-failed or revoked branch; all 10 Liquid controls drew. The first selected Paper packets reported progress zero; none reached usable pose staging or recorded a mapped draw during the window, so no first usable pose time was measured.
+
+The host deadline is confirmed; why the worker never published a usable pose in these trials remains unknown. Inspect the transition from Open preparation to the first usable pose before changing handoff policy or the timeout. Local logs and profiles are in `build-paper-open/open-only-*`, the counts are in `build-paper-open/provenance/open-only-summary.json`, and the temporary probe source is in `build-paper-open/open-diagnostic/`. No runtime changes were committed.
 
 ### Remaining handoff qualification
 
