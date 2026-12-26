@@ -6,6 +6,7 @@
 
 #include "GlesInstances.hpp"
 #include "GlesRuntime.hpp"
+#include "PackageTypes.hpp"
 #include "window/ContinuationBroker.hpp"
 
 namespace hyprimate::shader {

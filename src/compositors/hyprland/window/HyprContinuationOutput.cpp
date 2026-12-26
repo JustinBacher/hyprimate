@@ -1,6 +1,7 @@
 #include "ContinuationPaintBox.hpp"
 #include "HyprContinuationOutputImpl.hpp"
 #include "compositors/hyprland/diagnostics/ContinuationBodyWitness.hpp"
+#include "shader/Package.hpp"
 #include "shared/Trace.hpp"
 
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)

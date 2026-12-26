@@ -20,6 +20,7 @@
 #include "GlHarness.hpp"
 #include "compute/tests/DrmEglContext.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "window/burn/BurnMaterial.hpp"
 #include "window/burn/BurnShaders.hpp"
 

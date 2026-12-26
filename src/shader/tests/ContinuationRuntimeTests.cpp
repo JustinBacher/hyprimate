@@ -14,6 +14,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 using namespace hyprimate::shader;
 namespace animation = hyprimate::animation;

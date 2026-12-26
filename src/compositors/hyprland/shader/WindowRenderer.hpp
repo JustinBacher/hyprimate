@@ -6,7 +6,6 @@
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
 #include "shader/GlesRuntime.hpp"
-#include "shader/Package.hpp"
 
 namespace hyprimate::shader {
     void release_window_alpha_matte() noexcept;

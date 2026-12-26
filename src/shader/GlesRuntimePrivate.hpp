@@ -30,6 +30,7 @@
 #include "GlesSmokeDiagnostics.hpp"
 #endif
 #include "GlesState.hpp"
+#include "Package.hpp"
 #include "PresentationTracker.hpp"
 #include "gl/EglContext.hpp"
 

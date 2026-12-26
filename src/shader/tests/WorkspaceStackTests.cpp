@@ -11,6 +11,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace {
     using namespace hyprimate::shader;

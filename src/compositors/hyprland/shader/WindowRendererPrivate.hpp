@@ -19,6 +19,7 @@
 #include "shader/GlesInstances.hpp"
 
 namespace hyprimate::shader {
+    struct Environment;
     class ShaderWallpaper;
 
     // Everything one WindowRenderer::draw call borrows, resolves and lends,

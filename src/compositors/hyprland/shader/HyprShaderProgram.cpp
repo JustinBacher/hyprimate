@@ -11,6 +11,7 @@
 
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/Support.hpp"
+#include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
 
 namespace hyprimate::shader {

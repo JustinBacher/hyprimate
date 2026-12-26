@@ -12,6 +12,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace {
     using Clock = std::chrono::steady_clock;

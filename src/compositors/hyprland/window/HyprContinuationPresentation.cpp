@@ -11,6 +11,7 @@
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "shader/ContinuationConsumer.hpp"
+#include "shader/Package.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;

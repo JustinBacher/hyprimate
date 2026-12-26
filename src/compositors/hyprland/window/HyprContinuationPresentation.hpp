@@ -6,6 +6,7 @@
 
 #include "shader/ContinuationConsumer.hpp"
 #include "shader/ContinuationHost.hpp"
+#include "shader/PackageTypes.hpp"
 #include "window/ContinuationBroker.hpp"
 
 class CHyprContinuationBase;

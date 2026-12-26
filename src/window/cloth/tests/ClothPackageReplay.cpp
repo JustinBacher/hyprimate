@@ -29,6 +29,7 @@
 #include "GlHarness.hpp"
 #include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "window/cloth/ClothFlutter.hpp"
 #include "window/shared/SheetFrame.hpp"
 

@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "ContinuationConsumer.hpp"
+#include "Package.hpp"
 #include "diagnostics/ContinuationCost.hpp"
 #include "shared/ScopeExit.hpp"
 

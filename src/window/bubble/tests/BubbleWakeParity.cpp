@@ -29,6 +29,7 @@
 #include "bubble_shaders_generated.hpp"
 #include "shader/ContinuationConsumer.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "window/ContinuationBroker.hpp"
 #include "window/bubble/BubbleMaterial.hpp"
 #include "window/bubble/BubbleScreen.hpp"

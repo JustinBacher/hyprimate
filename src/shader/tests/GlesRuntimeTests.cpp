@@ -17,6 +17,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 // These executable-local hooks forward real commands, including the bad enum
 // used to trigger a deterministic render-phase error on the driver.

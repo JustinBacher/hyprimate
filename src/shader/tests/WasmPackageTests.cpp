@@ -14,6 +14,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace {
     bool fail_next_field_upload = false;

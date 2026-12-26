@@ -13,6 +13,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "shared/Core.hpp"
 
 namespace s = hyprimate::shader;

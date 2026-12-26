@@ -24,6 +24,7 @@
 #include <GLES3/gl32.h>
 
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "shared/ScopeExit.hpp"
 #include "window/shared/EdgeFrame.hpp"
 

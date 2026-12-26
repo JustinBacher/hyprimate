@@ -14,6 +14,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "workspace/rotation/GapFill.hpp"
 #include "workspace/rotation/RotationRenderer.hpp"
 #include "workspace/rotation/RotationShaders.hpp"

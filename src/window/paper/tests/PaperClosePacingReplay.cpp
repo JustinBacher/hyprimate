@@ -7,6 +7,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "wasm/WindowWorker.hpp"
 
 namespace s = hyprimate::shader;

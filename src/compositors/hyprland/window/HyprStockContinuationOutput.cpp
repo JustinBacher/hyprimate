@@ -22,6 +22,7 @@
 #include "compositors/hyprland/shader/HyprWallpaperSource.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
 #include "diagnostics/ContinuationCost.hpp"
+#include "shader/Package.hpp"
 
 using namespace hyprimate::animation;
 

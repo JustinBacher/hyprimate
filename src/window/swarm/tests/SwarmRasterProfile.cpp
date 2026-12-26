@@ -17,6 +17,7 @@
 #include "SwarmAcceptanceFixture.hpp"
 #include "SwarmAcceptanceStats.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace {
     namespace s = hyprimate::shader;

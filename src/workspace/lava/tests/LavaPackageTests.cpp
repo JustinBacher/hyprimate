@@ -17,6 +17,7 @@
 #include "LavaRendererTestFixture.hpp"
 #include "gl/ContextOwnerState.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "workspace/WorkspaceTransition.hpp"
 #include "workspace/lava/LavaRenderer.hpp"
 

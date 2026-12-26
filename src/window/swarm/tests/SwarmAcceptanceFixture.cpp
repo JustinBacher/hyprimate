@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "SwarmAcceptanceFixture.hpp"
+#include "shader/Package.hpp"
 
 namespace swarm_acceptance_fixture {
     namespace s = hyprimate::shader;

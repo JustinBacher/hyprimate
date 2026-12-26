@@ -15,6 +15,7 @@
 #include "../../../../effects/burn-v2/ground_record.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace s = hyprimate::shader;
 using namespace hyprimate;

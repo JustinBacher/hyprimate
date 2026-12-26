@@ -10,6 +10,7 @@
 #include "GlHarness.hpp"
 #include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace {
     using namespace hyprimate::shader;

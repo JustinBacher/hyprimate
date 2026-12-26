@@ -10,6 +10,8 @@
 
 namespace hyprimate::shader {
     class SceneProgram;
+    struct Environment;
+    struct WorkspaceCaptureOptions;
     std::shared_ptr<SceneProgram> prepare_scene_program(
         Event event, const std::string &path, const std::string &parameters, std::string &error);
 

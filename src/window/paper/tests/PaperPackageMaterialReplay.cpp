@@ -14,6 +14,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "wasm/WindowWorker.hpp"
 #include "window/paper/PaperInteraction.hpp"
 #include "window/paper/PaperMaterial.hpp"

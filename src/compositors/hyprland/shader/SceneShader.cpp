@@ -25,6 +25,7 @@
 #include "compositors/hyprland/shader/SceneShader.hpp"
 #include "compositors/hyprland/shader/Support.hpp"
 #include "shader/GlesInstances.hpp"
+#include "shader/Package.hpp"
 
 namespace hyprimate::shader {
     namespace {

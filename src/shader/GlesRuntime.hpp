@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,7 +17,7 @@
 #include "../shared/CornerRadii.hpp"
 #include "ContinuationHost.hpp"
 #include "GlesRenderExecution.hpp"
-#include "Package.hpp"
+#include "PackageTypes.hpp"
 #include "PresentationTracker.hpp"
 #include "WindowLifecycle.hpp"
 #include "hyprimate_continuation_v1.h"
@@ -29,6 +30,8 @@ namespace hyprimate::wasm {
 }
 
 namespace hyprimate::shader {
+    struct Package;
+
     struct Frame {
         std::uint64_t tick = 0, seed = 0;
         Event event = Event::Open;

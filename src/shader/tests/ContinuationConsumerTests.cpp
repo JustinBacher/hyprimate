@@ -13,6 +13,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "shader/ContinuationConsumer.hpp"
+#include "shader/Package.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::shader;

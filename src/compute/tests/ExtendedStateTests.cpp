@@ -22,6 +22,7 @@
 #include "GlHarness.hpp"
 #include "compute/Compute.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace {
     bool fail_next_texture_storage = false;

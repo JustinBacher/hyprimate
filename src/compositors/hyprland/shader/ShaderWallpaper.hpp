@@ -12,6 +12,8 @@
 class CHyprWindowPort;
 
 namespace hyprimate::shader {
+    struct Environment;
+
     // Owns the monitor listeners and native background passes for one plugin runtime.
     class ShaderWallpaper {
       public:

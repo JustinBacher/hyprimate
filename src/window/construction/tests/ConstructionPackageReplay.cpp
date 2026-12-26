@@ -19,6 +19,7 @@
 #include "gl/RawGlState.hpp"
 #include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "window/WindowAnimationFacts.hpp"
 #include "window/construction/ConstructionCloseSite.hpp"
 #include "window/construction/ConstructionMaterial.hpp"

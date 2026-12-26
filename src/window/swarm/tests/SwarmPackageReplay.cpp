@@ -28,6 +28,7 @@
 #include "SwarmRasterParity.hpp"
 #include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
 #include "window/swarm/SwarmGeometry.hpp"

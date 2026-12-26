@@ -16,6 +16,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "window/liquid/LiquidLifecycle.hpp"
 
 using namespace hyprimate;

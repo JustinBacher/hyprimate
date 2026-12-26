@@ -17,6 +17,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace s = hyprimate::shader;
 using hyprimate::Box;

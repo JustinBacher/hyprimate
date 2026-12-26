@@ -13,6 +13,8 @@
 
 #include "../compute/Types.hpp"
 #include "../window/ContinuationFacts.hpp"
+#include "PackageTypes.hpp"
+#include "WorkspaceCaptureTypes.hpp"
 
 namespace hyprimate::shader {
     inline constexpr unsigned SPEC_VERSION = 1;
@@ -21,11 +23,9 @@ namespace hyprimate::shader {
     static_assert(MAX_PARAMETERS <= 64);
     inline constexpr std::size_t MAX_INSTANCE_BYTES = 128ULL * 1024 * 1024;
     inline constexpr std::size_t WINDOW_HEADROOM_BYTES = 64ULL * 1024 * 1024;
-    enum class Event { Open, Close, Move, Resize, Workspace, Wallpaper };
     enum class Phase { Initialize, Update, Render };
     enum class Lifetime { Persistent, Transient };
     enum class Format { R8, RG8, RGBA8, R16F, RG16F, RGBA16F, R32F, RG32F, RGBA32F };
-    enum class ValueType { Float, Int, Bool, Vec2, Vec3, Vec4 };
     enum class Primitive { Points, Lines, Triangles, TriangleStrip };
     enum class DepthTest { Disabled, Less, LessEqual };
     enum class BlendMode {
@@ -37,27 +37,7 @@ namespace hyprimate::shader {
         SourceIn,
         DestinationOver
     };
-    enum class Side { Single, Read, Write };
-    enum class WorkspaceCaptureProfile { Legacy, Composite, WindowCoverage, SceneStack };
-    enum class WorkspaceCaptureTiming { Configured, Native };
-    enum class WorkspaceScene { None, ItemCards };
     enum class WorkspaceItems { None, Previews, Foreground };
-    struct WorkspaceCaptureOptions {
-        WorkspaceCaptureProfile profile = WorkspaceCaptureProfile::Legacy;
-        WorkspaceCaptureTiming timing = WorkspaceCaptureTiming::Configured;
-        double live_boundary = 1.0;
-        bool live_layers = false;
-        WorkspaceScene scene = WorkspaceScene::None;
-        bool operator==(const WorkspaceCaptureOptions &) const = default;
-    };
-    enum class WorkspaceView {
-        Composite,
-        BeforeWindows,
-        AfterWindows,
-        AfterShell,
-        Wallpaper,
-        Count
-    };
     enum class WindowMotionTrigger { Selected, Translation };
     enum class WindowTiming { Fixed, Natural };
     enum class WindowClosePlacement { Fixed, Recenter };
@@ -139,57 +119,6 @@ namespace hyprimate::shader {
             return project_pass() + 1;
         }
         bool operator==(const WindowLifecycle &) const = default;
-    };
-    inline constexpr std::size_t WORKSPACE_VIEW_PLANES =
-        static_cast<std::size_t>(WorkspaceView::Count);
-    inline constexpr std::size_t WORKSPACE_CURRENT_VIEW_COUNT = 2 * WORKSPACE_VIEW_PLANES;
-    inline constexpr std::size_t WORKSPACE_VIEW_COUNT = 2 * WORKSPACE_CURRENT_VIEW_COUNT;
-    static_assert(WORKSPACE_VIEW_COUNT <= 32);  // Prepared program and live lease masks.
-
-    constexpr std::size_t workspace_view_index(
-        bool destination, WorkspaceView view, bool previous = false) noexcept {
-        return (previous ? WORKSPACE_CURRENT_VIEW_COUNT : 0) +
-               (destination ? WORKSPACE_VIEW_PLANES : 0) + static_cast<std::size_t>(view);
-    }
-
-    constexpr bool workspace_view_allowed(
-        WorkspaceCaptureProfile profile, std::size_t index) noexcept {
-        if (index >= WORKSPACE_VIEW_COUNT) return false;
-        const auto plane = static_cast<WorkspaceView>(index % WORKSPACE_VIEW_PLANES);
-        if (profile == WorkspaceCaptureProfile::SceneStack)
-            return plane != WorkspaceView::Composite;
-        if (index >= WORKSPACE_CURRENT_VIEW_COUNT) return false;
-        if (profile == WorkspaceCaptureProfile::Composite) return plane == WorkspaceView::Composite;
-        return profile == WorkspaceCaptureProfile::WindowCoverage &&
-               plane >= WorkspaceView::BeforeWindows && plane <= WorkspaceView::AfterShell;
-    }
-    enum class ResourceKind {
-        Source,
-        Output,
-        Texture,
-        Buffer,
-        Field,
-        Destination,
-        Original,
-        Processed,
-        EnvironmentState,
-        Disturbances,
-        WorkspaceView,
-        MeshIndices,
-        WorkspaceItem,
-        LowerScene
-    };
-    struct Ref {
-        ResourceKind kind = ResourceKind::Source;
-        std::uint16_t index = 0;
-        Side side = Side::Single;
-        bool operator==(const Ref &) const = default;
-    };
-    struct Value {
-        ValueType type = ValueType::Float;
-        std::array<float, 4> numbers{};
-        int integer = 0;
-        bool operator==(const Value &) const = default;
     };
     struct Parameter {
         std::string name;
@@ -290,7 +219,6 @@ namespace hyprimate::shader {
         BlendMode blend = BlendMode::None;
         bool operator==(const Pass &) const = default;
     };
-    inline constexpr unsigned MAX_INTERACTIONS = 24;
     struct Environment {
         bool original = false, processed = false, interactions = false, publish = false;
         bool sample_state = false;
@@ -303,7 +231,6 @@ namespace hyprimate::shader {
                    emit;
         }
     };
-    enum class ContinuationPlacement : std::uint8_t { PostWallpaper, UnderOwner, PostWindows };
     enum class ContinuationObservationScope : std::uint8_t { CurrentOutput };
     enum class ContinuationWallpaper : std::uint8_t { Original };
     struct ContinuationSlice {
@@ -367,7 +294,6 @@ namespace hyprimate::shader {
         bool requires_posed_close_blur() const noexcept;
         bool requests_live_lower_scene(Event event) const noexcept;
     };
-    using Values = std::vector<Value>;
     std::expected<Package, std::string> load_package(const std::string &path);
     // Overrides are strictly typed; missing entries retain manifest defaults.
     std::expected<Values, std::string> parameter_values(

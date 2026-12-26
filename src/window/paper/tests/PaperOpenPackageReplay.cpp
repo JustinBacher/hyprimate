@@ -22,6 +22,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "shader/PresentationTracker.hpp"
 #include "wasm/WindowWorker.hpp"
 #include "window/paper/PaperBounds.hpp"

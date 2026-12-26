@@ -9,6 +9,7 @@
 #include "../gl/RasterCapabilities.hpp"
 #include "../gl/Storage.hpp"
 #include "GlesRuntime.hpp"
+#include "Package.hpp"
 
 namespace hyprimate::shader::gles_detail {
     constexpr unsigned MAX_BLOCK_BINDINGS = 32;

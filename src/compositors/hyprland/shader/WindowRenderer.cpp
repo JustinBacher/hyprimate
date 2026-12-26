@@ -37,6 +37,7 @@
 #include "gl/Storage.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "shader/WindowReceiptViewport.hpp"
 #include "shared/ScopeExit.hpp"
 #include "window/WindowAnimationGeometry.hpp"

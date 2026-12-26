@@ -23,6 +23,7 @@
 // clang-format on
 
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 #include "shader/WindowReceiptViewport.hpp"
 #include "wasm/WindowWorker.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"

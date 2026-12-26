@@ -30,6 +30,7 @@
 #include "perf/GpuTimer.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace hyprimate::shader {
     namespace {

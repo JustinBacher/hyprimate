@@ -28,6 +28,7 @@
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
 #include "gl/Storage.hpp"
+#include "shader/Package.hpp"
 
 using namespace hyprimate::animation;
 
