@@ -47,7 +47,8 @@ ctest --test-dir build --output-on-failure \
 build/shader-bubble-fuel-probe build/generated-shaders/bubble-probes/fuel-probe.wasm
 ```
 
-The lifecycle replay compares against the reference renderer. The wake test
-checks offscreen parity without timing; the screen replay checks the numerical
-oracle. See the [cutover record](../../docs/unified-runtime.md#bubble-package-only-cutover)
+The lifecycle replay and wake tests verify reviewed golden PNGs, package bounds,
+live lower-scene refraction, and CPU oracle (`Bubble` / `BubbleWake`) behavior;
+the screen replay checks the numerical oracle. See the
+[cutover record](../../docs/unified-runtime.md#bubble-package-only-cutover)
 for stock witnesses and their scope.

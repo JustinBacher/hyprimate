@@ -1,10 +1,9 @@
-// Native Bubble wake vs. package screen: pixel parity and draw-time comparison.
+// Bubble screen-wake package verification: reviewed golden images, CPU wake bounds parity,
+// ContinuationBroker/ContinuationConsumer lifecycle, and layer footprint checks.
 //
-// Both paths run offscreen on the same GL context. The native path is the shipped
-// CBubbleMaterial::draw_wake into a footprint-sized layer, blitted onto the output as
-// CBubblePassElement composites it. The package path drives the real Bubble screen
-// guest through the broker, ContinuationConsumer and real GL layers, and blits the
-// consumer's clip rectangles. Premultiplied RGBA8 is compared directly.
+// Runs offscreen on a real GLES context, driving the Bubble screen guest through the broker,
+// ContinuationConsumer, and real pooled GL layers, then blitting the consumer's clip rectangles
+// onto the output framebuffer and validating against reviewed golden PNGs and BubbleWake bounds.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -26,13 +25,12 @@
 #include <GLES3/gl3.h>
 
 #include "GlHarness.hpp"
-#include "bubble_shaders_generated.hpp"
+#include "GoldenImage.hpp"
 #include "shader/ContinuationConsumer.hpp"
 #include "shader/ContinuationHost.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "window/ContinuationBroker.hpp"
-#include "window/bubble/BubbleMaterial.hpp"
 #include "window/bubble/BubbleScreen.hpp"
 #include "window/bubble/BubbleWake.hpp"
 
@@ -40,23 +38,28 @@ namespace s = hyprimate::shader;
 namespace a = hyprimate::animation;
 namespace bs = hyprimate::bubble_screen;
 using hyprimate::BubbleWake;
-using hyprimate::BubbleWakeView;
 
 namespace {
-    // Pass thresholds. Measured values are always printed. Isolated thin-film edge pixels may
-    // differ by a few tens of 1/255 (rasterization order); the percentile and fraction bounds
-    // are what keep the difference imperceptible.
-    constexpr double MAX_DIFF = 32.0, P999_DIFF = 4.0, MEAN_DIFF = 0.25, OVER8_FRACTION = 0.0005;
-    // Timing gate: the package simulates in WASM where native simulates in C++, so a small
-    // per-frame allowance applies at both the median and the tail. Native's own p95 swings from
-    // 0.2 ms to 5 ms between runs, so a strict tail gate compares against noise.
-    constexpr double MEDIAN_FLOOR_MS = 0.10;
     bool g_verbose = false, g_mirror_drops = false;
     constexpr float TICK = 1.0F / 60.0F;
     constexpr std::uint64_t STREAM_SEED = 17, PRODUCER_TOKEN = 7;
 
     void require(bool ok, const std::string &message) {
         if (!ok) throw std::runtime_error(message);
+    }
+
+    bool is_llvmpipe() {
+        const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+        return renderer != nullptr &&
+               std::string_view(renderer).find("llvmpipe") != std::string_view::npos;
+    }
+
+    golden_image::Tolerance golden_tolerance(bool software) {
+        if (software) return {1, 0.01, 1, 0, false};
+        // Empirically calibrated against NVIDIA RTX 2070 SUPER GLES 3.2 vs Mesa llvmpipe GLES 3.0
+        // (measured worst: max=43, mean=0.0617, outliers(>8)=2447 / 691,200 px from thin-film
+        // fract(sin(h)*43758.5453) noise phase shift in screen-film.frag).
+        return {52, 0.10, 8, 3000, false};
     }
 
     struct Image {
@@ -105,10 +108,6 @@ namespace {
             glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, p.data());
             return p;
         }
-    };
-
-    struct Rect {
-        int x = 0, y = 0, w = 0, h = 0;
     };
 
     // Records one scenario frame: what the owner staged and what flags end it.
@@ -472,70 +471,17 @@ namespace {
         }
     };
 
-    struct Stats {
-        double max = 0, mean = 0, p999 = 0, over2 = 0, over8 = 0;
-        std::size_t covered_native = 0, covered_package = 0;
-    };
-    Stats compare(const std::vector<unsigned char> &native,
-        const std::vector<unsigned char> &package,
-        std::vector<unsigned char> *heat) {
-        Stats st;
-        std::vector<unsigned> histogram(256, 0);
-        const std::size_t n = native.size() / 4;
-        if (heat) heat->assign(n * 3, 0);
-        double sum = 0;
-        std::size_t o2 = 0, o8 = 0;
-        for (std::size_t i = 0; i < n; ++i) {
-            unsigned d = 0;
-            for (int c = 0; c < 4; ++c)
-                d = std::max<unsigned>(
-                    d, unsigned(std::abs(int(native[i * 4 + c]) - int(package[i * 4 + c]))));
-            histogram[d]++;
-            sum += d;
-            st.max = std::max<double>(st.max, d);
-            o2 += d > 2;
-            o8 += d > 8;
-            st.covered_native += native[i * 4 + 3] > 0;
-            st.covered_package += package[i * 4 + 3] > 0;
-            if (heat) {
-                const auto v = static_cast<unsigned char>(std::min(255U, d * 16));
-                (*heat)[i * 3] = v;
-                (*heat)[i * 3 + 1] = v;
-                (*heat)[i * 3 + 2] = v;
-            }
-        }
-        st.mean = sum / double(n);
-        st.over2 = double(o2) / double(n);
-        st.over8 = double(o8) / double(n);
-        std::size_t acc = 0;
-        for (unsigned d = 0; d < 256; ++d) {
-            acc += histogram[d];
-            if (double(acc) >= .999 * double(n)) {
-                st.p999 = d;
-                break;
-            }
-        }
-        return st;
-    }
-
     void write_ppm(const std::filesystem::path &path,
         unsigned w,
         unsigned h,
-        const std::vector<unsigned char> &rgba,
-        bool is_rgb = false) {
+        const std::vector<unsigned char> &rgba) {
         std::ofstream f(path, std::ios::binary);
         f << "P6\n" << w << ' ' << h << "\n255\n";
         // Rows are stored bottom-up in GL; write top-down.
         for (unsigned y = 0; y < h; ++y) {
             const unsigned row = h - 1 - y;
-            for (unsigned x = 0; x < w; ++x) {
-                if (is_rgb)
-                    f.write(
-                        reinterpret_cast<const char *>(&rgba[(std::size_t{row} * w + x) * 3]), 3);
-                else
-                    f.write(
-                        reinterpret_cast<const char *>(&rgba[(std::size_t{row} * w + x) * 4]), 3);
-            }
+            for (unsigned x = 0; x < w; ++x)
+                f.write(reinterpret_cast<const char *>(&rgba[(std::size_t{row} * w + x) * 4]), 3);
         }
     }
 
@@ -545,44 +491,21 @@ namespace {
         return v[std::min(v.size() - 1, std::size_t(q * double(v.size())))];
     }
 
-    struct Native {
-        CBubbleMaterial material;
-        SBubblePrograms programs{};
-        Native() {
-            programs = {
-                .membrane = gl_harness::build_program(
-                    bubble_shader::VERTEX.data(), bubble_shader::FRAGMENT.data()),
-                .curl = gl_harness::build_program(
-                    bubble_shader::CURL_VERTEX.data(), bubble_shader::CURL_FRAGMENT.data()),
-                .particles = gl_harness::build_program(
-                    bubble_shader::PARTICLE_VERTEX.data(), bubble_shader::PARTICLE_FRAGMENT.data()),
-                .film = gl_harness::build_program(
-                    bubble_shader::FILM_VERTEX.data(), bubble_shader::FILM_FRAGMENT.data()),
-                .micro = gl_harness::build_program(bubble_shader::MICROBUBBLE_VERTEX.data(),
-                    bubble_shader::MICROBUBBLE_FRAGMENT.data()),
-            };
-            require(programs.membrane && programs.curl && programs.particles && programs.film &&
-                        programs.micro && material.initialize(programs),
-                "native material");
-        }
-        ~Native() {
-            material.release();
-            for (const auto p : {programs.membrane,
-                     programs.curl,
-                     programs.particles,
-                     programs.film,
-                     programs.micro})
-                glDeleteProgram(p);
-        }
+    struct CheckpointResult {
+        unsigned after_last = 0;
+        bool golden_ok = false;
+        bool bounds_ok = false;
+        std::size_t covered_package = 0;
+        std::size_t escaped_pixels = 0;
     };
 
     struct Result {
         std::string name;
-        std::vector<Stats> stats;
-        std::vector<double> native_ms, package_ms;
-        std::vector<double> native_cpu_ms, package_cpu_ms, begin_ms, draw_ms;
-        std::uint64_t native_bytes = 0, package_bytes = 0, package_draws = 0, package_peak = 0,
-                      package_footprint_peak = 0;
+        std::vector<CheckpointResult> checkpoints;
+        std::vector<double> package_ms;
+        std::vector<double> package_cpu_ms, begin_ms, draw_ms;
+        std::uint64_t oracle_footprint_peak = 0, package_bytes = 0, package_draws = 0,
+                      package_peak = 0, package_footprint_peak = 0;
         bool ok = true;
         unsigned dropped = 0;
     };
@@ -593,8 +516,10 @@ namespace {
     }
 
     Result run(const s::Package &package_template,
-        Native &native,
         const Scenario &sc,
+        const std::filesystem::path &golden_dir,
+        const golden_image::Tolerance &tolerance,
+        bool update_golden,
         const std::filesystem::path &capture,
         bool report_only) {
         Result result;
@@ -611,11 +536,8 @@ namespace {
 
         Host host(decl, sc.width, sc.height, sc.scale);
         s::ContinuationConsumer consumer(host, host.scope);
-        Image footprint;  // native pooled layer, reallocated when its size changes
-        const Image nativeOutput(host.output.width, host.output.height);
-        // Scoped scratch reused every frame; draw_wake reads only the counted entries
-        // view() rewrites each frame, so no per-frame BubbleWakeView is constructed.
-        BubbleWakeView wake_view{};
+        // CPU BubbleWake oracle mirrors the same one-frame-latency timeline to verify bounds and
+        // footprint containment without requiring the retired native GL renderer.
         BubbleWake wake((STREAM_SEED ^ PRODUCER_TOKEN) * 0x9E3779B97F4A7C15ULL);
         std::vector<bs::Record> pending, delivering;
         bool first_tick_done = false, scope_reserved = false, detached = false, completed = false;
@@ -661,7 +583,6 @@ namespace {
                     draw_time = ms(Clock::now() - d0);
                 }
             }
-            const std::vector<a::StagedContinuation> staged;
             const unsigned idx = n - 1;
             if (idx < sc.frames.size() && !sc.frames[idx].records.empty()) {
                 const auto &records = sc.frames[idx].records;
@@ -675,8 +596,6 @@ namespace {
                 const bool accepted = host.broker.accept_owner(
                     {*s1, w, host.scope.scope, a::OwnerDrawProof::FinalMappedBody, .5F, 9, true});
                 if (!accepted) {
-                    // The broker holds back later packets while a terminal/detach notice batch is
-                    // uncommitted. The package contract drops that sample; native mirrors the drop.
                     require(host.broker.discard_staged(*s1), "discard staged");
                     ++result.dropped;
                 } else {
@@ -733,10 +652,7 @@ namespace {
                 break;
             }
 
-            // ---- native frame, mirrored on the same one-frame-latency timeline ----
-            nativeOutput.clear();
-            glFinish();
-            const auto n0 = Clock::now();
+            // ---- CPU wake oracle bounds tracking ----
             if (tick) {
                 wake.advance(first_tick_done ? double(TICK) : 0.0);
                 first_tick_done = true;
@@ -773,85 +689,64 @@ namespace {
             delivering = std::move(pending);
             pending.clear();
             const auto bounds = wake.bounds();
+            int clip_x0 = 0, clip_y0 = 0, clip_x1 = 0, clip_y1 = 0;
             if (bounds.w > 0 && bounds.h > 0 && std::isfinite(bounds.w) &&
                 std::isfinite(bounds.h)) {
                 const double sx = bounds.x * sc.scale, sy = bounds.y * sc.scale;
                 const double sw = bounds.w * sc.scale, sh = bounds.h * sc.scale;
-                const int x0 = std::max(0, int(std::floor(sx))),
-                          y0 = std::max(0, int(std::floor(sy)));
-                const int x1 = std::min(int(pw), int(std::ceil(sx + sw))),
-                          y1 = std::min(int(ph), int(std::ceil(sy + sh)));
-                if (x1 > x0 && y1 > y0) {
-                    const unsigned cw = x1 - x0, ch = y1 - y0;
-                    if (footprint.width != cw || footprint.height != ch) footprint = Image(cw, ch);
-                    wake.view(wake_view);
-                    glBindFramebuffer(GL_FRAMEBUFFER, footprint.framebuffer);
-                    glViewport(0, 0, cw, ch);
-                    glDisable(GL_BLEND);
-                    glClearColor(0, 0, 0, 0);
-                    glClear(GL_COLOR_BUFFER_BIT);
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-                    const SBubbleTarget target{.canvas = {.x = double(cw), .y = double(ch)},
-                        .origin = {.x = double(x0), .y = double(y0)},
-                        .source_pos = {.x = sx, .y = sy},
-                        .source_size = {.x = sw, .y = sh}};
-                    native.material.draw_wake(wake_view, target);
-                    glDisable(GL_BLEND);
-                    glBindFramebuffer(GL_READ_FRAMEBUFFER, footprint.framebuffer);
-                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, nativeOutput.framebuffer);
-                    // The native shader treats layer rows as y-down source rows; the compositor
-                    // flips the layer when it samples it. Blit with the same flip.
-                    const int top = int(ph) - y0;
-                    glBlitFramebuffer(0,
-                        0,
-                        cw,
-                        ch,
-                        x0,
-                        top,
-                        x0 + cw,
-                        top - int(ch),
-                        GL_COLOR_BUFFER_BIT,
-                        GL_NEAREST);
-                    result.native_bytes =
-                        std::max<std::uint64_t>(result.native_bytes, std::uint64_t{cw} * ch * 4);
+                clip_x0 = std::max(0, int(std::floor(sx)));
+                clip_y0 = std::max(0, int(std::floor(sy)));
+                clip_x1 = std::min(int(pw), int(std::ceil(sx + sw)));
+                clip_y1 = std::min(int(ph), int(std::ceil(sy + sh)));
+                if (clip_x1 > clip_x0 && clip_y1 > clip_y0) {
+                    const auto cw = static_cast<std::uint64_t>(clip_x1 - clip_x0);
+                    const auto ch = static_cast<std::uint64_t>(clip_y1 - clip_y0);
+                    result.oracle_footprint_peak =
+                        std::max<std::uint64_t>(result.oracle_footprint_peak, cw * ch * 4);
                 }
             }
-            const auto n1 = Clock::now();
-            glFinish();
-            const auto n2 = Clock::now();
 
             const unsigned afterLast = n > sc.frames.size() ? n - unsigned(sc.frames.size()) : 0;
             if (tick && n >= 8) {
                 result.package_ms.push_back(ms(p2 - p0));
                 result.package_cpu_ms.push_back(ms(p1 - p0));
-                result.native_ms.push_back(ms(n2 - n0));
-                result.native_cpu_ms.push_back(ms(n1 - n0));
                 result.begin_ms.push_back(begin_time);
                 result.draw_ms.push_back(draw_time);
             }
             if (std::find(sc.compare_at.begin(), sc.compare_at.end(), afterLast) !=
                     sc.compare_at.end() &&
                 tick) {
-                const auto a1 = nativeOutput.pixels(), b1 = host.output.pixels();
-                std::vector<unsigned char> heat;
-                const auto st = compare(a1, b1, &heat);
-                result.stats.push_back(st);
+                const auto pkg_pixels = host.output.pixels();
+                const auto stem = "wake-" + sc.name + "-f" + std::to_string(afterLast);
+                CheckpointResult cp{};
+                cp.after_last = afterLast;
+                cp.golden_ok = golden_image::verify_or_update(golden_dir / (stem + ".png"),
+                    host.output.width,
+                    host.output.height,
+                    pkg_pixels.data(),
+                    tolerance,
+                    update_golden,
+                    stem.c_str());
+                // Verify rendered pixels stay inside the CPU BubbleWake scaled bounds (y-down).
+                for (unsigned gl_y = 0; gl_y < host.output.height; ++gl_y) {
+                    const int out_y = int(host.output.height) - 1 - int(gl_y);
+                    for (unsigned x = 0; x < host.output.width; ++x) {
+                        const auto alpha =
+                            pkg_pixels[(std::size_t{gl_y} * host.output.width + x) * 4 + 3];
+                        if (alpha == 0) continue;
+                        ++cp.covered_package;
+                        if (int(x) < clip_x0 - 2 || int(x) > clip_x1 + 2 || out_y < clip_y0 - 2 ||
+                            out_y > clip_y1 + 2)
+                            ++cp.escaped_pixels;
+                    }
+                }
+                cp.bounds_ok = cp.covered_package > 0 && cp.escaped_pixels == 0;
+                result.checkpoints.push_back(cp);
                 if (!capture.empty()) {
-                    const auto stem = sc.name + "_f" + std::to_string(afterLast);
-                    write_ppm(capture / (stem + "_native.ppm"),
-                        host.output.width,
-                        host.output.height,
-                        a1);
                     write_ppm(capture / (stem + "_package.ppm"),
                         host.output.width,
                         host.output.height,
-                        b1);
-                    write_ppm(capture / (stem + "_diff.ppm"),
-                        host.output.width,
-                        host.output.height,
-                        heat,
-                        true);
+                        pkg_pixels);
                 }
             }
         }
@@ -867,7 +762,8 @@ namespace {
 
 int main(int argc, char *const *argv) try {
     std::string package_path, capture_dir;
-    bool report_only = false, es30 = false, nvidia = false, skip_timing = false;
+    bool report_only = false, es30 = false, nvidia = false, skip_timing = false,
+         update_golden = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--report-only")
@@ -882,6 +778,8 @@ int main(int argc, char *const *argv) try {
             es30 = true;
         else if (arg == "--require-nvidia")
             nvidia = true;
+        else if (arg == "--update-golden")
+            update_golden = true;
         else if (arg == "--capture-dir" && i + 1 < argc)
             capture_dir = argv[++i];
         else if (package_path.empty())
@@ -906,53 +804,47 @@ int main(int argc, char *const *argv) try {
     if (!capture_dir.empty()) std::filesystem::create_directories(capture_dir);
     auto package = s::load_package(package_path);
     require(bool(package), package ? "" : package.error());
-    Native native;
+    const std::filesystem::path golden_dir(HYPRIMATE_GOLDEN_DIR);
+    const auto tolerance = golden_tolerance(is_llvmpipe());
     bool failed = false;
     std::string json = "{\"renderer\":\"" +
                        std::string(reinterpret_cast<const char *>(glGetString(GL_RENDERER))) +
                        "\",\"scenarios\":[";
     bool first = true;
     for (const auto &sc : scenarios()) {
-        auto result = run(*package, native, sc, capture_dir, report_only);
-        const auto nat50 = percentile(result.native_ms, .5),
-                   nat95 = percentile(result.native_ms, .95);
+        auto result =
+            run(*package, sc, golden_dir, tolerance, update_golden, capture_dir, report_only);
         const auto pkg50 = percentile(result.package_ms, .5),
                    pkg95 = percentile(result.package_ms, .95);
         std::printf("%-14s frames=%zu dropped_samples=%u\n",
             sc.name.c_str(),
-            result.native_ms.size(),
+            result.package_ms.size(),
             result.dropped);
-        bool visual_ok = !result.stats.empty() && result.ok;
-        for (std::size_t i = 0; i < result.stats.size(); ++i) {
-            const auto &st = result.stats[i];
-            std::printf(
-                "  compare[%zu] max=%.0f mean=%.4f p99.9=%.0f >2=%.4f%% >8=%.4f%% coverage "
-                "native=%zu package=%zu\n",
-                i,
-                st.max,
-                st.mean,
-                st.p999,
-                st.over2 * 100,
-                st.over8 * 100,
-                st.covered_native,
-                st.covered_package);
-            visual_ok = visual_ok && st.max <= MAX_DIFF && st.p999 <= P999_DIFF &&
-                        st.mean <= MEAN_DIFF && st.over8 <= OVER8_FRACTION &&
-                        st.covered_native > 0 && st.covered_package > 0;
+        bool visual_ok = !result.checkpoints.empty() && result.ok &&
+                         result.checkpoints.size() == sc.compare_at.size();
+        for (const auto &cp : result.checkpoints) {
+            std::printf("  checkpoint[f%u] golden=%s bounds=%s coverage=%zu escaped=%zu\n",
+                cp.after_last,
+                cp.golden_ok ? "PASS" : "FAIL",
+                cp.bounds_ok ? "PASS" : "FAIL",
+                cp.covered_package,
+                cp.escaped_pixels);
+            visual_ok = visual_ok && cp.golden_ok && cp.bounds_ok;
         }
-        std::printf("  native  ms p50=%.3f p95=%.3f p99=%.3f (cpu p50=%.3f)\n",
-            nat50,
-            nat95,
-            percentile(result.native_ms, .99),
-            percentile(result.native_cpu_ms, .5));
-        std::printf(
-            "  package ms p50=%.3f p95=%.3f p99=%.3f (cpu p50=%.3f)  ratio p50=%.2f p95=%.2f\n",
+        // Verify tight footprint allocation: package draw-layer peak stays well below full output
+        // on large outputs and close to the CPU BubbleWake footprint peak.
+        const auto full_output_bytes =
+            std::uint64_t(unsigned(sc.width * sc.scale)) * unsigned(sc.height * sc.scale) * 4;
+        const bool footprint_ok =
+            result.package_draws > 0 && result.package_footprint_peak > 0 &&
+            result.package_footprint_peak <=
+                std::max<std::uint64_t>(result.oracle_footprint_peak * 2 + 65536, 262144) &&
+            (sc.width < 2000 || result.package_footprint_peak < full_output_bytes / 4);
+        std::printf("  package ms p50=%.3f p95=%.3f p99=%.3f (cpu p50=%.3f)\n",
             pkg50,
             pkg95,
             percentile(result.package_ms, .99),
-            percentile(result.package_cpu_ms, .5),
-            nat50 > 0 ? pkg50 / nat50 : 0,
-            nat95 > 0 ? pkg95 / nat95 : 0);
+            percentile(result.package_cpu_ms, .5));
         std::printf(
             "  package phases p50: begin(guest update)=%.3f draw(raster+paint)=%.3f "
             "other(broker)=%.3f ms\n",
@@ -962,36 +854,31 @@ int main(int argc, char *const *argv) try {
                 percentile(result.package_cpu_ms, .5) - percentile(result.begin_ms, .5) -
                     percentile(result.draw_ms, .5)));
         std::printf(
-            "  layer bytes: native footprint=%llu package draw-layer peak=%llu (any layer incl. "
+            "  layer bytes: oracle footprint=%llu package draw-layer peak=%llu (any layer incl. "
             "update scratch peak=%llu, %llu layers)\n",
-            (unsigned long long)result.native_bytes,
+            (unsigned long long)result.oracle_footprint_peak,
             (unsigned long long)result.package_footprint_peak,
             (unsigned long long)result.package_peak,
             (unsigned long long)result.package_draws);
-        const bool timingOk =
-            skip_timing || (pkg50 <= nat50 + MEDIAN_FLOOR_MS && pkg95 <= nat95 + MEDIAN_FLOOR_MS);
-        std::printf("  visual=%s timing=%s\n",
+        std::printf("  visual=%s footprint=%s timing=%s\n",
             visual_ok ? "PASS" : "FAIL",
-            skip_timing ? "SKIPPED"
-            : timingOk  ? "PASS"
-                        : "FAIL");
-        failed = failed || !visual_ok || !timingOk;
+            footprint_ok ? "PASS" : "FAIL",
+            skip_timing ? "SKIPPED" : "RECORDED");
+        failed = failed || !visual_ok || !footprint_ok;
         json += std::string(first ? "" : ",") + "{\"name\":\"" + sc.name +
-                "\",\"native_p50\":" + std::to_string(nat50) +
-                ",\"native_p95\":" + std::to_string(nat95) +
-                ",\"package_p50\":" + std::to_string(pkg50) +
-                ",\"package_p95\":" + std::to_string(pkg95) + ",\"visual_max\":" +
-                std::to_string(result.stats.empty() ? -1.0 : result.stats.back().max) + "}";
+                "\",\"package_p50\":" + std::to_string(pkg50) +
+                ",\"package_p95\":" + std::to_string(pkg95) +
+                ",\"visual_ok\":" + (visual_ok ? "true" : "false") + "}";
         first = false;
     }
     json += "]}\n";
     if (!capture_dir.empty())
         std::ofstream(std::filesystem::path(capture_dir) / "observations.json") << json;
     if (failed && !report_only) {
-        std::fputs("Bubble wake parity thresholds exceeded\n", stderr);
+        std::fputs("Bubble wake golden/bounds verification failed\n", stderr);
         return 1;
     }
-    std::puts("Bubble wake parity done");
+    std::puts("Bubble wake golden verification done");
     return 0;
 } catch (const std::exception &e) {
     std::fprintf(stderr, "%s\n", e.what());

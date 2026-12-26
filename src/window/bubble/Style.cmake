@@ -19,22 +19,6 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
 endif()
 
 if(BUILD_TESTING)
-    set(BUBBLE_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/shaders)
-    set(BUBBLE_SHADER_EMBEDDER ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_shaders.cmake)
-    add_custom_command(
-        OUTPUT ${CONFIG_GENERATED_DIR}/bubble_shaders_generated.hpp
-        COMMAND ${CMAKE_COMMAND}
-                -DSTYLE=bubble
-                -DSOURCE_DIR=${BUBBLE_SHADER_DIR}
-                -DOUTPUT=${CONFIG_GENERATED_DIR}/bubble_shaders_generated.hpp
-                -DDEPFILE=${CONFIG_GENERATED_DIR}/bubble_shaders_generated.d
-                -P ${BUBBLE_SHADER_EMBEDDER}
-        DEPENDS ${BUBBLE_SHADER_EMBEDDER}
-        DEPFILE ${CONFIG_GENERATED_DIR}/bubble_shaders_generated.d
-        VERBATIM
-    )
-    add_custom_target(generate-bubble-shaders DEPENDS ${CONFIG_GENERATED_DIR}/bubble_shaders_generated.hpp)
-
     add_executable(bubble-tests src/window/bubble/tests/BubbleTests.cpp)
     target_link_libraries(bubble-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -78,16 +62,6 @@ if(BUILD_TESTING)
     target_link_libraries(bubble-producer-tests PRIVATE bubble-oracle)
     add_test(NAME bubble-producer-tests COMMAND bubble-producer-tests)
 
-    add_executable(bubble-material-tests
-        src/window/bubble/tests/BubbleMaterialTests.cpp
-        src/window/bubble/BubblePackage.cpp
-        src/window/bubble/BubbleMaterial.cpp
-        src/window/bubble/BubbleMaterialMembranes.cpp
-        src/window/bubble/BubbleMaterialEffects.cpp)
-    add_dependencies(bubble-material-tests generate-bubble-shaders)
-    target_include_directories(bubble-material-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(bubble-material-tests PRIVATE bubble-oracle PkgConfig::TEST_EGL gl-allocation-fault)
-    add_test(NAME bubble-material-tests COMMAND bubble-material-tests)
     if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/bubble")
         set(bubble_package "${HYPRIMATE_STAGED_SHADER_DIR}/bubble")
         set(bubble_probe_dir "${bubble_package}")
@@ -104,26 +78,22 @@ if(BUILD_TESTING)
     endif()
     add_executable(shader-bubble-lifecycle-replay
         src/window/bubble/tests/BubbleLifecycleReplay.cpp
-        src/window/bubble/BubblePackage.cpp
-        src/window/bubble/BubbleMaterial.cpp
-        src/window/bubble/BubbleMaterialMembranes.cpp
-        src/window/bubble/BubbleMaterialEffects.cpp)
-    add_dependencies(shader-bubble-lifecycle-replay generate-bubble-shaders)
+        src/window/bubble/BubblePackage.cpp)
+    target_compile_definitions(shader-bubble-lifecycle-replay PRIVATE
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/tests/golden")
     target_include_directories(shader-bubble-lifecycle-replay PRIVATE
-        ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(shader-bubble-lifecycle-replay PRIVATE
-        shader-gles bubble-oracle PkgConfig::TEST_EGL)
+        shader-gles bubble-oracle PkgConfig::TEST_EGL PNG::PNG)
     add_executable(bubble-wake-parity-tests
         src/window/bubble/tests/BubbleWakeParity.cpp
-        src/window/bubble/BubbleScreen.cpp
-        src/window/bubble/BubbleMaterial.cpp
-        src/window/bubble/BubbleMaterialMembranes.cpp
-        src/window/bubble/BubbleMaterialEffects.cpp)
-    add_dependencies(bubble-wake-parity-tests generate-bubble-shaders)
+        src/window/bubble/BubbleScreen.cpp)
+    target_compile_definitions(bubble-wake-parity-tests PRIVATE
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/tests/golden")
     target_include_directories(bubble-wake-parity-tests PRIVATE
-        ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(bubble-wake-parity-tests PRIVATE
-        shader-gles bubble-oracle PkgConfig::TEST_EGL)
+        shader-gles bubble-oracle PkgConfig::TEST_EGL PNG::PNG)
     add_executable(shader-bubble-screen-replay ${bubble_screen_exclusion}
         src/window/bubble/tests/BubbleScreenReplay.cpp
         src/window/bubble/BubbleScreen.cpp)
@@ -162,5 +132,4 @@ if(BUILD_TESTING)
             PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
         hyprimate_configure_es30_test(shader-bubble-lifecycle-es30-replay)
     endif()
-    set_tests_properties(bubble-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
 endif()

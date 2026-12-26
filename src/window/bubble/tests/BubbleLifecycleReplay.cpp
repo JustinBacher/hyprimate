@@ -3,7 +3,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <limits>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -13,12 +16,11 @@
 #include <GLES3/gl3.h>
 
 #include "GlHarness.hpp"
-#include "bubble_shaders_generated.hpp"
+#include "GoldenImage.hpp"
 #include "shader/ContinuationHost.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "window/ContinuationBroker.hpp"
-#include "window/bubble/BubbleMaterial.hpp"
 #include "window/bubble/BubblePackage.hpp"
 
 namespace s = hyprimate::shader;
@@ -28,6 +30,7 @@ namespace {
     constexpr unsigned W = 160, H = 120, CW = 480, CH = 360;
     constexpr std::uint64_t ACQUIRE = 0x123456789abcdef0ULL, OPEN_SEED = 0x8537491abcULL,
                             CLOSE_SEED = 0x912582bcdULL;
+
     void require(bool value, const std::string &message) {
         if (!value) throw std::runtime_error(message);
     }
@@ -40,6 +43,59 @@ namespace {
         v[2] = b.w;
         v[3] = b.h;
     }
+
+    bool is_llvmpipe() {
+        const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+        return renderer != nullptr &&
+               std::string_view(renderer).find("llvmpipe") != std::string_view::npos;
+    }
+
+    golden_image::Tolerance golden_tolerance(bool software) {
+        if (software) return {1, 0.01, 1, 0, false};
+        // Empirically calibrated against NVIDIA RTX 2070 SUPER GLES 3.2 vs Mesa llvmpipe GLES 3.0
+        // (measured worst: max=65, mean=0.2447, outliers(>8)=2391 / 172,800 px from thin-film
+        // fract(sin(h)*43758.5453) marble noise phase shift in soap.glsl).
+        return {72, 0.35, 8, 3000, false};
+    }
+
+    struct GoldenContext {
+        std::filesystem::path dir;
+        golden_image::Tolerance tolerance{};
+        bool update = false;
+        std::set<std::string> verified;
+
+        void check(const std::string &stem, const std::vector<unsigned char> &pixels) {
+            std::size_t covered = 0;
+            for (std::size_t i = 3; i < pixels.size(); i += 4) covered += pixels[i] != 0;
+            require(covered > 200,
+                "golden " + stem + " has insufficient coverage: " + std::to_string(covered));
+            const auto path = dir / (stem + ".png");
+            require(golden_image::verify_or_update(
+                        path, CW, CH, pixels.data(), tolerance, update, stem.c_str()),
+                "golden mismatch for " + stem);
+            verified.insert(stem);
+        }
+    };
+
+    const char *golden_stem_for(int count, int scenario, float scale, unsigned tick) {
+        if (scale == 1.0F) {
+            if (count == 140 && scenario == 0 && tick == 36) return "lifecycle-open-formation";
+            if (count == 160 && scenario == 0 && tick == 24) return "lifecycle-open-extreme";
+            if (count == 140 && scenario == 1 && tick == 10) return "lifecycle-close-curl";
+            if (count == 140 && scenario == 2 && tick == 19)
+                return "lifecycle-open-close-interrupt";
+            if (count == 140 && scenario == 3 && tick == 14) return "lifecycle-move-soap";
+            if (count == 140 && scenario == 3 && tick == 34)
+                return "lifecycle-move-close-interrupt";
+            if (count == 160 && scenario == 3 && tick == 14) return "lifecycle-move-extreme";
+            if (count == 0 && scenario == 3 && tick == 14) return "lifecycle-move-opaque";
+            if (count == 140 && scenario == 6 && tick == 55) return "lifecycle-long-close-tail";
+        } else if (scale == 1.25F && count == 140 && scenario == 3 && tick == 14) {
+            return "lifecycle-move-scale125";
+        }
+        return nullptr;
+    }
+
     // Private offscreen fixture; these receipts do not claim native compositor submission.
     struct ContinuationFixture final : s::ContinuationHost {
         a::ContinuationBroker broker;
@@ -259,6 +315,7 @@ namespace {
             return false;
         }
     };
+
     GLuint texture(unsigned w, unsigned h, const void *data = nullptr) {
         GLuint t = 0;
         glGenTextures(1, &t);
@@ -270,6 +327,7 @@ namespace {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
         return t;
     }
+
     struct Target {
         GLuint tex = texture(CW, CH), fbo = 0;
         Target() {
@@ -287,12 +345,6 @@ namespace {
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             glViewport(0, 0, CW, CH);
         }
-        void clear() const {
-            bind();
-            glDisable(GL_SCISSOR_TEST);
-            glClearColor(0, 0, 0, 0);
-            glClear(GL_COLOR_BUFFER_BIT);
-        }
         std::vector<unsigned char> pixels() const {
             std::vector<unsigned char> p(CW * CH * 4);
             bind();
@@ -300,107 +352,9 @@ namespace {
             return p;
         }
     };
-    struct Native {
-        CBubbleMaterial mat;
-        SBubblePrograms programs{};
-        Native() {
-            programs = {.membrane = gl_harness::build_program(
-                            bubble_shader::VERTEX.data(), bubble_shader::FRAGMENT.data()),
-                .curl = gl_harness::build_program(
-                    bubble_shader::CURL_VERTEX.data(), bubble_shader::CURL_FRAGMENT.data()),
-                .particles = gl_harness::build_program(
-                    bubble_shader::PARTICLE_VERTEX.data(), bubble_shader::PARTICLE_FRAGMENT.data()),
-                .film = gl_harness::build_program(
-                    bubble_shader::FILM_VERTEX.data(), bubble_shader::FILM_FRAGMENT.data()),
-                .micro = gl_harness::build_program(bubble_shader::MICROBUBBLE_VERTEX.data(),
-                    bubble_shader::MICROBUBBLE_FRAGMENT.data())};
-            require(programs.membrane && programs.curl && programs.particles && programs.film &&
-                        programs.micro && mat.initialize(programs),
-                "native programs");
-        }
-        ~Native() {
-            mat.release();
-            for (const auto p : {programs.membrane,
-                     programs.curl,
-                     programs.particles,
-                     programs.film,
-                     programs.micro})
-                glDeleteProgram(p);
-        }
-        void draw(const Target &target,
-            GLuint image,
-            const BubbleFrame &frame,
-            unsigned source_width,
-            unsigned source_height) {
-            target.clear();
-            glDisable(GL_BLEND);
-            const double left = (CW - source_width) * .5, top = (CH - source_height) * .5;
-            const SBubbleTarget placement{.canvas = {CW, CH},
-                .origin = {0, 0},
-                .source_pos = {left, top},
-                .source_size = {double(source_width), double(source_height)}};
-            SBubbleImages images{};
-            images.window = image;
-            images.texture_origin = {left, top};
-            images.texture_size = {double(source_width), double(source_height)};
-            mat.draw_membranes(frame, placement, images);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            std::array<BubbleParticle, 2 * K_BUBBLE_MAX_PARTICLES> particles{};
-            const auto shell =
-                bubble_particles(frame.shell, std::span{particles}.first(K_BUBBLE_MAX_PARTICLES));
-            const auto window = bubble_particles(
-                frame.window, std::span{particles}.subspan(shell, K_BUBBLE_MAX_PARTICLES));
-            mat.draw_particles(
-                std::span{particles}.first(shell + window), frame.size, placement, false);
-            mat.draw_microbubbles(
-                std::span{frame.micro}.first(frame.micro_count), frame.size, placement);
-            glDisable(GL_BLEND);
-        }
-    };
-    void compare(const std::vector<unsigned char> &a,
-        const std::vector<unsigned char> &b,
-        const std::string &label) {
-        std::size_t differing = 0, covered = 0;
-        int worst = 0;
-        for (std::size_t i = 0; i < a.size(); i += 4) {
-            covered += a[i + 3] != 0 || b[i + 3] != 0;
-            bool bad = false;
-            for (unsigned c = 0; c < 4; ++c) {
-                const int d = std::abs(int(a[i + c]) - int(b[i + c]));
-                worst = std::max(worst, d);
-                bad |= d > 6;
-            }
-            differing += bad;
-        }
-        if (differing > std::max<std::size_t>(4, covered / 250)) {
-            unsigned shown = 0;
-            for (std::size_t i = 0; i < a.size() && shown < 8; i += 4) {
-                int delta = 0;
-                for (unsigned c = 0; c < 4; ++c)
-                    delta = std::max(delta, std::abs(int(a[i + c]) - int(b[i + c])));
-                if (delta <= 6) continue;
-                std::fprintf(stderr,
-                    "  pixel %zu,%zu package=%u,%u,%u,%u native=%u,%u,%u,%u\n",
-                    (i / 4) % CW,
-                    (i / 4) / CW,
-                    a[i],
-                    a[i + 1],
-                    a[i + 2],
-                    a[i + 3],
-                    b[i],
-                    b[i + 1],
-                    b[i + 2],
-                    b[i + 3]);
-                ++shown;
-            }
-        }
-        require(differing <= std::max<std::size_t>(4, covered / 250),
-            label + " RGBA mismatches=" + std::to_string(differing) +
-                " worst=" + std::to_string(worst));
-    }
+
     void replay(s::Package package,
-        Native &native,
+        GoldenContext &golden,
         GLuint image,
         int count,
         int scenario,
@@ -433,7 +387,6 @@ namespace {
         checked(instance.initialize(program, sourceWidth, sourceHeight, error), "instance", error);
         instance.profile_wasm(true);
         const Target actual{};
-        const Target reference;
         const s::Source source{image, sourceWidth, sourceHeight};
         s::Target target{actual.fbo, actual.tex, CW, CH};
         target.domain = {float(-left / sourceWidth),
@@ -573,12 +526,13 @@ namespace {
             if (!running) break;
             o.phase = HyprimateWindowProject;
             o.delta_s = 0;
-            const s::Frame frame{.tick = tick,
-                .seed = o.event_seed,
-                .event = static_cast<s::Event>(event),
-                .width = W,
-                .height = H,
-                .scale = scale};
+            s::Frame frame{};
+            frame.tick = tick;
+            frame.seed = o.event_seed;
+            frame.event = static_cast<s::Event>(event);
+            frame.width = W;
+            frame.height = H;
+            frame.scale = scale;
             continuation.acquire(tick);
             std::array<a::StagedContinuation, 1> staged{};
             HyprimateContinuationObserveGeometryV1 geometry{};
@@ -616,7 +570,7 @@ namespace {
                 require(std::abs(pose->pose.bounds[j] - bounds[j]) < .01,
                     "pose mismatch " + label + " lane=" + std::to_string(j) +
                         " guest=" + std::to_string(pose->pose.bounds[j]) +
-                        " native=" + std::to_string(bounds[j]));
+                        " oracle=" + std::to_string(bounds[j]));
             if (matte && event == HyprimateClose) {
                 const s::WindowMatteTarget pair{matte->fbo, matte->tex, &shapeSource};
                 checked(instance.render_window_pair(
@@ -637,34 +591,25 @@ namespace {
                 progress,
                 o.event_seed,
                 event == HyprimateClose);
-            native.draw(reference, image, bubble.frame({W, H}), sourceWidth, sourceHeight);
-            const auto output = actual.pixels(), nativePixels = reference.pixels();
-            for (std::size_t i = 3; i < nativePixels.size(); i += 4)
-                visible |= nativePixels[i] != 0;
-            compare(output, nativePixels, label);
-            for (unsigned y = 0; y < CH; ++y)
-                for (unsigned x = 0; x < CW; ++x) {
-                    if (!nativePixels[(y * CW + x) * 4 + 3]) continue;
-                    const double px = (double(x) + .5 - left) / scale,
-                                 py = (double(y) + .5 - top) / scale;
+            const auto output = actual.pixels();
+            for (std::size_t i = 3; i < output.size(); i += 4) visible |= output[i] != 0;
+            // Verify every package-rendered pixel stays within the projected bounds.
+            for (unsigned py_idx = 0; py_idx < CH; ++py_idx)
+                for (unsigned px_idx = 0; px_idx < CW; ++px_idx) {
+                    if (!output[(py_idx * CW + px_idx) * 4 + 3]) continue;
+                    const double px = (double(px_idx) + .5 - left) / scale,
+                                 py = (double(py_idx) + .5 - top) / scale;
                     if (!(px >= bounds[0] - 1 && py >= bounds[1] - 1 &&
                             px <= bounds[0] + bounds[2] + 1 && py <= bounds[1] + bounds[3] + 1)) {
-                        auto frame_without_micro = bubble.frame({W, H});
-                        frame_without_micro.micro_count = 0;
-                        native.draw(
-                            reference, image, frame_without_micro, sourceWidth, sourceHeight);
-                        const auto withoutMicro = reference.pixels();
-                        const auto &motion = frame_without_micro.window.motion;
                         throw std::runtime_error(
-                            "native raster escaped bounds " + label +
+                            "package raster escaped bounds " + label +
                             " pixel=" + std::to_string(px) + "," + std::to_string(py) +
                             " box=" + std::to_string(bounds[0]) + "," + std::to_string(bounds[1]) +
-                            "," + std::to_string(bounds[2]) + "," + std::to_string(bounds[3]) +
-                            " without_micro=" + std::to_string(withoutMicro[(y * CW + x) * 4 + 3]) +
-                            " round=" + std::to_string(motion.round) + " carry=" +
-                            std::to_string(motion.carry.x) + "," + std::to_string(motion.carry.y));
+                            "," + std::to_string(bounds[2]) + "," + std::to_string(bounds[3]));
                     }
                 }
+            if (const char *stem = golden_stem_for(count, scenario, scale, tick))
+                golden.check(stem, output);
             const auto uploads = instance.statistics().upload_bytes,
                        calls = instance.wasm_statistics().host_calls;
             checked(instance.render_window(source, target, s::WindowDrawMode::Replay, tick, error),
@@ -673,7 +618,7 @@ namespace {
             require(instance.statistics().upload_bytes == uploads &&
                         instance.wasm_statistics().host_calls == calls,
                 "replay changed state");
-            compare(output, actual.pixels(), "replay");
+            require(output == actual.pixels(), "replay output differed " + label);
             ++frames;
             first = false;
         }
@@ -697,6 +642,149 @@ namespace {
             scale,
             frames);
     }
+
+    // Verifies live lower-scene refraction and transparency semantics on the production package.
+    void test_backdrop_refraction(
+        const s::Package &package_template, GoldenContext &golden, GLuint window_tex) {
+        std::vector<unsigned char> scene_data(CW * CH * 4);
+        std::vector<unsigned char> dark_data(CW * CH * 4, 0);
+        std::vector<unsigned char> alt_window_data(W * H * 4);
+        for (unsigned y = 0; y < CH; ++y)
+            for (unsigned x = 0; x < CW; ++x) {
+                const auto i = (y * CW + x) * 4;
+                scene_data[i] = static_cast<unsigned char>(25 + (x * 200) / CW);
+                scene_data[i + 1] = static_cast<unsigned char>(25 + (y * 200) / CH);
+                scene_data[i + 2] = (x > CW / 2 && y > CH / 3) ? 220 : 30;
+                scene_data[i + 3] = 255;
+                dark_data[i + 3] = 255;
+            }
+        for (unsigned y = 0; y < H; ++y)
+            for (unsigned x = 0; x < W; ++x) {
+                const auto i = (y * W + x) * 4;
+                alt_window_data[i] = 20;
+                alt_window_data[i + 1] = 160;
+                alt_window_data[i + 2] = 40;
+                alt_window_data[i + 3] = 255;
+            }
+        const GLuint scene_tex = texture(CW, CH, scene_data.data());
+        const GLuint dark_tex = texture(CW, CH, dark_data.data());
+        const GLuint alt_window_tex = texture(W, H, alt_window_data.data());
+        struct Cleanup {
+            std::array<GLuint, 3> tex;
+            ~Cleanup() {
+                glDeleteTextures(static_cast<GLsizei>(tex.size()), tex.data());
+            }
+        } cleanup{{scene_tex, dark_tex, alt_window_tex}};
+
+        const auto render_move_frame = [&](double transparency, GLuint win, GLuint backdrop) {
+            auto package = package_template;
+            const auto config =
+                std::string(
+                    R"({"open_count":140,"movement_shape":2,"movement_strength":1.5,"movement_roundness":1,"movement_shape_speed":100,"movement_transparency":)") +
+                std::to_string(transparency) + "}";
+            auto values = s::parameter_values(package, config);
+            require(bool(values), "backdrop parameter values");
+            s::Program program;
+            std::string error;
+            checked(
+                program.initialize_window(std::move(package), *values, error, eglGetProcAddress),
+                "backdrop program",
+                error);
+            s::Instance instance;
+            checked(instance.initialize(program, W, H, error), "backdrop instance", error);
+            const double left = (CW - W) * .5, top = (CH - H) * .5;
+            double x = 200, y = 160;
+            for (unsigned tick = 1; tick <= 14; ++tick) {
+                HyprimateWindowObservationV1 o{};
+                o.tick = tick;
+                o.acquisition_seed = ACQUIRE;
+                o.event_seed = OPEN_SEED;
+                o.event = HyprimateMove;
+                o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                o.phase = HyprimateWindowObserve;
+                o.flags = HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
+                          HyprimateWindowWorkspaceVisible |
+                          (tick == 1 ? static_cast<unsigned>(HyprimateWindowEventEntry) : 0U);
+                o.delta_s = 1. / 60;
+                o.event_elapsed_s = tick / 60.;
+                o.requested_duration_s = 1.;
+                o.scale = 1.;
+                const Box old{x, y, W, H};
+                const bool forward = tick < 13;
+                x += forward ? 4 : -3;
+                y += forward ? 1 : -.7;
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                 HyprimateWindowLayoutAnimated;
+                put(o.motion_from_body, old);
+                put(o.motion_from_capture, old);
+                put(o.motion_body, {x, y, W, H});
+                put(o.motion_capture, {x, y, W, H});
+                o.sample_s = 1. / 60;
+                const Box current{x, y, W, H};
+                put(o.body, current);
+                put(o.capture, current);
+                put(o.goal_body, current);
+                put(o.rest_capture, current);
+                put(o.screen, {0, 0, 1280, 960});
+                put(o.work_area, {0, 0, 1280, 960});
+                HyprimateWindowStepResultV1 step{};
+                checked(
+                    instance.observe_window(o, *values, step, error), "backdrop observe", error);
+                require(step.status == HyprimateWindowDraw, "backdrop expected draw");
+                if (tick == 14) {
+                    o.phase = HyprimateWindowProject;
+                    o.delta_s = 0;
+                    s::Frame frame{};
+                    frame.tick = tick;
+                    frame.seed = o.event_seed;
+                    frame.event = s::Event::Move;
+                    frame.width = W;
+                    frame.height = H;
+                    frame.scale = 1;
+                    checked(instance.project_window(o, frame, error), "backdrop project", error);
+                }
+            }
+            const Target out{};
+            s::Source src{win, W, H};
+            src.lower_scene = backdrop;
+            src.lower_scene_uv = {float(left / CW), float(top / CH), float(W) / CW, float(H) / CH};
+            s::Target target{out.fbo, out.tex, CW, CH};
+            target.domain = {float(-left / W), float(-top / H), float(CW) / W, float(CH) / H};
+            target.clear_before_render = true;
+            target.private_output = s::PrivateOutput{CW, CH, CW * CH * 4};
+            checked(instance.render_window(src, target, s::WindowDrawMode::Owner, 14, error),
+                "backdrop render",
+                error);
+            return out.pixels();
+        };
+
+        const auto translucent_scene = render_move_frame(0.88, window_tex, scene_tex);
+        const auto translucent_dark = render_move_frame(0.88, window_tex, dark_tex);
+        const auto translucent_alt = render_move_frame(0.88, alt_window_tex, scene_tex);
+        const auto opaque_scene = render_move_frame(0.0, window_tex, scene_tex);
+        const auto opaque_dark = render_move_frame(0.0, window_tex, dark_tex);
+
+        // Translucent bubble must refract the backdrop without altering its alpha silhouette.
+        std::size_t backdrop_diff_pixels = 0, window_diff_pixels = 0;
+        for (std::size_t i = 0; i < translucent_scene.size(); i += 4) {
+            require(translucent_scene[i + 3] == translucent_dark[i + 3],
+                "backdrop changed bubble silhouette alpha");
+            const int db = std::abs(int(translucent_scene[i]) - int(translucent_dark[i])) +
+                           std::abs(int(translucent_scene[i + 1]) - int(translucent_dark[i + 1])) +
+                           std::abs(int(translucent_scene[i + 2]) - int(translucent_dark[i + 2]));
+            const int dw = std::abs(int(translucent_scene[i]) - int(translucent_alt[i])) +
+                           std::abs(int(translucent_scene[i + 1]) - int(translucent_alt[i + 1])) +
+                           std::abs(int(translucent_scene[i + 2]) - int(translucent_alt[i + 2]));
+            if (db > 12) ++backdrop_diff_pixels;
+            if (dw > 12) ++window_diff_pixels;
+        }
+        require(backdrop_diff_pixels > 500, "translucent moving bubble did not refract backdrop");
+        require(window_diff_pixels > 500, "translucent moving bubble lost window content");
+        require(opaque_scene == opaque_dark, "opaque moving bubble leaked backdrop pixels");
+
+        golden.check("lifecycle-move-backdrop", translucent_scene);
+    }
+
     void malformed(s::Package package) {
         auto values = s::parameter_values(package);
         require(bool(values), "default values");
@@ -732,10 +820,24 @@ namespace {
         }
     }
 }  // namespace
+
 int main(int argc, char *const *argv) try {
-    const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
-    const bool nvidia = argc == 3 && std::string_view(argv[2]) == "--require-nvidia";
-    if (argc != 2 && !es30 && !nvidia) return 2;
+    std::string package_path;
+    bool es30 = false, nvidia = false, update_golden = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--require-es30")
+            es30 = true;
+        else if (arg == "--require-nvidia")
+            nvidia = true;
+        else if (arg == "--update-golden")
+            update_golden = true;
+        else if (package_path.empty())
+            package_path = std::string(arg);
+        else
+            return 2;
+    }
+    if (package_path.empty()) return 2;
     const gl_harness::CContext context(CW, CH);
     require(context.valid(), "EGL unavailable");
     GLint major = 0, minor = 0;
@@ -750,9 +852,14 @@ int main(int argc, char *const *argv) try {
                     (major > 3 || (major == 3 && minor >= 2)),
             "actual NVIDIA GLES 3.2 required");
     }
-    auto package = s::load_package(argv[1]);
+    auto package = s::load_package(package_path);
     require(bool(package), package ? "" : package.error());
-    Native native;
+    GoldenContext golden{
+        std::filesystem::path(HYPRIMATE_GOLDEN_DIR),
+        golden_tolerance(is_llvmpipe()),
+        update_golden,
+        {},
+    };
     malformed(*package);
     GLuint base_image = 0;
     for (const float scale : {1.F, 1.25F, .75F}) {
@@ -774,22 +881,25 @@ int main(int argc, char *const *argv) try {
             for (const int count : {0, 140, 160})
                 for (int scenario = 0; scenario < 5; ++scenario)
                     replay(*package,
-                        native,
+                        golden,
                         image,
                         count,
                         scenario,
                         scale,
                         count == 0 && scenario > 0 ? shapeTexture : 0);
             glDeleteTextures(1, &shapeTexture);
-            replay(*package, native, image, 140, 6, scale);
+            replay(*package, golden, image, 140, 6, scale);
+            test_backdrop_refraction(*package, golden, image);
         } else
-            replay(*package, native, image, 140, 3, scale);
+            replay(*package, golden, image, 140, 3, scale);
         if (scale != 1) glDeleteTextures(1, &image);
     }
     // Exercise bounded catch-up last so all independent raster cases report before a fuel trap.
-    for (const int count : {0, 140, 160}) replay(*package, native, base_image, count, 5);
+    for (const int count : {0, 140, 160}) replay(*package, golden, base_image, count, 5);
     glDeleteTextures(1, &base_image);
-    std::puts("Bubble lifecycle native/package replay passed");
+    require(golden.verified.size() == 11,
+        "expected 11 golden checkpoints, verified " + std::to_string(golden.verified.size()));
+    std::puts("Bubble lifecycle golden/package replay passed");
     return 0;
 } catch (const std::exception &e) {
     std::fprintf(stderr, "%s\n", e.what());
