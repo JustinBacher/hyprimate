@@ -7,7 +7,6 @@ namespace hyprimate::shader {
     namespace {
         constexpr auto WORKSPACE = static_cast<std::size_t>(Event::Workspace);
         constexpr auto MOVE = static_cast<std::size_t>(Event::Move);
-        constexpr auto DEFAULT_WINDOW_EFFECT = "liquid", DEFAULT_WORKSPACE_EFFECT = "rotation";
         using LoadedEffect = std::expected<std::shared_ptr<const Effect>, std::string>;
 
         LoadedEffect load(const std::string &selection, const EffectRoots &roots, bool registered) {
@@ -44,7 +43,7 @@ namespace hyprimate::shader {
             const auto &shared = workspace ? config.workspace : config.window;
             const auto &own = workspace ? config.workspace : config.events[i];
             auto &prepared = result[i];
-            // Window effects are on by default and workspace effects are off.
+            // Selecting a window effect turns it on; a workspace effect must also be enabled.
             prepared.enabled = own.enabled.value_or(shared.enabled.value_or(!workspace));
             if (!prepared.enabled) continue;
 
@@ -53,8 +52,11 @@ namespace hyprimate::shader {
                 continue;
             }
 
-            const std::string selection = own.effect.value_or(shared.effect.value_or(
-                workspace ? DEFAULT_WORKSPACE_EFFECT : DEFAULT_WINDOW_EFFECT));
+            const std::string selection = own.effect.value_or(shared.effect.value_or(""));
+            if (selection.empty()) {
+                prepared.enabled = false;
+                continue;
+            }
             auto found = loaded.find(selection);
             if (found == loaded.end())
                 found = loaded.emplace(selection, load(selection, roots, config.registered)).first;

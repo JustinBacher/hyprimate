@@ -25,7 +25,7 @@ enum class SwarmLoneWindowSides : std::uint8_t { Top = 1, Bottom = 2, Left = 4, 
 enum class SmokeDirection : std::uint8_t { Inside, Top, Bottom, Left, Right };
 enum class LiquidSide : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
 enum class ClothSide : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
-enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };
+enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava, None };
 inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
 enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };
 enum class PlanetHopWindowMode : std::uint8_t { Surface, Floating, Fade };
@@ -34,7 +34,7 @@ enum class PlanetHopPlanetLayout : std::uint8_t { Focused, Monitor, All, SolarSy
 enum class CubeVariant : std::uint8_t { Solid, InsideOut };
 enum class LavaVariant : std::uint8_t { CoolingFlow, BasaltFlow, Pahoehoe, CrustPlates };
 enum class LavaWindowBehavior : std::uint8_t { MeltWithWorkspace, BurnUp };
-enum class Style : std::uint8_t { Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction, Shader };
+enum class Style : std::uint8_t { Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction, None, Shader };
 inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction};
 enum class BurnFinish : std::uint8_t { Ember, Scorch, Erradicate };
 enum class BurnClosingStyle : std::uint8_t { Consume, Curl };

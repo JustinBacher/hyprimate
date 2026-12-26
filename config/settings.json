@@ -10,18 +10,19 @@
     "path": "workspace.style",
     "member": "m_workspaceStyle",
     "type": "string",
-    "default": "rotation",
+    "default": "none",
     "choices": [
       "rotation",
       "planet_hop",
       "cube",
-      "lava"
+      "lava",
+      "none"
     ],
     "work_in_progress": [
       "planet_hop",
       "lava"
     ],
-    "description": "Chooses the workspace transition: `rotation`, `planet_hop`, `cube` or `lava`. Invalid names are rejected."
+    "description": "Chooses the workspace transition: `rotation`, `planet_hop`, `cube` or `lava`. `none` leaves workspace changes to Hyprland. Invalid names are rejected."
   },
   {
     "path": "workspace.effect",
@@ -764,7 +765,7 @@
     "path": "window.style",
     "member": "m_style",
     "type": "string",
-    "default": "liquid",
+    "default": "none",
     "choices": [
       "liquid",
       "paper",
@@ -773,7 +774,8 @@
       "bubble",
       "smoke",
       "burn",
-      "construction"
+      "construction",
+      "none"
     ],
     "internal_choices": [
       "shader"
@@ -782,7 +784,7 @@
       "burn"
     ],
     "style_options_inherit": true,
-    "description": "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn and Construction use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone."
+    "description": "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. `none` leaves windows to Hyprland except for events with their own `effect`. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn and Construction use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone."
   },
   {
     "path": "window.open.effect",

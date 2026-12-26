@@ -107,8 +107,8 @@ class ConfigGeneratorTests(unittest.TestCase):
                           'workspace.options.rotation.keep_overlays_static'})
         items = {item['path']: item for item in SCHEMA}
         self.assertIs(items['workspace.enabled']['default'], False)
-        self.assertEqual(items['workspace.style']['choices'], ['rotation', 'planet_hop', 'cube', 'lava'])
-        self.assertEqual(items['workspace.style']['default'], 'rotation')
+        self.assertEqual(items['workspace.style']['choices'], ['rotation', 'planet_hop', 'cube', 'lava', 'none'])
+        self.assertEqual(items['workspace.style']['default'], 'none')
         self.assertNotIn('workspace.options.cube.backend', items)
         self.assertEqual({path.removeprefix('workspace.options.cube.') for path in items
                           if path.startswith('workspace.options.cube.')},
@@ -132,13 +132,13 @@ class ConfigGeneratorTests(unittest.TestCase):
 
     def test_workspace_and_window_styles_have_independent_enums_and_validators(self):
         header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_implementation(SCHEMA)
-        self.assertIn('enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };', header)
+        self.assertIn('enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava, None };', header)
         self.assertIn('WorkspaceStyle style{};', header)
         self.assertIn('Style style{};', header)
-        window_styles = ['liquid', 'paper', 'cloth', 'swarm', 'bubble', 'smoke', 'burn', 'construction']
-        workspace_styles = ['rotation', 'planet_hop', 'cube', 'lava']
-        for path, accepted, rejected in [('workspace.style', workspace_styles, window_styles),
-                                         ('window.style', window_styles, workspace_styles),
+        window_styles = ['liquid', 'paper', 'cloth', 'swarm', 'bubble', 'smoke', 'burn', 'construction', 'none']
+        workspace_styles = ['rotation', 'planet_hop', 'cube', 'lava', 'none']
+        for path, accepted, rejected in [('workspace.style', workspace_styles, window_styles[:-1]),
+                                         ('window.style', window_styles, workspace_styles[:-1]),
                                          ('workspace.options.cube.variant',
                                           ['solid', 'inside_out'], ['tesseract', 'dimensional_fold']),
                                          ('workspace.options.rotation.gap_fill_style',

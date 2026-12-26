@@ -49,7 +49,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --         ["hyprimate"] = {
 --             workspace = {
 --                 enabled = false,
---                 style = "rotation",
+--                 style = "none",
 --                 effect = "",
 --                 effect_parameters = "{}",
 --                 effect_duration = 600,
@@ -160,7 +160,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --             window = {
 --                 enabled = true,
 --                 during_workspace_switch = false,
---                 style = "liquid",
+--                 style = "none",
 --                 open = {
 --                     effect = "",
 --                     effect_parameters = "{}",

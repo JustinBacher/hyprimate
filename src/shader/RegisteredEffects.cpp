@@ -27,6 +27,8 @@ namespace hyprimate::shader {
                     return "burn";
                 case config::Style::Construction:
                     return "construction";
+                case config::Style::None:
+                    break;
                 case config::Style::Shader:
                     break;  // Internal; never a setting.
             }
@@ -42,6 +44,8 @@ namespace hyprimate::shader {
                     return "cube";
                 case config::WorkspaceStyle::Lava:
                     return "lava";
+                case config::WorkspaceStyle::None:
+                    break;
             }
             return {};
         }

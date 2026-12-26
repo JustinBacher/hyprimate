@@ -12,7 +12,12 @@
 namespace hyprimate::backend {
     inline void apply_workspace_host(
         config::SWorkspaceSettings &settings, const shader::PreparedEffect &effect) {
-        if (effect.workspace_host.empty()) return;
+        if (effect.workspace_host.empty()) {
+            // Effects without a host style run through Rotation's plain capture.
+            if (settings.style == config::WorkspaceStyle::None)
+                settings.style = config::WorkspaceStyle::Rotation;
+            return;
+        }
         settings.style = config::detail::parse_workspace_style(effect.workspace_host);
         auto &planet = settings.planetHop;
         settings.rotation.duration = settings.cube.duration = planet.duration = effect.duration_ms;

@@ -100,8 +100,8 @@ int main() try {
     }
     set("window:options:construction:worker_size", 1.0F);
     assert(!config.workspace.enabled);
-    assert(config.workspace.style == WorkspaceStyle::Rotation);
-    assert(config.style == Style::Liquid);
+    assert(config.workspace.style == WorkspaceStyle::None);
+    assert(config.style == Style::None);
     assert(!config.duringWorkspaceSwitch);
     set("window:during_workspace_switch", false);
     assert(!readConfig(values).duringWorkspaceSwitch);
@@ -177,7 +177,7 @@ int main() try {
     set("workspace:style", std::string("lava"));
     set("workspace:options:lava:variant", std::string("cooling_flow"));
     config = readConfig(values);
-    assert(config.workspace.style == WorkspaceStyle::Lava && config.style == Style::Liquid);
+    assert(config.workspace.style == WorkspaceStyle::Lava && config.style == Style::None);
     assert(config.workspace.lava.variant == LavaVariant::CoolingFlow);
     assert(config.workspace.lava.coolingFlow == initialLava.coolingFlow);
     set("workspace:options:lava:variant", std::string("basalt_flow"));
@@ -242,10 +242,10 @@ int main() try {
     set("window:style", std::string("rotation"));
     set("workspace:options:rotation:duration", 9000.0F);
     config = readConfig(values);
-    assert(config.workspace.enabled && config.workspace.style == WorkspaceStyle::Rotation);
-    assert(config.style == Style::Liquid);
+    assert(config.workspace.enabled && config.workspace.style == WorkspaceStyle::None);
+    assert(config.style == Style::None);
     set("window:style", std::string("shader"));
-    assert(readConfig(values).style == Style::Liquid);  // Internal, not a selectable style.
+    assert(readConfig(values).style == Style::None);  // Internal, not a selectable style.
     set("window:style", std::string("rotation"));
     assert(near(config.workspace.rotation.duration, 9000));
     set("workspace:options:planet_hop:duration", 120000.0F);

@@ -32,6 +32,8 @@ TRANSITIONS = ('open', 'close')
 DIRECTIONS = (*TRANSITIONS, 'movement')
 # Setting names that cannot be C++ field names; the field gets a trailing underscore.
 CPP_KEYWORDS = frozenset(('auto', 'char', 'class', 'default', 'double', 'float', 'int', 'long', 'short', 'static', 'switch'))
+# The style that selects no effect; it has no options, page or implementation.
+NO_STYLE = 'none'
 
 
 def literal(value):
@@ -68,7 +70,7 @@ def style_title(style):
 def derived_styles(settings, root):
     selector = next((item for item in settings if item['path'] == f'{root}.style'), None)
     if selector is not None and 'choices' in selector:
-        return list(selector['choices'])
+        return [style for style in selector['choices'] if style != NO_STYLE]
     styles = []
     for item in settings:
         parts = item['path'].split('.')
@@ -381,7 +383,7 @@ def settings_header(settings):
         out.append(f'enum class {name} : std::uint8_t {{ {choices} }};')
         if item['path'] in ('window.style', 'workspace.style'):
             array_name = item['path'].split('.')[0].upper() + '_STYLES'
-            values = ', '.join(f'{name}::{pascal(choice)}' for choice in item['choices'])
+            values = ', '.join(f'{name}::{pascal(choice)}' for choice in item['choices'] if choice != NO_STYLE)
             out.append(f'inline constexpr std::array {array_name}{{{values}}};')
     out.append('')
     types = struct_types(settings)

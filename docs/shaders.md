@@ -51,6 +51,8 @@ hl.plugin.hyprimate.configure({
 - Each call replaces the whole configuration, and a config reload without a call
   returns to the registered `plugin:hyprimate` settings. Running animations keep
   what they started with.
+- Nothing is selected by default. An event without an `effect` of its own or from `window`
+  keeps the compositor's animation, and so does a workspace without one.
 
 When an event with one effect interrupts another effect, the new effect starts at once
 and the pictures blend for 120 ms. Screen captures, mirrors and workspace switches show

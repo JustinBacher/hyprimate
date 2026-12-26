@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -167,22 +168,27 @@ namespace {
             return prepare_effects(*config, fixture.roots);
         };
 
-        const auto defaults = prepare("{}");
+        const auto none = prepare("{ workspace = { enabled = true } }");
+        check(std::ranges::none_of(
+                  none, [](const auto &effect) { return effect.enabled || effect.package; }),
+            "no effect applies until one is selected");
+        const auto defaults = prepare("{ window = { effect = 'liquid' } }");
         check(strength(defaults, Event::Open) == 0.5F && !of(defaults, Event::Workspace).enabled,
-            "Liquid is the default and workspace effects start off");
+            "one effect serves every window event and workspace effects start off");
         check(of(defaults, Event::Resize).enabled && !of(defaults, Event::Resize).package &&
                   of(defaults, Event::Resize).error.empty(),
             "an inherited effect leaves an event it lacks to the compositor");
 
         const auto mixed = prepare(R"({
             window = {
+                effect = "liquid",
                 options = { liquid = { strength = 0.75 }, ["my-ripple"] = { strength = 0.25 } },
                 open = { options = { liquid = { strength = 1, duration = 700 } } },
                 close = { effect = "my-ripple", options = { ["my-ripple"] = { duration = 300 } } },
                 movement = { effect = draft, options = { [draft] = { strength = 0.125 } } },
                 resize = { effect = "liquid" },
             },
-            workspace = { enabled = true },
+            workspace = { enabled = true, effect = "rotation" },
         })");
         check(strength(mixed, Event::Open) == 1.0F && of(mixed, Event::Open).duration_ms == 700 &&
                   strength(mixed, Event::Close) == 0.25F &&
@@ -198,6 +204,7 @@ namespace {
 
         const auto broken = prepare(R"({
             window = {
+                effect = "liquid",
                 options = { liquid = { strength = 0.5 } },
                 open = { options = { liquid = { strength = 4 } } },
                 close = { effect = "missing" },
@@ -208,14 +215,14 @@ namespace {
                   strength(broken, Event::Move) == 0.5F,
             "one event's mistake does not affect the others");
 
-        const auto enabled =
-            prepare("{ window = { enabled = false, close = { enabled = true } } }");
+        const auto enabled = prepare(
+            "{ window = { effect = 'liquid', enabled = false, close = { enabled = true } } }");
         check(!of(enabled, Event::Open).enabled && of(enabled, Event::Close).enabled &&
                   of(enabled, Event::Close).package && !of(enabled, Event::Move).enabled,
             "one event can opt in while windows are off");
 
         fixture.effect("shipped/liquid", {"open"}, 0.375);
-        const auto reloaded = prepare("{}");
+        const auto reloaded = prepare("{ window = { effect = 'liquid' } }");
         check(strength(reloaded, Event::Open) == 0.375F && strength(defaults, Event::Open) == 0.5F,
             "a reload reads new package data while earlier results keep theirs");
     }

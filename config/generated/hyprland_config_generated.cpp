@@ -105,7 +105,7 @@ constexpr std::array<std::string_view, 4> CHOICES_5{"adaptive", "low", "medium",
 constexpr std::array<std::string_view, 5> CHOICES_6{"top", "bottom", "left", "right", "all"};
 constexpr std::array<std::string_view, 5> CHOICES_7{"inside", "top", "bottom", "left", "right"};
 constexpr std::array<std::string_view, 7> CHOICES_8{"auto", "nearest", "origin", "top", "bottom", "left", "right"};
-constexpr std::array<std::string_view, 4> CHOICES_9{"rotation", "planet_hop", "cube", "lava"};
+constexpr std::array<std::string_view, 5> CHOICES_9{"rotation", "planet_hop", "cube", "lava", "none"};
 constexpr std::array<std::string_view, 4> CHOICES_10{"morph", "background", "wallpaper", "still"};
 constexpr std::array<std::string_view, 3> CHOICES_11{"surface", "floating", "fade"};
 constexpr std::array<std::string_view, 3> CHOICES_12{"world", "hud", "fade"};
@@ -113,7 +113,7 @@ constexpr std::array<std::string_view, 4> CHOICES_13{"focused", "monitor", "all"
 constexpr std::array<std::string_view, 2> CHOICES_14{"solid", "inside_out"};
 constexpr std::array<std::string_view, 4> CHOICES_15{"cooling_flow", "basalt_flow", "pahoehoe", "crust_plates"};
 constexpr std::array<std::string_view, 2> CHOICES_16{"melt_with_workspace", "burn_up"};
-constexpr std::array<std::string_view, 8> CHOICES_17{"liquid", "paper", "cloth", "swarm", "bubble", "smoke", "burn", "construction"};
+constexpr std::array<std::string_view, 9> CHOICES_17{"liquid", "paper", "cloth", "swarm", "bubble", "smoke", "burn", "construction", "none"};
 constexpr std::array<std::string_view, 3> CHOICES_18{"ember", "scorch", "erradicate"};
 constexpr std::array<std::string_view, 2> CHOICES_19{"consume", "curl"};
 constexpr std::array<std::string_view, 4> CHOICES_20{"natural", "fall", "rise", "wind"};
@@ -175,7 +175,7 @@ constexpr Registration REGISTRATIONS[]{
     {"plugin:hyprimate:window:options:liquid:splash", "Shared liquid splash setting.", Bool{&SConfigValues::m_globalLiquidSplash, true}, &SConfigValues::m_globalLiquidSplashSet},
     {"plugin:hyprimate:window:options:cloth:side", "Shared cloth side setting.", String{&SConfigValues::m_globalClothSide, "auto", {CHOICES_8, false}}, &SConfigValues::m_globalClothSideSet},
     {"plugin:hyprimate:workspace:enabled", "Turns workspace transition effects on or off independently of window animations.", Bool{&SConfigValues::m_workspaceEnabled, false}},
-    {"plugin:hyprimate:workspace:style", "Chooses the workspace transition: `rotation`, `planet_hop`, `cube` or `lava`. Invalid names are rejected.", String{&SConfigValues::m_workspaceStyle, "rotation", {CHOICES_9, false}}},
+    {"plugin:hyprimate:workspace:style", "Chooses the workspace transition: `rotation`, `planet_hop`, `cube` or `lava`. `none` leaves workspace changes to Hyprland. Invalid names are rejected.", String{&SConfigValues::m_workspaceStyle, "none", {CHOICES_9, false}}},
     {"plugin:hyprimate:workspace:effect", "Selects a custom shader transition using the path to its manifest. An empty string uses the selected workspace style. Rotation, Planet Hop, Cube, and Lava use their bundled packages by default.", String{&SConfigValues::m_workspaceEffect, ""}},
     {"plugin:hyprimate:workspace:effect_parameters", "Changes the selected custom transition by overriding its declared shader parameters with a JSON object.", String{&SConfigValues::m_workspaceEffectParameters, "{}"}},
     {"plugin:hyprimate:workspace:effect_duration", "Sets the custom shader transition length in milliseconds. Zero uses the selected workspace style instead.", Float{&SConfigValues::m_workspaceEffectDuration, 600.0F, {.min = 0.0F, .max = 60000.0F}}},
@@ -260,7 +260,7 @@ constexpr Registration REGISTRATIONS[]{
     {"plugin:hyprimate:wallpaper:source_namespace", "Selects the exact background layer namespace that a wallpaper shader may use as its source. An empty string allows only the unobscured stock wallpaper.", String{&SConfigValues::m_wallpaperSourceNamespace, ""}},
     {"plugin:hyprimate:window:enabled", "Turns window movement, opening and closing effects on or off.", Bool{&SConfigValues::m_enabled, true}},
     {"plugin:hyprimate:window:during_workspace_switch", "Shows window effects during workspace switches. When off, windows use Hyprland's normal appearance where available until the switch ends.", Bool{&SConfigValues::m_duringWorkspaceSwitch, false}},
-    {"plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn and Construction use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone.", String{&SConfigValues::m_style, "liquid", {CHOICES_17, false}}},
+    {"plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. `none` leaves windows to Hyprland except for events with their own `effect`. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn and Construction use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone.", String{&SConfigValues::m_style, "none", {CHOICES_17, false}}},
     {"plugin:hyprimate:window:open:effect", "Replaces the built-in opening style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", String{&SConfigValues::m_openEffect, ""}},
     {"plugin:hyprimate:window:close:effect", "Replaces the built-in closing style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", String{&SConfigValues::m_closeEffect, ""}},
     {"plugin:hyprimate:window:open:effect_parameters", "Changes the opening shader effect using JSON text that overrides parameters declared by its package.", String{&SConfigValues::m_openEffectParameters, "{}"}},

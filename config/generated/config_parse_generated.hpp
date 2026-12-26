@@ -155,8 +155,8 @@ inline ClothSide parse_cloth_side(const std::string& text) noexcept {
 }
 
 inline WorkspaceStyle parse_workspace_style(const std::string& text) noexcept {
-    constexpr std::array<std::pair<std::string_view, WorkspaceStyle>, 4> CHOICES{{{"rotation", WorkspaceStyle::Rotation}, {"planet_hop", WorkspaceStyle::PlanetHop}, {"cube", WorkspaceStyle::Cube}, {"lava", WorkspaceStyle::Lava}}};
-    return parse_choice(text, CHOICES, WorkspaceStyle::Rotation);
+    constexpr std::array<std::pair<std::string_view, WorkspaceStyle>, 5> CHOICES{{{"rotation", WorkspaceStyle::Rotation}, {"planet_hop", WorkspaceStyle::PlanetHop}, {"cube", WorkspaceStyle::Cube}, {"lava", WorkspaceStyle::Lava}, {"none", WorkspaceStyle::None}}};
+    return parse_choice(text, CHOICES, WorkspaceStyle::None);
 }
 
 inline RotationGapFillStyle parse_rotation_gap_fill_style(const std::string& text) noexcept {
@@ -195,8 +195,8 @@ inline LavaWindowBehavior parse_lava_window_behavior(const std::string& text) no
 }
 
 inline Style parse_style(const std::string& text) noexcept {
-    constexpr std::array<std::pair<std::string_view, Style>, 8> CHOICES{{{"liquid", Style::Liquid}, {"paper", Style::Paper}, {"cloth", Style::Cloth}, {"swarm", Style::Swarm}, {"bubble", Style::Bubble}, {"smoke", Style::Smoke}, {"burn", Style::Burn}, {"construction", Style::Construction}}};
-    return parse_choice(text, CHOICES, Style::Liquid);
+    constexpr std::array<std::pair<std::string_view, Style>, 9> CHOICES{{{"liquid", Style::Liquid}, {"paper", Style::Paper}, {"cloth", Style::Cloth}, {"swarm", Style::Swarm}, {"bubble", Style::Bubble}, {"smoke", Style::Smoke}, {"burn", Style::Burn}, {"construction", Style::Construction}, {"none", Style::None}}};
+    return parse_choice(text, CHOICES, Style::None);
 }
 
 inline BurnFinish parse_burn_finish(const std::string& text) noexcept {

@@ -315,6 +315,16 @@ int main(int argc, char *const *argv) {
                     return check_workspace(name, style, values, roots, label);
                 });
         auto config = readConfig(values);
+        check(std::ranges::none_of(prepare_effects(registered_effects(config, {}), roots),
+                  [](const auto &effect) { return effect.enabled || effect.package; }),
+            "no effect applies until one is selected");
+        config.workspace.enabled = true;
+        check(!prepare_effects(registered_effects(config, {}), roots)
+                  .at(static_cast<std::size_t>(Event::Workspace))
+                  .enabled,
+            "enabling workspace effects selects none");
+        config.workspace.enabled = false;
+        config.style = Style::Liquid;
         config.open.effect = "bundled:fade";
         config.open.effectParameters = R"({"tint":[0.25,0.5,0.75]})";
         config.open.effectDuration = 900;

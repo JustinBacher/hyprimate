@@ -29,6 +29,8 @@ namespace hyprimate::animation {
                 return {perf::Domain::Window, "shader", operation};
             case Construction:
                 return {perf::Domain::Window, "construction", operation};
+            case None:
+                break;
         }
         return {perf::Domain::Window, "unknown", operation};
     }
