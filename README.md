@@ -14,7 +14,7 @@ Tactile, GPU-rendered physics and expressive window & workspace animations for [
 [![Checks](https://img.shields.io/github/actions/workflow/status/JustinBacher/hyprimate/dev-check.yml?branch=main&label=checks&style=for-the-badge)](https://github.com/JustinBacher/hyprimate/actions/workflows/dev-check.yml)
 [![Stars](https://img.shields.io/github/stars/JustinBacher/hyprimate?style=for-the-badge&color=f5c2e7)](https://github.com/JustinBacher/hyprimate/stargazers)
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-3-orange.svg?style=flat-square)](#contributors-)
+[![All Contributors](https://img.shields.io/badge/all_contributors-4-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 [![License: Apache 2.0](https://img.shields.io/badge/Apache%202.0-D22128?style=for-the-badge)](LICENSE)
 
@@ -343,13 +343,15 @@ Huge thanks to everyone helping shape Hyprimate! ([emoji key](https://allcontrib
       <td align="center" valign="top" width="20%"><a href="https://github.com/mrl00"><img src="https://wsrv.nl/?url=github.com/mrl00.png&w=100&h=100&fit=cover&mask=circle" width="100" height="100" style="min-width: 100px;" alt="mrl00" /><br /><sub><b>zxcqmrl</b></sub></a><br /><a href="https://github.com/JustinBacher/hyprimate/commits?author=mrl00" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/Originalwhite"><img src="https://wsrv.nl/?url=github.com/Originalwhite.png&w=100&h=100&fit=cover&mask=circle" width="100" height="100" style="min-width: 100px;" alt="Originalwhite" /><br /><sub><b>Originalwhite</b></sub></a><br /><a href="https://github.com/JustinBacher/hyprimate/commits?author=Originalwhite" title="Code">💻</a> <a href="#ideas-Originalwhite" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/TanishkMalik01"><img src="https://wsrv.nl/?url=github.com/TanishkMalik01.png&w=100&h=100&fit=cover&mask=circle" width="100" height="100" style="min-width: 100px;" alt="TanishkMalik01" /><br /><sub><b>TanishkMalik01</b></sub></a><br /><a href="https://github.com/JustinBacher/hyprimate/commits?author=TanishkMalik01" title="Code">💻</a> <a href="#design-TanishkMalik01" title="Design">🎨</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/justinbacher"><img src="https://wsrv.nl/?url=github.com/justinbacher.png&w=100&h=100&fit=cover&mask=circle" width="100" height="100" style="min-width: 100px;" alt="justinbacher" /><br /><sub><b>Justin Bacher</b></sub></a><br /><a href="#maintenance-justinbacher" title="Maintenance">🚧</a></td>
     </tr>
   </tbody>
   <tfoot>
     <tr>
       <td align="center" size="13px" colspan="5">
-        <img src="https://raw.githubusercontent.com/all-contributors/cli/1b8533af435da9854653492b1327a23a4dbd0a10/assets/logo-small.svg" alt="All Contributors logo: a purple laurel wreath around a star" />
-        <a href="https://all-contributors.js.org/docs/en/bot/usage">Add your contributions</a>
+        <img src="https://raw.githubusercontent.com/all-contributors/all-contributors-cli/1b8533af435da9854653492b1327a23a4dbd0a10/assets/logo-small.svg">
+          <a href="https://all-contributors.js.org/docs/en/bot/usage">Add your contributions</a>
+        </img>
       </td>
     </tr>
   </tfoot>

@@ -40,7 +40,17 @@
         "code",
         "design"
       ]
+    },
+    {
+      "login": "justinbacher",
+      "name": "Justin Bacher",
+      "avatar_url": "https://avatars.githubusercontent.com/u/32350542?v=4",
+      "profile": "https://stackoverflow.com/users/225020/jab",
+      "contributions": [
+        "maintenance"
+      ]
     }
   ],
-  "linkToUsage": true
+  "linkToUsage": true,
+  "commitType": "docs"
 }
