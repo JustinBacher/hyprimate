@@ -65,7 +65,7 @@ def check_software_device(device):
 def automatic_bundle(layout):
     metadata = json.loads(BUNDLE_METADATA.read_text())
     variant = 'effect-live-layers' if layout == 'focused' else 'effect-wide-live-layers'
-    relative = 'planet-hop/' + variant + '.json'
+    relative = 'planet_hop/' + variant + '.json'
     if (metadata.get('selection') != 'automatic' or metadata.get('compiled_bundle_root') != str(BUNDLE_ROOT) or
             metadata.get('expected_selector') != 'bundled:planet-hop/' + variant or
             metadata.get('manifest_relative') != relative or metadata.get('source_present_sha256') != SOURCE_PRESENT_SHA256 or
@@ -86,7 +86,7 @@ def automatic_bundle(layout):
         elif not path.is_dir():
             raise RuntimeError(f'Planet automatic bundle has nonregular entry: {path}')
     original, staged = metadata.get('source_files'), metadata.get('staged_files')
-    shader = 'planet-hop/present.frag'
+    shader = 'planet_hop/present.frag'
     if (not isinstance(original, dict) or not isinstance(staged, dict) or actual != staged or
             set(original) != set(staged) or original.get(shader) != SOURCE_PRESENT_SHA256 or
             staged.get(shader) != MARKED_PRESENT_SHA256 or

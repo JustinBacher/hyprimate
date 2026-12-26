@@ -163,8 +163,8 @@ def record_route(session, manifest, recorder, layout, window_mode, route, *, out
         if bundle_root is None:
             raise ValueError('automatic Planet route requires the private bundled root')
         root = Path(bundle_root).resolve(strict=True)
-        package_root = (root / 'planet-hop').resolve(strict=True)
-        if package_root != root / 'planet-hop' or not package_root.is_dir():
+        package_root = (root / 'planet_hop').resolve(strict=True)
+        if package_root != root / 'planet_hop' or not package_root.is_dir():
             raise ValueError('Planet package must be inside the private bundled root without symlink escape')
         variant = 'effect-live-layers' if layout == 'focused' else 'effect-wide-live-layers'
         expected_selector = 'bundled:planet-hop/' + variant
@@ -317,8 +317,8 @@ def compare_recordings(recordings):
             raise RuntimeError(('automatic Planet bundle root missing', receipt))
         root = Path(root_string)
         if (not root.is_absolute() or str(root) != root_string or '..' in root.parts or
-                receipt.get('manifest_path') != str(root / 'planet-hop' / (variant + '.json')) or
-                receipt.get('present_path') != str(root / 'planet-hop' / 'present.frag')):
+                receipt.get('manifest_path') != str(root / 'planet_hop' / (variant + '.json')) or
+                receipt.get('present_path') != str(root / 'planet_hop' / 'present.frag')):
             raise RuntimeError(('automatic Planet bundle paths inconsistent', receipt))
         validate_config(package['effective_config'], route='package', selector=receipt['manifest_path'],
                         layout=layout, overlay='hud', windows=window_mode,

@@ -104,6 +104,7 @@ PLANET_PRESENT_SOURCE_SHA256 = 'c55068f31f64084f45eba64731f147d443471b6cefe824e6
 PLANET_PRESENT_MARKED_SHA256 = 'd3648f32976775c52c1f7043772514fa440afcc0d0343d55e65f6e2a8049e431'
 PLANET_FROZEN_ASSETS = {
     "capture.glsl": "0b32cbd076f7b6168b155dc7e7f4c19386a6057850171d7759645899d30aa27a",
+    "config.json": "b8ba267df2a6153704bc7967f8617543807eb0e3a453a77b2469c0b79ab221f2",
     "depth.png": "1956eeb0cfb30d1826cde450986a0132097c07c6dd345e087087d2331bb8e8b6",
     "effect-live-layers.json": "18a0000f691e49d3552f99740320db5f2c81a09bd85944cbe17daded845717f2",
     "effect-wide-live-layers.json": "8cd7ac14b566a83da0e06ce80375e59244fffb28705749c757c50c3e9521d013",
@@ -158,11 +159,11 @@ def prepare_planet_auto_bundle(source, destination, layout, plugin):
     if (str(PLANET_BUNDLE_ROOT).encode() + b'\0') not in plugin.read_bytes():
         raise RuntimeError('Planet plugin does not contain the expected bundled root')
     original = planet_bundle_digests(source)
-    shader = 'planet-hop/present.frag'
+    shader = 'planet_hop/present.frag'
     manifest, selector = planet_expected_manifest(layout)
-    manifest_key = 'planet-hop/' + manifest
-    planet_files = {key.removeprefix('planet-hop/'): value for key, value in original.items()
-                    if key.startswith('planet-hop/')}
+    manifest_key = 'planet_hop/' + manifest
+    planet_files = {key.removeprefix('planet_hop/'): value for key, value in original.items()
+                    if key.startswith('planet_hop/')}
     if (planet_files != PLANET_FROZEN_ASSETS or original.get(shader) != PLANET_PRESENT_SOURCE_SHA256 or
             manifest_key not in original):
         raise RuntimeError('Planet normal bundle does not match the frozen present/manifest contract')
@@ -185,12 +186,12 @@ def prepare_planet_auto_bundle(source, destination, layout, plugin):
             refs.append(item['indices']['path'])
     for item in parsed.get('passes', []):
         refs.extend(item[key] for key in ('vertex', 'fragment') if key in item)
-    planet_root = (source / 'planet-hop').resolve(strict=True)
+    planet_root = (source / 'planet_hop').resolve(strict=True)
     for ref in refs:
         if not isinstance(ref, str) or not ref or Path(ref).is_absolute() or '..' in Path(ref).parts:
             raise RuntimeError('Planet manifest contains an invalid asset reference')
         path = (planet_root / ref).resolve(strict=True)
-        if not path.is_relative_to(planet_root) or not path.is_file() or 'planet-hop/' + ref not in original:
+        if not path.is_relative_to(planet_root) or not path.is_file() or 'planet_hop/' + ref not in original:
             raise RuntimeError(f'Planet manifest asset is missing or outside the bundle: {ref}')
     shutil.copytree(source, destination)
     with tempfile.TemporaryDirectory(prefix='planet-marked-') as temp:
@@ -212,18 +213,18 @@ def validate_planet_auto_bundle(root, metadata, layout, plugin):
     if (not isinstance(metadata, dict) or metadata.get('selection') != 'automatic' or
             metadata.get('compiled_bundle_root') != str(PLANET_BUNDLE_ROOT) or
             metadata.get('expected_selector') != selector or
-            metadata.get('manifest_relative') != 'planet-hop/' + manifest or
+            metadata.get('manifest_relative') != 'planet_hop/' + manifest or
             metadata.get('source_present_sha256') != PLANET_PRESENT_SOURCE_SHA256 or
             metadata.get('plugin_sha256') != hashlib.sha256(Path(plugin).read_bytes()).hexdigest()):
         raise RuntimeError('Planet automatic bundle provenance mismatch')
     actual = planet_bundle_digests(root)
     original = metadata.get('source_files')
     staged = metadata.get('staged_files')
-    shader = 'planet-hop/present.frag'
+    shader = 'planet_hop/present.frag'
     if (not isinstance(original, dict) or not isinstance(staged, dict) or actual != staged or
             set(original) != set(staged) or original.get(shader) != PLANET_PRESENT_SOURCE_SHA256 or
-            {key.removeprefix('planet-hop/'): value for key, value in original.items()
-             if key.startswith('planet-hop/')} != PLANET_FROZEN_ASSETS or
+            {key.removeprefix('planet_hop/'): value for key, value in original.items()
+             if key.startswith('planet_hop/')} != PLANET_FROZEN_ASSETS or
             staged.get(shader) != PLANET_PRESENT_MARKED_SHA256 or
             staged.get(shader) != metadata.get('marked_present_sha256') or
             any(staged[k] != v for k, v in original.items() if k != shader) or
@@ -278,10 +279,10 @@ def validate_planet_package_mode(item, mode, layout, stage, plugin, source_root=
     if (option(config, 'effect') != '' or option(config, 'effect_parameters') != '{}' or
             option(config, 'effect_duration') != 600):
         raise RuntimeError('Planet automatic mode does not retain default custom-effect settings')
-    manifest_path = str(PLANET_BUNDLE_ROOT / 'planet-hop' / manifest)
+    manifest_path = str(PLANET_BUNDLE_ROOT / 'planet_hop' / manifest)
     receipt = {'bundle_root': str(PLANET_BUNDLE_ROOT), 'expected_selector': selector,
                'manifest_path': manifest_path, 'manifest_sha256': metadata['manifest_sha256'],
-               'present_path': str(PLANET_BUNDLE_ROOT / 'planet-hop/present.frag'),
+               'present_path': str(PLANET_BUNDLE_ROOT / 'planet_hop/present.frag'),
                'present_sha256': metadata['marked_present_sha256']}
     if (package.get('bundle_receipt') != receipt or
             item.get('marked_manifest_sha256') != metadata['manifest_sha256'] or
@@ -793,7 +794,7 @@ def main():
                                                   args.planet_layout, plugin)
             validate_planet_auto_bundle(stage / str(PLANET_BUNDLE_ROOT).lstrip('/'), metadata, args.planet_layout, plugin)
             (stage / 'planet-bundle.json').write_text(json.dumps(metadata, sort_keys=True))
-            shutil.copytree(source_root / 'planet-hop', stage / 'artifacts/planet')
+            shutil.copytree(source_root / 'planet_hop', stage / 'artifacts/planet')
         else:
             shutil.copytree(ROOT / 'effects/planet-hop', stage / 'artifacts/planet')
         (stage / 'project/effects').mkdir(parents=True, exist_ok=True)

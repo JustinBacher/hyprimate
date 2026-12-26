@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw
 from smoke_live_phase_compare import marker
 import private_vkms_hypr_evidence as runner
 import private_vkms_planet_guest as guest
+import planet_memory_diagnostic as memory
 
 
 def tagged_frame(phase, hud):
@@ -150,7 +151,7 @@ class PlanetAutomaticModeTests(unittest.TestCase):
         root = Path(self.temp.name)
         self.source = root / 'normal'
         self.source.mkdir()
-        shutil.copytree(runner.ROOT / 'effects/planet-hop', self.source / 'planet-hop',
+        shutil.copytree(runner.ROOT / 'effects/planet-hop', self.source / 'planet_hop',
                         ignore=shutil.ignore_patterns('README.md', 'generate-indices.py'))
         (self.source / 'other').mkdir()
         (self.source / 'other/effect.json').write_text('{}')
@@ -162,7 +163,7 @@ class PlanetAutomaticModeTests(unittest.TestCase):
         self.metadata = runner.prepare_planet_auto_bundle(self.source, self.bundle, 'monitor', self.plugin)
         (self.stage / 'planet-bundle.json').write_text(json.dumps(self.metadata))
         manifest = str(runner.PLANET_BUNDLE_ROOT / self.metadata['manifest_relative'])
-        present = str(runner.PLANET_BUNDLE_ROOT / 'planet-hop/present.frag')
+        present = str(runner.PLANET_BUNDLE_ROOT / 'planet_hop/present.frag')
         receipt = {'bundle_root': str(runner.PLANET_BUNDLE_ROOT),
                    'expected_selector': self.metadata['expected_selector'],
                    'manifest_path': manifest, 'manifest_sha256': self.metadata['manifest_sha256'],
@@ -261,11 +262,11 @@ class PlanetAutomaticModeTests(unittest.TestCase):
             self.validate()
 
     def test_rewritten_marker_and_metadata_cannot_forge_instrumentation(self):
-        path = self.bundle / 'planet-hop/present.frag'
+        path = self.bundle / 'planet_hop/present.frag'
         path.write_text('not the expected marker')
         fake = hashlib.sha256(path.read_bytes()).hexdigest()
         metadata = copy.deepcopy(self.metadata)
-        metadata['staged_files']['planet-hop/present.frag'] = fake
+        metadata['staged_files']['planet_hop/present.frag'] = fake
         metadata['marked_present_sha256'] = fake
         (self.stage / 'planet-bundle.json').write_text(json.dumps(metadata))
         item = copy.deepcopy(self.item)
@@ -276,7 +277,7 @@ class PlanetAutomaticModeTests(unittest.TestCase):
             self.validate(item)
 
     def test_wrong_hud_manifest_rejected_before_staging(self):
-        path = self.source / 'planet-hop/effect-wide-live-layers.json'
+        path = self.source / 'planet_hop/effect-wide-live-layers.json'
         manifest = json.loads(path.read_text())
         manifest['workspace_capture']['scene'] = 'rotation'
         manifest['workspace_capture']['live_layers'] = False
@@ -285,7 +286,7 @@ class PlanetAutomaticModeTests(unittest.TestCase):
             runner.prepare_planet_auto_bundle(self.source, self.stage / 'bad-manifest', 'monitor', self.plugin)
 
     def test_missing_referenced_depth_rejected_before_staging(self):
-        (self.source / 'planet-hop/depth.png').unlink()
+        (self.source / 'planet_hop/depth.png').unlink()
         with self.assertRaises(RuntimeError):
             runner.prepare_planet_auto_bundle(self.source, self.stage / 'missing-depth', 'monitor', self.plugin)
 
@@ -293,6 +294,16 @@ class PlanetAutomaticModeTests(unittest.TestCase):
         (self.source / 'other/effect.json').write_text('{"changed":true}')
         with self.assertRaises(RuntimeError):
             self.validate()
+
+    def test_guest_accepts_the_staged_installed_bundle(self):
+        metadata_path = self.stage / 'guest-bundle.json'
+        metadata_path.write_text(json.dumps({**self.metadata, 'compiled_bundle_root': str(self.bundle)}))
+        with mock.patch.object(guest, 'BUNDLE_ROOT', self.bundle), \
+                mock.patch.object(guest, 'BUNDLE_METADATA', metadata_path), \
+                mock.patch.object(guest, 'PACKAGE_PLUGIN', self.plugin):
+            manifest, receipt = guest.automatic_bundle('monitor')
+        self.assertEqual(manifest, self.bundle / 'planet_hop/effect-wide-live-layers.json')
+        self.assertEqual(receipt['expected_selector'], 'bundled:planet-hop/effect-wide-live-layers')
 
     def test_guest_automatic_tampered_provenance_stops_before_device_discovery(self):
         options = self.stage / 'options.json'
@@ -403,6 +414,28 @@ class PlanetGuestPreflightTests(unittest.TestCase):
                         guest, 'guest_preflight', side_effect=AssertionError('device discovery reached')):
                 with self.assertRaisesRegex(RuntimeError, 'both staged Planet plugins'):
                     guest.main()
+
+
+class PlanetInstalledLayoutTests(unittest.TestCase):
+    """Installed Planet bundles live under shaders/planet_hop; the selector alias stays bundled:planet-hop/."""
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.bundle = Path(temp.name) / 'shaders'
+        (self.bundle / 'planet_hop').mkdir(parents=True)
+        (self.bundle / 'planet_hop/present.frag').write_text('void main() {}\n')
+        (self.bundle / 'planet_hop/effect-wide-live-layers.json').write_text(json.dumps(
+            {'workspace_capture': {'profile': 'scene_stack', 'scene': 'planet_hop', 'live_layers': True},
+             'passes': [{'name': 'present', 'phase': 'render', 'fragment': 'present.frag'}], 'helpers': []}))
+
+    def test_installed_planet_hop_bundle_validates(self):
+        self.assertEqual(memory.validate_bundle(self.bundle),
+                         (self.bundle / 'planet_hop/effect-wide-live-layers.json').resolve())
+
+    def test_legacy_planet_hop_directory_is_not_the_installed_bundle(self):
+        (self.bundle / 'planet_hop').rename(self.bundle / 'planet-hop')
+        with self.assertRaises(OSError):
+            memory.validate_bundle(self.bundle)
 
 
 if __name__ == '__main__':

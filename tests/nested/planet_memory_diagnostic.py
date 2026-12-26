@@ -135,7 +135,7 @@ def run_trial(session, route):
 
 
 def validate_bundle(bundle):
-    root = (bundle / 'planet-hop').resolve(strict=True)
+    root = (bundle / 'planet_hop').resolve(strict=True)
     if not root.is_relative_to(bundle) or not root.is_dir():
         raise ValueError('Planet directory escapes the installed bundle')
     manifest = (root / 'effect-wide-live-layers.json').resolve(strict=True)
@@ -189,7 +189,7 @@ def main():
     for plugin in (args.native_plugin, args.plugin):
         if not plugin.is_file():
             parser.error(f'plugin must be a regular file: {plugin}')
-    if not args.private_lib.is_dir() or not (args.bundle_root / 'planet-hop').is_dir():
+    if not args.private_lib.is_dir() or not (args.bundle_root / 'planet_hop').is_dir():
         parser.error('private library and installed Planet bundle directories are required')
     native = args.native_plugin.resolve(strict=True)
     candidate = args.plugin.resolve(strict=True)
@@ -211,7 +211,7 @@ def main():
                   'plugin_sha256': {'native': native_sha, 'package': candidate_sha},
                   'planet_assets_sha256': {
                       str(p.relative_to(bundle)): evidence.construction.digest(p)
-                      for p in sorted((bundle / 'planet-hop').rglob('*')) if p.is_file()},
+                      for p in sorted((bundle / 'planet_hop').rglob('*')) if p.is_file()},
                   'sequence': ['native', 'package', 'native', 'package'],
                   'scope': ('Private 1280x960 monitor/floating 600 ms turns, sampled 10 ms target. '
                             'Turn samples cover dispatch through observed landing, including at least '
