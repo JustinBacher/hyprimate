@@ -1,6 +1,8 @@
 # Static analysis CI remediation plan
 
-**Status: Gate implemented; workflow recovery in progress.**
+**Status: `dev-analysis` green on `ci/dev-analysis-fix`; advisory backlog remains open.**
+
+[51969097624](https://github.com/JustinBacher/hyprimate/actions/runs/51969097624) on `0985eda` passed all seven jobs: clang-tidy, Cppcheck and scan-build completed with advisories and no new blocking errors; optional IWYU and CodeQL were not installed. The four Memcheck shards ran 112 cases with zero failures and reported 15 exact exceptions, which stay in coverage and ASan/UBSan. Coverage and core build profiling passed, and the report artifacts are attached to the run. This verifies the candidate branch, not current main.
 
 The first remediation run, [51946471571](https://github.com/JustinBacher/hyprimate/actions/runs/51946471571) on `2df1819`, passed `analyze --all`, LLVM coverage and core build profiling; the first Memcheck pass ran 114 tests and reported nine failures, addressed below. Earlier evidence from [51192097343](https://github.com/JustinBacher/hyprimate/actions/runs/51192097343) on `d62e25c` passed coverage and build-profile, with analysis and memcheck failing. These results do not verify current `main`.
 
@@ -78,7 +80,7 @@ Restore each test to the Memcheck lane once the affected dependency changes or a
 
 The five custom allocation test executables, including Paper workers, keep their overrides by opting out of per-executable Valgrind interposition, which leaves normal libc and libstdc++ interception in place. Missing, truncated, stale or unfinished reports and command failures still fail. The Cloth recording tests now use bounded completion waits sized for instrumented execution while preserving zero-time polls and failure assertions.
 
-The hosted follow-up gives each PID its own XML, so the forked cache, sidecar and Planet depth tests stay instrumented and their child reports still gate. GLES2 resources now destroy their own pbuffer and context instead of suppressing reported leaks, and the plugin-import regression checks GOT-slot reuse without requiring libc to recycle the opaque dlopen handle. Memcheck is partitioned into four parallel jobs with the exact exclusions above, and GLES2 fixture pairs stay together. Full verification is pending.
+The hosted follow-up gives each PID its own XML, so the forked cache, sidecar and Planet depth tests stay instrumented and their child reports still gate. GLES2 resources now destroy their own pbuffer and context instead of suppressing reported leaks, and the plugin-import regression checks GOT-slot reuse without requiring libc to recycle the opaque dlopen handle. Memcheck is partitioned into four parallel jobs with the exact exclusions above, and GLES2 fixture pairs stay together.
 
 Four GLES parity tests must trace their same-binary ES3 reference exec to complete child XML; real child errors remain fatal. Cloth now displays the captured handoff pose at time zero regardless of whether quantized worker samples are ready, and the launch regression's bounded coordinator, rather than a race between independent timeouts, controls the paused worker.
 
@@ -106,8 +108,8 @@ Four GLES parity tests must trace their same-binary ES3 reference exec to comple
 | ☑ | 5.1 | Make warning-level and lower-severity findings advisory, surface them in GitHub Actions, and keep new unexempted errors and compiler or analyzer failures blocking. |
 | ☑ | 5.2 | Preserve baselines and complete reports; individually review any proposed residual baseline entries, move-related adjustments, and narrowly scoped exceptions. |
 | ☑ | 5.3 | Add classification tests verifying that new warnings are detected and reported without failing CI, new unexempted errors fail, baseline and exception handling is preserved, and compiler or analyzer failures remain blocking. |
-| ☐ | 6 | **End-to-end validation** |
-| ◐ | 6.1 | Run affected GCC and Clang builds, focused tests, and CI Python checks. Focused GCC builds, Clang checks and Python regressions passed; complete workflow verification remains open. |
-| ☐ | 6.2 | Run fresh full analysis; inspect all reports and confirm all expected analyzers and translation units complete. |
-| ☐ | 6.3 | Run `dev-analysis` on the intended revision; verify analyze, memcheck, coverage, and build-profile jobs and retain reports. |
-| ☐ | 6.4 | Confirm warning-only results succeed with visible advisories, no unreviewed blocking findings or execution failures remain, and reviewed exceptions and limitations are recorded. |
+| ☑ | 6 | **End-to-end validation** |
+| ☑ | 6.1 | Run affected GCC and Clang builds, focused tests, and CI Python checks. Scoped compiler and Python checks plus hosted builds passed on the candidate. |
+| ☑ | 6.2 | Run fresh full analysis; inspect all reports and confirm all expected analyzers and translation units complete. Run 51969097624 on `0985eda` verified this on the candidate; optional IWYU and CodeQL were not installed. |
+| ☑ | 6.3 | Run `dev-analysis` on the intended revision; verify analyze, memcheck, coverage, and build-profile jobs and retain reports. Run 51969097624 on `0985eda` verified this on the candidate. |
+| ☑ | 6.4 | Confirm warning-only results succeed with visible advisories, no unreviewed blocking findings or execution failures remain, and reviewed exceptions and limitations are recorded. Run 51969097624 on `0985eda` verified this on the candidate. |
