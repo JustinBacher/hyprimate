@@ -42,8 +42,6 @@ PACKAGE_ROOTS = ("effects", "examples/shaders")
 # name on every run; an entry fails once its file is gone.
 UNUSED_SHADERS = {
     "effects/smoke/phase-marker.glsl": "only built with HYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER",
-    "effects/swarm/layer.vert": "installed with Swarm, but no pass uses it",
-    "effects/swarm/pieces.vert": "installed with Swarm, but no pass uses it",
 }
 # The blueprint's eleven integer/bitwise sources: seven gl_VertexID manifests
 # and four uint/uvec kernels or helpers.
