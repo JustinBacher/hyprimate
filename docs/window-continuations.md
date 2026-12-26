@@ -262,13 +262,14 @@ consumes a pending update. A failed live draw that might have mutated
 simulation invalidates the instance instead of publishing it. This standalone
 capability does not itself authorize a compositor source.
 
-The [Bubble formation package](../effects/bubble-formation/)
-uses this entry point in a private GLES target. It does not replace native
-Bubble Open, publish detached records, or change capture admission.
-Earlier private exclusion experiments do not establish capture exclusion for
-ordinary output content. The stock Burn route instead permits its unprotected
-wallpaper aftermath in output screencopy while excluding re-render passes,
-as described above.
+The source-free entry point is tested in [`GlesRuntimeTests.cpp`](../src/shader/tests/GlesRuntimeTests.cpp)
+(`source_free_transient_render_and_committed_replay`) and
+[`ContinuationRuntimeTests.cpp`](../src/shader/tests/ContinuationRuntimeTests.cpp);
+the bundled [`effects/bubble/`](../effects/bubble/) package now handles Bubble
+Open, Move, Close, and detached wakes end-to-end. Earlier private exclusion
+experiments do not establish capture exclusion for ordinary output content. The
+stock Burn route instead permits its unprotected wallpaper aftermath in output
+screencopy while excluding re-render passes, as described above.
 
 The original-wallpaper opt-in samples the selected source texture, not a
 composite of all native Background roots and fadeouts. Exact native Burn ground

@@ -1,5 +1,4 @@
 set(bubble_recipe "${CMAKE_CURRENT_LIST_DIR}/bubble")
-set(formation_recipe "${CMAKE_CURRENT_LIST_DIR}/bubble-formation")
 set(bubble_model "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble")
 set(bubble_glsl "${bubble_recipe}/glsl")
 set(bubble_outputs "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
@@ -104,18 +103,4 @@ if(NOT bubble_staged)
             "${bubble_output}/curl.vert" "${bubble_output}/curl.frag" "${bubble_output}/microbubble.frag"
             "${bubble_output}/screen-film.frag" "${bubble_output}/screen-micro.frag"
         ${bubble_probe_outputs})
-endif()
-
-if(BUILD_TESTING)
-    set(formation_output "${bubble_outputs}/bubble-formation")
-    hyprimate_bubble_stage_film("${formation_output}")
-    hyprimate_bubble_glsl("${formation_output}/microbubble.frag"
-        "${bubble_glsl}/microbubble-film-inputs.glsl" ${bubble_soap} "${bubble_micro_material}"
-        "${formation_recipe}/microbubble-main.glsl" "${bubble_micro_paint}")
-    hyprimate_add_wasm_package(bubble-formation
-        MANIFEST "${formation_recipe}/effect.json"
-        SOURCES "${formation_recipe}/simulation.cpp" "${bubble_model}/BubbleFormation.cpp" "${bubble_model}/BubbleFoam.cpp"
-        LINK_OPTIONS -Wl,--strip-all
-        ASSETS "${formation_recipe}/effect.json" "${formation_recipe}/microbubble.vert" "${formation_recipe}/copy.frag"
-        GENERATED_ASSETS "${formation_output}/film.rgba16f" "${formation_output}/microbubble.frag")
 endif()

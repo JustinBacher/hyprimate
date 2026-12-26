@@ -102,16 +102,6 @@ if(BUILD_TESTING)
     else()
         set(bubble_screen_exclusion EXCLUDE_FROM_ALL)
     endif()
-    add_executable(shader-bubble-formation-package-replay EXCLUDE_FROM_ALL
-        src/window/bubble/tests/BubblePackageReplay.cpp
-        src/window/bubble/BubbleMaterial.cpp
-        src/window/bubble/BubbleMaterialMembranes.cpp
-        src/window/bubble/BubbleMaterialEffects.cpp)
-    add_dependencies(shader-bubble-formation-package-replay generate-bubble-shaders bubble-formation-package)
-    target_include_directories(shader-bubble-formation-package-replay PRIVATE
-        ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(shader-bubble-formation-package-replay PRIVATE
-        shader-gles bubble-oracle PkgConfig::TEST_EGL)
     add_executable(shader-bubble-lifecycle-replay
         src/window/bubble/tests/BubbleLifecycleReplay.cpp
         src/window/bubble/BubblePackage.cpp

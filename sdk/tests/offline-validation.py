@@ -43,12 +43,11 @@ PACKAGE_ROOTS = ("effects", "examples/shaders")
 UNUSED_SHADERS = {
     "effects/smoke/phase-marker.glsl": "only built with HYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER",
 }
-# The blueprint's eleven integer/bitwise sources: seven gl_VertexID manifests
+# The blueprint's ten integer/bitwise sources: six gl_VertexID manifests
 # and four uint/uvec kernels or helpers.
 BLUEPRINT_VERTEX_ID_SOURCES = (
     "effects/rotation/rotation.vert",
     "effects/cloth-gpu/cloth.vert",
-    "effects/bubble-formation/microbubble.vert",
     "effects/bubble/microbubble.vert",
     "effects/bubble/particle.vert",
     "effects/burn/visual.vert",
