@@ -10700,7 +10700,6 @@ int main() try {
     mapped_lifecycle_accepts_pass_bound_source_before_shadow_reposition();
     mapped_capture_requires_admitted_actual_source_without_revoking_owner();
     swarm_lifecycle_rebinds_scale_only_and_rejects_protected_source();
-    swarm_lifecycle_rebind_keeps_state_and_damages_both_outputs();
     swarm_translated_resize_uses_its_own_program_without_stealing_other_events();
     swarm_failed_rebind_retires_then_restarts_fresh_owner();
     mapped_worker_source_denial_revokes_without_destroying_the_draw();

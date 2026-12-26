@@ -223,6 +223,14 @@ namespace {
                 .end = end_fn};
         }
 
+        std::optional<CloseAdmissionReady> prepare_standard(Clock::time_point now) {
+            auto admission = WindowCloseAdmission::admit_pre_style(
+                core, lifetimes.ticket(), facts(), hooks(), now);
+            CHECK(admission.outcome == CloseAdmissionOutcome::StandardReady);
+            CHECK(admission.ready.has_value());
+            return std::move(admission.ready);
+        }
+
         ClosePublicationHooks publish_hooks() {
             return {
                 .still_current = publish_still_fn, .detach_transformer = detach_fn, .end = end_fn};
@@ -245,13 +253,11 @@ int main() {
     {
         Fixture fixture;
         fixture.record(fixture.handle)->stall_count = 4;
-        const auto admitted = WindowCloseAdmission::admit_pre_style(
-            fixture.core, fixture.lifetimes.ticket(), fixture.facts(), fixture.hooks(), now);
-        CHECK(admitted.outcome == CloseAdmissionOutcome::StandardReady);
-        CHECK(admitted.ready && admitted.ready->handle == fixture.handle);
-        CHECK(admitted.ready && admitted.ready->place.seed == 11);
+        const auto ready = fixture.prepare_standard(now);
+        if (!ready) return 1;
+        CHECK(ready->handle == fixture.handle);
+        CHECK(ready->place.seed == 11);
         CHECK(fixture.record(fixture.handle) && fixture.record(fixture.handle)->is_mapped());
-        if (!admitted.ready) return 1;
 
         CloseStyleCapabilities capabilities;
         capabilities.public_only = true;
@@ -262,12 +268,12 @@ int main() {
         capabilities.window_lifecycle = true;
         capabilities.recenter = true;
         capabilities.retained_recenter_available = false;
-        Place place = admitted.ready->place;
+        Place place = ready->place;
         place.near.alone = true;
         const auto outcome = WindowCloseAdmission::publish_standard(fixture.core,
             fixture.lifetimes.ticket(),
             fixture.handle,
-            admitted.ready->observation,
+            ready->observation,
             place,
             capabilities,
             CloseStart::Owned,
@@ -298,15 +304,13 @@ int main() {
 
     {
         Fixture fixture;
-        const auto admitted = WindowCloseAdmission::admit_pre_style(
-            fixture.core, fixture.lifetimes.ticket(), fixture.facts(), fixture.hooks(), now);
-        CHECK(admitted.outcome == CloseAdmissionOutcome::StandardReady);
-        if (!admitted.ready) return 1;
+        const auto ready = fixture.prepare_standard(now);
+        if (!ready) return 1;
         const auto outcome = WindowCloseAdmission::publish_standard(fixture.core,
             fixture.lifetimes.ticket(),
             fixture.handle,
-            admitted.ready->observation,
-            admitted.ready->place,
+            ready->observation,
+            ready->place,
             {},
             CloseStart::Declined,
             false,
@@ -319,17 +323,15 @@ int main() {
 
     {
         Fixture fixture;
-        const auto admitted = WindowCloseAdmission::admit_pre_style(
-            fixture.core, fixture.lifetimes.ticket(), fixture.facts(), fixture.hooks(), now);
-        CHECK(admitted.outcome == CloseAdmissionOutcome::StandardReady);
-        if (!admitted.ready) return 1;
+        const auto ready = fixture.prepare_standard(now);
+        if (!ready) return 1;
         bool current = false;
         fixture.publish_current = &current;
         const auto outcome = WindowCloseAdmission::publish_standard(fixture.core,
             fixture.lifetimes.ticket(),
             fixture.handle,
-            admitted.ready->observation,
-            admitted.ready->place,
+            ready->observation,
+            ready->place,
             {},
             CloseStart::Owned,
             false,

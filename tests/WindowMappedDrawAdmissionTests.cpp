@@ -158,68 +158,59 @@ int main() {
         CHECK(scene.output_calls == 1 && !superseded.capture_observation);
     }
     {
+        const auto set_up_handoff = [](Fixture &scene) {
+            auto &record = *scene.core.record(HANDLE);
+            record.mapped().mapped_motion = MotionKind::Move;
+            record.current.publish_projected_work = true;
+            scene.observation.monitor = 3;
+            scene.observation.workspace = 4;
+            scene.observation.screen = {800, 0, 800, 600};
+            scene.facts.queued_source = scene.observation;
+            scene.facts.mapped_blur_pair = true;
+        };
         Fixture scene;
-        auto *record = scene.core.record(HANDLE);
-        record->mapped().mapped_motion = MotionKind::Move;
-        record->current.publish_projected_work = true;
-        scene.observation.monitor = 3;
-        scene.observation.workspace = 4;
-        scene.observation.screen = {800, 0, 800, 600};
-        scene.facts.queued_source = scene.observation;
+        set_up_handoff(scene);
+        auto &motion = scene.core.record(HANDLE)->mapped().mapped_motion;
         scene.facts.mapped_blur_pair = false;
         const auto opaque = scene.query();
         CHECK(opaque.allowed && opaque.handoff_replay);
         // An Open still running while dragged has no motion of its own.
-        record->mapped().mapped_motion.reset();
+        motion.reset();
         CHECK(scene.query().handoff_replay);
-        record->mapped().mapped_motion = MotionKind::Resize;
+        motion = MotionKind::Resize;
         CHECK(!scene.query().handoff_replay);
-        record->mapped().mapped_motion = MotionKind::Move;
+        motion = MotionKind::Move;
         scene.facts.mapped_blur_pair = true;
-        const auto goodFacts = scene.facts;
         const auto admitted = scene.query();
         CHECK(admitted.allowed && admitted.handoff_replay && !admitted.capture_observation);
 
-        scene.facts = goodFacts;
-        scene.facts.queued_source->capture.x += 1;
-        CHECK(!scene.query().allowed);
-        scene.facts = goodFacts;
-
-        scene.facts = goodFacts;
-        ++scene.facts.source.x;
-        CHECK(!scene.query().allowed);
-        scene.facts = goodFacts;
-
-        scene.facts = goodFacts;
-        scene.facts.includes_desktop_pixels = true;
-        CHECK(!scene.query().allowed);
-        scene.facts = goodFacts;
-
-        scene.facts = goodFacts;
-        ++scene.facts.output_transform;
-        CHECK(!scene.query().allowed);
-        scene.facts = goodFacts;
-
-        scene.facts = goodFacts;
-        scene.facts.queued_source = std::nullopt;
-        CHECK(!scene.query().allowed);
-        scene.facts = goodFacts;
-
-        scene.captures = true;
-        CHECK(!scene.query().allowed);
-        scene.captures = false;
-        scene.facts = goodFacts;
-
-        scene.pass = PassKind::WorkspaceSource;
-        CHECK(!scene.query().allowed);
-        scene.pass = PassKind::Live;
-        scene.facts = goodFacts;
+        struct DenialCase {
+            const char *expectation;
+            void (*change)(Fixture &);
+        };
+        constexpr DenialCase cases[] = {
+            {"handoff rejects a changed queued capture",
+                [](Fixture &f) { ++f.facts.queued_source->capture.x; }},
+            {"handoff rejects a changed source", [](Fixture &f) { ++f.facts.source.x; }},
+            {"handoff rejects desktop pixels",
+                [](Fixture &f) { f.facts.includes_desktop_pixels = true; }},
+            {"handoff rejects a changed output transform",
+                [](Fixture &f) { ++f.facts.output_transform; }},
+            {"handoff requires a queued source", [](Fixture &f) { f.facts.queued_source.reset(); }},
+            {"handoff rejects a capture pass", [](Fixture &f) { f.captures = true; }},
+            {"handoff rejects a workspace source pass",
+                [](Fixture &f) { f.pass = PassKind::WorkspaceSource; }},
+        };
+        for (const auto &test : cases) {
+            Fixture candidate;
+            set_up_handoff(candidate);
+            test.change(candidate);
+            report(!candidate.query().allowed, test.expectation, __FILE__, __LINE__);
+        }
 
         scene.advance_on_output = true;
         const auto stale = scene.query();
         CHECK(!stale.allowed && stale.denial == DrawAdmission::Denial::StaleOwner);
-        scene.advance_on_output = false;
-        scene.facts = goodFacts;
     }
     {
         // A cloth envelope around a wide window exceeds the surface limits.
@@ -235,4 +226,6 @@ int main() {
         const Box narrow = detail::fit_canvas(wanted, size, 2, 8192, 16'777'216);
         CHECK(2 * narrow.w + 8 <= 8192 && (2 * narrow.w + 8) * (2 * narrow.h + 8) <= 16'777'216);
     }
+
+    return g_failures == 0 ? 0 : 1;
 }
