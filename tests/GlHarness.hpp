@@ -13,10 +13,10 @@
 #include <GLES3/gl32.h>
 
 namespace gl_harness {
-    // A current GLES 3 context on a pbuffer. `valid()` is false when EGL could not provide one.
+    // A current GLES context on a pbuffer. `valid()` is false when EGL could not provide one.
     class CContext {
       public:
-        explicit CContext(EGLint width = 1920, EGLint height = 1080)
+        explicit CContext(EGLint width = 1920, EGLint height = 1080, EGLint client_version = 3)
             : m_display(eglGetDisplay(EGL_DEFAULT_DISPLAY)) {
             EGLint major = 0;
             EGLint minor = 0;
@@ -29,7 +29,7 @@ namespace gl_harness {
             const std::array<EGLint, 13> attributes{EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
-                EGL_OPENGL_ES3_BIT,
+                client_version == 2 ? EGL_OPENGL_ES2_BIT : EGL_OPENGL_ES3_BIT,
                 EGL_RED_SIZE,
                 8,
                 EGL_GREEN_SIZE,
@@ -46,7 +46,8 @@ namespace gl_harness {
                 return;
             }
             const std::array<EGLint, 5> surface{EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
-            const std::array<EGLint, 3> context{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+            const std::array<EGLint, 3> context{
+                EGL_CONTEXT_CLIENT_VERSION, client_version, EGL_NONE};
             m_surface = eglCreatePbufferSurface(m_display, config, surface.data());
             m_context = eglCreateContext(m_display, config, EGL_NO_CONTEXT, context.data());
             m_valid = m_surface != EGL_NO_SURFACE && m_context != EGL_NO_CONTEXT &&

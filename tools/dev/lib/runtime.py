@@ -23,7 +23,7 @@ SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime
 # Executable-defined operator new/delete must not be paired with libc malloc
 # hooks; nouserintercepts keeps libc/libstdc++ interception intact.
 ALLOCATOR_INJECTION_TESTS = frozenset({"cloth-solver-tests", "cloth-lease-failure-tests", "cloth-style-tests",
-                                        "paper-render-mesh-failure-tests"})
+                                        "paper-render-mesh-failure-tests", "paper-workers-tests"})
 
 
 def _testfile_commands(directory: Path) -> dict[str, list[str]]:
@@ -175,33 +175,45 @@ def cmd_memcheck(args) -> int:
             excluded.append(test["name"])
             continue
         ran += 1
-        xml = out_dir / f"{test['name']}.xml"
-        xml.unlink(missing_ok=True)
+        # Forked tests need different report files or their closing XML tags collide.
+        test_dir = out_dir / test["name"]
+        test_dir.mkdir(exist_ok=True)
+        for stale_xml in test_dir.glob("*.xml"):
+            stale_xml.unlink()
+        xml_pattern = test_dir / "%p.xml"
         cmd = ["valgrind", "--tool=memcheck", "--error-exitcode=99", "--leak-check=full",
                "--show-leak-kinds=definite,possible", "--track-origins=yes", "--num-callers=30",
                *(["--soname-synonyms=somalloc=nouserintercepts"] if test["name"] in ALLOCATOR_INJECTION_TESTS else []),
-               "--xml=yes", f"--xml-file={xml}", *test["command"]]
+               "--xml=yes", f"--xml-file={xml_pattern}", *test["command"]]
         log = BUILD_ROOT / "logs" / f"memcheck-{test['name']}.log"
         try:
             result = run(cmd, cwd=test["cwd"], env=test["env"], log=log, quiet=True, timeout=args.timeout)
         except ToolError as error:
             print(f"  {test['name']}: tool failed: {error}", file=sys.stderr)
             failures.append({"test": test["name"], "kind": "tool-failed", "excerpt": str(error),
-                             "xml": str(xml.relative_to(BUILD_ROOT.parent.parent))})
+                             "xml_dir": str(test_dir.relative_to(BUILD_ROOT.parent.parent))})
             continue
-        status, errors = _memcheck_report_state(xml)
+        xml_paths = sorted(test_dir.glob("*.xml"))
+        reports = [(xml_path, _memcheck_report_state(xml_path)) for xml_path in xml_paths]
+        incomplete = [xml_path.name
+                      for xml_path, (status, errors) in reports
+                      if status != "FINISHED" or errors is None]
         failed = False
-        if status != "FINISHED" or errors is None:
-            failures.append({"test": test["name"], "kind": "incomplete-report", "xml_state": status,
-                             "exit": result.returncode})
+        if not xml_paths or incomplete:
+            failures.append({"test": test["name"], "kind": "incomplete-report", "incomplete": incomplete,
+                             "xml_dir": str(test_dir.relative_to(BUILD_ROOT.parent.parent)),
+                             "exit": result.returncode, "excerpt": tail(result.stdout, 15)})
             failed = True
-        elif errors > 0 or result.returncode == 99:
-            failures.append({"test": test["name"], "kind": "valgrind-error", "valgrind_errors": errors, "xml": str(xml.relative_to(BUILD_ROOT.parent.parent))})
-            failed = True
-        elif result.returncode != 0:
-            failures.append({"test": test["name"], "kind": "test-failure", "exit": result.returncode,
-                             "excerpt": tail(result.stdout, 15)})
-            failed = True
+        else:
+            errors = sum(report_errors or 0 for _, (_, report_errors) in reports)
+            if errors > 0 or result.returncode == 99:
+                failures.append({"test": test["name"], "kind": "valgrind-error", "valgrind_errors": errors,
+                                 "xml_dir": str(test_dir.relative_to(BUILD_ROOT.parent.parent))})
+                failed = True
+            elif result.returncode != 0:
+                failures.append({"test": test["name"], "kind": "test-failure", "exit": result.returncode,
+                                 "excerpt": tail(result.stdout, 15)})
+                failed = True
         print(f"  {test['name']}: {'FAIL' if failed else 'ok'}", file=sys.stderr)
     if ran == 0:
         report.add("valgrind-memcheck", "tool_failed", summary="No native tests matched the Memcheck selection", excluded=excluded)

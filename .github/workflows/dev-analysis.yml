@@ -16,16 +16,32 @@ concurrency:
 
 jobs:
   analysis:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     strategy:
       fail-fast: false
       matrix:
-        command:
-          - analyze --all
-          - memcheck
-          - coverage
-          - build-profile --core-only
+        include:
+          - name: Static analysis
+            command: analyze --all
+          - name: Coverage
+            command: coverage
+          - name: Core build profile
+            command: build-profile --core-only
+          # Exhaustive partition of memcheck: keep all GLES2 fixture setup and dependent tests together.
+          - name: Memcheck (Paper)
+            command: memcheck
+            only: '^paper-'
+          - name: Memcheck (Cloth)
+            command: memcheck
+            only: '^cloth-'
+          - name: Memcheck (graphics)
+            command: memcheck
+            only: '^(gles2-|shader-|compute-)'
+          - name: Memcheck (other)
+            command: memcheck
+            only: '^(?!(paper-|cloth-|gles2-|shader-|compute-))'
     steps:
       - name: Install dependencies
         run: >-
@@ -74,14 +90,19 @@ jobs:
         if: matrix.command != 'memcheck'
       - name: Memcheck compatible native tests
         if: matrix.command == 'memcheck'
+        env:
+          MEMCHECK_ONLY: ${{ matrix.only }}
         run: |
           set -eu
           # Run 51192097343 recorded Mesa driver errors and a separately timed-out full software Smoke replay.
           egl='bubble-material-tests|compute-tests|shader-gles-tests|smoke-material-tests'
+          # Run 51946471571 exhausted LibVEX temporary storage during Rotation llvmpipe code translation.
+          # Run 51946471571: Planet Hop's full software image replay timed out before Valgrind could finish.
+          egl_replay='rotation-package-tests|planet-package-tests'
           # Run 51192097343 recorded Wasmtime 51 parser/JIT reports, including a Valgrind crash.
           wasmtime='bubble-wake-parity-tests|shader-cloth-fault-tests|shader-continuation-consumer-tests|shader-continuation-tests|shader-wasm-package-tests|shader-wasm-runtime-tests|shader-window-edge-sides-tests|shader-window-lifecycle-tests|shader-window-worker-tests'
           # These tests remain in coverage and dev-check ASan/UBSan; standalone memcheck does not exclude them by default, and selection is exact (no family wildcard).
-          python3 tools/dev.py memcheck --exclude "^($egl|$wasmtime)$"
+          python3 tools/dev.py memcheck --only "$MEMCHECK_ONLY" --exclude "^($egl|$egl_replay|$wasmtime)$"
       - name: Report static analysis advisories
         if: always() && matrix.command == 'analyze --all'
         run: python3 tools/report_static_analysis.py build/dev/reports/analyze.json

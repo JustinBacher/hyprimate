@@ -70,7 +70,8 @@ int main(int argc, char *const *argv) {
         CHECK(dlclose(library) == 0);
     }
     // Keep the adapter's ownership state across an unload and immediate reload.
-    // The loader may recycle both the handle and slot addresses for the new DSO.
+    // The loader may recycle the GOT slot addresses for the new DSO, but the
+    // opaque dlopen handle need not be recycled.
     {
         void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
         CHECK(library != nullptr);
@@ -78,7 +79,6 @@ int main(int argc, char *const *argv) {
         const auto oldSlots = hyprimate::writable_plugin_imports(library, names);
         CHECK(oldSlots[0] != nullptr && oldSlots[1] != nullptr);
         if (oldSlots[0] == nullptr || oldSlots[1] == nullptr) return 1;
-        [[maybe_unused]] const auto oldHandleAddress = reinterpret_cast<std::uintptr_t>(library);
         const std::array oldSlotAddresses{reinterpret_cast<std::uintptr_t>(oldSlots[0]),
             reinterpret_cast<std::uintptr_t>(oldSlots[1])};
         const std::array ownedValue{
@@ -95,13 +95,6 @@ int main(int argc, char *const *argv) {
         const auto slots = hyprimate::writable_plugin_imports(library, names);
         CHECK(slots[0] != nullptr && slots[1] != nullptr);
         if (slots[0] == nullptr || slots[1] == nullptr) return 1;
-#if !defined(__SANITIZE_ADDRESS__)
-        // The dlopen handle is a malloc'd link_map whose immediate reuse
-        // ASan's allocator quarantine legitimately prevents, unlike the
-        // mmap'd GOT slot addresses checked on the following lines (which
-        // are the recycling this scenario actually exercises).
-        CHECK(reinterpret_cast<std::uintptr_t>(library) == oldHandleAddress);
-#endif
         CHECK(reinterpret_cast<std::uintptr_t>(slots[0]) == oldSlotAddresses[0]);
         CHECK(reinterpret_cast<std::uintptr_t>(slots[1]) == oldSlotAddresses[1]);
         const auto consumer =
@@ -110,7 +103,7 @@ int main(int argc, char *const *argv) {
         if (consumer == nullptr) return 1;
 
         // A new registry generation adopts fresh imports even when the loader
-        // recycles its handle and GOT slot addresses.
+        // recycles its GOT slot addresses.
         int conflict_reports = 0;
         if (ownership.observe(slots, ownedValue, &new_generation)) ++conflict_reports;
         if (!ownership.conflicted() && (*slots[0] != ownedValue[0] || *slots[1] != ownedValue[1])) {

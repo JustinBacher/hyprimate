@@ -263,7 +263,8 @@ warning-level and lower-severity diagnostics are advisory with GitHub warning an
 unexempted errors and compiler or analyzer failures block. The other jobs keep their independent failure criteria.
 The scheduled Memcheck lane excludes only the named Mesa and Wasmtime compatibility cases listed in the
 workflow; coverage and the `dev-check` sanitizer lane still run those tests, and `tools/dev.py memcheck`
-without `--exclude` still attempts all standalone tests. See [the remediation plan](../../plans/STATIC_ANALYSIS_CI.md) for the
-evidence and the conditions for removing the exclusions.
+without `--exclude` still attempts all standalone tests. In CI, Memcheck runs in four non-overlapping jobs
+and stores a separate XML file per process under `build/dev/reports/memcheck/<test>/`. See [the remediation
+plan](../../plans/STATIC_ANALYSIS_CI.md) for the evidence and the conditions for removing the exclusions.
 
 Performance measurement is not run in CI.

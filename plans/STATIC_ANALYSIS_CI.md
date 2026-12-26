@@ -2,7 +2,7 @@
 
 **Status: Gate implemented; workflow recovery in progress.**
 
-The latest completed hosted run, [51192097343](https://github.com/JustinBacher/hyprimate/actions/runs/51192097343) on `d62e25c`, passed coverage and build-profile; analysis and memcheck failed. These results do not verify current `main`.
+The latest completed hosted run, [51946471571](https://github.com/JustinBacher/hyprimate/actions/runs/51946471571) on `2df1819`, passed `analyze --all`, LLVM coverage and core build profiling; the first Memcheck pass ran 114 tests and reported nine failures, addressed below. Earlier evidence from [51192097343](https://github.com/JustinBacher/hyprimate/actions/runs/51192097343) on `d62e25c` passed coverage and build-profile, with analysis and memcheck failing. These results do not verify current `main`.
 
 ## Goal
 
@@ -69,10 +69,14 @@ The scheduled memcheck lane excludes exactly the tests named in `../.github/work
 | Mesa | `bubble-material-tests`, `compute-tests`, `shader-gles-tests` | Run 51192097343 reported uninitialized data in Gallium and in the Mesa shader cache (zstd/crc32) on the historical runner Mesa. Local Mesa 26.3.2 with a cache-disabled software run still reported Gallium startup and use issues, and forcing 128-bit/SSE2 did not remove them. The workstation reproduced the startup-report class in compatible EGL cases, but gl-context, MRT split, volume lowering and the sidecar each completed with zero Memcheck reports in a fresh Arch container using the workflow's Mesa 26.3.3 and Valgrind 3.25.1. They remain in the Memcheck lane. |
 | Mesa runtime | `smoke-material-tests` | Run 51192097343 never completed its XML after 30 minutes. A local run still spent its 15-minute probe inside Gallium rather than reaching a completed report. |
 | Wasmtime 51 | The nine tests named in the workflow | Repeated parser/JIT errors in the Wasmtime library and a Valgrind internal crash for `shader-wasm-runtime-tests`. In a local worker-test probe, generic x86 and Pulley with explicit traps avoided the unrecognized native JIT instruction but still produced two Wasmtime parser reports. |
+| Mesa / Valgrind LibVEX | `rotation-package-tests` | The run failed inside Valgrind's translator with "VEX temporary storage exhausted" while rendering through llvmpipe. |
+| Mesa runtime | `planet-package-tests` | Its XML was unfinished after the complete software image comparison timed out at 1800 seconds. |
 
-Restore each test to the Memcheck lane once the affected dependency changes or a fix is identified and the case completes with finished zero-error XML under the hosted version combination. Do not blanket-exclude new driver or Wasmtime tests.
+Restore each test to the Memcheck lane once the affected dependency changes or a fix is identified and the case completes with finished zero-error XML under the hosted version combination. Do not blanket-exclude new driver or Wasmtime tests. These tests remain in coverage and ASan/UBSan.
 
-The four custom allocation test executables keep their overrides by opting out of per-executable Valgrind interposition, which leaves normal libc and libstdc++ interception in place. Missing, truncated, stale or unfinished reports and command failures still fail. The Cloth recording tests now use bounded completion waits sized for instrumented execution while preserving zero-time polls and failure assertions.
+The five custom allocation test executables, including Paper workers, keep their overrides by opting out of per-executable Valgrind interposition, which leaves normal libc and libstdc++ interception in place. Missing, truncated, stale or unfinished reports and command failures still fail. The Cloth recording tests now use bounded completion waits sized for instrumented execution while preserving zero-time polls and failure assertions.
+
+The hosted follow-up gives each PID its own XML, so the forked cache, sidecar and Planet depth tests stay instrumented and their child reports still gate. GLES2 resources now destroy their own pbuffer and context instead of suppressing reported leaks, and the plugin-import regression checks GOT-slot reuse without requiring libc to recycle the opaque dlopen handle. Memcheck is partitioned into four parallel jobs with the exact exclusions above, and GLES2 fixture pairs stay together. Full verification is pending.
 
 | Status | Step | Area / work |
 | --- | --- | --- |
