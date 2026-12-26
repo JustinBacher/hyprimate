@@ -5,8 +5,6 @@
 **Make your desktop feel alive again.**<br>
 Tactile, GPU-rendered physics and expressive window & workspace animations for [Hyprland](https://hyprland.org/).
 
-Windows flow like liquid, drape like silk, crumple like paper, scatter into creatures, dissolve into smoke, burst like soap bubbles, and burn away. Workspaces spin, wrap into 3D cubes, turn into planets, and melt into lava.
-
 <br>
 
 [![Hyprland 0.57](https://img.shields.io/badge/Hyprland-0.57-58E1FF?logo=hyprland&logoColor=white&style=for-the-badge)](https://hyprland.org/)
@@ -17,12 +15,18 @@ Windows flow like liquid, drape like silk, crumple like paper, scatter into crea
 
 <br>
 
-[Window Animations](#-window-animations) · [Workspace Transitions](#-workspace-transitions) · [Getting Started](#-getting-started) · [Customize](#-make-it-yours) · [Build Your Own](#-you-can-make-your-own-animations-too) · [Coming Soon](#-coming-soon) · [Wiki](https://github.com/JustinBacher/hyprimate/wiki)
-
+[Window Animations](#-window-animations)
+· [Workspace Transitions](#-workspace-transitions)
+· [Getting Started](#-getting-started)
+· [Customize](#-make-it-yours)
+· [Build Your Own](#-you-can-make-your-own-animations-too)
+· [Coming Soon](#-coming-soon)
+· [Wiki](https://github.com/JustinBacher/hyprimate/wiki)
 </div>
 
 ---
 
+<!-- markdownlint-disable MD013 -->
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/perf/hyprimate-idle-dark.svg">
@@ -32,9 +36,14 @@ Windows flow like liquid, drape like silk, crumple like paper, scatter into crea
   <p><sub>Click an effect below to see its impact when animating. · <a href="https://github.com/JustinBacher/hyprimate/wiki/Performance-Methodology">Methodology</a></sub></p>
 </div>
 
+<!-- markdownlint-enable MD013 -->
+
 ## 🪟 Window Animations
 
-Pick a style and your windows bring it to life when they **open**, **move**, and **close**—each phase individually toggleable. Click any animation for its Wiki guide and options.
+Pick a style and your windows bring it to life when they **open**, **move**, and **close**—each phase individually
+toggleable. Click any animation for its Wiki guide and options.
+
+<!-- markdownlint-disable MD013 -->
 
 <table>
   <thead>
@@ -45,7 +54,9 @@ Pick a style and your windows bring it to life when they **open**, **move**, and
       <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Swarm">🕷️ Swarm</a></th>
       <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Bubble">🫧 Bubble</a></th>
       <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Smoke">💨 Smoke</a></th>
-      <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Construction">🏗️ Construction</a> <sub>(exp.)</sub></th>
+      <th align="center" width="240">
+        <a href="https://github.com/JustinBacher/hyprimate/wiki/Construction">🏗️ Construction</a> <sub>(exp.)</sub>
+      </th>
       <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Burn">🔥 Burn</a> <sub>(WIP)</sub></th>
     </tr>
   </thead>
@@ -62,12 +73,15 @@ Pick a style and your windows bring it to life when they **open**, **move**, and
     </tr>
   </tbody>
 </table>
+<!-- markdownlint-enable MD013 -->
 
 <p align="center"><sub>← Scroll horizontally to browse all styles · Click any preview for its Wiki page →</sub></p>
 
 ## 🌌 Workspace Transitions
 
 Optional and off by default—switch them on whenever you want your whole desktop to move with you.
+
+<!-- markdownlint-disable MD013 -->
 
 <table>
   <thead>
@@ -87,6 +101,7 @@ Optional and off by default—switch them on whenever you want your whole deskto
     </tr>
   </tbody>
 </table>
+<!-- markdownlint-enable MD013 -->
 
 <p align="center"><sub>← Scroll horizontally to browse transitions · Click any preview for its Wiki page →</sub></p>
 
@@ -98,13 +113,20 @@ Optional and off by default—switch them on whenever you want your whole deskto
 >
 > — [u/Tomrikersgoatee](https://www.reddit.com/r/unixporn/comments/1y3ilpg/comment/19t2p90ustked/)
 
+<!-- -->
+
 > I'm a KDE Plasma guy but this is incredible! Love how smooth these look, the transitions especially
 >
 > — [u/OverTheTop123](https://www.reddit.com/r/unixporn/comments/1y3ilpg/comment/19t2nveg999c5/)
 
-> Thanks for sharing a great project like this, been waiting and hoping something like this came along. But gd brah, this does 100x what I was imagining. Great work and thanks again!
+<!-- -->
+
+> Thanks for sharing a great project like this, been waiting and hoping something like this came along. But gd brah,
+> this does 100x what I was imagining. Great work and thanks again!
 >
 > — [u/s0ulslack](https://www.reddit.com/r/unixporn/comments/1y3ilpg/comment/19t5klmjcw03m/)
+
+<!-- -->
 
 > "Why the fuck would I switch to Linux"
 >
@@ -167,10 +189,12 @@ wayland.windowManager.hyprland.plugins = [
 
 Hyprimate compiles against **Hyprland 0.57+** with a **C++26 compiler** (GCC 16+ or Clang 19+).
 
-* **Arch / CachyOS / EndeavourOS / Manjaro:** `sudo pacman -S --needed hyprpm git ninja pkgconf gcc libpng nlohmann-json`
-* **Debian unstable / testing:** `sudo apt install hyprland-dev git cmake meson cpio ninja-build pkg-config g++ libpng-dev nlohmann-json3-dev`
-* **NixOS:** Nothing extra—use the flake above.
-* **openSUSE Tumbleweed / Fedora / Ubuntu / others:** See the full **[Requirements](https://github.com/JustinBacher/hyprimate/wiki/Requirements)** page on the Wiki.
+- **Arch / CachyOS / EndeavourOS / Manjaro:** `sudo pacman -S --needed hyprpm git ninja pkgconf gcc libpng nlohmann-json`
+- **Debian unstable / testing:**
+  `sudo apt install hyprland-dev git cmake meson cpio ninja-build pkg-config g++ libpng-dev nlohmann-json3-dev`
+- **NixOS:** Nothing extra—use the flake above.
+- **openSUSE Tumbleweed / Fedora / Ubuntu / others:** See the full **[Requirements](https://github.com/JustinBacher/hyprimate/wiki/Requirements)**
+  page on the Wiki.
 
 </details>
 
@@ -184,12 +208,14 @@ cmake --build build --target hyprimate-distribution
 hyprctl plugin load "$PWD/build/hyprimate.so"
 ```
 
-See **[Getting Started](https://github.com/JustinBacher/hyprimate/wiki/Getting-Started)** in the Wiki for auto-loading a manual build and installing bundled shader packages.
+See **[Getting Started](https://github.com/JustinBacher/hyprimate/wiki/Getting-Started)** in the Wiki for auto-loading
+a manual build and installing bundled shader packages.
 
 </details>
 
 > [!IMPORTANT]
-> Plugins match your exact Hyprland build—after updating Hyprland, run `hyprpm update` (or rebuild your flake) to stay in sync.
+> Plugins match your exact Hyprland build—after updating Hyprland, run `hyprpm update` (or rebuild your flake) to stay
+> in sync.
 
 ---
 
@@ -218,8 +244,10 @@ hl.config({
 })
 ```
 
-* **[Configuration Guide](https://github.com/JustinBacher/hyprimate/wiki/Configuration-Guide)** — approachable recipes, style index, and per-phase overrides
-* **[Configuration Reference](https://github.com/JustinBacher/hyprimate/wiki/Configuration-Reference)** — every setting, default, and range
+- **[Configuration Guide](https://github.com/JustinBacher/hyprimate/wiki/Configuration-Guide)** — approachable recipes,
+  style index, and per-phase overrides
+- **[Configuration Reference](https://github.com/JustinBacher/hyprimate/wiki/Configuration-Reference)** — every setting,
+  default, and range
 
 </details>
 
@@ -243,10 +271,10 @@ You can also override speed (`duration` in ms) or style parameters per phase—s
 <details>
 <summary><b>🔧 Something acting weird?</b></summary>
 
-* **Nothing animates?** Run `hyprctl plugin list` (if `hyprimate` is missing, run `hyprpm reload`).
-* **"Unknown option" errors right after install?** Load the plugin once with `hyprpm reload`, then reload your config.
-* **Windows wobble twice?** Set `decoration = { wobble = { enabled = false } }`.
-* **Upgrading from `liquid-glass` or older configs?** Keys now live under `plugin:hyprimate:*` and durations are in milliseconds.
+- **Nothing animates?** Run `hyprctl plugin list` (if `hyprimate` is missing, run `hyprpm reload`).
+- **"Unknown option" errors right after install?** Load the plugin once with `hyprpm reload`, then reload your config.
+- **Windows wobble twice?** Set `decoration = { wobble = { enabled = false } }`.
+- **Upgrading from `liquid-glass` or older configs?** Keys now live under `plugin:hyprimate:*` and durations are in milliseconds.
 
 Full fixes and diagnostics live in **[Troubleshooting](https://github.com/JustinBacher/hyprimate/wiki/Troubleshooting)**.
 
@@ -254,12 +282,16 @@ Full fixes and diagnostics live in **[Troubleshooting](https://github.com/Justin
 
 ---
 
-## ⚡ You Can Make Your Own Animations, Too!
+## ⚡ You Can Make Your Own Animations, Too
 
-Don't see the effect in your head yet? Hyprimate lets you author custom **window**, **workspace**, and **live shader wallpaper** effects using GLSL shaders, portable GPU compute, and WebAssembly—or try bundled examples straight out of the box.
+Don't see the effect in your head yet? Hyprimate lets you author custom **window**, **workspace**, and **live shader
+wallpaper** effects using GLSL shaders, portable GPU compute, and WebAssembly—or try bundled examples straight out of
+the box.
 
 > [!TIP]
-> Ready to experiment? **[Build it →](https://github.com/JustinBacher/hyprimate/wiki/Custom-Effects)** *(see also [`examples/shaders/`](examples/shaders/))*
+> Ready to experiment? **[Build it →](https://github.com/JustinBacher/hyprimate/wiki/Custom-Effects)** _(see also [`examples/shaders/`](examples/shaders/))_
+
+<!-- -->
 
 > [!WARNING]
 > Custom effect packages are trusted GPU code and are not sandboxed. Only run packages you wrote or trust.
@@ -271,19 +303,23 @@ Don't see the effect in your head yet? Hyprimate lets you author custom **window
 > [!NOTE]
 > These are exciting ideas on the horizon, not promises or release timelines.
 
-* 🖥️ **More compositors & desktops** — KDE Plasma, GNOME, Niri, and beyond *(each requires a deeper, custom integration due to its compositor APIs and limitations)*
-* 🖱️ **Mouse & cursor animations** — reactive trails and physics right at your pointer
-* 🖼️ **Window border animations** — dynamic borders that move and react with your windows
-* ✨ **More animation styles** — fresh physics, materials, and workspace transitions
+- 🖥️ **More compositors & desktops** — KDE Plasma, GNOME, Niri, and beyond _(each requires a deeper, custom integration
+  due to its compositor APIs and limitations)_
+- 🖱️ **Mouse & cursor animations** — reactive trails and physics right at your pointer
+- 🖼️ **Window border animations** — dynamic borders that move and react with your windows
+- ✨ **More animation styles** — fresh physics, materials, and workspace transitions
 
 ---
 
 ## 💡 Inspired By
 
-Hyprimate stands on the shoulders of two iconic projects that proved desktop compositors can be joyful, playful, and wildly expressive:
+Hyprimate stands on the shoulders of two iconic projects that proved desktop compositors can be joyful, playful, and
+wildly expressive:
 
-* [**Compiz**](https://github.com/compiz-reloaded/compiz) — The pioneer that made a generation fall in love with wobbly windows and 3D desktop cubes.
-* [**Burn My Windows**](https://github.com/Schneegans/Burn-My-Windows) — Simon Schneegans' creative showcase of theatrical window effects that kept expressive desktop animations thriving.
+- [**Compiz**](https://github.com/compiz-reloaded/compiz) — The pioneer that made a generation fall in love with wobbly
+  windows and 3D desktop cubes.
+- [**Burn My Windows**](https://github.com/Schneegans/Burn-My-Windows) — Simon Schneegans' creative showcase of
+  theatrical window effects that kept expressive desktop animations thriving.
 
 ---
 
@@ -308,17 +344,24 @@ Huge thanks to everyone helping shape Hyprimate!
   </tr>
 </table>
 
-Want to jump in? Bug reports, animation ideas, custom shaders, and PRs are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and our [AI Policy](AI%20POLICY.md) *(code generation is AI-assisted, human-reviewed)*.
+Want to jump in? Bug reports, animation ideas, custom shaders, and PRs are welcome!
+See [CONTRIBUTING.md](CONTRIBUTING.md) and our [AI Policy](AI%20POLICY.md) _(code generation is AI-assisted, human-reviewed)_.
 
 ---
 
 ## 📚 Docs & License
 
-* **User Docs:** [Hyprimate Wiki](https://github.com/JustinBacher/hyprimate/wiki) ([Getting Started](https://github.com/JustinBacher/hyprimate/wiki/Getting-Started) · [Configuration Guide](https://github.com/JustinBacher/hyprimate/wiki/Configuration-Guide) · [Custom Effects](https://github.com/JustinBacher/hyprimate/wiki/Custom-Effects) · [Troubleshooting](https://github.com/JustinBacher/hyprimate/wiki/Troubleshooting))
-* **SDK & Internals:** [Shader ABI](docs/shaders.md) · [GPU Compute ABI](docs/compute.md) · [WASM ABI](docs/wasm-effects.md) · [Package SDK](sdk/README.md) · [ADRs](docs/adr/) · [Glossary](CONTEXT.md) · [Dev Tooling](tools/dev/README.md)
-* **License:** Code and docs are licensed under [Apache 2.0](LICENSE) ([NOTICE](NOTICE)). Bundled artwork and demo previews are **not** covered—see [CREDITS.md](CREDITS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+<!-- markdownlint-disable MD013 -->
+
+- **User Docs:** [Hyprimate Wiki](https://github.com/JustinBacher/hyprimate/wiki) ([Getting Started](https://github.com/JustinBacher/hyprimate/wiki/Getting-Started) · [Configuration Guide](https://github.com/JustinBacher/hyprimate/wiki/Configuration-Guide) · [Custom Effects](https://github.com/JustinBacher/hyprimate/wiki/Custom-Effects) · [Troubleshooting](https://github.com/JustinBacher/hyprimate/wiki/Troubleshooting))
+- **SDK & Internals:** [Shader ABI](docs/shaders.md) · [GPU Compute ABI](docs/compute.md) · [WASM ABI](docs/wasm-effects.md) · [Package SDK](sdk/README.md) · [ADRs](docs/adr/) · [Glossary](CONTEXT.md) · [Dev Tooling](tools/dev/README.md)
+- **License:** Code and docs are licensed under [Apache 2.0](LICENSE) ([NOTICE](NOTICE)). Bundled artwork and demo previews are **not** covered—see [CREDITS.md](CREDITS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+<!-- markdownlint-enable MD013 -->
 
 ## 📈 Star History
+
+<!-- markdownlint-disable MD013 -->
 
 <a href="https://www.star-history.com/?repos=justinbacher%2Fhyprimate&type=date&legend=top-left">
  <picture>
@@ -327,3 +370,5 @@ Want to jump in? Bug reports, animation ideas, custom shaders, and PRs are welco
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=justinbacher/hyprimate&type=date&legend=top-left" />
  </picture>
 </a>
+
+<!-- markdownlint-enable MD013 -->
