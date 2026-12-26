@@ -1524,10 +1524,16 @@ namespace hyprimate::shader {
                 worker.committed_serial >= worker.open_publish_serial ||
                 (worker.pin && worker.pin.serial() >= worker.open_publish_serial &&
                     w.accepted_tick == expected_tick);
+            // Neither the first pose nor the next should wait for a catch-up batch's
+            // tail. Previews publish whenever the previous pose has been drawn, also
+            // in the unpublished batches queued behind an outstanding one.
+            const bool previews =
+                v3 && open && profile.continue_open_to_close && source_declarations == 0;
             const auto offeredValue3 = worker.lease.offer_batch({batch.data(), count},
                 publish_batch ? wasm::WorkerSourceReservation{source_token, source_declarations}
                               : wasm::WorkerSourceReservation{},
-                publish_batch);
+                publish_batch,
+                previews);
             if (source_queued && source_token && publish_batch && offeredValue3.accepted)
                 *source_queued = true;
             if (offeredValue3.result == wasm::WindowWorkerPool::Offer::Retired &&

@@ -508,6 +508,13 @@ must restore that exact checkpoint before changing direction. A visible
 publication is fenced until an owner draw acknowledges it; transparent Open
 preparation does not wait for an acknowledgment.
 
+For a v3 Open with Close continuation and no worker sidebands, any active job
+may also publish: the worker publishes it when no drawable pose is awaiting an
+owner draw as the job starts, and otherwise only integrates it. A guest cannot
+assume that only the last job of a batch is publication-eligible. No queued
+integration work is discarded, and the owner-draw fence is unchanged, so at
+most one drawable pose is unacknowledged at a time.
+
 Window worker v3 packages may opt into presentation checkpoints with
 `"presentation_checkpoints": N` in `window_lifecycle`, where N is 3 through 8.
 The extended publication record (advertised by

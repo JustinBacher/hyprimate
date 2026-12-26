@@ -251,11 +251,17 @@ and window count. For a staged build, pass the staged `effect.json` instead.
 
 The CSV counts newly sampled worker serials with drawable geometry, excluding
 transparent preparation and repeated samples. It reports time to the first
-drawable packet and to guest completion, p95 and maximum inter-pose gaps, and
-p95 CPU time to collect and submit work per tick. The standalone driver sends
-fixed simulation slices and keeps one publication batch in flight per window;
-this is a headless worker baseline, not a compositor, GPU, or display timing.
-Do not compare it directly with the historical native cadence rows above.
+drawable packet and to guest completion, the first-to-second pose gap, p95 and
+maximum inter-pose gaps, and p95 CPU time to collect and submit work per tick.
+The standalone driver sends fixed simulation slices. Like the host, it leaves
+later Open batches unpublished while a published batch is outstanding. Append
+`--pipelined` to let active frames queue behind earlier batches, up to the worker
+pool's ordinary limits; BEGIN and hidden Open preparation are unchanged. Append
+`--open-previews` to apply the host's Open policy: any active step also publishes
+when the previous pose has already been consumed. Omit the flag for the
+tail-only baseline. The benchmark does not measure compositor, GPU, or
+display timing. Do not compare it directly with the historical native cadence
+rows above.
 
 `PaperCrumple::begin` accepts an explicit seed for repeatable force loading.
 The `--crumpled` rendering harness generates its seeded pose bank before

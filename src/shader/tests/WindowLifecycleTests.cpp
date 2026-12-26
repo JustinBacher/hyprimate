@@ -3186,7 +3186,9 @@ namespace {
                 continue;
             }
             const auto staged_serial = instance.window_worker_serial(true);
-            CHECK(staged_serial != 0);
+            // This fixture becomes ready during the third 24-job preparation batch.
+            // The next batch previews its first advance, not its catch-up tail.
+            CHECK(staged_serial == 1 + 3 * 24 + 1);
             CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL, "open staged target untouched"));
             CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
             CHECK(instance.window_worker_serial(false) == staged_serial);

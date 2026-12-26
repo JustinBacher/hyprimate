@@ -47,10 +47,10 @@ namespace {
         w::WindowWorkerPool::Lease lease;
         HyprimateWindowObservationV1 observation{};
         Backlog backlog;
-        std::uint64_t submitted{}, seen{};
+        std::uint64_t submitted{}, seen{}, published{};
         unsigned poses{};
         bool preparing{};
-        double first_ms{}, finish_ms{}, last_ms{};
+        double first_ms{}, first_gap_ms{}, finish_ms{}, last_ms{};
         std::vector<double> gaps;
 
         void start(unsigned index, std::uint32_t event, double duration) {
@@ -83,7 +83,11 @@ namespace {
             observation.flags &= ~HyprimateWindowEventEntry;
         }
 
-        void tick(double elapsed, double delta, std::size_t index_output) {
+        void tick(double elapsed,
+            double delta,
+            std::size_t index_output,
+            bool pipelined,
+            bool open_previews) {
             if (lease.failed())
                 throw std::runtime_error(
                     "worker execution failed for " +
@@ -106,15 +110,17 @@ namespace {
                     lease.acknowledge(seen);
                     if (poses++ == 0)
                         first_ms = time;
-                    else
+                    else {
+                        if (poses == 2) first_gap_ms = time - last_ms;
                         gaps.push_back(time - last_ms);
+                    }
                     last_ms = time;
                 }
             }
             (void)backlog.observe(delta);
-            // One publication batch in flight per window. Hidden Open preparation is
-            // driven by zero-time jobs; drawable work consumes only observed elapsed time.
-            if (seen < submitted) return;
+            // Keep BEGIN and zero-time Open preparation serialized in both modes. The
+            // pipelined comparison lets the pool's normal credit limits gate active batches.
+            if (seen < submitted && (!pipelined || preparing || seen == 0)) return;
             std::array<HyprimateWindowWorkerJobV1, PREPARE_BATCH> jobs;
             std::size_t count = 0;
             auto remaining = backlog.seconds;
@@ -130,11 +136,20 @@ namespace {
                 remaining -= advance;
             }
             if (!count) return;
-            const auto offered = lease.offer_batch({jobs.data(), count});
+            // Match the host: while a published Open batch is outstanding, later batches
+            // only integrate.
+            const bool publish = observation.event != HyprimateOpen || seen >= published;
+            const auto offered = lease.offer_batch({jobs.data(), count},
+                {},
+                publish,
+                open_previews && observation.event == HyprimateOpen && !preparing);
+            // A terminal packet may have published after our cutoff.
+            if (offered.result == Offer::Retired) return;
             if (offered.result != Offer::Accepted && offered.result != Offer::Full &&
                 offered.result != Offer::AdvanceLimit)
                 throw std::runtime_error("worker rejected ADVANCE");
             submitted += offered.accepted;
+            if (publish && offered.accepted) published = submitted;
             if (!preparing) backlog.accepted(offered.accepted * Backlog::SLICE);
         }
     };
@@ -146,7 +161,9 @@ namespace {
         std::size_t index_output,
         unsigned hz,
         unsigned count,
-        std::uint32_t event) {
+        std::uint32_t event,
+        bool pipelined,
+        bool open_previews) {
         const auto event_name = event == HyprimateOpen ? "open" : "close";
         const auto duration_ms = event == HyprimateOpen ? 600 : 500;
         const auto values = s::parameter_values(package,
@@ -194,7 +211,7 @@ namespace {
             active = 0;
             for (auto &window : windows) {
                 if (!window.lease) continue;
-                window.tick(elapsed.count(), delta.count(), index_output);
+                window.tick(elapsed.count(), delta.count(), index_output, pipelined, open_previews);
                 active += bool(window.lease);
             }
             submission.push_back(Milliseconds(Clock::now() - now).count());
@@ -209,7 +226,7 @@ namespace {
         for (unsigned index = 0; index < count; ++index) {
             auto &window = windows[index];
             const auto gap_p95 = p95(window.gaps);
-            std::printf("%s,%u,%u,%u,%u,%.2f,%.2f,%.2f,%.2f,%.3f\n",
+            std::printf("%s,%u,%u,%u,%u,%.2f,%.2f,%.2f,%.2f,%.3f,%.2f\n",
                 event_name,
                 hz,
                 count,
@@ -219,7 +236,8 @@ namespace {
                 window.finish_ms,
                 gap_p95,
                 window.gaps.empty() ? 0 : window.gaps.back(),
-                submission_p95);
+                submission_p95,
+                window.first_gap_ms);
             passed &= window.poses > 1 && window.finish_ms > 0;
         }
         std::fflush(stdout);
@@ -231,11 +249,24 @@ namespace {
 }  // namespace
 
 int main(int argc, char **argv) try {
+    bool pipelined = false, open_previews = false;
+    while (argc > 1) {
+        const std::string_view flag = argv[argc - 1];
+        if (flag == "--pipelined" && !pipelined)
+            pipelined = true;
+        else if (flag == "--open-previews" && !open_previews)
+            open_previews = true;
+        else
+            break;
+        --argc;
+    }
     unsigned hz_filter = 0, count_filter = 0;
     if ((argc != 2 && argc != 4) ||
         (argc == 4 && (!parse_choice(argv[2], RATES, hz_filter) ||
                           !parse_choice(argv[3], COUNTS, count_filter)))) {
-        std::fprintf(stderr, "usage: %s effect.json [60|120|144 1|4]\n", argv[0]);
+        std::fprintf(stderr,
+            "usage: %s effect.json [60|120|144 1|4] [--pipelined] [--open-previews]\n",
+            argv[0]);
         return 2;
     }
     const auto package = s::load_package(argv[1]);
@@ -257,14 +288,22 @@ int main(int argc, char **argv) try {
     w::WindowWorkerPool pool;
     std::puts(
         "event,hz,windows,index,poses,first_ms,finish_ms,p95_pose_gap_ms,max_pose_gap_ms,"
-        "submit_collect_p95_ms");
+        "submit_collect_p95_ms,first_pose_gap_ms");
     for (const auto hz : RATES) {
         if (hz_filter && hz != hz_filter) continue;
         for (const auto count : COUNTS) {
             if (count_filter && count != count_filter) continue;
             for (const auto event : EVENTS)
-                measure(
-                    pool, *package, *prepared, specs, indexed - specs.begin(), hz, count, event);
+                measure(pool,
+                    *package,
+                    *prepared,
+                    specs,
+                    indexed - specs.begin(),
+                    hz,
+                    count,
+                    event,
+                    pipelined,
+                    open_previews);
         }
     }
     return 0;

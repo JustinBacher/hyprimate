@@ -76,13 +76,16 @@ namespace hyprimate::wasm {
             [[nodiscard]] Offer offer(const HyprimateWindowWorkerJobV1 &job,
                 bool publish = true,
                 WorkerSourceReservation source = {}) noexcept;
-            // Atomically enqueue the accepted prefix, publishing only its final
-            // result (and any COMPLETE). The optional source belongs to that
-            // final accepted job; every job must describe the same source sample.
-            // result describes the first rejection, or Accepted for the full span.
+            // Atomically enqueue the accepted prefix, normally publishing its final
+            // result (and any COMPLETE). With previews, any accepted job also publishes
+            // if no owner draw is pending when the lane starts it; previews never block
+            // and carry no source token. The source belongs to the final accepted job;
+            // every job must describe the same source sample.
+            // Result describes the first rejection, or Accepted for the full span.
             [[nodiscard]] BatchOffer offer_batch(std::span<const HyprimateWindowWorkerJobV1> jobs,
                 WorkerSourceReservation source = {},
-                bool publish = true) noexcept;
+                bool publish = true,
+                bool previews = false) noexcept;
             [[nodiscard]] std::uint64_t sample_ready() const noexcept;
             // Choose the newest result at or before the sampled cutoff, retaining it
             // for reselection if not drawn. Older results survive only in existing pins.
@@ -128,7 +131,8 @@ namespace hyprimate::wasm {
             explicit Lease(std::shared_ptr<Run> run) noexcept;
             [[nodiscard]] BatchOffer offer_impl(std::span<const HyprimateWindowWorkerJobV1> jobs,
                 bool publish,
-                WorkerSourceReservation source) noexcept;
+                WorkerSourceReservation source,
+                bool previews) noexcept;
             std::shared_ptr<Run> m_run;
         };
 

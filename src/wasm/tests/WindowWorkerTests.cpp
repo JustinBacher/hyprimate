@@ -944,6 +944,54 @@ namespace {
         expect(!fault->sample_ready(), "trapping intermediate input publishes no packet");
     }
 
+    void open_previews_publish_only_while_the_owner_is_clear() {
+        const auto program = open_close_continuation_module();
+        if (!program) return;
+        WindowWorkerPool pool(1);
+        const auto admit = [&] {
+            return pool.admit(program, {}, CAPACITIES, FUEL_PER_TICK, 0, {}, true, 0);
+        };
+        // Serial 1 previews into a clear owner. Serials 2 and 3 run while it is
+        // undrawn, publishing nothing and not blocking: COMPLETE (serial 4) is
+        // reached without any acknowledgement.
+        auto undrawn = admit();
+        expect(bool(undrawn), "admit undrawn preview worker");
+        if (undrawn) {
+            const std::array queued{open_job(1, true), open_job(2), open_job(3), open_job(4)};
+            const auto offered = undrawn->offer_batch(queued, {}, false, true);
+            expect(offered.result == WindowWorkerPool::Offer::Accepted &&
+                       offered.accepted == queued.size(),
+                "queue unpublished Open batch with previews");
+            expect(await([&] { return undrawn->failed() || undrawn->sample_ready() >= 2; }) &&
+                       !undrawn->failed(),
+                "previews do not block behind an undrawn pose");
+            expect(undrawn->sample_ready() == 2, "only the first preview and COMPLETE publish");
+            const auto last = undrawn->select(undrawn->sample_ready());
+            expect(bool(last) && last.serial() == 4 && last.status() == WorkerStatus::Complete,
+                "COMPLETE follows the unpublished previews");
+            undrawn->cancel();
+        }
+
+        auto drawn = admit();
+        expect(bool(drawn), "admit drawn preview worker");
+        if (!drawn) return;
+        const auto preview = [&](std::uint64_t serial, std::uint64_t sequence) {
+            const std::array queued{open_job(serial, serial == 1)};
+            expect(drawn->offer_batch(queued, {}, false, true).result ==
+                       WindowWorkerPool::Offer::Accepted,
+                "queue preview");
+            expect(await([&] { return drawn->failed() || drawn->sample_ready() >= sequence; }) &&
+                       !drawn->failed(),
+                "preview publishes into a clear owner");
+            const auto pose = drawn->select(drawn->sample_ready());
+            expect(bool(pose) && pose.serial() == serial, "preview is the newest pose");
+            if (pose) drawn->acknowledge(pose.serial());
+        };
+        preview(1, 1);
+        preview(2, 2);
+        drawn->cancel();
+    }
+
     void open_readiness_checks_coalesced_poses() {
         constexpr std::string_view wat = R"wat(
             (module
@@ -1663,6 +1711,7 @@ int main() {
     typed_outputs_and_admission();
     open_readiness_checks_coalesced_poses();
     open_close_continuation_preserves_acknowledged_draw();
+    open_previews_publish_only_while_the_owner_is_clear();
     presentation_checkpoints();
     close_after_active_status_load();
     fuel_per_quantum();

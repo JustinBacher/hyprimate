@@ -233,6 +233,11 @@ namespace hyprimate::wasm {
             std::uint64_t advance_total{};
             WorkerSourceReservation source{};
             bool publish = true;
+            // Upgraded to publish by the lane if no owner draw is pending when it starts.
+            bool preview{};
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
+            std::chrono::steady_clock::time_point queued_at{};
+#endif
         };
         struct Slot {
             std::atomic<SlotState> state{SlotState::Free};
@@ -431,11 +436,17 @@ namespace hyprimate::wasm {
                     if (!candidate.closing &&
                         candidate.read == item->input_write.load(std::memory_order_acquire))
                         continue;
-                    const bool next_publish =
-                        !candidate.closing && item->inputs[candidate.read % INPUT_COUNT].publish;
-                    if (!candidate.closing && item->fence_serial &&
-                        (item->fence_close || next_publish) &&
-                        item->fence_ack.load(std::memory_order_acquire) < item->fence_serial)
+                    // A preview never waits on the owner: it publishes only if no draw is pending
+                    // when its invocation starts, and otherwise just integrates.
+                    const bool owner_pending =
+                        item->fence_serial &&
+                        item->fence_ack.load(std::memory_order_acquire) < item->fence_serial;
+                    auto *queued =
+                        candidate.closing ? nullptr : &item->inputs[candidate.read % INPUT_COUNT];
+                    const bool upgrade =
+                        queued && queued->preview && !item->pending && !owner_pending;
+                    const bool next_publish = queued && (queued->publish || upgrade);
+                    if (!candidate.closing && owner_pending && (item->fence_close || next_publish))
                         continue;
                     // Only new published ordinary invocations are paced. Scan on for
                     // Close handoffs, unpublished batch sub-slices, and resumptions
@@ -480,6 +491,7 @@ namespace hyprimate::wasm {
                         pick.did_work = true;
                         return pick;
                     }
+                    if (upgrade) queued->publish = true;
                     pick.action = PickAction::Execute;
                     pick.candidate = candidate;
                     return pick;
@@ -655,7 +667,9 @@ namespace hyprimate::wasm {
                         if (hooks.before_invocation) hooks.before_invocation(hooks.context);
                         last_start = Clock::now();
                     }
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
                     WorkerPollTiming timing{item->pending};
+#endif
                     const auto result = item->instance->run_worker(input.job,
                         std::span(item->parameters.data(), item->parameter_count),
                         std::span(item->specs.data(), item->output_count),
@@ -664,8 +678,12 @@ namespace hyprimate::wasm {
                         nullptr,
                         item->fuel_per_quantum,
                         &item->exchange);
-                    timing.finish(
-                        input.job.serial, bool(result && *result == WorkerStatus::Pending));
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
+                    timing.finish(input.job,
+                        input.publish,
+                        input.queued_at,
+                        bool(result && *result == WorkerStatus::Pending));
+#endif
                     if (result && *result == WorkerStatus::Pending) {
                         item->pending_close = candidate.closing;
                         item->pending = true;
@@ -1048,20 +1066,22 @@ namespace hyprimate::wasm {
     WindowWorkerPool::Offer WindowWorkerPool::Lease::offer(const HyprimateWindowWorkerJobV1 &job,
         bool publish,
         WorkerSourceReservation source) noexcept {
-        return offer_impl(std::span(&job, 1), publish, source).result;
+        return offer_impl(std::span(&job, 1), publish, source, false).result;
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_batch(
         std::span<const HyprimateWindowWorkerJobV1> jobs,
         WorkerSourceReservation source,
-        bool publish) noexcept {
-        return offer_impl(jobs, publish, source);
+        bool publish,
+        bool previews) noexcept {
+        return offer_impl(jobs, publish, source, previews);
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_impl(
         std::span<const HyprimateWindowWorkerJobV1> jobs,
         bool publish,
-        WorkerSourceReservation source) noexcept {
+        WorkerSourceReservation source,
+        bool previews) noexcept {
         if (jobs.empty()) return {Offer::Accepted, 0};
         if (!m_run || m_run->revoked.load(std::memory_order_acquire) ||
             m_run->status.load(std::memory_order_acquire) != Run::Status::Active)
@@ -1104,7 +1124,8 @@ namespace hyprimate::wasm {
                 break;
             }
             offered_advance += advanceTime;
-            m_run->inputs[(write + accepted) % INPUT_COUNT] = {job, offered_advance, {}, false};
+            m_run->inputs[(write + accepted) % INPUT_COUNT] = {
+                job, offered_advance, {}, false, previews};
             last_serial = job.serial;
             began = true;
             ++accepted;
@@ -1115,6 +1136,14 @@ namespace hyprimate::wasm {
             m_run->offered_advance = offered_advance;
             m_run->last_serial = last_serial;
             m_run->began = began;
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
+            if (WorkerPollTiming::enabled()) {
+                // This measures enqueue-to-first-poll, not resumption wait.
+                const auto queued_at = WorkerPollTiming::Clock::now();
+                for (std::size_t i = 0; i < accepted; ++i)
+                    m_run->inputs[(write + i) % INPUT_COUNT].queued_at = queued_at;
+            }
+#endif
             // The lane cannot see any member until the final publication flag
             // and the whole accepted prefix have been written.
             m_run->input_write.store(write + accepted, std::memory_order_release);
