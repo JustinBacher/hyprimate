@@ -57,7 +57,6 @@ hyprimate_add_wasm_package(swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
         "${swarm_source_dir}/SwarmSpriteProjection.cpp"
         ${HYPRIMATE_MUSL_MATH_SOURCES}
     COMPILE_OPTIONS -msimd128 "-DHYPRIMATE_SWARM_MATH_MODE=${HYPRIMATE_SWARM_MATH_MODE}" -ffp-contract=off
-    INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
     C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
     LINK_OPTIONS -Wl,--strip-all
     ASSETS

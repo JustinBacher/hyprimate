@@ -54,7 +54,6 @@ if(NOT paper_worker_staged)
             ${paper_worker_source}/shadow-depth.vert
             ${paper_grid_shared_assets}
         GENERATED_ASSETS "${paper_worker_indices}"
-        INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
         COMPILE_OPTIONS -ffp-contract=off
         C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
         LINK_OPTIONS -Wl,--strip-all)
@@ -73,7 +72,6 @@ if(NOT paper_resize_staged)
             ${paper_resize_source}/shadow-depth.vert
             ${paper_grid_shared_assets}
         GENERATED_ASSETS "${paper_resize_indices}"
-        INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
         COMPILE_OPTIONS -ffp-contract=off
         C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
         LINK_OPTIONS -Wl,--strip-all)
@@ -108,6 +106,5 @@ else()
             ${paper_worker_source}/present.frag
         COMPILE_OPTIONS -O3 -fhosted -ffp-contract=off ${paper_crumple_target_options}
         C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
-        INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
         LINK_OPTIONS -Wl,--strip-all ${paper_crumple_target_options})
 endif()

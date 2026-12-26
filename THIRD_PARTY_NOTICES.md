@@ -32,11 +32,13 @@ by which the variants reached this project is not recorded.
 Copyright (c) 2014 David Hoskins
 ```
 
-**[musl libc](https://musl.libc.org/)** v1.2.6 supplies the deterministic
+**[musl libc](https://musl.libc.org/)** v1.2.6 supplies deterministic
 `sin`, `cos`, `asin`, `exp`, `expm1`, `atan2`, `hypot`, and `pow`
-implementations are fetched at configure time from the pinned release tarball (SHA-256 d585fd3b…0512a), with only project shims and the adapter kept in `third_party/musl-math`. They are compiled into the
-first-party WebAssembly effect packages and the native test oracles. musl's
-`COPYRIGHT` file is fetched with them, installed as `musl-COPYRIGHT` under `${CMAKE_INSTALL_DATADIR}/licenses/hyprimate`, and identifies:
+implementations for the first-party WebAssembly effect packages and native
+test oracles. `cmake/MuslMath.cmake` fetches the pinned upstream sources;
+the project-owned shims are in `src/wasm/`. The upstream `COPYRIGHT` file
+is installed as `musl-COPYRIGHT` under `${CMAKE_INSTALL_DATADIR}/licenses/hyprimate`
+and identifies:
 
 ```text
 Copyright © 2005-2020 Rich Felker, et al.

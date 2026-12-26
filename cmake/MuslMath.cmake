@@ -1,7 +1,10 @@
 # Compile only the portable musl math subset used by the native and WASM builds.
 include(FetchContent)
+# Archives are musl 1.2.6, commit 9fa28ece75d8a2191de7c5bb53bed224c5947417.
 FetchContent_Declare(musl
     URL https://musl.libc.org/releases/musl-1.2.6.tar.gz
+        https://sources.buildroot.net/musl/musl-1.2.6.tar.gz
+    TIMEOUT 30
     URL_HASH SHA256=d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a)
 FetchContent_MakeAvailable(musl)
 
@@ -38,7 +41,7 @@ set(HYPRIMATE_MUSL_MATH_C_OPTIONS
     -ffp-contract=off
     -fno-math-errno
     -fno-builtin
-    "-include${CMAKE_CURRENT_LIST_DIR}/hm_prefix.h"
+    "-include${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/hm_prefix.h"
     "-I${musl_SOURCE_DIR}/src/internal"
     "-I${musl_SOURCE_DIR}/arch/generic"
     -Wno-unused-parameter
@@ -46,11 +49,6 @@ set(HYPRIMATE_MUSL_MATH_C_OPTIONS
     -Wno-tautological-compare
     -Wno-parentheses
 )
-
-# ---------------------------------------------------------------------------
-# Public include directory for consumers (holds hm_math.h).
-# ---------------------------------------------------------------------------
-set(HYPRIMATE_MUSL_MATH_INCLUDE_DIR ${CMAKE_CURRENT_LIST_DIR}/include)
 
 # ---------------------------------------------------------------------------
 # Function: hyprimate_add_musl_math_library()
@@ -71,10 +69,7 @@ function(hyprimate_add_musl_math_library)
     target_compile_options(hyprimate-musl-math PRIVATE -Wno-unused-but-set-variable
         $<$<C_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
 
-    # Public include directory for hm_math.h
-    target_include_directories(hyprimate-musl-math
-        PUBLIC ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
-    )
+    target_include_directories(hyprimate-musl-math PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     # Ensure the target is built with the same C standard
     set_target_properties(hyprimate-musl-math PROPERTIES

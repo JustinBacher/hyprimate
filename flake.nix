@@ -59,7 +59,10 @@
 
       # Extracted official musl 1.2.6 tree (archive SHA256 d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a).
       muslSource = pkgs.fetchzip {
-        url = "https://musl.libc.org/releases/musl-1.2.6.tar.gz";
+        urls = [
+          "https://musl.libc.org/releases/musl-1.2.6.tar.gz"
+          "https://sources.buildroot.net/musl/musl-1.2.6.tar.gz"
+        ];
         hash = "sha256-vcI36q0+leXQBuGms1Uf0IF6U4KLGmW3Yz2t7cpNw5k=";
       };
 

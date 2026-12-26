@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hm_math.h"
+#include "wasm/hm_math.h"
 #include "window/swarm/Swarm.hpp"
 
 namespace hyprimate::swarm_detail {

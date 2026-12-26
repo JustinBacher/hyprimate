@@ -11,9 +11,9 @@
 #include <vector>
 
 #include "MathParityInputs.hpp"
-#include "hm_math.h"
 #include "hyprimate_wasm_v1.h"
 #include "wasm/WasmRuntime.hpp"
+#include "wasm/hm_math.h"
 
 namespace {
     using namespace hyprimate::wasm;

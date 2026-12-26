@@ -89,7 +89,7 @@ mesh reconstruction. The rendering change was not adopted.
 
 The strict module computes `sin`, `cos`, `asin`, `exp`, `expm1`, `pow`, `atan2`
 and two-argument `hypot` with the pinned musl libm subset fetched by
-`third_party/musl-math/MuslMath.cmake`. The native oracle compiles the same sources, so the
+`cmake/MuslMath.cmake`. The native oracle compiles the same sources, so the
 guest and the oracle execute identical operations without host-boundary calls;
 the `atan2` batch helper evaluates element-wise. Three-argument `hypot` is a
 shared inline implementation over IEEE `sqrt`, compiled identically into native

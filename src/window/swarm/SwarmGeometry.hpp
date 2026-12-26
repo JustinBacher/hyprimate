@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-#include "hm_math.h"
+#include "wasm/hm_math.h"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmMeshData.hpp"
 #include "window/swarm/SwarmSprite.hpp"

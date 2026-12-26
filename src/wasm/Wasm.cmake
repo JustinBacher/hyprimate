@@ -55,9 +55,9 @@ else()
 endif()
 
 find_package(Threads REQUIRED)
-include(third_party/musl-math/MuslMath.cmake)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MuslMath.cmake")
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
-    # Vendored musl libm subset is C; top-level project is CXX-only.
+    # The musl math subset is C; the top-level project is CXX-only.
     enable_language(C)
     hyprimate_add_musl_math_library()
 endif()
@@ -111,7 +111,7 @@ if(BUILD_TESTING)
     set(math_parity_guest "${CMAKE_CURRENT_BINARY_DIR}/math-parity-guest.wasm")
     hyprimate_add_wasm_module("${math_parity_guest}"
         SOURCES src/wasm/tests/MathParityGuest.cpp ${HYPRIMATE_MUSL_MATH_SOURCES}
-        INCLUDE_DIRS sdk/include src/wasm/tests ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
+        INCLUDE_DIRS sdk/include src/wasm/tests
         COMPILE_OPTIONS -ffp-contract=off
         C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
         LINK_OPTIONS -Wl,--strip-all)
@@ -120,8 +120,7 @@ if(BUILD_TESTING)
     target_link_libraries(shader-wasm-math-parity PRIVATE shader-wasm hyprimate-musl-math)
     target_include_directories(shader-wasm-math-parity PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/tests"
-        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include"
-        "${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}")
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
     add_dependencies(shader-wasm-math-parity shader-wasm-math-parity-guest)
     add_test(NAME shader-wasm-math-parity COMMAND shader-wasm-math-parity "${math_parity_guest}")
 

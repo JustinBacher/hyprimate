@@ -2,8 +2,8 @@
 #include <cmath>
 #include <numbers>
 
-#include "hm_math.h"
 #include "shared/NumericDomain.hpp"
+#include "wasm/hm_math.h"
 #include "window/swarm/SwarmSprite.hpp"
 
 namespace hyprimate {

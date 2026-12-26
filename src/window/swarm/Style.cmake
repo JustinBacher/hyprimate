@@ -33,9 +33,6 @@ add_library(swarm-sprite-assets STATIC
     src/window/swarm/SwarmAtlas.cpp
     src/window/swarm/SwarmSprite.cpp)
 target_include_directories(swarm-sprite-assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-# SwarmGeometry.hpp includes hm_math.h; consumers (swarm-atlas, the shader package library)
-# only link this target.
-target_include_directories(swarm-sprite-assets PUBLIC "${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}")
 target_link_libraries(swarm-sprite-assets PRIVATE PNG::PNG hyprimate-plugin-options)
 target_sources(shader-package PRIVATE src/window/swarm/SwarmPackageAssets.cpp)
 target_link_libraries(shader-package PRIVATE swarm-sprite-assets)
@@ -54,7 +51,7 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
         src/window/swarm/SwarmStep.cpp
         src/window/swarm/SwarmSpriteProjection.cpp)
     # PUBLIC: header inlines instantiated by consumers (SwarmGeometry.hpp fill) reference
-    # hm_* symbols and need the hm_math.h include directory.
+    # hm_* symbols.
     target_link_libraries(swarm-oracle PUBLIC hyprimate-core hyprimate-musl-math)
     target_compile_options(swarm-oracle PRIVATE -ffp-contract=off)
 endif()
@@ -90,7 +87,6 @@ if(BUILD_TESTING)
                     src/window/swarm/SwarmStep.cpp
                     effects/swarm/math.cpp
                     ${HYPRIMATE_MUSL_MATH_SOURCES}
-                INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
                 COMPILE_OPTIONS -msimd128 -fno-access-control "-DHYPRIMATE_SWARM_MATH_MODE=${mode}" -ffp-contract=off
                 C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
                 LINK_OPTIONS -Wl,--strip-all)

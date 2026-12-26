@@ -7,8 +7,8 @@
 #include <numbers>
 #include <span>
 
-#include "hm_math.h"
 #include "shared/Core.hpp"
+#include "wasm/hm_math.h"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmDetail.hpp"
 

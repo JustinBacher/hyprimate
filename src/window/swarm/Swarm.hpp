@@ -9,7 +9,7 @@
 #ifndef HYPRIMATE_SWARM_MATH_MODE
 // Mode 5 (axis cull + batched hypot) is the default on native and WASM alike, so native tests
 // exercise the production close path. Modes 0/2/4 remain only for the parity probes/benchmarks.
-// The shared sources call the vendored musl subset (hm_*) directly, so no TU binds a bare libm
+// The shared sources call the pinned musl math subset (hm_*) directly, so no TU binds a bare libm
 // symbol; the sole backend split is in SwarmStep.cpp: guests batch hypot through the package-local
 // helper in effects/swarm/math.cpp, native computes the identical hm_hypot values
 // element-wise.

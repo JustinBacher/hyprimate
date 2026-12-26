@@ -1,12 +1,12 @@
 /*
- * hm_math.h — Public C interface for Hyprimate’s musl math subset.
+ * hm_math.h — Public C interface for the musl math adapter.
  *
  * Declares exactly 8 double-precision functions, prefixed with hm_ to avoid
  * collisions with host libc (glibc, wasi-libc, etc.). This header is
  * intended for inclusion by both C and C++ translation units.
  *
  * The implementation is provided by the static library target
- * hyprimate-musl-math (see MuslMath.cmake), which is built from verbatim
+ * hyprimate-musl-math (see cmake/MuslMath.cmake), which is built from verbatim
  * upstream musl 1.2.6 sources with hm_prefix.h force-included.
  */
 

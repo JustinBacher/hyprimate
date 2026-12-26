@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <span>
 
-#include "hm_math.h"
 #include "shared/Core.hpp"
+#include "wasm/hm_math.h"
 
 namespace hyprimate::paper::math {
     inline double sin(double x) {

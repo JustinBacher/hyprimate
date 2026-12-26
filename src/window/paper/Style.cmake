@@ -78,7 +78,6 @@ if(BUILD_TESTING)
                 src/window/paper/PaperContact.cpp
                 src/window/paper/PaperInteraction.cpp
                 ${HYPRIMATE_MUSL_MATH_SOURCES}
-            INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
             LINK_OPTIONS -Wl,--strip-all
             COMPILE_OPTIONS -ffp-contract=off
             C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS})

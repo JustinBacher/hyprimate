@@ -1816,11 +1816,11 @@ Reproduce the seeded comparison with
 `shader-swarm-package-replay EFFECT_JSON ATLAS_METADATA --output DIRECTORY`;
 use `--require-es30` in an actual Mesa GLES 3.0 context. Build the guest with
 `examples/shaders/swarm/build.sh`, which also stages the native atlas.
-Its steering functions use the pinned musl libm subset in
-`third_party/musl-math`, compiled identically into the guest and the native
-oracle: platform libm differences had amplified into different crowd
-interactions. The [math ABI](wasm-effects.md#window-worker-profile-v1) admits the same
-pure operations to synchronous lifecycle calls, with a shared
+Its steering functions use the same pinned musl math sources in the guest and
+the native oracle. CMake fetches them through `cmake/MuslMath.cmake`; platform
+libm differences had amplified into different crowd interactions. The
+[math ABI](wasm-effects.md#window-worker-profile-v1) admits the same pure
+operations to synchronous lifecycle calls, with a shared
 2,097,152-operation limit and an independent same-sized host-crossing
 limit per tick, plus finite argument/result checks. Swarm
 explicitly requests the existing 128-million lifecycle fuel ceiling; the

@@ -2,8 +2,8 @@
 #include <cstdint>
 
 #include "MathParityInputs.hpp"
-#include "hm_math.h"
 #include "hyprimate_wasm_v1.h"
+#include "wasm/hm_math.h"
 
 namespace {
     // One set_parameters batch is a single host call; a call per result would

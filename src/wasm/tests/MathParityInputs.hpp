@@ -6,7 +6,7 @@
 #include <cstdint>
 
 // Inputs shared by the native oracle and the WASI guest. Both sides evaluate the
-// same vendored musl routines and must produce bit-identical results, so every
+// same pinned musl routines and must produce bit-identical results, so every
 // special class (NaN sign/payload, signed infinities and zeros, subnormals,
 // normal extremes) is fed to every function.
 namespace math_parity {

@@ -1,10 +1,10 @@
 #include <cstdint>
 
-#include "hm_math.h"
+#include "wasm/hm_math.h"
 
 // Steering compounds tiny libm differences into different crowd interactions, so the shared
-// Swarm sources call the vendored musl subset (hm_*) directly and no TU in the guest or the
-// native oracle binds a bare libm symbol. The guest-only batch helper below is the sole
+// Swarm sources call the pinned musl math subset (hm_*) directly and no TU in the guest or
+// the native oracle binds a bare libm symbol. The guest-only batch helper below is the sole
 // exception, and it stays package-local behind a hyprimate_ prefix.
 #if defined(__wasi__)
 #ifndef HYPRIMATE_SWARM_MATH_MODE
