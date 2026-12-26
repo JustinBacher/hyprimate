@@ -12,6 +12,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+#include "ComputeTestResolver.hpp"
 #include "GlHarness.hpp"
 #include "compute/Compute.hpp"
 #include "shader/GlesRuntime.hpp"
@@ -24,13 +25,6 @@ namespace {
     constexpr Pixel SENTINEL{9, 13, 19, 255};
     constexpr std::array<Pixel, 4> COLORS{
         {{31, 67, 103, 255}, {61, 97, 139, 255}, {89, 43, 157, 255}, {113, 149, 53, 255}}};
-
-    bool current(void *owner) noexcept {
-        return eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
-    }
-    compute::GlResolver::Proc resolve(const char *name, void *) noexcept {
-        return reinterpret_cast<compute::GlResolver::Proc>(eglGetProcAddress(name));
-    }
 
     bool require(bool condition, const char *label) {
         if (!condition) std::fprintf(stderr, "FAIL: %s\n", label);
@@ -277,7 +271,7 @@ int main(int argc, char *const *argv) {
         return 77;
     }
     EGLContext owner = eglGetCurrentContext();
-    const compute::GlResolver resolver{resolve, current, &owner};
+    const compute::GlResolver resolver = compute_test::egl_resolver(owner);
     compute::Device probe;
     auto initialized = probe.initialize(resolver);
     if (!initialized) {

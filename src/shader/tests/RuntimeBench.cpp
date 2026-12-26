@@ -10,6 +10,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+#include "ComputeTestResolver.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
@@ -20,15 +21,6 @@ namespace {
     using EndQuery = void (*)(GLenum);
     using QueryResult = void (*)(GLuint, GLenum, GLuint64 *);
     constexpr GLenum TIME_ELAPSED = 0x88BF, GPU_DISJOINT = 0x8FBB;
-
-    hyprimate::compute::GlResolver::Proc resolve_compute(const char *name, void *) noexcept {
-        return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(eglGetProcAddress(name));
-    }
-
-    // NOLINTNEXTLINE(misc-const-correctness): fixed callback signature
-    bool compute_context_current(void *context) noexcept {
-        return eglGetCurrentContext() == *static_cast<const EGLContext *>(context);
-    }
 
     bool run(const std::filesystem::path &path,
         unsigned width,
@@ -58,8 +50,7 @@ namespace {
                 path.c_str());
             return false;
         }
-        const hyprimate::compute::GlResolver compute{
-            resolve_compute, compute_context_current, &context};
+        const hyprimate::compute::GlResolver compute = compute_test::egl_resolver(context);
         const bool prepared =
             program.initialize(std::move(package), *values, error, eglGetProcAddress, compute);
         const auto allocationStart = Clock::now();

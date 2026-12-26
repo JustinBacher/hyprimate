@@ -15,6 +15,7 @@
 #include <EGL/egl.h>
 
 #include "Check.hpp"
+#include "ComputeTestResolver.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
@@ -50,14 +51,6 @@ namespace driver_probe {
         GLint value = 0;
         glGetIntegeri_v(property, slot, &value);
         return value;
-    }
-
-    bool compute_context_current(void *owner) noexcept {
-        return owner && eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
-    }
-
-    hyprimate::compute::GlResolver::Proc resolve_compute(const char *name, void *) noexcept {
-        return eglGetProcAddress(name);
     }
 }  // namespace driver_probe
 
@@ -2516,8 +2509,7 @@ void main() { shade(color); }
         EGLContext context = eglGetCurrentContext();
         const EGLSurface drawSurface = eglGetCurrentSurface(EGL_DRAW);
         const EGLSurface readSurface = eglGetCurrentSurface(EGL_READ);
-        const hyprimate::compute::GlResolver computeResolver{
-            driver_probe::resolve_compute, driver_probe::compute_context_current, &context};
+        const hyprimate::compute::GlResolver computeResolver = compute_test::egl_resolver(context);
         Program program;
         Instance first, second;
         std::string error;
@@ -2556,9 +2548,7 @@ void main() { shade(color); }
             auto resolver_context = context;
             hyprimate::compute::GlResolver resolver{};
             if (cleanup == Cleanup::Vetoed) {
-                resolver = {driver_probe::resolve_compute,
-                    driver_probe::compute_context_current,
-                    &resolver_context};
+                resolver = compute_test::egl_resolver(resolver_context);
             }
             Program program;
             Instance instance;
@@ -2599,8 +2589,7 @@ void main() { shade(color); }
         if (!loaded) return;
         const Layers layers(8, 8);
         EGLContext context = eglGetCurrentContext();
-        const hyprimate::compute::GlResolver computeResolver{
-            driver_probe::resolve_compute, driver_probe::compute_context_current, &context};
+        const hyprimate::compute::GlResolver computeResolver = compute_test::egl_resolver(context);
         Program program;
         Instance first, second;
         std::string error;

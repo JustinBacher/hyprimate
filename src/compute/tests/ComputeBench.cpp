@@ -17,6 +17,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+#include "ComputeTestResolver.hpp"
 #include "compute/Compute.hpp"
 #include "compute/tests/DrmEglContext.hpp"
 #include "compute/tests/FixtureOracle.hpp"
@@ -32,12 +33,6 @@ namespace {
     constexpr unsigned WARM = 8, SAMPLES = 120, STEPS = 8, TARGET = 64;
     constexpr GLenum TIME_ELAPSED = 0x88bf, GPU_DISJOINT = 0x8fbb;
 
-    GlResolver::Proc resolve(const char *name, void *) noexcept {
-        return reinterpret_cast<GlResolver::Proc>(eglGetProcAddress(name));
-    }
-    bool current(void *owner) noexcept {
-        return eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
-    }
     double us(Clock::duration d) {
         return std::chrono::duration<double, std::micro>(d).count();
     }
@@ -333,7 +328,7 @@ void main() {
         Device device;
         const auto initStart = Clock::now();
         auto initialized =
-            device.initialize({resolve, current, &context}, cpu ? Backend::Slibs : mode);
+            device.initialize(compute_test::egl_resolver(context), cpu ? Backend::Slibs : mode);
         const auto initEnd = Clock::now();
         if (!initialized) {
             if (!cpu) {

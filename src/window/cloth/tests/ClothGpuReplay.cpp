@@ -19,6 +19,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+#include "ComputeTestResolver.hpp"
 #include "GlHarness.hpp"
 #include "compute/Compute.hpp"
 #include "compute/Types.hpp"
@@ -147,13 +148,6 @@ namespace {
         return sum;
     }
 
-    hyprimate::compute::GlResolver::Proc resolve_compute(const char *name, void *) noexcept {
-        return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(eglGetProcAddress(name));
-    }
-    bool compute_context_current(void *owner) noexcept {
-        return owner && eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
-    }
-
     int run(const std::string &manifest, hyprimate::compute::Backend backend) {
         auto loaded = s::load_package(manifest);
         require(static_cast<bool>(loaded), loaded ? "" : loaded.error());
@@ -182,8 +176,7 @@ namespace {
         values->at(indexOf("strength")).numbers[0] = 0.65;
 
         EGLContext owner = eglGetCurrentContext();
-        const hyprimate::compute::GlResolver computeResolver{
-            resolve_compute, compute_context_current, &owner};
+        const hyprimate::compute::GlResolver computeResolver = compute_test::egl_resolver(owner);
         s::Program program;
         std::string error;
         const bool programReady = program.initialize_window(

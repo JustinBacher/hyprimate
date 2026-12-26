@@ -19,6 +19,7 @@
 #include <GLES3/gl32.h>
 
 #include "Check.hpp"
+#include "ComputeTestResolver.hpp"
 #include "GlHarness.hpp"
 #include "compute/Compute.hpp"
 #include "shader/GlesRuntime.hpp"
@@ -59,17 +60,6 @@ namespace {
     constexpr GLenum WINDOW_MODE = 0x8F13, MAX_WINDOWS = 0x8F14, WINDOW_COUNT = 0x8F15;
     constexpr GLenum INCLUSIVE = 0x8F10, EXCLUSIVE = 0x8F11;
 
-    struct Owner {
-        EGLContext context = EGL_NO_CONTEXT;
-    };
-    // NOLINTNEXTLINE(misc-const-correctness): fixed callback signature
-    bool current(void *p) noexcept {
-        const auto *owner = static_cast<const Owner *>(p);
-        return owner && eglGetCurrentContext() == owner->context;
-    }
-    compute::GlResolver::Proc resolve_compute(const char *name, void *) noexcept {
-        return reinterpret_cast<compute::GlResolver::Proc>(eglGetProcAddress(name));
-    }
     template <class T>
     T proc(const char *name) {
         return reinterpret_cast<T>(eglGetProcAddress(name));
@@ -549,7 +539,7 @@ void main() { color = vec4(220.0/255.0, 40.0/255.0, 90.0/255.0, 1.0); }
         return true;
     }
     bool run_route(compute::GlResolver resolver,
-        const std::shared_ptr<Owner> &owner,
+        const std::shared_ptr<EGLContext> &owner,
         const compute::Capabilities &caps,
         compute::Backend preference) {
         compute::Device device;
@@ -808,8 +798,8 @@ int main(int argc, char *const *argv) {
     const auto *version = glGetString(GL_VERSION);
     std::printf("extended-state GL_VERSION=%s\n",
         version ? reinterpret_cast<const char *>(version) : "unknown");
-    const auto owner = std::make_shared<Owner>(Owner{eglGetCurrentContext()});
-    const compute::GlResolver resolver{resolve_compute, current, owner.get()};
+    const auto owner = std::make_shared<EGLContext>(eglGetCurrentContext());
+    const compute::GlResolver resolver = compute_test::egl_resolver(*owner);
     compute::Capabilities caps;
     {
         compute::Device probe;

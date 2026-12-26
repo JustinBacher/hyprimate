@@ -30,6 +30,7 @@
 #include <GLES3/gl3.h>
 
 #include "Check.hpp"
+#include "ComputeTestResolver.hpp"
 #include "gl/Gles2Capabilities.hpp"
 #include "gl/Gles2SidecarLoader.hpp"
 #include "shader/Gles2RasterExecution.hpp"
@@ -1928,13 +1929,6 @@ void main() { color = v_color; }
     // ---- S6: end-to-end packed uint field through the public stack ----
     namespace compute = hyprimate::compute;
 
-    bool packed_field_is_current(void *owner) noexcept {
-        return eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
-    }
-    compute::GlResolver::Proc packed_field_resolve(const char *name, void *) noexcept {
-        return reinterpret_cast<compute::GlResolver::Proc>(eglGetProcAddress(name));
-    }
-
     void run_packed_field_draws() {
         // Non-multiple prime width and odd height so physical widths (7, 14, 21, 28)
         // never align to powers of two or lane counts.
@@ -1984,8 +1978,7 @@ void main() { color = v_color; }
         EglContext context{2};
         check(context.valid, "packed field EGL context");
         compute::Device device;
-        const compute::GlResolver resolver{
-            packed_field_resolve, packed_field_is_current, &context.context};
+        const compute::GlResolver resolver = compute_test::egl_resolver(context.context);
         check(device.initialize(resolver, compute::Backend::Auto).has_value(), "device initialize");
         auto f1 = device.allocate(compute::FieldDesc{
             compute::Type{compute::Element::Uint, 1}, compute::Domain{fw, fh, 1}});
@@ -2407,8 +2400,7 @@ void main() { color = v_color; }
         constexpr unsigned fw = 3, fh = 2;
         EglContext context{2};
         check(context.valid, "packed field lifetime EGL context");
-        const compute::GlResolver resolver{
-            packed_field_resolve, packed_field_is_current, &context.context};
+        const compute::GlResolver resolver = compute_test::egl_resolver(context.context);
 
         Package package;
         package.version = 2;
@@ -2799,8 +2791,7 @@ void main() { color = v_color; }
 
             const auto values = parameter_values(pkg);
             check(bool(values), values ? "" : values.error());
-            const compute::GlResolver computeResolver{
-                packed_field_resolve, packed_field_is_current, &egl_context};
+            const compute::GlResolver computeResolver = compute_test::egl_resolver(egl_context);
             Program program;
             const bool programReady =
                 program.initialize(pkg, *values, error, eglGetProcAddress, computeResolver);
@@ -2828,8 +2819,7 @@ void main() { color = v_color; }
             }
         } else {
             compute::Device device;
-            const compute::GlResolver resolver{
-                packed_field_resolve, packed_field_is_current, &egl_context};
+            const compute::GlResolver resolver = compute_test::egl_resolver(egl_context);
             check(device.initialize(resolver, compute::Backend::Auto).has_value(),
                 "ES2 packed reveal device initialize");
             auto veil_field = device.allocate(compute::FieldDesc{

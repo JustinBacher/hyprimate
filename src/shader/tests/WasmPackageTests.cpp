@@ -12,6 +12,7 @@
 #include <GLES3/gl3.h>
 
 #include "Check.hpp"
+#include "ComputeTestResolver.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
@@ -48,13 +49,6 @@ extern "C" void GL_APIENTRY __wrap_glTexSubImage2D(GLenum target,
 namespace {
     using namespace hyprimate::shader;
     using Pixel = std::array<std::uint8_t, 4>;
-
-    hyprimate::compute::GlResolver::Proc resolve_compute(const char *name, void *) noexcept {
-        return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(eglGetProcAddress(name));
-    }
-    bool compute_context_current(void *owner) noexcept {
-        return owner && eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
-    }
 
     struct Images {
         Source source{};
@@ -554,8 +548,7 @@ int main(int argc, char *const *argv) {
     if (indices) return run_index(packageDir) ? 0 : 1;
 
     EGLContext owner = eglGetCurrentContext();
-    const hyprimate::compute::GlResolver computeResolver{
-        resolve_compute, compute_context_current, &owner};
+    const hyprimate::compute::GlResolver computeResolver = compute_test::egl_resolver(owner);
     hyprimate::compute::Device probe;
     auto ready = probe.initialize(computeResolver);
     if (!ready) {
