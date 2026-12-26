@@ -45,7 +45,13 @@ The host deadline is confirmed. Local logs and profiles are in `build-paper-open
 
 2. In the first scratch variant, let `seen_serial` release the preparation gate. The host then observes tails 25 and 49 unready and 73 ready but with an empty index buffer. The host correctly skips drawing the empty packet, but the next advancing batches then run without publishing: ready-Open's publication gate still waits on the skipped packet's commit or pin. All eight Paper trials in this variant later report `worker result has no authorized frame` while continuing to select the stale packet. The bounded 64-entry receipt ring can also be overwritten by later nonpublishing jobs.
 
-A second scratch variant released the outstanding publication gate for the skipped empty packet, without committing the packet or changing the timeout. That restored usable staging (serial 85 in these trials) and mapped drawing in 12/12 opaque and 8/8 blurred Paper windows, with no Open faults; all Liquid controls drew. Timing to first draw varied (roughly 169–1288 ms from the open request), so this diagnoses the stall, not latency targets. Evidence is in `build-paper-open/trace-*` and `build-paper-open/provenance/paper-open-gate-summary.json`. A production fix should separate acknowledging non-drawable publications from render commits and add a regression covering multiple unready batches, ready-empty output, and first drawable pose; no runtime patch, timeout, or handoff policy change was committed.
+A second scratch variant released the outstanding publication gate for the skipped empty packet, without committing the packet or changing the timeout. That restored usable staging (serial 85 in these trials) and mapped drawing in 12/12 opaque and 8/8 blurred Paper windows, with no Open faults; all Liquid controls drew. Timing to first draw varied (roughly 169–1288 ms from the open request), so this diagnoses the stall, not latency targets. Evidence is in `build-paper-open/trace-*` and `build-paper-open/provenance/paper-open-gate-summary.json`.
+
+### Paper Open fix
+
+- Production releases the pending publication gate when the observed v3 Open packet is unready or ready-but-empty before the first draw; neither case acknowledges a frame as committed or drawn, and the 250 ms watchdog and handoff policy are unchanged.
+- Lifecycle regression runs a real indexed v3 worker through multiple prep batches and ready-empty into a drawn frame; GLES and GLES 3.0 both passed, and the same test fails against stock and the prep-only variant.
+- The rebuilt plugin passed its import audit; nested live Open-only checks with the staged Paper package rendered 12/12 opaque and 8/8 blur Opens with zero Open faults, plus 10/10 Liquid controls. Local evidence: `build-paper-open/provenance/paper-open-fix-summary.json`.
 
 ### Remaining handoff qualification
 

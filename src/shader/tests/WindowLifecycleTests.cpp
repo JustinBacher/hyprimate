@@ -3122,6 +3122,81 @@ namespace {
         }
     }
 
+    void v3_open_skips_nondrawable_publications(const std::string &wasm) {
+        auto package = make_indexed_worker_package(wasm);
+        package.events = {Event::Open, Event::Close};
+        package.window_lifecycle->worker_version = 3;
+        package.window_lifecycle->continue_open_to_close = true;
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        std::string error;
+        const bool prepared =
+            program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "Open regression package: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return;
+        Instance instance;
+        const SourceImage source;
+        const TargetImage target(32, 32);
+        hyprimate::wasm::WindowWorkerPool pool(1, {.start_spacing = std::chrono::microseconds{1}});
+        const bool initialized = instance.initialize(program, 32, 32, error);
+        if (!target.valid || !initialized)
+            std::fprintf(stderr, "Open regression instance: %s\n", error.c_str());
+        CHECK(target.valid && initialized);
+        if (!target.valid || !initialized) return;
+        target.fill(OLD_PIXEL);
+        auto input = observation(1, Event::Open, 0x12340003ULL);
+        input.flags |= HyprimateWindowOpenEnabled;
+        input.event_elapsed_s = 0;
+        input.sample_s = 0;
+        for (std::uint64_t tick = 1; tick <= 80; ++tick) {
+            input.tick = tick;
+            input.phase = HyprimateWindowObserve;
+            if (tick > 1) input.flags &= ~HyprimateWindowEventEntry;
+            input.delta_s = 1.0 / 60.0;
+            if (!observe_only(instance, input, *values, error)) return;
+            auto frame = worker_frame(input);
+            frame.event = Event::Open;
+            input.phase = HyprimateWindowProject;
+            input.delta_s = 0;
+            const auto status = instance.project_worker_window(input, frame, error);
+            if (status != WindowProjectStatus::Awaiting && status != WindowProjectStatus::Staged) {
+                std::fprintf(stderr,
+                    "open project tick %llu: %s\n",
+                    static_cast<unsigned long long>(tick),
+                    error.c_str());
+                CHECK(false);
+                return;
+            }
+            CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+            CHECK(instance.window_worker_serial(false) == 0);
+            if (!instance.authorize_worker_window(tick, pool, error)) {
+                std::fprintf(stderr,
+                    "open authorize tick %llu: %s\n",
+                    static_cast<unsigned long long>(tick),
+                    error.c_str());
+                CHECK(false);
+                return;
+            }
+            if (status == WindowProjectStatus::Awaiting) {
+                CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+                std::this_thread::sleep_for(std::chrono::milliseconds{2});
+                continue;
+            }
+            const auto staged_serial = instance.window_worker_serial(true);
+            CHECK(staged_serial != 0);
+            CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL, "open staged target untouched"));
+            CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+            CHECK(instance.window_worker_serial(false) == staged_serial);
+            CHECK(pixel_is(target.pixel(16, 16), {255, 255, 255, 255}, "open center raster"));
+            return;
+        }
+        std::fprintf(stderr, "Open did not produce a drawable pose after preparation\n");
+        CHECK(false);
+    }
+
     bool worker_lifecycle(const std::string &wasm, hyprimate::compute::Backend backend) {
         (void)backend;
         auto package = make_worker_package(wasm);
@@ -6759,6 +6834,7 @@ namespace {
         worker_lifecycle(workerWasm, backend);
         open_worker_host_drive(workerWasm);
         open_worker_preparation_backpressure(workerWasm);
+        v3_open_skips_nondrawable_publications(closeWasm);
         v3_worker_move_resize_admission(closeWasm);
         v3_normalized_indexed_motion(closeWasm);
         v3_motion_backpressure(closeWasm);

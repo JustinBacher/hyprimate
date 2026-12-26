@@ -1206,23 +1206,28 @@ namespace hyprimate::shader {
                 return w.has_commit && committedCurrent ? WindowProjectStatus::Committed
                                                         : WindowProjectStatus::Awaiting;
             if (input.event == HyprimateOpen) {
-                if (selected.packet().pose.progress == 0) return WindowProjectStatus::Awaiting;
+                // Skipped Open poses have no render commit. Release the publication
+                // barrier without acknowledging a draw.
+                const auto skip_open_publication = [&] {
+                    if (worker.open_publish_serial && serialValue >= worker.open_publish_serial)
+                        worker.open_publish_serial = 0;
+                    return WindowProjectStatus::Awaiting;
+                };
+                if (selected.packet().pose.progress == 0) return skip_open_publication();
                 worker.open_ready = true;
-            }
-            // Empty indexed Open packets represent transparent preparation, not
-            // a visible pose. Keep authorizing work without promoting them.
-            if (input.event == HyprimateOpen && !w.has_commit) {
-                const auto &outputs =
-                    self.owner->PACKAGE.passes[self.owner->PACKAGE.window_lifecycle->project_pass()]
-                        .outputs;
-                bool indexed = false, empty = true;
-                for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
-                    if (outputs[slot].kind == ResourceKind::MeshIndices) {
-                        indexed = true;
-                        empty &= selected.output(slot).empty();
+                if (!w.has_commit) {
+                    const auto &package = self.owner->PACKAGE;
+                    const auto &outputs =
+                        package.passes[package.window_lifecycle->project_pass()].outputs;
+                    bool indexed = false, empty = true;
+                    for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
+                        if (outputs[slot].kind == ResourceKind::MeshIndices) {
+                            indexed = true;
+                            empty &= selected.output(slot).empty();
+                        }
                     }
+                    if (indexed && empty) return skip_open_publication();
                 }
-                if (indexed && empty) return WindowProjectStatus::Awaiting;
             }
             if (serialValue != worker.committed_serial) {
                 worker.pin = std::move(selected);

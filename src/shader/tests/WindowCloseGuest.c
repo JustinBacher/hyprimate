@@ -48,6 +48,23 @@ int32_t worker(void) {
     pose.bounds[2] = job.observation.capture[2];
     pose.bounds[3] = job.observation.capture[3];
     pose.progress = job.observation.event == HyprimateOpen ? 1.0f : 0.5f;
+    const int delayed_open = job.observation.event == HyprimateOpen &&
+        job.observation.acquisition_seed == UINT64_C(0x12340003);
+    const HyprimateWindowWorkerResultV1 result = {HyprimateWindowWorkerPose, 0};
+    if (delayed_open) {
+        /* Deliberately multi-batch prepare: ready but still empty until visible time advances. */
+        pose.progress = job.serial >= 58 ? 1.0f : 0.0f;
+        if (job.advance_s == 0) {
+            if (publication.last_drawn_serial ||
+                publication.confirmed_serial || hyprimate_window_pose_result(&pose) != 0 ||
+                hyprimate_window_stage_output(0, 0, 0) != 0 ||
+                hyprimate_window_stage_output(1, 0, 0) != 0 ||
+                hyprimate_window_stage_output(2, 0, 0) != 0) return 1;
+            return hyprimate_worker_result(&result);
+        } else if (pose.progress < 1.0f) {
+            return 1;
+        }
+    }
     const int pressure = (job.observation.acquisition_seed & ~UINT64_C(3)) ==
         UINT64_C(0x725192c0);
     float pressure_positions[12];
@@ -91,9 +108,8 @@ int32_t worker(void) {
     }
     if (job.observation.acquisition_seed == 0xface1234u &&
         hyprimate_worker_stage_handoff(handoff, sizeof handoff) != 0) return 1;
-    HyprimateWindowWorkerResultV1 result = {0};
-    result.status = HyprimateWindowWorkerPose;
-    if ((job.observation.acquisition_seed == UINT64_C(0x6a09e667f3bcc909) || pressure) &&
+    if ((job.observation.acquisition_seed == UINT64_C(0x6a09e667f3bcc909) || pressure ||
+         delayed_open) &&
         hyprimate_window_stage_output(2, INDICES, sizeof INDICES) != 0) return 1;
     if (hyprimate_window_pose_result(&pose) != 0 ||
         hyprimate_window_stage_output(0, (pressure ||
