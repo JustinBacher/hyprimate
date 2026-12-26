@@ -79,14 +79,16 @@ Planet Hop follows Hyprland's normal monitor-scene render order: a background-la
 
 `overlay_mode = "hud"` draws the live shell once in screen coordinates with Hyprland's own alpha and blur. Locked sessions, `no_screen_share` content, output changes, unsupported capture stages, and framebuffer allocation failures yield to native presentation and discard affected preview sets. Queued frames revalidate their turn and capture authorization before presentation.
 
-### Planet Hop renderer profiling
+### Planet Hop package inspection
 
 ```sh
-EGL_PLATFORM=surfaceless build/planet-renderer-tests --profile 2560 1440 120
-EGL_PLATFORM=surfaceless build/planet-renderer-tests --profile 3840 2160 120
+cmake --build build --target planet-package-tests
+EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/effect.json
+EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/effect.json --focused-geometry
+EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/effect.json --settings
 ```
 
-Sweeps a complete journey with cached workspace layers across all three `sampling_quality` levels and individual environmental effects, reporting wall time and (where `GL_EXT_disjoint_timer_query` is available) GPU time. Does not include compositor capture, vsync, or recording overhead.
+Validates focused and wide Planet Hop packages (including live-layers HUD, floating windows, inactive-world inventory previews, depth PNG loading, effect toggles, reversal handoff, and GL unpack-state preservation) against reviewed golden reference images.
 
 ---
 

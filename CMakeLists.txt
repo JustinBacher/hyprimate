@@ -237,7 +237,7 @@ endif()
 add_custom_target(generate-all)
 if(BUILD_TESTING)
     foreach(generator generate-bubble-parameter-indices generate-bubble-shaders generate-swarm-shaders
-            generate-construction-atlas generate-smoke-shaders generate-planet-shaders generate-capture-protocols)
+            generate-construction-atlas generate-smoke-shaders generate-capture-protocols)
         if(TARGET ${generator})
             add_dependencies(generate-all ${generator})
         endif()
