@@ -60,22 +60,18 @@ It contains all five manifests, the shaders, one WASI guest, and a
 premultiplied copy of the tracked atlas. The guest links the tracked native
 simulations and imports the public lifecycle output layout.
 
-## Native comparison
+## Offscreen package verification
 
-The offscreen replay compares seeded native and package poses, asymmetric RGBA
-material and atlas, ordered artwork, bounds, lifecycle status and invalid
-observations. It covers fresh and retained Close, carry, resize, native
-Move/Resize opt-out, and alternate Move with authorized and rejected layouts.
-Geometry and `shape` blur comparisons exercise shader replay; they do not prove
-compositor admission or dynamic pre-blur property parity:
+`construction-package-tests` and `construction-package-es30-tests` verify the
+staged unified package across Open (scale 1 and 1.5), Move (`crew_carry`,
+`crane`, `piece_by_piece`, plus `transport=0` opt-out and `output_layout`
+gating), Resize, Close (`RegionalClose`, isolated crop sampling, invalid
+admission gates), `shape` blur mattes, committed replay, and reviewed golden
+reference images on both hardware GLES and Mesa GLES 3.0:
 
 ```sh
-cmake --build build --target shader-construction-package-replay
-EGL_PLATFORM=surfaceless build/shader-construction-package-replay \
-  build/generated-shaders/construction/effect-unified.json
-EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
-  build/shader-construction-package-replay \
-  build/generated-shaders/construction/effect-unified.json --require-es30
+cmake --build build --target construction-package-tests
+ctest --test-dir build --output-on-failure -R '^construction-'
 ```
 
 The current unified guest passed on NVIDIA GLES 3.2 and actual Mesa GLES

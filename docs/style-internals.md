@@ -45,7 +45,7 @@ To regenerate the committed PNG (authoring only, exported with `resvg 0.49.0`):
 resvg src/window/construction/art/construction.svg src/window/construction/art/construction.png
 ```
 
-The normal build embeds the PNG via `tools/embed_construction_atlas.cmake`.
+The package build premultiplies the PNG into `atlas.png` via `effects/construction/atlas.cpp`.
 
 ### Internal models & blur integration
 

@@ -22,20 +22,6 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
 endif()
 
 if(BUILD_TESTING)
-    set(construction_png ${construction_dir}/art/construction.png)
-    set(construction_embed ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_construction_atlas.cmake)
-    set(construction_header ${CONFIG_GENERATED_DIR}/construction_atlas_generated.hpp)
-    add_custom_command(OUTPUT ${construction_header}
-        COMMAND ${CMAKE_COMMAND} -DINPUT=${construction_png} -DOUTPUT=${construction_header}
-                -P ${construction_embed}
-        DEPENDS ${construction_embed} ${construction_png}
-        VERBATIM)
-    add_custom_target(generate-construction-atlas DEPENDS ${construction_header})
-
-    if(TARGET clang-tidy-check)
-        add_dependencies(clang-tidy-check generate-construction-atlas)
-    endif()
-
     function(add_construction_test target test_source)
         add_executable(${target} ${construction_dir}/${test_source} ${ARGN})
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -52,26 +38,38 @@ if(BUILD_TESTING)
     add_construction_test(construction-regional-close-tests studies/tests/RegionalCloseTests.cpp)
     add_construction_test(construction-publication-tests tests/ConstructionPublicationTests.cpp)
     add_construction_test(construction-close-site-tests tests/ConstructionCloseSiteTests.cpp)
-    add_executable(construction-material-tests
-        ${construction_dir}/tests/ConstructionMaterialTests.cpp
-        ${construction_dir}/ConstructionMaterial.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/gl/GlProgram.cpp)
-    add_dependencies(construction-material-tests generate-construction-atlas)
-    target_include_directories(construction-material-tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
-    target_link_libraries(construction-material-tests PRIVATE construction-oracle PkgConfig::TEST_EGL PNG::PNG gl-allocation-fault)
-    add_test(NAME construction-material-tests COMMAND construction-material-tests)
-    add_test(NAME construction-material-es30-tests COMMAND construction-material-tests --require-es30)
-    set_tests_properties(construction-material-tests
-        PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    hyprimate_configure_es30_test(construction-material-es30-tests)
-    add_executable(shader-construction-package-replay EXCLUDE_FROM_ALL
-        ${construction_dir}/tests/ConstructionPackageReplay.cpp
-        ${construction_dir}/ConstructionMaterial.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/gl/GlProgram.cpp)
-    add_dependencies(shader-construction-package-replay generate-construction-atlas)
-    target_link_libraries(shader-construction-package-replay PRIVATE
-        shader-gles construction-oracle PkgConfig::TEST_EGL PNG::PNG)
-    target_include_directories(shader-construction-package-replay PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
+
+    hyprimate_wasm_package_is_staged(construction construction_test_staged)
+    set(construction_test_manifest "")
+    if(construction_test_staged)
+        set(construction_test_manifest
+            "${HYPRIMATE_STAGED_SHADER_DIR}/construction/effect-unified.json")
+    elseif(TARGET construction-package)
+        set(construction_test_manifest
+            "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/construction/effect-unified.json")
+    endif()
+
+    if(construction_test_manifest)
+        add_executable(construction-package-tests
+            ${construction_dir}/tests/ConstructionPackageTests.cpp)
+        if(TARGET construction-package)
+            add_dependencies(construction-package-tests construction-package)
+        endif()
+        target_include_directories(construction-package-tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests
+            ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
+        target_compile_definitions(construction-package-tests PRIVATE
+            CONSTRUCTION_GOLDEN_DIR="${construction_dir}/tests/golden")
+        target_link_libraries(construction-package-tests PRIVATE
+            shader-gles construction-oracle PkgConfig::TEST_EGL PNG::PNG)
+        add_test(NAME construction-package-tests
+            COMMAND construction-package-tests "${construction_test_manifest}")
+        set_tests_properties(construction-package-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless"
+            SKIP_RETURN_CODE 77)
+        add_test(NAME construction-package-es30-tests
+            COMMAND construction-package-tests "${construction_test_manifest}" --require-es30)
+        hyprimate_configure_es30_test(construction-package-es30-tests)
+    endif()
 endif()
