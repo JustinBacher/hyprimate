@@ -112,7 +112,7 @@ namespace hyprimate {
     // window is as detailed as a small one's. The cap bounds the solver's cost.
     [[nodiscard]] inline SmokeGrid smoke_grid(Vec2 domain) noexcept {
         const double longest = std::max(domain.x, domain.y);
-        const double cells = std::clamp(std::round(longest / 3.75), 320.0, 640.0);
+        const double cells = std::clamp(std::round(longest / 3.75), 320.0, 1024.0);
         const auto along = [&](double side) {
             return static_cast<int>(std::max(16.0, std::round(cells * side / longest)));
         };

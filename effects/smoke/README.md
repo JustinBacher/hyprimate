@@ -6,7 +6,7 @@ window-lifecycle package compiles the shared `Smoke.cpp` and `SmokeTransit.cpp`
 guest-side and owns its shaders. The R8 noise volume uses the same xorshift32 sequence
 as the native reference.
 
-The package declares all seven native solver textures at first-owner extent: velocity `RG16F`, pressure `R16F`, dye `RGBA16F`, age `R16F` (each ping-ponged); divergence `R16F`, predicted dye `RGBA16F`, predicted age `R16F`; and a shared immutable repeating linear-filtered `R8` 32³ volume. It stages Velocity → Divergence → 22 Pressure iterations → Project → Advect MRT → Dye MRT, then Composite. Grid extent is `smoke_grid(smoke_domain(logical_capture_size, trail_length))`: about one cell per 3.75 logical pixels, with 320 to 640 cells along the longer side. It is latched by the lifecycle's `gpu_update.extent_parameters`; Prime writes the dimensions and skips the solver.
+The package declares all seven native solver textures at first-owner extent: velocity `RG16F`, pressure `R16F`, dye `RGBA16F`, age `R16F` (each ping-ponged); divergence `R16F`, predicted dye `RGBA16F`, predicted age `R16F`; and a shared immutable repeating linear-filtered `R8` 32³ volume. It stages Velocity → Divergence → 22 Pressure iterations → Project → Advect MRT → Dye MRT, then Composite. Grid extent is `smoke_grid(smoke_domain(logical_capture_size, trail_length))`: about one cell per 3.75 logical pixels, with 320 to 1024 cells along the longer side. It is latched by the lifecycle's `gpu_update.extent_parameters`; Prime writes the dimensions and skips the solver.
 
 ## Build and stage
 
