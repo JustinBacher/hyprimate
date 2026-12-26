@@ -38,6 +38,12 @@ namespace hyprimate::shader {
         bool operator==(const EffectConfig &) const = default;
     };
 
+    // Asset preparation is deferred until the window package is compiled.
+    struct WindowPackageAssets {
+        std::string key{};
+        bool (*prepare)(std::string_view, Package &, Values &, std::string &) = nullptr;
+        bool operator==(const WindowPackageAssets &) const = default;
+    };
     struct PreparedEffect {
         bool enabled = false;
         // Null leaves an enabled event to the compositor.
@@ -53,6 +59,7 @@ namespace hyprimate::shader {
         bool translation_only = false;
         // See ResolvedEffect::host.
         OptionValues host;
+        WindowPackageAssets window_assets{};
         // See Effect::workspace_host.
         std::string workspace_host;
         std::string error;

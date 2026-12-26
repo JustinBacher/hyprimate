@@ -107,11 +107,7 @@ namespace {
             request.effect = effect.effect;
             request.package = effect.package;
             request.values = effect.values;
-            for (const auto &[name, value] : effect.host)
-                if (name == "sprite") {
-                    request.asset_key = std::get<std::string>(value);
-                    request.asset_hook = sprite_asset_hook();
-                }
+            request.assets = effect.window_assets;
         };
         std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT> requests;
         for (std::size_t i = 0; i < requests.size(); ++i) {

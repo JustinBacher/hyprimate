@@ -2,6 +2,7 @@
 #include <map>
 
 #include "EffectSetup.hpp"
+#include "window/swarm/SwarmPackageAssets.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -91,6 +92,14 @@ namespace hyprimate::shader {
             prepared.effect = effect->directory.string();
             prepared.values = std::move(resolved->values);
             prepared.host = std::move(resolved->host);
+            if (!workspace) {
+                for (const auto &[name, value] : prepared.host) {
+                    if (name == "sprite") {
+                        prepared.window_assets = {
+                            .key = std::get<std::string>(value), .prepare = prepare_swarm_asset};
+                    }
+                }
+            }
             prepared.workspace_host = effect->workspace_host;
             prepared.duration_ms = resolved->duration_ms.value_or(internal_duration_ms(event));
             prepared.natural =

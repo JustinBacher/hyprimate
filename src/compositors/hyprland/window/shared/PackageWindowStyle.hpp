@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
+#include "shader/EffectSetup.hpp"
 #include "shader/Package.hpp"
 #include "window/WindowStyle.hpp"
 #include "window/shared/EdgeFrame.hpp"
@@ -16,8 +17,7 @@
 struct SPackageWindowRequest {
     struct PackageSpec {
         std::string path;
-        std::string asset_key;
-        hyprimate::shader::WindowAssetHook asset_hook = nullptr;
+        hyprimate::shader::WindowPackageAssets assets{};
         // As in the request itself.
         std::shared_ptr<const hyprimate::shader::Package> package{};
         hyprimate::shader::Values values{};
@@ -28,9 +28,7 @@ struct SPackageWindowRequest {
     // Identifies the manifest the package was loaded from.
     std::string path;
     double duration = 0;
-    // Host-selected asset configuration; never read from the manifest.
-    std::string asset_key;
-    hyprimate::shader::WindowAssetHook asset_hook = nullptr;
+    hyprimate::shader::WindowPackageAssets assets{};
     bool configured_style = false;
     // An independent configured Move for Resize observations that are only translations.
     std::optional<PackageSpec> translated_resize_move;
@@ -44,9 +42,9 @@ struct SPackageWindowRequest {
     bool translated_resize = false;
 
     bool same_primary(const SPackageWindowRequest &other) const {
-        return path == other.path && duration == other.duration && asset_key == other.asset_key &&
-               asset_hook == other.asset_hook && configured_style == other.configured_style &&
-               package == other.package && values == other.values && effect == other.effect &&
+        return path == other.path && duration == other.duration && assets == other.assets &&
+               configured_style == other.configured_style && package == other.package &&
+               values == other.values && effect == other.effect &&
                translated_resize == other.translated_resize;
     }
     bool operator==(const SPackageWindowRequest &other) const {

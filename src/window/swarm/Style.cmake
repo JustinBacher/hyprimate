@@ -33,10 +33,13 @@ add_library(swarm-sprite-assets STATIC
     src/window/swarm/SwarmAtlas.cpp
     src/window/swarm/SwarmSprite.cpp)
 target_include_directories(swarm-sprite-assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-# SwarmGeometry.hpp includes hm_math.h; consumers (swarm-atlas, the hyprland plugin) only
-# link this target.
+# SwarmGeometry.hpp includes hm_math.h; consumers (swarm-atlas, the shader package library)
+# only link this target.
 target_include_directories(swarm-sprite-assets PUBLIC "${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}")
 target_link_libraries(swarm-sprite-assets PRIVATE PNG::PNG hyprimate-plugin-options)
+target_sources(shader-package PRIVATE src/window/swarm/SwarmPackageAssets.cpp)
+target_link_libraries(shader-package PRIVATE swarm-sprite-assets)
+target_compile_definitions(shader-package PRIVATE HYPRIMATE_SPRITE_DIR="${swarm_runtime_sprite_dir}")
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     # swarm-oracle intentionally relies on the header default math mode (5),

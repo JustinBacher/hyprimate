@@ -79,7 +79,6 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/gl/NativeResource.cpp
     src/compositors/hyprland/window/shared/PackageWindowStyle.cpp
     src/compositors/hyprland/window/shared/StockLowerScene.cpp
-    src/compositors/hyprland/window/swarm/SwarmLiveStyle.cpp
     src/compositors/hyprland/window/shader/ShaderLiveStyle.cpp
     src/compositors/hyprland/shader/WindowRenderer.cpp
     src/compositors/hyprland/shader/HyprShaderProgram.cpp
@@ -129,9 +128,6 @@ endif()
 if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
 endif()
-target_compile_definitions(hyprimate PRIVATE
-    HYPRIMATE_SPRITE_DIR="${swarm_runtime_sprite_dir}"
-)
 set_target_properties(hyprimate PROPERTIES
     PREFIX ""
     INTERPROCEDURAL_OPTIMIZATION FALSE
@@ -166,7 +162,6 @@ target_link_libraries(hyprimate PRIVATE
     hyprimate-core
     shader-gles
     planet-package
-    swarm-sprite-assets
 )
 # Keep only used host dependencies and prevent internal static libraries from interposing.
 target_link_options(hyprimate PRIVATE LINKER:--as-needed -Wl,--exclude-libs,ALL)

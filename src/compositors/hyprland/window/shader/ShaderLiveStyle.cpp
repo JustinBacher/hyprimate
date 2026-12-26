@@ -35,8 +35,8 @@ namespace {
                 auto values = spec.values;
                 if (naturalRequested && package.window_timing != shader::WindowTiming::Natural)
                     error = "invalid effect duration";
-                else if (!spec.asset_hook ||
-                         spec.asset_hook(spec.asset_key, package, values, error))
+                else if (!spec.assets.prepare ||
+                         spec.assets.prepare(spec.assets.key, package, values, error))
                     candidate = shader::prepare_window_selection_from_package(
                         event, std::move(package), std::move(values), error);
                 const auto *profile =

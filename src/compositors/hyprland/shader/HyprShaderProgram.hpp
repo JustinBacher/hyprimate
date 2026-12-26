@@ -38,7 +38,6 @@ namespace hyprimate::shader {
         std::shared_ptr<WindowProgram> program;
         Values values;
     };
-    using WindowAssetHook = bool (*)(std::string_view, Package &, Values &, std::string &);
     WindowSelection prepare_window_selection_from_package(
         Event event, Package package, Values values, std::string &error);
 }  // namespace hyprimate::shader
