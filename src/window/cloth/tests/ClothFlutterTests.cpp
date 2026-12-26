@@ -25,6 +25,8 @@ namespace {
     constexpr Box WINDOW{.x = 100, .y = 50, .w = 1000, .h = 700};
     constexpr Box SCREEN{.x = -300, .y = -200, .w = 1920, .h = 1200};
     constexpr int GRID = SHEET_CELLS + 1;
+    // Full worker recordings may take longer under instrumentation. This only bounds stalls.
+    constexpr double RECORDING_DEADLINE_SECONDS = 120.0;
     ClothParams params() {
         return {.duration = 0.8, .flutter = 0.5, .shading = 0.7, .variation = 0.5};
     }
@@ -65,7 +67,7 @@ namespace {
     ClothFlutter open(ClothParams options = params(), std::uint64_t seed = 7) {
         ClothFlutter cloth;
         cloth.begin(Transition::Open, options, seed, WINDOW, {});
-        CHECK(cloth.wait_for_recording());
+        CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         return cloth;
     }
     ClothFlutter close(Edge edge, ClothParams options = params()) {
@@ -76,7 +78,7 @@ namespace {
             WINDOW,
             {},
             ClothCloseGeometry{.edge = edge, .screen = SCREEN});
-        CHECK(cloth.wait_for_recording());
+        CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         return cloth;
     }
     void needs_physics() {
@@ -132,7 +134,7 @@ namespace {
             WINDOW,
             {},
             ClothCloseGeometry{.edge = edge, .screen = SCREEN});
-        CHECK(cloth.wait_for_recording());
+        CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         return cloth;
     }
     // An Open starts entirely off screen on its edge (opacity 1 throughout) and settles
@@ -196,7 +198,7 @@ namespace {
             centred,
             {},
             ClothCloseGeometry{.edge = Edge::Left, .screen = SCREEN});
-        CHECK(left_cloth.wait_for_recording());
+        CHECK(left_cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         ClothFlutter right_cloth;
         right_cloth.begin(Transition::Open,
             material,
@@ -204,7 +206,7 @@ namespace {
             centred,
             {},
             ClothCloseGeometry{.edge = Edge::Right, .screen = SCREEN});
-        CHECK(right_cloth.wait_for_recording());
+        CHECK(right_cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         const auto left = pose(left_cloth);
         const auto right = pose(right_cloth);
         {
@@ -333,7 +335,7 @@ namespace {
                 window,
                 {},
                 ClothCloseGeometry{.edge = edgeValue, .screen = screenValue});
-            CHECK(clear.wait_for_recording());
+            CHECK(clear.wait_for_recording(RECORDING_DEADLINE_SECONDS));
             // A finished recording stops consuming its worker slot, so the blocked close starts
             // even when the admission cap leaves no second live worker.
             blocked.begin(Transition::Close,
@@ -342,7 +344,7 @@ namespace {
                 window,
                 std::span<const Box>(&obstacle, 1),
                 ClothCloseGeometry{.edge = edgeValue, .screen = screenValue});
-            CHECK(blocked.wait_for_recording());
+            CHECK(blocked.wait_for_recording(RECORDING_DEADLINE_SECONDS));
             advance(clear, .7);
             advance(blocked, .7);
             CHECK(delta(pose(clear).p, pose(blocked).p) == 0);
@@ -378,7 +380,7 @@ namespace {
             CHECK(delta(before.p, after.p) < 1e-12);
             CHECK(delta(before.v, after.v) < 1e-12);
             CHECK(cloth.opacity() == alpha);
-            CHECK(cloth.wait_for_recording());
+            CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
             const auto ready = pose(cloth);
             // Worker publication must not change the t=0 pose.
             CHECK(delta(before.p, ready.p) < 1e-12);
@@ -401,7 +403,7 @@ namespace {
             WINDOW,
             {},
             ClothCloseGeometry{.edge = Edge::Left, .screen = SCREEN});
-        CHECK(cloth.wait_for_recording());
+        CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         const auto after = pose(cloth);
         CHECK(delta(before.p, after.p) < 2e-6);
         CHECK(delta(before.v, after.v) < 2e-4);
@@ -577,7 +579,7 @@ namespace {
             CHECK(delta(pose(cloth).p, held.p) < 1e-9);
             CHECK(std::abs(cloth.opacity() - alpha) < 1e-9);
             ClothPhysics::pause_workers_for_testing(false);
-            CHECK(witness.wait_for_recording());
+            CHECK(witness.wait_for_recording(RECORDING_DEADLINE_SECONDS));
             const auto before = pose(cloth);
             advance(cloth, .1, stepSeconds);
             CHECK(delta(pose(cloth).p, before.p) > 1e-9);
@@ -623,14 +625,14 @@ namespace {
         ClothPhysics::pause_workers_for_testing(false);
         // The shared recording completes: a finished run stops consuming its worker slot, so the
         // inherited close starts at any admission cap.
-        CHECK(opening.wait_for_recording());
+        CHECK(opening.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         retained.begin(Transition::Close, params(), 8, WINDOW, {});
         CHECK(delta(displayed.p, pose(retained).p) < 1e-9);
         CHECK(delta(displayed.v, pose(retained).v) < 1e-9);
         CHECK(retained.opacity() == alpha);
         // Releasing the fallback playback must not disturb the shared recording.
         retained.reset();
-        CHECK(opening.wait_for_recording());
+        CHECK(opening.wait_for_recording(RECORDING_DEADLINE_SECONDS));
 
         ClothFlutter moving;
         moving.begin_movement({}, 7, WINDOW);
@@ -727,7 +729,7 @@ namespace {
         CHECK(ClothFlutter::can_begin(Transition::Close, material, moved));
         cloth.begin(Transition::Close, material, 2, moved, {});
         CHECK(cloth.active());
-        const bool closeReady = cloth.wait_for_recording();
+        const bool closeReady = cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS);
         CHECK(closeReady);
         if (!closeReady) return;
         const auto after = pose(cloth);
@@ -831,7 +833,7 @@ namespace {
             box,
             {},
             ClothCloseGeometry{.edge = Edge::Bottom, .screen = SCREEN});
-        CHECK(cloth.wait_for_recording());
+        CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         advance(cloth, .02);
         const auto after = pose(cloth);
         CHECK(after.p.front().x > before.p.front().x + .001);
