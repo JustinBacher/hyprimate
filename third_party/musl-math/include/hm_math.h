@@ -1,5 +1,5 @@
 /*
- * hm_math.h — Public C interface for the vendored musl math subset.
+ * hm_math.h — Public C interface for Hyprimate’s musl math subset.
  *
  * Declares exactly 8 double-precision functions, prefixed with hm_ to avoid
  * collisions with host libc (glibc, wasi-libc, etc.). This header is

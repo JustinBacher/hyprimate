@@ -2,7 +2,7 @@
 
 // Tracy instrumentation is present only in explicitly enabled development builds.
 // Include as "shared/Trace.hpp"; disabled macros do not evaluate their arguments.
-#include <condition_variable>
+#include <condition_variable>  // IWYU pragma: keep
 
 #if defined(HYPRIMATE_TRACY_ENABLED) && HYPRIMATE_TRACY_ENABLED
 
@@ -125,6 +125,9 @@ namespace hyprimate::trace {
 
 #else
 
+// Tracing macros need caller-scope declarations and zero-cost disabled builds.
+// NOLINTBEGIN(cppcoreguidelines-macro-usage)
+
 #define HYPRIMATE_TRACE_ZONE(name) ((void)0)
 #define HYPRIMATE_TRACE_FRAME_MARK(name) ((void)0)
 #define HYPRIMATE_TRACE_LOCKABLE(type, variable, name) type variable
@@ -132,8 +135,10 @@ namespace hyprimate::trace {
 #define HYPRIMATE_TRACE_GPU_ZONE(name) ((void)0)
 #define HYPRIMATE_TRACE_GPU_FRAME_BEGIN(current) ((void)0)
 
+// NOLINTEND(cppcoreguidelines-macro-usage)
+
 namespace hyprimate::trace {
-    inline void set_thread_name(const char *) noexcept {
+    inline void set_thread_name(const char * /*unused*/) noexcept {
     }
     inline void ensure_gpu_context() noexcept {
     }

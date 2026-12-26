@@ -1,43 +1,36 @@
-# MuslMath.cmake — CMake integration for the vendored musl math subset.
-#
-# This file is include()-ed from src/wasm/Wasm.cmake (and any other consumer).
-# It defines variables describing the vendored sources and a function that
-# creates the native static library target hyprimate-musl-math.
-#
-# The vendored sources are verbatim upstream musl 1.2.6 (commit
-# 9fa28ece75d8a2191de7c5bb53bed224c5947417) with
-# hm_prefix.h force-included to rename all symbols and disable FMA/intrinsics.
+# Compile only the portable musl math subset used by the native and WASM builds.
+include(FetchContent)
+FetchContent_Declare(musl
+    URL https://musl.libc.org/releases/musl-1.2.6.tar.gz
+    URL_HASH SHA256=d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a)
+FetchContent_MakeAvailable(musl)
 
-# ---------------------------------------------------------------------------
-# Absolute paths to the vendored .c files (exactly the minimal closure for
-# sin, cos, asin, exp, expm1, atan2, hypot, pow — double precision only).
-# ---------------------------------------------------------------------------
 set(HYPRIMATE_MUSL_MATH_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/sin.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/cos.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/asin.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/exp.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/expm1.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/atan2.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/atan.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/hypot.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/pow.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__sin.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__cos.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__rem_pio2.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__rem_pio2_large.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__math_oflow.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__math_uflow.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__math_xflow.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__math_invalid.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/__math_divzero.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/exp_data.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/pow_data.c
-    ${CMAKE_CURRENT_LIST_DIR}/src/math/scalbn.c
+    "${musl_SOURCE_DIR}/src/math/sin.c"
+    "${musl_SOURCE_DIR}/src/math/cos.c"
+    "${musl_SOURCE_DIR}/src/math/asin.c"
+    "${musl_SOURCE_DIR}/src/math/exp.c"
+    "${musl_SOURCE_DIR}/src/math/expm1.c"
+    "${musl_SOURCE_DIR}/src/math/atan2.c"
+    "${musl_SOURCE_DIR}/src/math/atan.c"
+    "${musl_SOURCE_DIR}/src/math/hypot.c"
+    "${musl_SOURCE_DIR}/src/math/pow.c"
+    "${musl_SOURCE_DIR}/src/math/__sin.c"
+    "${musl_SOURCE_DIR}/src/math/__cos.c"
+    "${musl_SOURCE_DIR}/src/math/__rem_pio2.c"
+    "${musl_SOURCE_DIR}/src/math/__rem_pio2_large.c"
+    "${musl_SOURCE_DIR}/src/math/__math_oflow.c"
+    "${musl_SOURCE_DIR}/src/math/__math_uflow.c"
+    "${musl_SOURCE_DIR}/src/math/__math_xflow.c"
+    "${musl_SOURCE_DIR}/src/math/__math_invalid.c"
+    "${musl_SOURCE_DIR}/src/math/__math_divzero.c"
+    "${musl_SOURCE_DIR}/src/math/exp_data.c"
+    "${musl_SOURCE_DIR}/src/math/pow_data.c"
+    "${musl_SOURCE_DIR}/src/math/scalbn.c"
 )
 
 # ---------------------------------------------------------------------------
-# C-only compile options for the vendored TUs.
+# C-only compile options for the upstream math sources.
 # These flags are applied ONLY to the .c files listed above (not to C++ TUs).
 # ---------------------------------------------------------------------------
 set(HYPRIMATE_MUSL_MATH_C_OPTIONS
@@ -46,7 +39,8 @@ set(HYPRIMATE_MUSL_MATH_C_OPTIONS
     -fno-math-errno
     -fno-builtin
     "-include${CMAKE_CURRENT_LIST_DIR}/hm_prefix.h"
-    -I${CMAKE_CURRENT_LIST_DIR}/src/internal
+    "-I${musl_SOURCE_DIR}/src/internal"
+    "-I${musl_SOURCE_DIR}/arch/generic"
     -Wno-unused-parameter
     -Wno-sign-compare
     -Wno-tautological-compare
@@ -70,7 +64,7 @@ function(hyprimate_add_musl_math_library)
     # Create the static library target
     add_library(hyprimate-musl-math STATIC ${HYPRIMATE_MUSL_MATH_SOURCES})
 
-    # Apply C-only options to the vendored C sources
+    # Apply C-only options to the upstream math sources
     target_compile_options(hyprimate-musl-math PRIVATE ${HYPRIMATE_MUSL_MATH_C_OPTIONS})
     # Upstream FORCE_EVAL volatiles and __rem_pio2_large's fq[] trip GCC-only
     # diagnostics; the files stay verbatim, so silence them for this target only.

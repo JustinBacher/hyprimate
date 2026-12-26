@@ -29,22 +29,22 @@ namespace hyprimate {
                 static_cast<float>(bottom_right / scale),
                 static_cast<float>(bottom_left / scale)};
         }
-        constexpr CornerRadii inset(float amount) const {
+        [[nodiscard]] constexpr CornerRadii inset(float amount) const {
             return {std::max(top_left - amount, 0.F),
                 std::max(top_right - amount, 0.F),
                 std::max(bottom_right - amount, 0.F),
                 std::max(bottom_left - amount, 0.F)};
         }
-        constexpr float max() const {
+        [[nodiscard]] constexpr float max() const {
             return std::max({top_left, top_right, bottom_right, bottom_left});
         }
-        constexpr bool is_rounded() const {
+        [[nodiscard]] constexpr bool is_rounded() const {
             return max() > 0;
         }
-        constexpr bool uniform() const {
+        [[nodiscard]] constexpr bool uniform() const {
             return top_left == top_right && top_left == bottom_right && top_left == bottom_left;
         }
-        bool valid() const {
+        [[nodiscard]] bool valid() const {
             return std::isfinite(top_left) && top_left >= 0 && std::isfinite(top_right) &&
                    top_right >= 0 && std::isfinite(bottom_right) && bottom_right >= 0 &&
                    std::isfinite(bottom_left) && bottom_left >= 0;

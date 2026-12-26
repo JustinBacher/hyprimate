@@ -1,28 +1,24 @@
-# musl math subset
+# musl math shims
 
-This is a double-precision subset of [musl libc](https://git.musl-libc.org/git/musl),
-release **v1.2.6**, commit `9fa28ece75d8a2191de7c5bb53bed224c5947417`.
-The files match the release tarball
-`https://musl.libc.org/releases/musl-1.2.6.tar.gz` (SHA-256
-`d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a`) byte for byte.
-Upstream files are unmodified. See `COPYRIGHT` for the upstream license.
+Upstream musl libc v1.2.6 (commit `9fa28ece75d8a2191de7c5bb53bed224c5947417`,
+release tarball `https://musl.libc.org/releases/musl-1.2.6.tar.gz`, SHA-256
+`d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a`) is not
+vendored here. `MuslMath.cmake` fetches the tarball through CMake
+FetchContent and exposes its root as `musl_SOURCE_DIR`. The fetched tree
+supplies the math sources, the internal headers, `COPYRIGHT`, and the generic
+`arch/generic/fp_arch.h`. The upstream license is installed as
+`musl-COPYRIGHT` under `${CMAKE_INSTALL_DATADIR}/licenses/hyprimate`.
 
-Vendored upstream files:
+Project-owned files in this directory:
 
-- `COPYRIGHT`
-- `src/internal/libm.h`
-- `src/internal/fp_arch.h` (upstream `arch/generic/fp_arch.h`)
-- `src/math/asin.c`, `atan.c`, `atan2.c`, `cos.c`, `exp.c`, `expm1.c`,
-  `hypot.c`, `pow.c`, `scalbn.c`, `sin.c`
-- `src/math/__cos.c`, `__sin.c`, `__rem_pio2.c`, `__rem_pio2_large.c`,
-  `__math_divzero.c`, `__math_invalid.c`, `__math_oflow.c`,
-  `__math_uflow.c`, `__math_xflow.c`
-- `src/math/exp_data.c`, `exp_data.h`, `pow_data.c`, `pow_data.h`
+- `hm_prefix.h`
+- `include/hm_math.h`
+- `MuslMath.cmake`
+- this README
 
-Project-owned files are `hm_prefix.h`, `include/hm_math.h`, and
-`MuslMath.cmake`. The build force-includes `hm_prefix.h` only in vendored C
-translation units. It prefixes external functions and tables, selects the
-portable non-FMA paths, and maps the used primitive math operations to compiler
+The build force-includes `hm_prefix.h` only in fetched musl C translation
+units. It prefixes external functions and tables, selects the portable
+non-FMA paths, and maps the used primitive math operations to compiler
 builtins. C is compiled with floating-point contraction disabled and without
 math errno. `hm_math.h` exposes the eight requested functions to C and C++.
 

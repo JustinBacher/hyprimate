@@ -17,19 +17,30 @@ namespace hyprimate {
     class CheckpointRing {
       public:
         [[nodiscard]] T *find(std::uint64_t serial) {
-            for (auto &entry : m_entries)
-                if (entry.serial == serial) return &entry.value;
+            for (auto &entry : m_entries) {
+                if (entry.serial == serial) {
+                    return &entry.value;
+                }
+            }
             return nullptr;
         }
         [[nodiscard]] const T *find(std::uint64_t serial) const {
-            for (const auto &entry : m_entries)
-                if (entry.serial == serial) return &entry.value;
+            for (const auto &entry : m_entries) {
+                if (entry.serial == serial) {
+                    return &entry.value;
+                }
+            }
             return nullptr;
         }
         void discard_before(std::uint64_t retain_from) {
-            if (!retain_from) return;
-            for (auto &entry : m_entries)
-                if (entry.serial < retain_from) entry.serial = 0;
+            if (retain_from == 0U) {
+                return;
+            }
+            for (auto &entry : m_entries) {
+                if (entry.serial < retain_from) {
+                    entry.serial = 0;
+                }
+            }
         }
         // Populate the selected slot only on acceptance, without first copying a checkpoint.
         template <class Store>
@@ -40,9 +51,13 @@ namespace hyprimate {
                     slot = &entry;
                     break;
                 }
-                if (entry.serial < slot->serial) slot = &entry;
+                if (entry.serial < slot->serial) {
+                    slot = &entry;
+                }
             }
-            if (retain_from && slot->serial >= retain_from && slot->serial != serial) return false;
+            if (retain_from && slot->serial >= retain_from && slot->serial != serial) {
+                return false;
+            }
             std::forward<Store>(store)(slot->value);
             slot->serial = serial;
             return true;

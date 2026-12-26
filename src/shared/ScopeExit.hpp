@@ -14,7 +14,9 @@ namespace hyprimate {
         }
 
         ~ScopeExit() noexcept {
-            if (active) fn();
+            if (active) {
+                fn();
+            }
         }
 
         void release() noexcept {

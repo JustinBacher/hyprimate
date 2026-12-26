@@ -46,7 +46,7 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     # so the native swarm-tests exercise the same axis-cull/batch path the
     # production guest runs. The parity probes below still override the mode
     # per guest (0/4/2/5) to preserve the alternate-mode benchmarks.
-    # The shared sources call the vendored musl subset (hm_*) directly here and
+    # The shared sources call the musl math subset (hm_*) directly here and
     # in the guests, so native and WASM agree bit for bit without binding any
     # bare libm symbol.
     add_library(swarm-oracle STATIC

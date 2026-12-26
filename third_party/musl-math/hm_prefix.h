@@ -1,4 +1,4 @@
-/* Force-included only for the vendored musl C translation units. */
+/* Force-included only for the musl math C translation units. */
 #ifndef HM_PREFIX_H
 #define HM_PREFIX_H
 

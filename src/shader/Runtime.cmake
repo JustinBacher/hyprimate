@@ -31,6 +31,8 @@ foreach(effect cloth paper)
         DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${effect}"
         COMPONENT shader-packages)
 endforeach()
+# musl math ships inside paper and swarm WASM packages, not as a runtime musl library.
+install(FILES "${musl_SOURCE_DIR}/COPYRIGHT" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate" RENAME "musl-COPYRIGHT")
 if(HYPRIMATE_STAGED_SHADER_DIR)
     set(staged_shader_count 0)
     if(EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/swarm")

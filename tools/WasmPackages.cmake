@@ -46,8 +46,8 @@ function(hyprimate_add_wasm_module output)
     set(cxx "${sdk}/bin/clang++")
     hyprimate_wasi_target("${sdk}" wasi_target)
     set(target_flags "--target=${wasi_target}" "--sysroot=${sdk}/share/wasi-sysroot")
-    # C++ guests keep the exact flag set they always had; vendored C sources
-    # (e.g. third_party/musl-math) compile as C11 with module C_OPTIONS.
+    # C++ guests keep the exact flag set they always had; C sources
+    # compile as C11 with module C_OPTIONS.
     set(cxx_flags -std=c++2c -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
         "-D_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())")
     set(common_flags ${target_flags} -O2 -DNDEBUG -ffreestanding -ffunction-sections -fdata-sections
