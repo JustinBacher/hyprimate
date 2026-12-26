@@ -61,4 +61,23 @@ endif()
     foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers glFramebufferTexture2D glDrawArrays)
         target_link_options(smoke-package-replay PRIVATE "LINKER:--wrap=${call}")
     endforeach()
+
+    hyprimate_wasm_package_is_staged(smoke smoke_replay_staged)
+    set(smoke_replay_manifest "")
+    if(smoke_replay_staged)
+        set(smoke_replay_manifest "${HYPRIMATE_STAGED_SHADER_DIR}/smoke/effect.json")
+    elseif(TARGET smoke-package AND NOT HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP)
+        set(smoke_replay_manifest "${smoke_output_dir}/effect.json")
+        add_dependencies(smoke-package-replay smoke-package)
+    endif()
+
+    if(smoke_replay_manifest)
+        set_target_properties(smoke-package-replay PROPERTIES EXCLUDE_FROM_ALL FALSE)
+        add_test(NAME smoke-stationary-close-tests
+            COMMAND smoke-package-replay --package "${smoke_replay_manifest}" --stationary-close
+                --experimental-pressure-iterations "${HYPRIMATE_SMOKE_PRESSURE_ITERATIONS}")
+        set_tests_properties(smoke-stationary-close-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless"
+            SKIP_RETURN_CODE 77)
+    endif()
 endif()

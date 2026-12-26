@@ -849,6 +849,87 @@ namespace {
                 s::WindowDrawMode::Owner, tick, error);
         }
 
+        void test_stationary_close(s::Program &program, const s::Values &values, Harness &harness) {
+            constexpr int source_x = 40, source_y = 68, screen_height = 288;
+            constexpr std::uint64_t seed = 7;
+            constexpr Box window{source_x, source_y, TW, TH};
+            constexpr Box screen{0, 0, W, screen_height};
+            const auto bottom = hyprimate::resolve_edge_frame(
+                window, window, screen, {}, hyprimate::Edge::Bottom, true);
+            require(bottom && bottom->edge == hyprimate::Edge::Bottom,
+                "stationary Close fixture did not resolve the Bottom edge");
+
+            const Image input = source_image(TW, TH);
+            harness.upload(input);
+            const s::Source source{.texture = harness.texture, .width = TW, .height = TH};
+            const OutputTarget output(W, screen_height);
+            Image pixels;
+            std::string error;
+            for (const bool edge_close : {false, true}) {
+                const std::string_view route = edge_close ? "Bottom" : "Inside";
+                s::Instance instance;
+                if (!instance.initialize(program, TW, TH, error))
+                    fail("cannot initialize the stationary Smoke Close instance: " + error);
+                for (std::uint64_t tick = 1; tick <= 8; ++tick) {
+                    const double elapsed = tick * FRAME_SECONDS;
+                    const std::uint32_t flags = HyprimateWindowDying |
+                                                HyprimateWindowWorkspaceVisible |
+                                                (tick == 1 ? HyprimateWindowEventEntry : 0U);
+                    auto wire = make_observation(tick,
+                        s::Event::Close,
+                        HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
+                        flags,
+                        FRAME_SECONDS,
+                        elapsed,
+                        window,
+                        window,
+                        screen,
+                        std::nullopt,
+                        seed,
+                        edge_close ? bottom : std::nullopt);
+                    wire.acquisition_seed = seed;
+                    HyprimateWindowStepResultV1 result{};
+                    if (!instance.observe_window(wire, values, result, error))
+                        fail("stationary Smoke Close Observe: " + error);
+                    require(result.status == HyprimateWindowDraw,
+                        "stationary Smoke Close did not draw");
+                    wire.phase = HyprimateWindowProject;
+                    wire.delta_s = 0;
+                    const s::Frame frame{.tick = tick,
+                        .seed = wire.acquisition_seed,
+                        .event = s::Event::Close,
+                        .elapsed = static_cast<float>(elapsed),
+                        .duration = static_cast<float>(CLOSE_SECONDS),
+                        .width = TW,
+                        .height = TH,
+                        .scale = 1,
+                        .geometry = {source_x, source_y, TW, TH}};
+                    if (!instance.project_window(wire, frame, error))
+                        fail("stationary Smoke Close Project: " + error);
+                    render_owner(instance, source, output, window, tick, pixels, error);
+                    // Compare at fixed canvas positions with the original opaque source.
+                    // The still-solid interior must not shift or scale as the smoke head forms.
+                    constexpr int x = 105;
+                    for (const int y : {40, 60, 80}) {
+                        const auto expected = input[static_cast<std::size_t>(y * TW + x)];
+                        const auto actual =
+                            pixels[static_cast<std::size_t>((source_y + y) * W + source_x + x)];
+                        if (std::abs(int(actual[0]) - int(expected[0])) > 2 ||
+                            std::abs(int(actual[1]) - int(expected[1])) > 2 || actual[3] < 253)
+                            fail(std::string(route) +
+                                 " stationary Smoke Close shifted or faded an "
+                                 "interior pixel at tick " +
+                                 std::to_string(tick) + ", source y=" + std::to_string(y) +
+                                 " (expected R/G " + std::to_string(expected[0]) + "/" +
+                                 std::to_string(expected[1]) + ", got R/G/A " +
+                                 std::to_string(actual[0]) + "/" + std::to_string(actual[1]) + "/" +
+                                 std::to_string(actual[3]) + ")");
+                    }
+                }
+            }
+            require(glGetError() == GL_NO_ERROR, "GLES error after stationary Smoke Close");
+        }
+
         void check_render_counts(const TickState &state, const NativeRender &native,
             const PackageRender &candidate, GLint &frozen_grid_width, GLint &frozen_grid_height,
             std::size_t &native_allocations, std::uint64_t &candidate_allocations,
@@ -1127,36 +1208,41 @@ namespace {
             if (const char *capture = std::getenv("SMOKE_CAPTURE_DIR"); capture != nullptr)
                 capture_dir = capture;
             bool require_es30 = false, require_nvidia = false, workspace_capture = false;
-            bool owner_isolation = false;
+            bool owner_isolation = false, stationary_close = false;
             bool skip_timing = false;
             std::optional<unsigned> owner_count;
             std::optional<double> requested_scale;
             std::optional<unsigned> experimental_pressure_iterations;
             for (int i = 1; i < argc; ++i) {
                 const std::string_view arg(argv[i]);
-                if (arg == "--package" && i + 1 < argc) package_path = argv[++i];
-                else if (arg == "--require-es30") require_es30 = true;
-                else if ((arg == "--render-node" || arg == "--require-pci") && i + 1 < argc) ++i;
-                else if (arg == "--require-nvidia") require_nvidia = true;
-                else if (arg == "--workspace-capture") workspace_capture = true;
-                else if (arg == "--owner-isolation") owner_isolation = true;
+                if (arg == "--package" && i + 1 < argc)
+                    package_path = argv[++i];
+                else if (arg == "--require-es30")
+                    require_es30 = true;
+                else if ((arg == "--render-node" || arg == "--require-pci") && i + 1 < argc)
+                    ++i;
+                else if (arg == "--require-nvidia")
+                    require_nvidia = true;
+                else if (arg == "--workspace-capture")
+                    workspace_capture = true;
+                else if (arg == "--owner-isolation")
+                    owner_isolation = true;
+                else if (arg == "--stationary-close")
+                    stationary_close = true;
                 else if (arg == "--timing-json" && i + 1 < argc) {
                     require(timing_path.empty(), "--timing-json specified more than once");
                     timing_path = argv[++i];
                     require(!timing_path.empty() && !std::string_view(argv[i]).starts_with("--"),
                         "--timing-json requires a nonempty file path");
-                }
-                else if (arg == "--skip-timing") {
+                } else if (arg == "--skip-timing") {
                     require(!skip_timing, "--skip-timing specified more than once");
                     skip_timing = true;
-                }
-                else if (arg == "--scale" && i + 1 < argc) {
+                } else if (arg == "--scale" && i + 1 < argc) {
                     const std::string_view value(argv[++i]);
                     require(!requested_scale && (value == "0.75" || value == "1" || value == "1.5"),
                         "scale must be specified once as 0.75, 1, or 1.5");
                     requested_scale = value == "0.75" ? 0.75 : value == "1.5" ? 1.5 : 1.0;
-                }
-                else if (arg == "--owners" && i + 1 < argc) {
+                } else if (arg == "--owners" && i + 1 < argc) {
                     const std::string_view value(argv[++i]);
                     unsigned count = 0;
                     const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), count);
@@ -1164,8 +1250,8 @@ namespace {
                             (count == 2 || count == 4 || count == 8),
                         "owners must be specified once as 2, 4, or 8");
                     owner_count = count;
-                }
-                else if (arg == "--capture-dir" && i + 1 < argc) capture_dir = argv[++i];
+                } else if (arg == "--capture-dir" && i + 1 < argc)
+                    capture_dir = argv[++i];
                 else if (arg == "--experimental-pressure-iterations" && i + 1 < argc) {
                     const std::string_view value(argv[++i]);
                     unsigned iterations = 0;
@@ -1179,13 +1265,13 @@ namespace {
                 }
                 else {
                     std::fprintf(stderr,
-                        "usage: %s --package <absolute-effect.json> [--scale 0.75|1|1.5] [--require-es30|--require-nvidia --render-node /dev/dri/renderDNN --require-pci BDF] [--capture-dir DIR] [--experimental-pressure-iterations N] [--workspace-capture [--timing-json FILE] [--skip-timing]] [--owner-isolation --owners 2|4|8]\n",
+                        "usage: %s --package <absolute-effect.json> [--scale 0.75|1|1.5] [--require-es30|--require-nvidia --render-node /dev/dri/renderDNN --require-pci BDF] [--capture-dir DIR] [--experimental-pressure-iterations N] [--workspace-capture [--timing-json FILE] [--skip-timing]] [--owner-isolation --owners 2|4|8] [--stationary-close]\n",
                         argv[0]);
                     return 2;
                 }
             }
             if (package_path.empty() || !package_path.is_absolute()) {
-                std::fprintf(stderr, "usage: %s --package <absolute-effect.json> [--scale 0.75|1|1.5] [--require-es30|--require-nvidia --render-node /dev/dri/renderDNN --require-pci BDF] [--capture-dir DIR] [--experimental-pressure-iterations N] [--workspace-capture [--timing-json FILE] [--skip-timing]] [--owner-isolation --owners 2|4|8]\n",
+                std::fprintf(stderr, "usage: %s --package <absolute-effect.json> [--scale 0.75|1|1.5] [--require-es30|--require-nvidia --render-node /dev/dri/renderDNN --require-pci BDF] [--capture-dir DIR] [--experimental-pressure-iterations N] [--workspace-capture [--timing-json FILE] [--skip-timing]] [--owner-isolation --owners 2|4|8] [--stationary-close]\n",
                     argv[0]);
                 return 2;
             }
@@ -1193,6 +1279,9 @@ namespace {
                 "--owner-isolation and --owners 2|4|8 must be specified together");
             require(!owner_isolation || !workspace_capture,
                 "owner isolation and workspace capture are separate modes");
+            require(
+                !stationary_close || (!owner_isolation && !workspace_capture && !requested_scale),
+                "--stationary-close is a separate scale-1 replay");
             require((timing_path.empty() && !skip_timing) || workspace_capture,
                 "--timing-json and --skip-timing require --workspace-capture");
             require(!requested_scale || (!owner_isolation && !workspace_capture),
@@ -1200,10 +1289,17 @@ namespace {
             const double scale = requested_scale.value_or(1.0);
             canvas_width = static_cast<unsigned>(1024 * scale);
             canvas_height = static_cast<unsigned>(512 * scale);
-            if (!owner_isolation && !workspace_capture)
-                std::printf("Lifecycle scale=%.2f physical target=%ux%u initial source=%ux%u resize source=%ux%u\n",
-                    scale, canvas_width, canvas_height, unsigned(160 * scale), unsigned(120 * scale),
-                    unsigned(192 * scale), unsigned(96 * scale));
+            if (!owner_isolation && !workspace_capture && !stationary_close)
+                std::printf(
+                    "Lifecycle scale=%.2f physical target=%ux%u initial source=%ux%u resize "
+                    "source=%ux%u\n",
+                    scale,
+                    canvas_width,
+                    canvas_height,
+                    unsigned(160 * scale),
+                    unsigned(120 * scale),
+                    unsigned(192 * scale),
+                    unsigned(96 * scale));
             require(!(require_es30 && require_nvidia), "choose only one GLES backend requirement");
             const unsigned pressureIterations = experimental_pressure_iterations.value_or(22);
             // Fractional runs report every lifecycle phase even when a visual limit is exceeded;
@@ -1247,6 +1343,11 @@ namespace {
             if (!program.initialize_window(std::move(*loaded), *values, error, eglGetProcAddress))
                 fail("cannot initialize raw GLES Smoke package: " +
                     (error.empty() ? "runtime returned no diagnostic" : error));
+            if (stationary_close) {
+                test_stationary_close(program, *values, harness);
+                program.release();
+                return 0;
+            }
             if (owner_isolation) {
                 run_owner_isolation(program, *values, params, *owner_count, pressureIterations);
                 program.release();

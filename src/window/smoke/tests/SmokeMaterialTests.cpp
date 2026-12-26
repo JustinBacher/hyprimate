@@ -316,32 +316,6 @@ namespace {
         harness.frame = {};
     }
 
-    void test_stationary_close_keeps_solid_content_in_place(Harness &harness) {
-        const hyprimate::Vec2 size{TW, TH};
-        for (const auto route : {hyprimate::SmokeRoute{},
-                 hyprimate::SmokeRoute{.edge = true, .direction = {0, 1}, .reach = 160}}) {
-            CSmokeField field;
-            hyprimate::Smoke driver;
-            driver.seed(7);
-            harness.frame = driver.frame(size);
-            const Image rest = harness.render(field);
-            driver.begin(hyprimate::Transition::Close, 1.6, size, route);
-            for (int step = 1; step <= 8; ++step) {
-                driver.advance(1.0 / 60, size);
-                harness.frame = driver.frame(size);
-                const Image close = harness.render(field);
-                // The still-solid interior must not shift or scale as the smoke head forms.
-                for (const int y : {108, 128, 148}) {
-                    const auto expected = at(rest, 145, y);
-                    const auto actual = at(close, 145, y);
-                    CHECK(std::abs(int(actual[0]) - int(expected[0])) <= 2 &&
-                          std::abs(int(actual[1]) - int(expected[1])) <= 2 && actual[3] >= 253);
-                }
-            }
-            field.release();
-        }
-    }
-
     void test_smoke_forms_the_window(Harness &harness, const char *capture, int frames, bool edge) {
         const hyprimate::Vec2 size{TW, TH};
         const int left = static_cast<int>(harness.target.source_pos.x);
@@ -1107,7 +1081,6 @@ int main(int argc, char *const *argv) {
         h.frame.size = {TW, TH};
         h.frame.seed = 0.37;
         test_field_failures(h);
-        test_stationary_close_keeps_solid_content_in_place(h);
         for (const int frames : {18, 84, 150}) {  // 300, 1400, and 2500 ms at 60 Hz
             for (const bool edge : {false, true}) {
                 test_smoke_forms_the_window(h, capture, frames, edge);
