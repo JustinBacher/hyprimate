@@ -1,26 +1,14 @@
 if(BUILD_TESTING)
-    # Retain the native material as a test oracle, not a production dependency.
-    add_library(cube-material STATIC src/workspace/cube/CubeMaterial.cpp src/workspace/cube/CubeMesh.cpp)
-    target_include_directories(cube-material PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(cube-material PUBLIC PkgConfig::GLES)
-    target_link_libraries(cube-material PRIVATE hyprimate-plugin-options)
-    add_executable(cube-renderer-tests src/workspace/cube/tests/CubeRendererTests.cpp)
-    target_include_directories(cube-renderer-tests PRIVATE tests tools/cube-preview)
-    target_link_libraries(cube-renderer-tests PRIVATE cube-material hyprimate-core PkgConfig::TEST_EGL)
-    add_test(NAME cube-renderer-tests COMMAND cube-renderer-tests)
-    set_tests_properties(cube-renderer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-
     add_executable(cube-package-tests src/workspace/cube/tests/CubePackageTests.cpp)
-    target_include_directories(cube-package-tests PRIVATE tests tools/cube-preview)
-    target_link_libraries(cube-package-tests PRIVATE cube-material shader-gles PkgConfig::TEST_EGL)
+    target_include_directories(cube-package-tests PRIVATE tests)
+    target_compile_definitions(cube-package-tests PRIVATE
+        CUBE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/cube/tests/golden")
+    target_link_libraries(cube-package-tests PRIVATE
+        shader-gles hyprimate-core PkgConfig::TEST_EGL PNG::PNG)
     set(CUBE_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/effects/cube/effect.json")
     add_test(NAME cube-package-tests COMMAND cube-package-tests "${CUBE_PACKAGE}")
-    set_tests_properties(cube-package-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    set_tests_properties(cube-package-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_test(NAME cube-package-es30-tests COMMAND cube-package-tests "${CUBE_PACKAGE}" --require-es30)
     hyprimate_configure_es30_test(cube-package-es30-tests)
-
-    # The film driver links the same material as the compositor; not installed with the plugin.
-    add_executable(cube-production-driver EXCLUDE_FROM_ALL tools/cube-preview/production_driver.cpp)
-    target_include_directories(cube-production-driver PRIVATE tests tools/cube-preview)
-    target_link_libraries(cube-production-driver PRIVATE cube-material PkgConfig::TEST_EGL)
 endif()
