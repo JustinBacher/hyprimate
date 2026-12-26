@@ -36,7 +36,7 @@ namespace {
     struct SpawnGate {
         pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
         pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
-        bool fail = false, entered = false, release = false, timed_out = false, contended = false;
+        bool fail = false, entered = false, release = false, wait_failed = false, contended = false;
     };
 
     // Only the launching thread is intercepted, never unrelated reaper/helper threads.
@@ -338,13 +338,15 @@ extern "C" int pthread_create(pthread_t *thread,
         *s_capture_reaper = *thread;
     }
     if (gate != nullptr && result == 0) {
-        const auto limit = deadline();
         pthread_mutex_lock(&gate->mutex);
         gate->entered = true;
         pthread_cond_broadcast(&gate->changed);
         while (!gate->release) {
-            if (pthread_cond_timedwait(&gate->changed, &gate->mutex, &limit) != 0) {
-                gate->timed_out = true;
+            // The bounded coordinator always releases this gate after observing
+            // (or failing to observe) shutdown contention, so the paused launch must
+            // not race a second independent timeout.
+            if (pthread_cond_wait(&gate->changed, &gate->mutex) != 0) {
+                gate->wait_failed = true;
                 break;
             }
         }
@@ -899,19 +901,19 @@ namespace {
                                ? launch.cloth.wait_for_snapshots(2, WAIT_SECONDS)
                                : launch.cloth.wait_for_recording(WAIT_SECONDS);
         const bool passedValue = launchEntered && shutdownEntered && shutdownBlocked &&
-                                 !launch.gate.timed_out && noRuntimeIdle && ready;
+                                 !launch.gate.wait_failed && noRuntimeIdle && ready;
         if (!passedValue) {
             const char *const name = startup == Startup::Movement ? "movement" : "transition";
             (void)std::fprintf(stderr,
                 "%s shutdown during launch failed: "
                 "launch_entered=%d shutdown_entered=%d "
-                "shutdown_blocked=%d launch_timed_out=%d "
+                "shutdown_blocked=%d launch_wait_failed=%d "
                 "no_runtime_idle=%d ready=%d\n",
                 name,
                 static_cast<int>(launchEntered),
                 static_cast<int>(shutdownEntered),
                 static_cast<int>(shutdownBlocked),
-                static_cast<int>(launch.gate.timed_out),
+                static_cast<int>(launch.gate.wait_failed),
                 static_cast<int>(noRuntimeIdle),
                 static_cast<int>(ready));
         }

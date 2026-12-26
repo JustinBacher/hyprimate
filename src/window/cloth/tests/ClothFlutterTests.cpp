@@ -380,8 +380,9 @@ namespace {
             CHECK(cloth.opacity() == alpha);
             CHECK(cloth.wait_for_recording());
             const auto ready = pose(cloth);
-            CHECK(delta(before.p, ready.p) < 2e-6);
-            CHECK(delta(before.v, ready.v) < 2e-5);
+            // Worker publication must not change the t=0 pose.
+            CHECK(delta(before.p, ready.p) < 1e-12);
+            CHECK(delta(before.v, ready.v) < 1e-12);
         }
     }
     void extreme_duration_handoff() {

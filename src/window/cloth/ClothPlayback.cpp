@@ -56,7 +56,8 @@ namespace hyprimate {
     void ClothFlutter::Run::sample(
         SheetGrid &positions, double time_seconds, SheetGrid &velocities) const noexcept {
         const int count = recorded.load(std::memory_order_acquire);
-        if (count < 2) {
+        // Inherited Close uses the exact captured pose at time zero, independent of the worker.
+        if (count < 2 || (solver_input && time_seconds <= 0)) {
             positions = start;
             velocities = velocity;
             return;

@@ -2,7 +2,9 @@
 
 **Status: Gate implemented; workflow recovery in progress.**
 
-The latest completed hosted run, [51946471571](https://github.com/JustinBacher/hyprimate/actions/runs/51946471571) on `2df1819`, passed `analyze --all`, LLVM coverage and core build profiling; the first Memcheck pass ran 114 tests and reported nine failures, addressed below. Earlier evidence from [51192097343](https://github.com/JustinBacher/hyprimate/actions/runs/51192097343) on `d62e25c` passed coverage and build-profile, with analysis and memcheck failing. These results do not verify current `main`.
+The first remediation run, [51946471571](https://github.com/JustinBacher/hyprimate/actions/runs/51946471571) on `2df1819`, passed `analyze --all`, LLVM coverage and core build profiling; the first Memcheck pass ran 114 tests and reported nine failures, addressed below. Earlier evidence from [51192097343](https://github.com/JustinBacher/hyprimate/actions/runs/51192097343) on `d62e25c` passed coverage and build-profile, with analysis and memcheck failing. These results do not verify current `main`.
+
+[51962511062](https://github.com/JustinBacher/hyprimate/actions/runs/51962511062) on `01bd1a9` passed static analysis, coverage, core build profiling, and the Paper and other Memcheck shards. The graphics and Cloth shards failed; these uncovered an exec-reporting issue and a Cloth continuity race rather than further test exclusions.
 
 ## Goal
 
@@ -77,6 +79,8 @@ Restore each test to the Memcheck lane once the affected dependency changes or a
 The five custom allocation test executables, including Paper workers, keep their overrides by opting out of per-executable Valgrind interposition, which leaves normal libc and libstdc++ interception in place. Missing, truncated, stale or unfinished reports and command failures still fail. The Cloth recording tests now use bounded completion waits sized for instrumented execution while preserving zero-time polls and failure assertions.
 
 The hosted follow-up gives each PID its own XML, so the forked cache, sidecar and Planet depth tests stay instrumented and their child reports still gate. GLES2 resources now destroy their own pbuffer and context instead of suppressing reported leaks, and the plugin-import regression checks GOT-slot reuse without requiring libc to recycle the opaque dlopen handle. Memcheck is partitioned into four parallel jobs with the exact exclusions above, and GLES2 fixture pairs stay together. Full verification is pending.
+
+Four GLES parity tests must trace their same-binary ES3 reference exec to complete child XML; real child errors remain fatal. Cloth now displays the captured handoff pose at time zero regardless of whether quantized worker samples are ready, and the launch regression's bounded coordinator, rather than a race between independent timeouts, controls the paused worker.
 
 | Status | Step | Area / work |
 | --- | --- | --- |

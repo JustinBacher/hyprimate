@@ -25,6 +25,11 @@ SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime
 ALLOCATOR_INJECTION_TESTS = frozenset({"cloth-solver-tests", "cloth-lease-failure-tests", "cloth-style-tests",
                                         "paper-render-mesh-failure-tests", "paper-workers-tests"})
 
+# These tests exec the same binary for ES3 reference pixels; leaving exec untraced
+# creates an unfinished fork-child XML document.
+GLES_REFERENCE_EXEC_TESTS = frozenset({"gles2-feature-lowering-tests", "gles2-uint-lowering-tests",
+                                        "gles2-mrt-split-tests", "gles2-volume-lowering-tests"})
+
 
 def _testfile_commands(directory: Path) -> dict[str, list[str]]:
     """Commands from the generated CTestTestfile.cmake tree, keyed by test name.
@@ -184,6 +189,7 @@ def cmd_memcheck(args) -> int:
         cmd = ["valgrind", "--tool=memcheck", "--error-exitcode=99", "--leak-check=full",
                "--show-leak-kinds=definite,possible", "--track-origins=yes", "--num-callers=30",
                *(["--soname-synonyms=somalloc=nouserintercepts"] if test["name"] in ALLOCATOR_INJECTION_TESTS else []),
+               *(["--trace-children=yes"] if test["name"] in GLES_REFERENCE_EXEC_TESTS else []),
                "--xml=yes", f"--xml-file={xml_pattern}", *test["command"]]
         log = BUILD_ROOT / "logs" / f"memcheck-{test['name']}.log"
         try:

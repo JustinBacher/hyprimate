@@ -75,16 +75,17 @@ class MemcheckCmdTest(unittest.TestCase):
             if raises is not None:
                 raise raises
             xml_arg = next(a.split("=", 1)[1] for a in cmd if a.startswith("--xml-file="))
+            parent_xml = Path(xml_arg.replace("%p", "100"))
             if xml_text is not None:
-                Path(xml_arg.replace("%p", "100")).write_text(xml_text)
+                parent_xml.write_text(xml_text)
             if child_xml is not None:
                 Path(xml_arg.replace("%p", "101")).write_text(child_xml)
             return SimpleNamespace(returncode=returncode, stdout="")
 
         return MagicMock(side_effect=side_effect)
 
-    def _invoke(self, run, only=None, exclude=None):
-        native = [{"name": "native_test", "command": ["./native_test"], "cwd": self.root, "env": None}]
+    def _invoke(self, run, only=None, exclude=None, test_name="native_test"):
+        native = [{"name": test_name, "command": [f"./{test_name}"], "cwd": self.root, "env": None}]
         patcher = patch.multiple(
             runtime,
             REPORT_ROOT=self.root,
@@ -169,6 +170,14 @@ class MemcheckCmdTest(unittest.TestCase):
         status, failures = self._invoke(self._run_writes(_valid(errors=2), returncode=99))
         self.assertEqual(status, "fail")
         self.assertEqual([f["kind"] for f in failures], ["valgrind-error"])
+
+    def test_reference_exec_runs_keep_child_reports_in_scope(self):
+        run = self._run_writes(_valid(), child_xml=_valid(errors=1))
+        status, failures = self._invoke(run, test_name="gles2-mrt-split-tests")
+        self.assertEqual(status, "fail")
+        self.assertEqual(failures[0]["kind"], "valgrind-error")
+        self.assertEqual(failures[0]["valgrind_errors"], 1)
+        self.assertIn("--trace-children=yes", run.call_args.args[0])
 
 
 if __name__ == "__main__":
