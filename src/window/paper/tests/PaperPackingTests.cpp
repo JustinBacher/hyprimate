@@ -191,10 +191,34 @@ namespace {
         model.begin(Transition::Open, params, SEED, SIZE, CURSOR);
         same_model(reference, model);
     }
+
+    void test_restart_open_uses_new_grips() {
+        PaperParams params;
+        params.duration = 0.1;
+        params.simulation_quality = PaperQuality::Low;
+        params.crumple_origin = PaperOrigin::Cursor;
+        PaperCrumple restarted, reference;
+        PaperSurface reused;
+
+        CHECK(restarted.setup_open(params, SEED, SIZE, CURSOR));
+        restarted.resume_open(13);
+        hidden(restarted, reused);
+
+        params.fold_density = 1;
+        params.force_direction = PaperForce::Directional;
+        constexpr Vec2 nextCursor{0.82, 0.29};
+        CHECK(restarted.setup_open(params, SEED + 1, SIZE, nextCursor));
+        run_chunks(restarted, {5, 12, 1, 9, 17}, reused);
+        CHECK(restarted.finalize_open());
+
+        reference.begin(Transition::Open, params, SEED + 1, SIZE, nextCursor);
+        same_model(reference, restarted);
+    }
 }  // namespace
 
 int main() {
     test_chunked_open();
     test_cancel_restart_reuse();
+    test_restart_open_uses_new_grips();
     return g_failures == 0 ? 0 : 1;
 }

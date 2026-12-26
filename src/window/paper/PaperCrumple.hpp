@@ -65,6 +65,15 @@ namespace hyprimate {
             Vec2 uv;
             double start, angle, lift, strength;
         };
+        struct ClosingGripLoad {
+            Vec3 target{};
+            double load{}, cos_angle{}, sin_angle{};
+        };
+        static constexpr std::size_t GRIP_COUNT = 6;
+        struct GripSample {
+            double influence{}, wave{};
+        };
+        using GripSamples = std::array<GripSample, GRIP_COUNT>;
         struct Jaw {
             Vec3 normal;
             double start, scale;
@@ -99,7 +108,12 @@ namespace hyprimate {
         OpenRest open_rest() const;
         bool open_stalled();
         Vec3 rest(Vec2 uv) const noexcept;
-        Vec3 force(const paper::Node &) const noexcept;
+        void closing_grip_loads(std::array<ClosingGripLoad, GRIP_COUNT> &) const noexcept;
+        [[nodiscard]] GripSample grip_sample(
+            Vec2 uv, const Grip &, double cosine, double sine) const noexcept;
+        Vec3 force(const paper::Node &,
+            const std::array<ClosingGripLoad, GRIP_COUNT> &,
+            const GripSamples *packing_samples) const noexcept;
         double opacity() const noexcept;
 
         paper::Topology m_topology;
@@ -107,7 +121,7 @@ namespace hyprimate {
         PaperParams m_params{};
         Vec2 m_size{1, 1}, m_material{1, 1}, m_origin{0.5, 0.5};
         Vec2 m_output_size{1, 1};
-        std::array<Grip, 6> m_grips{};
+        std::array<Grip, GRIP_COUNT> m_grips{};
         std::array<Jaw, 16> m_jaws{};
         Phase m_phase = Phase::Flat;
         unsigned m_open_steps_left = 0;
@@ -126,6 +140,9 @@ namespace hyprimate {
         std::vector<OpeningLoad> m_opening_loads;
         // Closing hand compliance is driven by material strain.
         std::vector<double> m_grip_compliance;
+        // Open packing holds material coordinates and grips fixed; the cache is
+        // cleared before a drawable checkpoint.
+        std::vector<GripSamples> m_packing_grips;
         std::vector<double> m_previous_angles;
         std::vector<Vec3> m_open_flatten_candidate;
         mutable std::vector<std::pair<std::uint64_t, float>> m_crease_scratch;

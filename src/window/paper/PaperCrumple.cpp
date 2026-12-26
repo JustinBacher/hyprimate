@@ -300,6 +300,17 @@ namespace hyprimate {
             reset();
             return;
         }
+        if (max_steps && m_open_steps_left && m_packing_grips.empty()) {
+            m_packing_grips.resize(m_topology.nodes.size());
+            // Packing neither remeshes nor changes grips, so every step can reuse
+            // the material-space load.
+            for (std::size_t i = 0; i < m_grips.size(); ++i) {
+                const auto &g = m_grips[i];
+                const double cosine = paper::math::cos(g.angle), sine = paper::math::sin(g.angle);
+                for (std::size_t n = 0; n < m_topology.nodes.size(); ++n)
+                    m_packing_grips[n][i] = grip_sample(m_topology.nodes[n].uv, g, cosine, sine);
+            }
+        }
         // These overrides have exactly the lifetime and values of native pack().
         const double visibleDuration = m_params.duration;
         const PaperQuality visibleQuality = m_params.simulation_quality;
@@ -329,6 +340,7 @@ namespace hyprimate {
             return false;
         }
         if (m_open_steps_left != 0) return false;
+        m_packing_grips.clear();
         for (auto &node : m_topology.nodes) {
             node.prev = node.x;
             node.velocity = {};
@@ -338,16 +350,16 @@ namespace hyprimate {
         return true;
     }
 
-    Vec3 PaperCrumple::force(const paper::Node &node) const noexcept {
-        Vec3 result{};
+    void PaperCrumple::closing_grip_loads(
+        std::array<ClosingGripLoad, GRIP_COUNT> &loads) const noexcept {
         const Vec3 centre = rest(m_origin);
         const double radius = m_params.crumple_size * (1.25 - 0.55 * m_params.crumpliness);
-        for (const auto &g : m_grips) {
-            const double u = node.uv.x - g.uv.x, v = node.uv.y - g.uv.y;
-            const double influence = paper::math::exp(-(u * u + v * v) / 0.038);
-            const double load = smoothstep(g.start, std::min(0.94, g.start + 0.58), m_fraction);
-            if (influence < 0.005 || load == 0) continue;
-            const double turn = m_params.rotation_intensity * load *
+        for (std::size_t i = 0; i < m_grips.size(); ++i) {
+            const auto &g = m_grips[i];
+            auto &prepared = loads[i];
+            prepared.load = smoothstep(g.start, std::min(0.94, g.start + 0.58), m_fraction);
+            if (prepared.load == 0) continue;
+            const double turn = m_params.rotation_intensity * prepared.load *
                                 (m_params.force_direction == PaperForce::Rotational ? 3.5 : 1.2);
             const double azimuth = g.angle + turn * g.lift;
             Vec3 packet = add(centre,
@@ -355,18 +367,43 @@ namespace hyprimate {
                     radius * 0.8 * paper::math::sin(azimuth),
                     radius * g.lift});
             if (m_params.force_direction == PaperForce::Directional) {
-                packet.x += 0.14 * load;
+                packet.x += 0.14 * prepared.load;
                 packet.z += 0.07 * g.lift;
             }
-            const Vec3 target = add(mul(rest(g.uv), 1 - load), mul(packet, load));
-            result = add(result, mul(sub(target, node.x), 1400 * influence * g.strength * load));
-            // Local alternating normal loads seed buckling before in-plane compression
-            // locks a perfectly planar state. They are forces, never rest-geometry noise.
-            const double wave =
-                paper::math::sin((u * paper::math::cos(g.angle) + v * paper::math::sin(g.angle)) *
-                                     (12 + 30 * m_params.fold_density) +
-                                 g.angle);
-            result.z += 180 * influence * g.lift * wave * load * (1 - 0.75 * load);
+            prepared.target = add(mul(rest(g.uv), 1 - prepared.load), mul(packet, prepared.load));
+            if (m_packing_grips.empty()) {
+                prepared.cos_angle = paper::math::cos(g.angle);
+                prepared.sin_angle = paper::math::sin(g.angle);
+            }
+        }
+    }
+    PaperCrumple::GripSample PaperCrumple::grip_sample(
+        Vec2 uv, const Grip &g, double cosine, double sine) const noexcept {
+        const double u = uv.x - g.uv.x, v = uv.y - g.uv.y;
+        const double influence = paper::math::exp(-(u * u + v * v) / 0.038);
+        if (influence < 0.005) return {influence, 0};
+        // Local alternating normal loads seed buckling before in-plane compression
+        // locks a perfectly planar state. They are forces, never rest-geometry noise.
+        return {influence,
+            paper::math::sin(
+                (u * cosine + v * sine) * (12 + 30 * m_params.fold_density) + g.angle)};
+    }
+    Vec3 PaperCrumple::force(const paper::Node &node,
+        const std::array<ClosingGripLoad, GRIP_COUNT> &loads,
+        const GripSamples *packing_samples) const noexcept {
+        Vec3 result{};
+        for (std::size_t i = 0; i < m_grips.size(); ++i) {
+            const auto &g = m_grips[i];
+            const auto &prepared = loads[i];
+            const double load = prepared.load;
+            if (load == 0) continue;
+            const auto sample =
+                packing_samples ? (*packing_samples)[i]
+                                : grip_sample(node.uv, g, prepared.cos_angle, prepared.sin_angle);
+            if (sample.influence < 0.005) continue;
+            result = add(result,
+                mul(sub(prepared.target, node.x), 1400 * sample.influence * g.strength * load));
+            result.z += 180 * sample.influence * g.lift * sample.wave * load * (1 - 0.75 * load);
         }
         return result;
     }
@@ -566,7 +603,10 @@ namespace hyprimate {
         m_elasticity_sweeps = fading ? FADE_ELASTICITY_SWEEPS : ELASTICITY_SWEEPS;
         double gap = 0, tool_travel = 0;
         Vec2 inverse_reach{1, 1};
+        std::array<ClosingGripLoad, GRIP_COUNT> closingLoads;
         if (closing) {
+            // Targets and wave axes are fixed for this step.
+            closing_grip_loads(closingLoads);
             m_grip_compliance.assign(m_topology.nodes.size(), 1);
             // A stiff sheet should resist a hand, not absorb its prescribed motion
             // as stretching. Reduce only the external load at saturated material
@@ -675,7 +715,10 @@ namespace hyprimate {
                 continue;
             }
             node.velocity = add(mul(node.velocity, damping),
-                mul(force(node), m_step * timeScale * timeScale * m_grip_compliance[i]));
+                mul(force(node,
+                        closingLoads,
+                        m_packing_grips.empty() ? nullptr : &m_packing_grips[i]),
+                    m_step * timeScale * timeScale * m_grip_compliance[i]));
             const double speed = norm(node.velocity);
             const double maxSpeed = std::min(6 * timeScale, 0.025 / m_step);
             if (speed > maxSpeed) node.velocity = mul(node.velocity, maxSpeed / speed);
@@ -1149,6 +1192,7 @@ namespace hyprimate {
     void PaperCrumple::reset() {
         flatten();
         m_contacts.reset();
+        m_packing_grips.clear();
         m_initial_shadow = 0;
         m_fraction = m_previous_fraction = m_accumulator = 0;
         m_open_steps_left = 0;

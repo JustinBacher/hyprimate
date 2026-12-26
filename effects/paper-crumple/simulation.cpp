@@ -130,17 +130,7 @@ namespace {
         p.variation = f(14);
         return true;
     }
-    void flat(PaperSurface &s, double width, double height) {
-        const double unit = std::sqrt(width * height), x = width / (2 * unit),
-                     y = height / (2 * unit);
-        s.size = {width, height};
-        s.points = {
-            {{-x, -y, 0}, {0, 0}}, {{x, -y, 0}, {1, 0}}, {{x, y, 0}, {1, 1}}, {{-x, y, 0}, {0, 1}}};
-        s.faces = {{{0, 1, 2}, {}}, {{0, 2, 3}, {}}};
-        s.opacity = 0;
-        s.shading = 0;
-        s.shadow_strength = 0;
-    }
+
     bool project(const HyprimateWindowObservationV1 &o) {
         const auto &s = state->surface;
         if (s.faces.empty() || s.faces.size() > (s.interaction_mesh ? 24 * 24 * 2 : MAX_FACES) ||
@@ -272,7 +262,6 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         if (o.event == HyprimateOpen) {
             if (!state->solver.setup_open(p, o.event_seed, {state->width, state->height}, cursor))
                 return -1;
-            flat(state->surface, state->width, state->height);
         } else {
             const auto received = hyprimate_worker_read_handoff(handoff.data(), handoff.size());
             if (received < 0 || received > 1 || (received == 1 && publication.last_drawn_serial))
@@ -344,18 +333,20 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         }
     } else
         return -1;
-    if (state->event == HyprimateOpen && publication.publish_eligible) {
+    const bool preparing = state->solver.pending_open_steps().has_value();
+    if (state->event == HyprimateOpen && publication.publish_eligible && !preparing) {
+        // Progress-zero replies cannot be acknowledged as draws. Snapshot only ready poses,
+        // including the first ready pose even if it is still transparent.
         state->candidate = state->solver;
         state->candidate_serial = job.serial;
     }
     // A job the host will not publish only advances the solver: its pose is discarded, so
-    // skip building and staging the mesh (the host offers up to twelve slices per display
-    // tick and publishes only the last). The next published job rebuilds from solver state.
-    if (!publication.publish_eligible || state->surface.opacity == 0) {
+    // skip building and staging the mesh. The next published job rebuilds from solver state.
+    if (preparing || !publication.publish_eligible || state->surface.opacity == 0) {
         HyprimateWindowPoseResultV1 pose{};
         // Finalization can still be transparent: signal readiness independently
         // of whether this pose contains geometry.
-        pose.progress = state->solver.pending_open_steps() ? 0 : 1;
+        pose.progress = preparing ? 0 : 1;
         pose.bounds[2] = o.capture[2];
         pose.bounds[3] = o.capture[3];
         const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose, 0};

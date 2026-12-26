@@ -65,7 +65,6 @@ namespace hyprimate::paper {
             std::uint32_t face;
         };
         std::vector<SweepKey> sweep_keys;
-        std::vector<Bounds> sweep_sorted;
         // Vertex-face sweeps pair boxes of opposite kinds only, so faces and vertices
         // keep separate lists (m_active holds faces, or every edge in an edge sweep).
         std::vector<ActiveBox> m_active, active_vertices;
