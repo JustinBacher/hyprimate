@@ -23,7 +23,7 @@ SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime
 # Executable-defined operator new/delete must not be paired with libc malloc
 # hooks; nouserintercepts keeps libc/libstdc++ interception intact.
 ALLOCATOR_INJECTION_TESTS = frozenset({"cloth-solver-tests", "cloth-lease-failure-tests", "cloth-style-tests",
-                                        "paper-render-mesh-failure-tests", "paper-workers-tests"})
+                                        "paper-render-mesh-failure-tests"})
 
 # These tests exec the same binary for ES3 reference pixels; leaving exec untraced
 # creates an unfinished fork-child XML document.

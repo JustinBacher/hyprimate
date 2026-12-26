@@ -501,7 +501,8 @@ namespace {
             }
         }
     }
-    // Each run owns a thread: admission is capped like PaperWorkers and recovers when runs finish.
+    // Each run owns a thread: admission is capped by the same clamp as the WASM WindowWorkerPool
+    // and recovers when runs finish.
     void worker_thread_cap() {
         const auto limit = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
         ClothPhysics::pause_workers_for_testing(true);

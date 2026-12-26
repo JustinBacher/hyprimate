@@ -425,9 +425,6 @@ namespace hyprimate::shader {
         bool upload(std::string &error);
     };
 
-    HyprimateParameterV1 encode_window_parameter(const Value &value);
-    bool decode_window_parameter(
-        const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value);
     struct WorkerWindowState {
         struct Receipt {
             std::uint64_t serial = 0;

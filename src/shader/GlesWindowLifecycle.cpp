@@ -7,6 +7,7 @@
 
 #include "ContinuationHost.hpp"
 #include "GlesRuntimePrivate.hpp"
+#include "PackageWasm.hpp"
 #include "diagnostics/WindowResizeTrace.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "shared/ScopeExit.hpp"
@@ -1293,23 +1294,8 @@ namespace hyprimate::shader {
                 return reject("worker parameter bank exceeds limit");
             for (std::size_t i = 0; i < w.bank.size(); ++i)
                 parameters[i] = encode_window_parameter(w.bank[i]);
-            const auto &outputs = self.owner->PACKAGE.passes[profile.project_pass()].outputs;
             std::array<wasm::WorkerOutputSpec, wasm::WORKER_MAX_OUTPUTS> specs{};
-            for (std::size_t i = 0; i < outputs.size(); ++i) {
-                const auto ref = outputs[i];
-                if (ref.kind == ResourceKind::MeshIndices) {
-                    const auto &mesh = self.owner->PACKAGE.meshes[ref.index];
-                    const auto &stream = *mesh.index_stream;
-                    specs[i] = {stream.format == IndexFormat::U16 ? wasm::WorkerOutputFormat::U16
-                                                                  : wasm::WorkerOutputFormat::U32,
-                        static_cast<std::uint32_t>(stream.bytes()),
-                        mesh.count};
-                } else {
-                    specs[i] = {wasm::WorkerOutputFormat::F32,
-                        static_cast<std::uint32_t>(self.owner->PACKAGE.buffers[ref.index].bytes),
-                        0};
-                }
-            }
+            const auto spec_count = window_worker_output_specs(self.owner->PACKAGE, specs);
             std::array<wasm::WorkerContinuationSpec, wasm::WORKER_MAX_CONTINUATIONS>
                 continuation_specs{};
             const auto &continuations = self.owner->PACKAGE.continuations;
@@ -1319,7 +1305,7 @@ namespace hyprimate::shader {
             }
             auto lease = pool.admit(self.owner->cpu_module,
                 {parameters.data(), w.bank.size()},
-                {specs.data(), outputs.size()},
+                {specs.data(), spec_count},
                 profile.worker_fuel_per_quantum.value_or(
                     profile.fuel_per_quantum.value_or(wasm::FUEL_PER_TICK)),
                 profile.handoff_bytes.value_or(0),

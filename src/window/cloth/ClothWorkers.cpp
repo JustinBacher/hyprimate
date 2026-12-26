@@ -75,8 +75,8 @@ namespace hyprimate {
             // Each run owns a thread, so cap the runs that are still simulating for a live
             // playback. A released run has been asked to stop and is winding down, so it does not
             // block its replacement. Only the admission holder (under the lifecycle lock) launches,
-            // so a true result stays valid. Match PaperWorkers: leave CPU headroom for Hyprland
-            // and other clients.
+            // so a true result stays valid. Match the WASM WindowWorkerPool: leave CPU headroom
+            // for Hyprland and other clients.
             [[nodiscard]] bool has_capacity(const Run *replaced = nullptr) {
                 static const auto LIMIT =
                     std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);

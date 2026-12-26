@@ -21,4 +21,9 @@ target_compile_features(hyprimate-bench PRIVATE cxx_std_26)
 # are part of the measurement. Keep it out of deterministic checksum/allocation comparisons.
 add_executable(paper-cadence PaperCadence.cpp)
 target_compile_features(paper-cadence PRIVATE cxx_std_23)
-link_benchmark_oracles(paper-cadence paper-workers-oracle)
+target_compile_options(paper-cadence PRIVATE -Wall -Wextra)
+target_link_libraries(paper-cadence PRIVATE shader-package-wasm)
+# A staged package already exists; pass its manifest on the command line.
+if(TARGET paper-crumple-package)
+    add_dependencies(paper-cadence paper-crumple-package)
+endif()

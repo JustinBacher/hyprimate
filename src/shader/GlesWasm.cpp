@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "GlesRuntimePrivate.hpp"
+#include "PackageWasm.hpp"
 #include "hyprimate_wasm_v1.h"
 
 namespace hyprimate::shader {
@@ -11,7 +12,6 @@ namespace hyprimate::shader {
     namespace {
         static_assert(std::endian::native == std::endian::little);
         static_assert(sizeof(HyprimateFrameV1) == wasm::FRAME_BYTES);
-        static_assert(sizeof(HyprimateParameterV1) == wasm::PARAMETER_BYTES);
         static_assert(sizeof(HyprimateOutputV1) == wasm::OUTPUT_INFO_BYTES);
         static_assert(MAX_TEXTURES < 32);
 
@@ -33,24 +33,6 @@ namespace hyprimate::shader {
             std::unreachable();
         }
 
-        std::uint32_t type_code(ValueType type) {
-            switch (type) {
-                case ValueType::Float:
-                    return HyprimateFloat;
-                case ValueType::Int:
-                    return HyprimateInt;
-                case ValueType::Bool:
-                    return HyprimateBool;
-                case ValueType::Vec2:
-                    return HyprimateVeC2;
-                case ValueType::Vec3:
-                    return HyprimateVeC3;
-                case ValueType::Vec4:
-                    return HyprimateVeC4;
-            }
-            std::unreachable();
-        }
-
         std::uint32_t scalar_code(compute::Element type) {
             switch (type) {
                 case compute::Element::Float:
@@ -62,62 +44,7 @@ namespace hyprimate::shader {
             }
             std::unreachable();
         }
-
-        unsigned lanes(ValueType type) {
-            switch (type) {
-                case ValueType::Vec2:
-                    return 2;
-                case ValueType::Vec3:
-                    return 3;
-                case ValueType::Vec4:
-                    return 4;
-                default:
-                    return 1;
-            }
-        }
-
-        HyprimateParameterV1 encode(const Value &value) {
-            HyprimateParameterV1 wire{.type = type_code(value.type), .reserved = 0, .words = {}};
-            if (value.type == ValueType::Int || value.type == ValueType::Bool)
-                wire.words[0] = std::bit_cast<std::uint32_t>(value.integer);
-            else
-                for (unsigned i = 0; i < lanes(value.type); ++i)
-                    wire.words[i] = std::bit_cast<std::uint32_t>(value.numbers[i]);
-            return wire;
-        }
-
-        bool decode(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value) {
-            const auto type = parameter.initial.type;
-            if (wire.type != type_code(type) || wire.reserved != 0) return false;
-            const auto n = lanes(type);
-            for (unsigned i = n; i < 4; ++i)
-                if (wire.words[i] != 0) return false;
-            const auto inRange = [&](double x) {
-                return std::isfinite(x) && x >= parameter.minimum && x <= parameter.maximum;
-            };
-            Value result{.type = type};
-            if (type == ValueType::Int || type == ValueType::Bool) {
-                result.integer = std::bit_cast<std::int32_t>(wire.words[0]);
-                if (type == ValueType::Bool ? (result.integer != 0 && result.integer != 1)
-                                            : !inRange(result.integer))
-                    return false;
-            } else {
-                for (unsigned i = 0; i < n; ++i) {
-                    result.numbers[i] = std::bit_cast<float>(wire.words[i]);
-                    if (!inRange(result.numbers[i])) return false;
-                }
-            }
-            value = result;
-            return true;
-        }
     }  // namespace
-    HyprimateParameterV1 encode_window_parameter(const Value &value) {
-        return encode(value);
-    }
-    bool decode_window_parameter(
-        const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value) {
-        return decode(wire, parameter, value);
-    }
 
     bool Instance::Impl::WasmExecutionUnit::initialize_cpu(
         const Program::Impl &program, std::optional<unsigned> continuation, std::string &error) {
@@ -222,7 +149,7 @@ namespace hyprimate::shader {
                 }
                 case wasm::Operation::Parameter: {
                     if (slot >= call.values.size()) return reject("parameter index out of range");
-                    const auto wire = encode(call.values[slot]);
+                    const auto wire = encode_window_parameter(call.values[slot]);
                     std::memcpy(data.data(), &wire, sizeof wire);
                     return 0;
                 }
@@ -232,7 +159,8 @@ namespace hyprimate::shader {
                     HyprimateParameterV1 wire{};
                     std::memcpy(&wire, data.data(), sizeof wire);
                     const auto i = call.pass.cpu_parameters[slot];
-                    if (!decode(wire, call.program.PACKAGE.parameters[i], call.values[i]))
+                    if (!decode_window_parameter(
+                            wire, call.program.PACKAGE.parameters[i], call.values[i]))
                         return reject("invalid typed parameter value");
                     return 0;
                 }

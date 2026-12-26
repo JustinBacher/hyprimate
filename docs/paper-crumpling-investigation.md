@@ -234,12 +234,30 @@ cmake -S . -B build -DBUILD_TESTING=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
 EGL_PLATFORM=surfaceless build/paper-material-tests --crumpled 240 4 .7 1280 720
-cmake -S tools/dev -B build/dev/paper -DCMAKE_BUILD_TYPE=Release
+cmake -S tools/dev -B build/dev/paper -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build/dev/paper --target paper-cadence
-build/dev/paper/bench/paper-cadence
+build/dev/paper/bench/paper-cadence build/dev/paper/hyprimate/generated-shaders/paper-crumple/effect.json
 python tests/nested/paper_evidence.py --label replay-5120 --directional-left --replay-seed 5120 --settle 1.8
 python tests/nested/paper_evidence.py --label release-440 --unfolding --replay-seed 440 --settle 3.6
 python tests/nested/paper_unfolding.py build/paper-evidence/release-440
 ```
 
-`PaperCrumple::begin` accepts an explicit seed for repeatable force loading. `paper-cadence` reports first publication, completed wall time and maximum gap between genuinely distinct published buffers at 60/120/144 Hz; it does **not** claim physical display presentation at those rates. The `--crumpled` harness generates its seeded pose bank before starting the GPU query. `tests/nested/paper_evidence.py --help` describes the separate real compositor test. Its capture and client are private; there is no reason to load an experimental build into the desktop session to run any of these checks.
+`paper-cadence` loads the shipped Paper Crumple package through the real
+`WindowWorkerPool`, without EGL. The default matrix runs fresh Open and
+Close at 60, 120 and 144 Hz with one and four 1280×720 windows. It uses
+fixed seeds, Low quality, full fold density, and 600 ms Open / 500 ms Close.
+Append `hz windows` (for example, `120 4`) to restrict the run to one rate
+and window count. For a staged build, pass the staged `effect.json` instead.
+
+The CSV counts newly sampled worker serials with drawable geometry, excluding
+transparent preparation and repeated samples. It reports time to the first
+drawable packet and to guest completion, p95 and maximum inter-pose gaps, and
+p95 CPU time to collect and submit work per tick. The standalone driver sends
+fixed simulation slices and keeps one publication batch in flight per window;
+this is a headless worker baseline, not a compositor, GPU, or display timing.
+Do not compare it directly with the historical native cadence rows above.
+
+`PaperCrumple::begin` accepts an explicit seed for repeatable force loading.
+The `--crumpled` rendering harness generates its seeded pose bank before
+starting the GPU query. `tests/nested/paper_close_package_evidence.py --help`
+describes the separate private-compositor test.

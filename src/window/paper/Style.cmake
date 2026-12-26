@@ -9,11 +9,6 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     target_link_libraries(paper-oracle PUBLIC hyprimate-core PRIVATE Threads::Threads)
     target_compile_options(paper-oracle PRIVATE -ffp-contract=off)
     target_link_libraries(paper-oracle PRIVATE hyprimate-musl-math)
-    # Legacy native worker for tests/benchmarks only; production uses the WASM worker pool.
-    add_library(paper-workers-oracle STATIC
-        src/window/paper/PaperWorkers.cpp
-    )
-    target_link_libraries(paper-workers-oracle PUBLIC paper-oracle PRIVATE Threads::Threads)
 endif()
 
 if(BUILD_TESTING)
@@ -27,11 +22,18 @@ if(BUILD_TESTING)
     target_include_directories(paper-packing-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-packing-tests COMMAND paper-packing-tests)
 
-    add_executable(paper-workers-tests src/window/paper/tests/PaperWorkersTests.cpp)
-    target_link_libraries(paper-workers-tests PRIVATE paper-workers-oracle Threads::Threads ${CMAKE_DL_LIBS})
-    target_include_directories(paper-workers-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME paper-workers-tests COMMAND paper-workers-tests)
-    set_tests_properties(paper-workers-tests PROPERTIES TIMEOUT 45)
+    if(TARGET paper-crumple-package OR EXISTS "${paper_open_package}/effect.json")
+        add_executable(paper-package-worker-tests src/window/paper/tests/PaperPackageWorkerTests.cpp)
+        target_link_libraries(paper-package-worker-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_include_directories(paper-package-worker-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        if(TARGET paper-crumple-package)
+            add_dependencies(paper-package-worker-tests paper-crumple-package)
+        endif()
+        add_test(NAME paper-package-worker-tests COMMAND paper-package-worker-tests
+            "${paper_open_package}/effect.json")
+        set_tests_properties(paper-package-worker-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77 TIMEOUT 30)
+    endif()
 
     foreach(kind IN ITEMS Topology Contact Interaction)
         string(TOLOWER "${kind}" target)

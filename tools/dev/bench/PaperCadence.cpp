@@ -1,116 +1,274 @@
-// Time the real worker/publication path, independently of render/driver/vsync. A new buffer
-// address means the compositor received a pose; repeated presentations do not count as motion.
+// Pace the shipped Paper worker without raster, driver or display timing.
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
-#include "window/paper/PaperWorkers.hpp"
+#include "shader/GlesWorkerAdvance.hpp"
+#include "shader/PackageWasm.hpp"
+#include "wasm/WindowWorker.hpp"
 
 namespace {
-    using namespace hyprimate;
+    namespace s = hyprimate::shader;
+    namespace w = hyprimate::wasm;
     using Clock = std::chrono::steady_clock;
+    using Seconds = std::chrono::duration<double>;
     using Milliseconds = std::chrono::duration<double, std::milli>;
+    using Backlog = s::gles_detail::WorkerAdvanceBacklog;
+    using Offer = w::WindowWorkerPool::Offer;
+
+    constexpr std::array RATES{60U, 120U, 144U};
+    constexpr std::array COUNTS{1U, 4U};
+    constexpr std::array EVENTS{HyprimateClose, HyprimateOpen};
+    constexpr std::size_t PREPARE_BATCH = 24, ADVANCE_BATCH = 12;
+
+    double p95(std::vector<double> &samples) {
+        if (samples.empty()) return 0;
+        std::ranges::sort(samples);
+        return samples[(samples.size() - 1) * 95 / 100];
+    }
+
+    bool parse_choice(std::string_view arg, std::span<const unsigned> choices, unsigned &value) {
+        const auto [end, error] = std::from_chars(arg.data(), arg.data() + arg.size(), value);
+        return error == std::errc{} && end == arg.data() + arg.size() &&
+               std::ranges::find(choices, value) != choices.end();
+    }
 
     struct Sample {
-        std::shared_ptr<PaperRun> run;
-        PaperSurface surface;
-        int poses = 0;
-        double first_ms = 0, finish_ms = 0, last_ms = 0;
+        w::WindowWorkerPool::Lease lease;
+        HyprimateWindowObservationV1 observation{};
+        Backlog backlog;
+        std::uint64_t submitted{}, seen{};
+        unsigned poses{};
+        bool preparing{};
+        double first_ms{}, finish_ms{}, last_ms{};
         std::vector<double> gaps;
+
+        void start(unsigned index, std::uint32_t event, double duration) {
+            observation.tick = 1;
+            observation.acquisition_seed = observation.event_seed = 441 + index;
+            observation.event = event;
+            observation.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            observation.phase = HyprimateWindowProject;
+            observation.flags = HyprimateWindowEventEntry;
+            preparing = event == HyprimateOpen;
+            observation.flags |= preparing ? HyprimateWindowOpenEnabled : HyprimateWindowDying;
+            observation.scale = 1;
+            observation.requested_duration_s = duration;
+            constexpr std::array<double, 4> body{100, 100, 1280, 720};
+            constexpr std::array<double, 4> capture{0, 0, 1280, 720};
+            constexpr std::array<double, 4> screen{0, 0, 1920, 1080};
+            std::ranges::copy(body, observation.body);
+            std::ranges::copy(body, observation.goal_body);
+            std::ranges::copy(capture, observation.capture);
+            std::ranges::copy(capture, observation.rest_capture);
+            std::ranges::copy(screen, observation.screen);
+            std::ranges::copy(screen, observation.work_area);
+            if (lease.offer({.op = HyprimateWindowWorkerBegin,
+                    .reserved = 0,
+                    .serial = 1,
+                    .advance_s = 0,
+                    .observation = observation}) != Offer::Accepted)
+                throw std::runtime_error("worker rejected BEGIN");
+            submitted = 1;
+            observation.flags &= ~HyprimateWindowEventEntry;
+        }
+
+        void tick(double elapsed, double delta, std::size_t index_output) {
+            if (lease.failed())
+                throw std::runtime_error(
+                    "worker execution failed for " +
+                    std::string(observation.event == HyprimateOpen ? "Open" : "Close") +
+                    " event_seed=" + std::to_string(observation.event_seed));
+            const auto time = Milliseconds(Seconds(elapsed)).count();
+            ++observation.tick;
+            observation.sample_s = delta;
+            observation.event_elapsed_s = elapsed;
+            if (auto pin = lease.select(lease.sample_ready()); pin && pin.serial() > seen) {
+                seen = pin.serial();
+                if (pin.status() == w::WorkerStatus::Complete) {
+                    finish_ms = time;
+                    lease.cancel();
+                    return;
+                }
+                if (pin.packet().pose.progress == 1) preparing = false;
+                if (!pin.output(index_output).empty()) {
+                    // Consume the packet at the worker boundary: no owner raster or scene receipt.
+                    lease.acknowledge(seen);
+                    if (poses++ == 0)
+                        first_ms = time;
+                    else
+                        gaps.push_back(time - last_ms);
+                    last_ms = time;
+                }
+            }
+            (void)backlog.observe(delta);
+            // One publication batch in flight per window. Hidden Open preparation is
+            // driven by zero-time jobs; drawable work consumes only observed elapsed time.
+            if (seen < submitted) return;
+            std::array<HyprimateWindowWorkerJobV1, PREPARE_BATCH> jobs;
+            std::size_t count = 0;
+            auto remaining = backlog.seconds;
+            while (preparing ? count < PREPARE_BATCH
+                             : count < ADVANCE_BATCH && remaining >= Backlog::SLICE) {
+                const double advance = preparing ? 0 : Backlog::SLICE;
+                jobs[count] = {.op = HyprimateWindowWorkerAdvance,
+                    .reserved = 0,
+                    .serial = submitted + count + 1,
+                    .advance_s = advance,
+                    .observation = observation};
+                ++count;
+                remaining -= advance;
+            }
+            if (!count) return;
+            const auto offered = lease.offer_batch({jobs.data(), count});
+            if (offered.result != Offer::Accepted && offered.result != Offer::Full &&
+                offered.result != Offer::AdvanceLimit)
+                throw std::runtime_error("worker rejected ADVANCE");
+            submitted += offered.accepted;
+            if (!preparing) backlog.accepted(offered.accepted * Backlog::SLICE);
+        }
     };
 
-    bool measure(PaperWorkers &workers, unsigned hz, std::size_t count, Transition kind) {
+    void measure(w::WindowWorkerPool &pool,
+        const s::Package &package,
+        const s::PreparedPackageWasm &prepared,
+        std::span<const w::WorkerOutputSpec> specs,
+        std::size_t index_output,
+        unsigned hz,
+        unsigned count,
+        std::uint32_t event) {
+        const auto event_name = event == HyprimateOpen ? "open" : "close";
+        const auto duration_ms = event == HyprimateOpen ? 600 : 500;
+        const auto values = s::parameter_values(package,
+            "{\"fold_density\":1,\"simulation_quality\":1,\"duration_ms\":" +
+                std::to_string(duration_ms) + "}");
+        if (!values) throw std::runtime_error(values.error());
+        std::array<HyprimateParameterV1, w::WINDOW_WORKER_MAX_PARAMETERS> parameters;
+        std::ranges::transform(*values, parameters.begin(), s::encode_window_parameter);
+        const auto &profile = *package.window_lifecycle;
+        const auto handoff_bytes = profile.handoff_bytes.value_or(0);
+        const auto fuel = profile.worker_fuel_per_quantum.value_or(
+            profile.fuel_per_quantum.value_or(w::FUEL_PER_TICK));
+
         std::vector<Sample> windows(count);
         std::vector<double> submission;
+        for (auto &window : windows) window.gaps.reserve(10 * hz);
+        submission.reserve(10 * hz);
         const auto started = Clock::now();
-        const double dt = 1.0 / hz;
-        for (std::size_t index = 0; index < count; ++index) {
-            PaperParams params;
-            params.duration = kind == Transition::Open ? .6 : .5;
-            params.fold_density = 1;
-            if (!workers.begin(
-                    windows[index].run, kind, params, 441 + index, {1280, 720}, {.5, .5})) {
-                for (auto &window : windows) {
-                    workers.cancel(window.run);
-                }
-                return false;
-            }
+        for (unsigned index = 0; index < count; ++index) {
+            auto lease = pool.admit(prepared.module,
+                {parameters.data(), values->size()},
+                specs,
+                fuel,
+                handoff_bytes,
+                {},
+                profile.continue_open_to_close,
+                0,
+                profile.presentation_checkpoints && handoff_bytes);
+            if (!lease) throw std::runtime_error(std::string(lease.error()));
+            if (profile.presentation_checkpoints) lease->set_presentation_serials(0, 0, 0);
+            windows[index].lease = std::move(*lease);
+            windows[index].start(index, event, duration_ms / 1000.0);
         }
+
+        const auto period = std::chrono::duration_cast<Clock::duration>(Seconds(1.0 / hz));
         auto last = started;
-        for (unsigned frame = 1; frame < 10 * hz; ++frame) {
-            std::this_thread::sleep_until(started + std::chrono::duration<double>(frame * dt));
+        auto next = started + period;
+        unsigned active = count;
+        while (active > 0) {
+            std::this_thread::sleep_until(next);
             const auto now = Clock::now();
-            const double elapsed = std::chrono::duration<double>(now - last).count();
-            const double time = Milliseconds(now - started).count();
+            const auto elapsed = Seconds(now - started);
+            const auto delta = Seconds(now - last);
             last = now;
-            std::size_t active = 0;
+            active = 0;
             for (auto &window : windows) {
-                if (!window.run) {
-                    continue;
-                }
-                const auto *previous = window.surface.points.data();
-                const auto status = workers.present(window.run, elapsed, window.surface);
-                if (window.surface.points.data() != previous && !window.surface.points.empty()) {
-                    ++window.poses;
-                    if (window.first_ms == 0) {
-                        window.first_ms = time;
-                    } else {
-                        window.gaps.push_back(time - window.last_ms);
-                    }
-                    window.last_ms = time;
-                }
-                if (status != PaperPlayback::Running) {
-                    workers.cancel(window.run);
-                    window.finish_ms = status == PaperPlayback::Completed ? time : 0;
-                } else {
-                    ++active;
-                }
+                if (!window.lease) continue;
+                window.tick(elapsed.count(), delta.count(), index_output);
+                active += bool(window.lease);
             }
             submission.push_back(Milliseconds(Clock::now() - now).count());
-            if (active == 0) {
-                break;
-            }
+            if (elapsed.count() >= 10) break;
+            // Skip missed samples instead of polling several times after a scheduler hitch.
+            next += period;
+            if (next <= now) next = now + period;
         }
-        std::ranges::sort(submission);
+
+        const auto submission_p95 = p95(submission);
         bool passed = true;
-        for (std::size_t i = 0; i < count; ++i) {
-            std::ranges::sort(windows[i].gaps);
-            const auto &window = windows[i];
-            std::printf("%s,%u,%zu,%zu,%d,%.2f,%.2f,%.2f,%.2f,%.3f\n",
-                kind == Transition::Open ? "open" : "close",
+        for (unsigned index = 0; index < count; ++index) {
+            auto &window = windows[index];
+            const auto gap_p95 = p95(window.gaps);
+            std::printf("%s,%u,%u,%u,%u,%.2f,%.2f,%.2f,%.2f,%.3f\n",
+                event_name,
                 hz,
                 count,
-                i,
+                index,
                 window.poses,
                 window.first_ms,
                 window.finish_ms,
-                window.gaps.empty() ? 0 : window.gaps[(window.gaps.size() - 1) * 95 / 100],
+                gap_p95,
                 window.gaps.empty() ? 0 : window.gaps.back(),
-                submission[(submission.size() - 1) * 95 / 100]);
+                submission_p95);
             passed &= window.poses > 1 && window.finish_ms > 0;
         }
-        for (auto &window : windows) {
-            workers.cancel(window.run);
-        }
         std::fflush(stdout);
-        return passed;
+        if (!passed)
+            throw std::runtime_error(std::string(event_name) + " at " + std::to_string(hz) +
+                                     " Hz with " + std::to_string(count) +
+                                     " window(s) did not publish multiple poses and complete");
     }
 }  // namespace
 
-int main() {
-    PaperWorkers workers;
+int main(int argc, char **argv) try {
+    unsigned hz_filter = 0, count_filter = 0;
+    if ((argc != 2 && argc != 4) ||
+        (argc == 4 && (!parse_choice(argv[2], RATES, hz_filter) ||
+                          !parse_choice(argv[3], COUNTS, count_filter)))) {
+        std::fprintf(stderr, "usage: %s effect.json [60|120|144 1|4]\n", argv[0]);
+        return 2;
+    }
+    const auto package = s::load_package(argv[1]);
+    if (!package) throw std::runtime_error(package.error());
+    if (!package->window_lifecycle || package->window_lifecycle->worker_version != 3 ||
+        !package->supports(s::Event::Open) || !package->supports(s::Event::Close))
+        throw std::runtime_error("expected the Paper Crumple Open/Close worker package");
+    const auto prepared = s::prepare_package_wasm(*package);
+    if (!prepared) throw std::runtime_error(prepared.error());
+    if (!prepared->module) throw std::runtime_error("Paper package has no worker module");
+
+    std::array<w::WorkerOutputSpec, w::WORKER_MAX_OUTPUTS> outputs;
+    const std::span<const w::WorkerOutputSpec> specs(
+        outputs.data(), s::window_worker_output_specs(*package, outputs));
+    const auto indexed = std::ranges::find_if(
+        specs, [](const auto &output) { return output.format != w::WorkerOutputFormat::F32; });
+    if (indexed == specs.end()) throw std::runtime_error("Paper worker has no index stream");
+
+    w::WindowWorkerPool pool;
     std::puts(
-        "event,hz,windows,index,poses,first_ms,finish_ms,p95_pose_gap_ms,max_pose_gap_ms,total_"
-        "present_p95_ms");
-    bool passed = true;
-    for (const auto hz : {60U, 120U, 144U}) {
-        for (const auto count : {1U, 4U}) {
-            for (const auto kind : {Transition::Close, Transition::Open}) {
-                passed &= measure(workers, hz, count, kind);
-            }
+        "event,hz,windows,index,poses,first_ms,finish_ms,p95_pose_gap_ms,max_pose_gap_ms,"
+        "submit_collect_p95_ms");
+    for (const auto hz : RATES) {
+        if (hz_filter && hz != hz_filter) continue;
+        for (const auto count : COUNTS) {
+            if (count_filter && count != count_filter) continue;
+            for (const auto event : EVENTS)
+                measure(
+                    pool, *package, *prepared, specs, indexed - specs.begin(), hz, count, event);
         }
     }
-    return passed ? 0 : 1;
+    return 0;
+} catch (const std::exception &error) {
+    std::fprintf(stderr, "Paper cadence: %s\n", error.what());
+    return 1;
 }
