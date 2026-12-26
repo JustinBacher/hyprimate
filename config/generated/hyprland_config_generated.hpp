@@ -61,8 +61,8 @@ struct SConfigValues {
     CConfigValue<Config::FLOAT> m_globalSmokeStrengthSet;
     SP<Config::Values::CFloatValue> m_globalSmokeTurbulence;
     CConfigValue<Config::FLOAT> m_globalSmokeTurbulenceSet;
-    SP<Config::Values::CFloatValue> m_globalSmokeTrail;
-    CConfigValue<Config::FLOAT> m_globalSmokeTrailSet;
+    SP<Config::Values::CFloatValue> m_globalSmokeTrailAmount;
+    CConfigValue<Config::FLOAT> m_globalSmokeTrailAmountSet;
     SP<Config::Values::CFloatValue> m_globalLiquidDuration;
     CConfigValue<Config::FLOAT> m_globalLiquidDurationSet;
     SP<Config::Values::CColorValue> m_globalLiquidColor;
@@ -433,10 +433,10 @@ struct SConfigValues {
     CConfigValue<Config::FLOAT> m_movementSmokeStrengthSet;
     SP<Config::Values::CFloatValue> m_movementSmokeTurbulence;
     CConfigValue<Config::FLOAT> m_movementSmokeTurbulenceSet;
-    SP<Config::Values::CFloatValue> m_movementSmokeTrail;
-    CConfigValue<Config::FLOAT> m_movementSmokeTrailSet;
     SP<Config::Values::CFloatValue> m_movementSmokeDragFollow;
     CConfigValue<Config::FLOAT> m_movementSmokeDragFollowSet;
+    SP<Config::Values::CFloatValue> m_movementSmokeTrailAmount;
+    CConfigValue<Config::FLOAT> m_movementSmokeTrailAmountSet;
     SP<Config::Values::CFloatValue> m_movementSmokeTrailLength;
     CConfigValue<Config::FLOAT> m_movementSmokeTrailLengthSet;
     SP<Config::Values::CFloatValue> m_movementSmokeTrailLifetime;

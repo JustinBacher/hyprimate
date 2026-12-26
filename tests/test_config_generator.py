@@ -355,7 +355,7 @@ class ConfigGeneratorTests(unittest.TestCase):
             if not item.get('inherit', True):
                 continue
             parts = path.split('.')
-            if len(parts) == 5 and parts[1] in ('open', 'close', 'movement') and parts[2] == 'options':
+            if len(parts) >= 5 and parts[1] in ('open', 'close', 'movement') and parts[2] == 'options':
                 with self.subTest(path=path):
                     self.assertIn('.'.join(('window', 'options', *parts[3:])), paths)
 

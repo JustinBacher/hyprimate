@@ -271,9 +271,11 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         },
 --                         smoke = {
 --                             drag_follow = 0,
---                             trail_length = 0,
---                             trail_lifetime = 0,
---                             trail_thickness = 1,
+--                             trail = {
+--                                 length = 0,
+--                                 lifetime = 0,
+--                                 thickness = 1,
+--                             },
 --                             reform = 0.48,
 --                             settle_speed = 1,
 --                             mass = 0.45,

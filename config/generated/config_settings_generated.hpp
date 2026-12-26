@@ -319,7 +319,6 @@ struct SBubbleSettings {
 struct SSmokeShared {
     double strength{};
     double turbulence{};
-    double trail{};
     double duration{};
     SmokeDirection direction{};
     std::uint32_t color{};
@@ -328,14 +327,24 @@ struct SSmokeShared {
     bool operator==(const SSmokeShared &) const = default;
 };
 
+struct SSmokeTrail {
+    double amount{};
+    bool operator==(const SSmokeTrail &) const = default;
+};
+
+struct SSmokeMovementTrail {
+    double amount{};
+    double length{};
+    double lifetime{};
+    double thickness{};
+    bool operator==(const SSmokeMovementTrail &) const = default;
+};
+
 struct SSmokeMovement {
     double strength{};
     double turbulence{};
-    double trail{};
     double dragFollow{};
-    double trailLength{};
-    double trailLifetime{};
-    double trailThickness{};
+    SSmokeMovementTrail trail{};
     double reform{};
     double settleSpeed{};
     double mass{};
@@ -352,6 +361,7 @@ struct SSmokeTransition {
 
 struct SSmokeSettings {
     SSmokeShared shared{};
+    SSmokeTrail trail{};
     SSmokeMovement movement{};
     SSmokeTransition open{};
     SSmokeTransition close{};

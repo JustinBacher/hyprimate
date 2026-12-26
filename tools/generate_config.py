@@ -115,7 +115,7 @@ def validate(settings):
             raise ValueError(f'invalid setting path {path!r}')
         if 'inherit' in item:
             parts = path.split('.')
-            if (not isinstance(item['inherit'], bool) or len(parts) != 5
+            if (not isinstance(item['inherit'], bool) or len(parts) < 5
                     or parts[0] != 'window' or parts[1] not in ('open', 'close', 'movement') or parts[2] != 'options'):
                 raise ValueError(f'{path}: inherit must be boolean on an animation style option')
         if path in paths:
@@ -199,13 +199,13 @@ def expanded_settings(settings):
     generated_globals = []
     for item in settings:
         parts = item['path'].split('.')
-        if (len(parts) != 5 or parts[0] != 'window' or parts[1] not in ('open', 'close', 'movement')
+        if (len(parts) < 5 or parts[0] != 'window' or parts[1] not in ('open', 'close', 'movement')
                 or parts[2] != 'options' or not item.get('inherit', True)):
             continue
         path = '.'.join(('window', 'options', *parts[3:]))
         if path not in globals_by_path:
-            shared = dict(item, path=path, member='m_global' + pascal(parts[3]) + pascal(parts[4]),
-                          optional=True, description=f'Shared {parts[3]} {parts[4].replace("_", " ")} setting.')
+            shared = dict(item, path=path, member='m_global' + ''.join(pascal(part) for part in parts[3:]),
+                          optional=True, description=f'Shared {parts[3]} {" ".join(parts[4:]).replace("_", " ")} setting.')
             shared.pop('fallback', None)
             globals_by_path[path] = shared
             generated_globals.append(shared)
@@ -230,7 +230,7 @@ def expanded_settings(settings):
     result = []
     for item in settings:
         parts = item['path'].split('.')
-        if (len(parts) == 5 and parts[0] == 'window' and parts[1] in ('open', 'close', 'movement')
+        if (len(parts) >= 5 and parts[0] == 'window' and parts[1] in ('open', 'close', 'movement')
                 and parts[2] == 'options' and item.get('inherit', True)):
             item = dict(item, optional=True, inherited=True)
         result.append(item)
@@ -278,8 +278,8 @@ def config_segments(item):
     if parts[0] != 'window':
         return [part for part in parts if part != 'options']
     parts = [part for part in parts[1:] if part != 'options']
-    if len(parts) == 3 and parts[0] in DIRECTIONS:
-        return [parts[1], parts[0], parts[2]]
+    if len(parts) >= 3 and parts[0] in DIRECTIONS:
+        return [parts[1], parts[0], *parts[2:]]
     if len(parts) == 2 and parts[0] not in DIRECTIONS:
         return [parts[0], 'shared', parts[1]]
     return parts

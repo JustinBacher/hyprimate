@@ -250,7 +250,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.bubble.shared.transparency = detail::clamp_float(detail::read_value(values.m_globalBubbleTransparency), 0.0F, 1.0F);
     config.smoke.shared.strength = detail::clamp_float(detail::read_value(values.m_globalSmokeStrength), 0.0F, 1.5F);
     config.smoke.shared.turbulence = detail::clamp_float(detail::read_value(values.m_globalSmokeTurbulence), 0.0F, 1.0F);
-    config.smoke.shared.trail = detail::clamp_float(detail::read_value(values.m_globalSmokeTrail), 0.0F, 1.0F);
+    config.smoke.trail.amount = detail::clamp_float(detail::read_value(values.m_globalSmokeTrailAmount), 0.0F, 1.0F);
     config.liquid.shared.duration = detail::clamp_float(detail::read_value(values.m_globalLiquidDuration), 0.0F);
     config.liquid.shared.color = static_cast<std::uint32_t>(detail::read_value(values.m_globalLiquidColor));
     config.liquid.shared.defaultAnimationEdge = detail::parse_liquid_default_animation_edge(detail::read_value(values.m_globalLiquidDefaultAnimationEdge));
@@ -449,11 +449,11 @@ inline SConfig resolveConfig(const Values& values) {
     config.bubble.movement.transparency = detail::clamp_float((detail::was_set(values.m_movementBubbleTransparencySet) || !detail::was_set(values.m_globalBubbleTransparencySet) ? detail::read_value(values.m_movementBubbleTransparency) : detail::read_value(values.m_globalBubbleTransparency)), 0.0F, 1.0F);
     config.smoke.movement.strength = detail::clamp_float((detail::was_set(values.m_movementSmokeStrengthSet) || !detail::was_set(values.m_globalSmokeStrengthSet) ? detail::read_value(values.m_movementSmokeStrength) : detail::read_value(values.m_globalSmokeStrength)), 0.0F, 1.5F);
     config.smoke.movement.turbulence = detail::clamp_float((detail::was_set(values.m_movementSmokeTurbulenceSet) || !detail::was_set(values.m_globalSmokeTurbulenceSet) ? detail::read_value(values.m_movementSmokeTurbulence) : detail::read_value(values.m_globalSmokeTurbulence)), 0.0F, 1.0F);
-    config.smoke.movement.trail = detail::clamp_float((detail::was_set(values.m_movementSmokeTrailSet) || !detail::was_set(values.m_globalSmokeTrailSet) ? detail::read_value(values.m_movementSmokeTrail) : detail::read_value(values.m_globalSmokeTrail)), 0.0F, 1.0F);
     config.smoke.movement.dragFollow = detail::clamp_float(detail::read_value(values.m_movementSmokeDragFollow), 0.0F, 1.0F);
-    config.smoke.movement.trailLength = detail::clamp_float(detail::read_value(values.m_movementSmokeTrailLength), 0.0F, 2400.0F);
-    config.smoke.movement.trailLifetime = detail::clamp_float(detail::read_value(values.m_movementSmokeTrailLifetime), 0.0F, 4000.0F);
-    config.smoke.movement.trailThickness = detail::clamp_float(detail::read_value(values.m_movementSmokeTrailThickness), 0.25F, 2.5F);
+    config.smoke.movement.trail.amount = detail::clamp_float((detail::was_set(values.m_movementSmokeTrailAmountSet) || !detail::was_set(values.m_globalSmokeTrailAmountSet) ? detail::read_value(values.m_movementSmokeTrailAmount) : detail::read_value(values.m_globalSmokeTrailAmount)), 0.0F, 1.0F);
+    config.smoke.movement.trail.length = detail::clamp_float(detail::read_value(values.m_movementSmokeTrailLength), 0.0F, 2400.0F);
+    config.smoke.movement.trail.lifetime = detail::clamp_float(detail::read_value(values.m_movementSmokeTrailLifetime), 0.0F, 4000.0F);
+    config.smoke.movement.trail.thickness = detail::clamp_float(detail::read_value(values.m_movementSmokeTrailThickness), 0.25F, 2.5F);
     config.smoke.movement.reform = detail::clamp_float(detail::read_value(values.m_movementSmokeReform), 0.15F, 1.5F);
     config.smoke.movement.settleSpeed = detail::clamp_float(detail::read_value(values.m_movementSmokeSettleSpeed), 0.1F, 2.0F);
     config.smoke.movement.mass = detail::clamp_float(detail::read_value(values.m_movementSmokeMass), 0.15F, 1.0F);
