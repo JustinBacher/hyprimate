@@ -21,7 +21,7 @@ import time
 from PIL import ImageChops
 
 import compute_evidence as evidence
-from construction_motion_evidence import HeldPointer, peer
+from nested_pointer import HeldPointer, peer
 from swarm_close_evidence import count_frames, profile, require
 from swarm_open_evidence import stable_wallpaper
 

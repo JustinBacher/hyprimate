@@ -605,7 +605,7 @@ void main() {
 
     if interactive:
         import socket
-        from construction_motion_evidence import HeldPointer, peer
+        from nested_pointer import HeldPointer, peer
 
         # Bind only inside the private fixture. Verify the Wayland socket peer
         # before sending input, even though the socket lives under private XDG.

@@ -19,7 +19,7 @@ import time
 from PIL import Image, ImageChops, ImageStat
 
 from burn_evidence import ROOT, until
-from construction_motion_evidence import HeldPointer, peer
+from nested_pointer import HeldPointer, peer
 from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
 
 NAMESPACE = 'environment-evidence-pattern'

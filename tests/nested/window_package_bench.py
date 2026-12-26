@@ -25,7 +25,7 @@ from cube_package_evidence import configure
 from liquid_package_bench import GEOMETRY, GROUPS, geometry
 from smoke_package_bench import monitor_evidence
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare as compare_timing
-from construction_motion_evidence import HeldPointer, peer
+from nested_pointer import HeldPointer, peer
 
 
 DROPS = ('preempted', 'unmatched', 'non_normal', 'context', 'clock', 'removed')

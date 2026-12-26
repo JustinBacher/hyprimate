@@ -41,13 +41,6 @@ from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_re
 HERE = Path(__file__).resolve().parent
 CLOCK = time.monotonic_ns
 READY = re.compile(r"zwlr_screencopy_frame_v1[@#]\d+\.ready\((\d+),\s*(\d+),\s*(\d+)\)")
-# Legacy native-study log parsers. Retained only for archived runners that
-# import them (construction_motion_evidence.py, gated by --historical-native);
-# the package witness below does not use them.
-RESOURCE = re.compile(r"\[hyprimate\] construction resources seed=\d+(?: \w+=\d+)+")
-EVENT = re.compile(
-    r"\[hyprimate\] construction event=(open|native-seated|end) seed=(\d+) mono_ns=(\d+)"
-)
 
 
 def save(path, data):

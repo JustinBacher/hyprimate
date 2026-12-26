@@ -19,7 +19,7 @@ from PIL import Image, ImageChops, ImageStat
 
 import compute_evidence as evidence
 import construction_evidence as construction
-from construction_motion_evidence import HeldPointer, peer
+from nested_pointer import HeldPointer, peer
 from cube_package_evidence import configure
 from paper_worker_evidence import print_fiducial, printed_pixels
 from swarm_close_evidence import count_frames, profile, require

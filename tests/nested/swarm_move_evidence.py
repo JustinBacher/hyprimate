@@ -13,7 +13,7 @@ import time
 from PIL import ImageChops
 
 import compute_evidence as evidence
-from construction_motion_evidence import HeldPointer, peer
+from nested_pointer import HeldPointer, peer
 from cube_package_evidence import configure, difference
 from swarm_open_evidence import (SIZE, ORIGIN, SWARM_OPTIONS, changed_pixels_outside,
                                  fixture_geometry, package_artifacts,

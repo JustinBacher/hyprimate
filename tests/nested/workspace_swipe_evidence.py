@@ -54,7 +54,7 @@ def preflight(args, *, drm=False):
     global evidence, peer, Image
     # Import every transitive dependency before launching anything.
     import construction_evidence as evidence
-    from construction_motion_evidence import peer
+    from nested_pointer import peer
     from PIL import Image
     for path in (args.plugin, args.probe, HYPRLAND):
         require(path.is_file() and os.access(path, os.R_OK), f'Missing readable file: {path}')
