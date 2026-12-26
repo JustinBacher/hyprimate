@@ -7,7 +7,8 @@
 #include <utility>
 
 #include "ContinuationFacts.hpp"
-#include "WindowAnimationEntry.hpp"
+#include "WindowAnimationFacts.hpp"
+#include "WindowAnimationHandle.hpp"
 
 namespace hyprimate::shader {
     class ContinuationHost;

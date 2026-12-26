@@ -12,6 +12,7 @@
 #include "SwarmRenderer.hpp"
 #include "hyprland_config_generated.hpp"
 #include "window/WindowAnimationEntry.hpp"
+#include "window/WindowAnimationFacts.hpp"
 
 class CHyprAnimationCanvas;
 

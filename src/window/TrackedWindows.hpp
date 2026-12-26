@@ -9,7 +9,8 @@
 
 #include "CloseBatch.hpp"
 #include "SlotPool.hpp"
-#include "WindowAnimationEntry.hpp"
+#include "WindowAnimationFacts.hpp"
+#include "WindowAnimationHandle.hpp"
 
 namespace hyprimate::animation {
     // Copy the port's native reference (weak on the compositor) before calling

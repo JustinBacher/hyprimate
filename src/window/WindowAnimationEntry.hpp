@@ -1,10 +1,8 @@
 #pragma once
 
-#include <cstdint>
 #include <utility>
 
 #include "SlotPool.hpp"
-#include "WindowAnimationFacts.hpp"
 #include "shared/StyleSettingsCache.hpp"
 
 namespace hyprimate::animation {
@@ -23,10 +21,5 @@ namespace hyprimate::animation {
     template <class State, class Settings, class Prepared>
     struct ResourcesBase : ResourcesData<Settings, Prepared> {
         using AnimationPool = CSlotPool<Slot<State>>;
-    };
-    struct Handle {
-        config::Style style{};
-        std::uint32_t index = 0, generation = 0;
-        bool operator==(const Handle &) const = default;
     };
 }  // namespace hyprimate::animation

@@ -3,7 +3,8 @@
 
 #include "Check.hpp"
 #include "window/TrackedWindows.hpp"
-#include "window/WindowAnimationEntry.hpp"
+#include "window/WindowAnimationFacts.hpp"
+#include "window/WindowAnimationHandle.hpp"
 
 using namespace hyprimate::animation;
 

@@ -5,6 +5,7 @@
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 
 #include "shader/ContinuationHost.hpp"
+#include "window/WindowAnimationPort.hpp"
 
 namespace Render {
     class CRenderContext;

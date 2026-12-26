@@ -16,7 +16,7 @@
 
 #include "HyprWindowAnimations.hpp"
 #include "window/CloseBatch.hpp"
-#include "window/WindowAnimationEntry.hpp"
+#include "window/WindowAnimationHandle.hpp"
 #include "window/WindowAnimationPort.hpp"
 
 struct CloseRenderGuard;

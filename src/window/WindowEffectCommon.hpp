@@ -16,6 +16,7 @@
 #include "StyleContract.hpp"
 #include "WindowAnimationEntry.hpp"
 #include "WindowAnimationFacts.hpp"
+#include "WindowAnimationHandle.hpp"
 #include "WindowNativeValues.hpp"
 
 namespace hyprimate::animation {

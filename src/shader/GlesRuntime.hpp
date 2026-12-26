@@ -21,6 +21,7 @@
 #include "PresentationTracker.hpp"
 #include "WindowLifecycle.hpp"
 #include "hyprimate_continuation_v1.h"
+#include "window/WindowAnimationHandle.hpp"
 
 namespace hyprimate::wasm {
     class WindowWorkerPool;

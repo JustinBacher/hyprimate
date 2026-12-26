@@ -5,6 +5,7 @@
 #include <span>
 
 #include "config_settings_generated.hpp"
+#include "shared/Core.hpp"
 #include "window/WindowAnimationEntry.hpp"
 #include "window/cloth/ClothLiveState.hpp"
 

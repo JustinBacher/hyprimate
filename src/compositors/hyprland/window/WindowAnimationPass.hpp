@@ -8,7 +8,8 @@
 #include "HyprWindowAnimations.hpp"
 #include "WindowEffectHandoff.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
-#include "window/WindowAnimationEntry.hpp"
+#include "window/WindowAnimationFacts.hpp"
+#include "window/WindowAnimationHandle.hpp"
 
 class CWindowAnimationPass final : public IPassElement {
   public:

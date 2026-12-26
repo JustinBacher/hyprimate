@@ -16,7 +16,8 @@
 #include "WindowEffectHandoff.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "window/CloseBatch.hpp"
-#include "window/WindowAnimationEntry.hpp"
+#include "window/WindowAnimationFacts.hpp"
+#include "window/WindowAnimationHandle.hpp"
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #endif

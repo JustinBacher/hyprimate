@@ -9,7 +9,7 @@
 
 #include "window/ContinuationFacts.hpp"
 #include "window/WindowAnimationFacts.hpp"
-#include "window/WindowAnimationPort.hpp"
+#include "window/WindowAnimationHandle.hpp"
 
 namespace hyprimate::shader {
     class WindowProgram;
