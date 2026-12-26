@@ -6,6 +6,7 @@
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/window/shader/ShaderStyle.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/Package.hpp"
 
 namespace {
     namespace shader = hyprimate::shader;

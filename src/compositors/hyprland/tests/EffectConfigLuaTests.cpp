@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "compositors/hyprland/EffectConfigLua.hpp"
+#include "shader/PackageSelection.hpp"
 
 namespace fs = std::filesystem;
 using namespace hyprimate::shader;

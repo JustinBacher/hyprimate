@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <map>
 
+#include "EffectCatalog.hpp"
 #include "EffectSetup.hpp"
 #include "window/swarm/SwarmPackageAssets.hpp"
 

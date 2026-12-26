@@ -56,6 +56,8 @@
 #include "hyprland_config_generated.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/EffectSetup.hpp"
+#include "shader/Package.hpp"
+#include "shader/PackageSelection.hpp"
 #include "shader/RegisteredEffects.hpp"
 #include "shader/WorkspaceEffectRequest.hpp"
 #include "shared/Trace.hpp"

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "FakeHyprlandConfig.hpp"
+#include "shader/EffectCatalog.hpp"
 #include "shader/EffectSetup.hpp"
 #include "shader/RegisteredEffects.hpp"
 #include "shader/WorkspaceEffectRequest.hpp"

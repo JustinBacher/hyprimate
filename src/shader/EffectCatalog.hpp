@@ -5,34 +5,24 @@
 // Loading reads files, so do it on configuration reload and never while rendering.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <limits>
 #include <optional>
 #include <string>
-#include <string_view>
-#include <utility>
-#include <variant>
 #include <vector>
 
+#include "EffectOptions.hpp"
 #include "Package.hpp"
 #include "PackageSelection.hpp"
 
 namespace hyprimate::shader {
-    // Every Event before Wallpaper, which effects do not configure.
-    inline constexpr std::size_t EFFECT_EVENT_COUNT = static_cast<std::size_t>(Event::Wallpaper);
     using EventMask = std::uint8_t;
     constexpr EventMask event_bit(Event event) noexcept {
         return static_cast<EventMask>(1U << static_cast<unsigned>(event));
     }
-    // The user-facing name: Move is "movement".
-    std::string_view effect_event_name(Event event) noexcept;
-
-    // Colors are 0xAARRGGBB integers or strings. Sets are comma-separated names.
-    using OptionValue = std::variant<bool, std::int64_t, double, std::string, std::vector<double>>;
-    // Names of nested tables are joined with dots, as in "fire.color".
-    using OptionValues = std::vector<std::pair<std::string, OptionValue>>;
 
     enum class OptionType : std::uint8_t {
         Float,

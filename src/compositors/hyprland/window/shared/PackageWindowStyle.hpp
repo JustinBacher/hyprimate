@@ -10,7 +10,7 @@
 
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "shader/EffectSetup.hpp"
-#include "shader/Package.hpp"
+#include "shader/PackageTypes.hpp"
 #include "window/WindowAnimationPort.hpp"
 #include "window/WindowStyle.hpp"
 #include "window/shared/EdgeFrame.hpp"

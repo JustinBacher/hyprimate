@@ -3,6 +3,7 @@
 // The user's effect choices, and the manifest and values each event resolves to.
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -10,9 +11,12 @@
 #include <utility>
 #include <vector>
 
-#include "EffectCatalog.hpp"
+#include "EffectOptions.hpp"
 
 namespace hyprimate::shader {
+    struct EffectRoots;
+    struct Package;
+
     inline constexpr std::size_t WINDOW_EVENT_COUNT = 4;  // Open, Close, Move, Resize.
 
     struct EffectChoice {
