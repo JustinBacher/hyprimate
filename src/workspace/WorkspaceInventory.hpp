@@ -177,9 +177,6 @@ namespace hyprimate::workspace {
             const JourneyEndpoint &destination);
         [[nodiscard]] bool current(std::uint64_t revision,
             std::function_ref<bool(WorkspaceAssociation, std::uint64_t)> owns) const;
-        [[nodiscard]] int thumbnail_side() const {
-            return m_side;
-        }
 
       private:
         [[nodiscard]] bool owners_current(
