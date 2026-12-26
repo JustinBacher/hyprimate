@@ -6,20 +6,29 @@
 #include <string>
 #include <vector>
 
+#include <hyprland/src/helpers/DeformableMesh.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/Texture.hpp>
 
-#include "SwarmLiveState.hpp"
 #include "SwarmSurface.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
+#include "window/swarm/SwarmMeshData.hpp"
+
+namespace hyprimate {
+    class Swarm;
+}  // namespace hyprimate
+
+using SSwarmMeshes = hyprimate::SwarmMeshes<SMeshRenderVertex>;
 
 // Creature sheets resampled into an atlas of walking frames, a solid tile and a disc for
 // detached-piece rounding. Only alpha is used. Each sheet is decoded and measured once.
 class CSwarmSprites {
   public:
     using SSheet = hyprimate::SwarmSpriteSheet;
+
+    explicit CSwarmSprites(std::string sprite_dir);
 
     // The creature's measurements; null when its sheet cannot be decoded. Touches no GL state.
     const SSheet *sheet(const std::string &creature);
@@ -40,6 +49,7 @@ class CSwarmSprites {
     };
     SEntry &entry(const std::string &creature);
 
+    const std::string m_sprite_dir;
     std::map<std::string, SEntry, std::less<>> m_entries;
     CSwarmSurface m_surface;
 };

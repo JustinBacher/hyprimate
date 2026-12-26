@@ -23,11 +23,6 @@ set(swarm_runtime_sprite_dir "${HYPRIMATE_SPRITE_DIR}")
 if(swarm_runtime_sprite_dir STREQUAL "" OR swarm_runtime_sprite_dir STREQUAL swarm_sprite_source_dir)
     set(swarm_runtime_sprite_dir "${HYPRIMATE_BUNDLED_SHADER_DIR}/swarm")
 endif()
-# The development probe keeps using checkout assets when no override is given.
-set(swarm_probe_sprite_dir "${HYPRIMATE_SPRITE_DIR}")
-if(swarm_probe_sprite_dir STREQUAL "")
-    set(swarm_probe_sprite_dir "${swarm_sprite_source_dir}")
-endif()
 add_library(swarm-sprite-assets STATIC
     src/window/swarm/SwarmSpriteLoader.cpp
     src/window/swarm/SwarmAtlas.cpp

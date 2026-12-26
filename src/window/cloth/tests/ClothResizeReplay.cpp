@@ -1,10 +1,73 @@
-// Reuse the independent native renderer and asymmetric source from the Move replay.
+// Compare the Resize replay against the independent native sheet renderer.
+#include <chrono>
+#include <cstdio>
 #include <iostream>
-#define main cloth_move_replay_main
-#include "ClothPackageReplay.cpp"
-#undef main
+#include <thread>
+
+#include "ClothReplayFixture.inc"
 
 namespace {
+    // Allow a small number of edge-owned samples for raster fixed-point variation.
+    constexpr int RGBA_CHANNEL_TOLERANCE = 2;
+    constexpr std::size_t EDGE_COVERAGE_TOLERANCE = 8;
+
+    struct RenderErrors {
+        int max_channel_error = 0;
+        std::size_t max_edge_pixels = 0;
+        unsigned visible_frames = 0;
+    };
+
+    void compare_rgba(const std::vector<std::uint8_t> &native,
+        const std::vector<std::uint8_t> &package,
+        std::uint64_t tick,
+        bool shaded,
+        RenderErrors &errors) {
+        require(native.size() == RGBA_BYTES && package.size() == RGBA_BYTES,
+            "RGBA capture has the wrong size");
+        const std::string where =
+            "tick " + std::to_string(tick) + (shaded ? " shaded" : " unshaded");
+        std::size_t edge_pixels = 0;
+        std::size_t native_only = 0, package_only = 0, first_edge = 0;
+        bool native_visible = false;
+        for (std::size_t pixel = 0; pixel < RGBA_BYTES / 4; ++pixel) {
+            const std::size_t offset = pixel * 4;
+            native_visible = native_visible || native[offset + 3] != 0;
+            // At a fading edge, 0 versus 1 or 2 alpha units is a channel-rounding
+            // difference, not evidence that a triangle is geometrically missing.
+            // Keep the existing channel tolerance for those samples and the
+            // existing coverage tolerance for perceptible coverage differences.
+            if ((native[offset + 3] == 0) != (package[offset + 3] == 0) &&
+                std::max(native[offset + 3], package[offset + 3]) > RGBA_CHANNEL_TOLERANCE) {
+                if (!edge_pixels) first_edge = pixel;
+                if (native[offset + 3])
+                    ++native_only;
+                else
+                    ++package_only;
+                ++edge_pixels;
+                continue;
+            }
+            for (std::size_t channel = 0; channel < 4; ++channel) {
+                const int difference = std::abs(static_cast<int>(native[offset + channel]) -
+                                                static_cast<int>(package[offset + channel]));
+                errors.max_channel_error = std::max(errors.max_channel_error, difference);
+                require(difference <= RGBA_CHANNEL_TOLERANCE,
+                    where + " RGBA mismatch at pixel (" + std::to_string(pixel % WIDTH) + "," +
+                        std::to_string(pixel / WIDTH) + ") channel " + std::to_string(channel) +
+                        ": package=" + std::to_string(package[offset + channel]) +
+                        " native=" + std::to_string(native[offset + channel]));
+            }
+        }
+        if (native_visible) ++errors.visible_frames;
+        errors.max_edge_pixels = std::max(errors.max_edge_pixels, edge_pixels);
+        require(edge_pixels <= EDGE_COVERAGE_TOLERANCE,
+            where + " coverage-edge mismatch: " + std::to_string(edge_pixels) +
+                " pixels (native-only=" + std::to_string(native_only) +
+                ", package-only=" + std::to_string(package_only) + ", first pixel=(" +
+                std::to_string(first_edge % WIDTH) + "," + std::to_string(first_edge / WIDTH) +
+                "), alpha native=" + std::to_string(native[first_edge * 4 + 3]) +
+                ", package=" + std::to_string(package[first_edge * 4 + 3]) + ")");
+    }
+
     void resize_replay(const char *manifest, bool es30, float shading, float shine) {
         const gl_harness::CContext context(WIDTH, HEIGHT);
         require(context.valid(), "no GLES context");

@@ -227,6 +227,11 @@ source protection. The real guest's settlement regression inserts one long
 frame at release: the former guest never completed at 60 Hz afterward, while
 the rebuilt guest completes without waiting for the integration queue to empty.
 
+Current offscreen Move coverage is the GPU replay. The retired CPU-worker
+Move replay is no longer built; Resize, Transition and Fault retain their
+shared fixtures. Both Resize and Fault GLES configurations and the focused
+Transition Resize replay passed after the cleanup.
+
 ## Bubble package-only cutover
 
 Keep `window.style = "bubble"` and its effect tuning; remove the former
@@ -781,8 +786,8 @@ unchanged.
 
 The window-package matrix distinguishes seeded phase comparisons on
 NVIDIA GLES 3.2 and actual Mesa GLES 3.0 from live lifecycle witnesses on
-private NVIDIA Hyprland. Current Cloth v3 replays cover Move, Resize and
-Open to Close on both drivers. An earlier live 0.57.0 Open handoff differed
+private NVIDIA Hyprland. The pre-cutover Cloth v3 replays covered Move, Resize
+and Open to Close on both drivers. An earlier live 0.57.0 Open handoff differed
 by 1/255 at 3,900 pixels and failed its byte-exact check.
 A [read-only private diagnostic](/var/tmp/hyprimate-cloth-diag.JHMk74/layer-dump/)
 found byte-identical 444×304 source FBOs at another selected handoff,
@@ -2022,10 +2027,11 @@ lifecycle evidence, not worker receipts or bitwise selected-pose proof.
 
 ### Actual native Swarm draw acceptance
 
-The private `swarm-native-pass-probe` uses test-only `SNativeSwarmModule` as
-the unchanged native reference renderer in a real stock Hyprland 0.57.2 render
-context; it is not the shipped production Swarm draw path. Its native side
-includes native mesh generation, layer/filter and final pieces. Both paths use
+The private `swarm-native-pass-probe` draws the test-only native reference in
+a real stock Hyprland 0.57.2 render context. The probe drives the simulation
+directly; the reference renderer is not a production draw path. It bakes the
+reference atlas from the staged package's raw sprite files, not the host
+checkout, and includes native mesh generation, layer/filter and final pieces. Both paths use
 premultiplied RGBA source, scale 1, and full isolated canvas: 440×300 with
 250 agents and 1280×720 with 400 agents. Cases cover Open, held Move, fresh
 Close, retained Open→Close and retained Move→Close. No source capture,
@@ -2040,7 +2046,9 @@ The strict gates remain package p50 ≤ native p50 + 0.10 ms and package p95
 error ≤ 8/255, mean per-pixel maximum error ≤ 0.25/255, and fraction of pixels
 exceeding 5/255 ≤ 0.001. A fully zero native frame requires an exactly zero
 package frame. Physics-state equality, security checks and timing margins
-are unchanged; reports retain the distribution statistics.
+are unchanged; reports retain the distribution statistics. All ten scenarios
+passed after the draw-only probe refactor in a private stock Hyprland 0.57.2
+VKMS guest on Mesa GLES 3.0; this run does not requalify NVIDIA timing.
 
 Native final pieces inherit the caller's blend state. The probe now installs
 the normal compositor premultiplied entry state (`GL_ONE`,

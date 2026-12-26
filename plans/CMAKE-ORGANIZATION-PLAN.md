@@ -10,8 +10,8 @@ Preserve behavior. Do not assume that every use of `core` or `shared` is wrong, 
 
 | Area | Landed | Current decision |
 | --- | --- | --- |
-| CMake layout | Test declarations split into `cmake/tests/` (`22b80b8`); `cmake/LibraryDependencies.cmake`, `cmake/PicoSHA2.cmake`, and `cmake/MuslMath.cmake` own the corresponding setup (`8f4c115`, `0bf5396`, `7e033b2`). | Keep discovery ordering; no broader move selected. |
-| Ownership | Swarm package asset preparation and workspace policy/request preparation moved out of the Hyprland bridge (`3eecbf0`, `52b4e42`, `43fb605`). | Extract the Planet scene only; keep the rest of the core boundary. |
+| CMake layout | Test declarations split into `cmake/tests/` (`22b80b8`); `cmake/LibraryDependencies.cmake`, `cmake/PicoSHA2.cmake`, and `cmake/MuslMath.cmake` own the corresponding setup (`8f4c115`, `0bf5396`, `7e033b2`). Opt-in native PCH (`HYPRIMATE_PCH`, default off) landed in `d05b763`. | Keep discovery ordering; no broader move selected. |
+| Ownership | Swarm package asset preparation and workspace policy/request preparation moved out of the Hyprland bridge (`3eecbf0`, `52b4e42`, `43fb605`). Planet Hop's scene moved to `planet-scene` (`9c77357`). | No broader split of the core boundary. |
 | Profiling and validation | Optional Tracy already has `cmake/HyprimateTracy.cmake` and the live profiler still lives in `src/perf/`; existing separation is observed. | Keep the existing separation; see the evidence below. |
 
 The workspace follow-up reported all 16 style-independence checks passing and a nested run for Rotation, Cube, Lava, focused/floating Planet Hop and a custom manifest; the musl migration reported native/WASM math parity, Paper and Swarm checks. These are scoped results, not completion of Phase 3. The Planet Hop target decision below is scoped; it does not reopen the broader layout.
@@ -80,6 +80,11 @@ This document is a plan for investigation and design; it does not itself authori
 - 12/12 CTest cases passed (software EGL for GL cases): Planet depth, scene, material, renderer, spring, four package variants including ES3.0, workspace turn/transition, window animations; both the direct unittest command and verbose CTest wrapper ran all 16 tests, including the core guard with the unchanged discovery path.
 - A separate RelWithDebInfo no-compositor configuration with Tracy and diagnostics ON built `planet-scene`; compile rules show neither flag on it and both on `WindowAnimationRuntime.cpp`.
 - No full Tracy-enabled plugin or live compositor run was performed, and generated assets/install layout, optional SDK, discovery and static-analysis/Memcheck infrastructure were not changed by the CMake split. No wider moves are pending without a demonstrated need; live witness caveats are tracked in `WINDOW_PER_EVENT_STYLES.md`.
+
+### Test-only replay and probe boundaries
+
+- **Cloth:** `shader-cloth-gpu-replay` is the current Move test; the uncalled legacy CPU-worker Move driver is removed, with `ClothReplayFixture.inc` shared by Resize, Transition and Fault. Both Resize and Fault GLES configurations and the focused Transition Resize replay passed locally.
+- **Swarm:** `swarm-native-pass-probe` remains opt-in and test-only, with no native lifecycle module; its draw-only reference bakes from the staged package's raw sprites rather than a compile-time checkout path. Swarm stats and all ten stock Hyprland/Mesa GLES 3.0 VKMS acceptance scenarios passed. Production effect routing and acceptance thresholds are unchanged.
 
 ## Progress checklist
 

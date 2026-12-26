@@ -238,7 +238,7 @@ if(BUILD_TESTING)
     # Private compositor pass using the retired native renderer and package runtime.
     add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
         src/compositors/hyprland/window/swarm/tests/SwarmNativePassProbe.cpp
-        src/compositors/hyprland/window/swarm/tests/NativeSwarmStyle.cpp
+        src/compositors/hyprland/window/swarm/tests/SwarmNativeReference.cpp
         src/compositors/hyprland/window/swarm/tests/SwarmRenderer.cpp
         src/compositors/hyprland/window/swarm/tests/SwarmSurface.cpp
         src/window/swarm/tests/SwarmAcceptanceFixture.cpp
@@ -250,8 +250,6 @@ if(BUILD_TESTING)
     target_link_libraries(swarm-native-pass-probe PRIVATE
         hyprimate-plugin-options hyprimate swarm-oracle shader-gles swarm-sprite-assets
         PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
-    target_compile_definitions(swarm-native-pass-probe PRIVATE
-        HYPRIMATE_SPRITE_DIR="${swarm_probe_sprite_dir}")
     target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)
 
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)

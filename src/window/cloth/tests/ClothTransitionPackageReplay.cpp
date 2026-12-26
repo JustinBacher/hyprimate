@@ -1,12 +1,12 @@
 // Seeded native/package pose, material and asymmetric-source RGBA replay through the
 // actual worker mailbox, owner receipt and package GLES renderer.
-#define main cloth_move_replay_main
-#include "ClothPackageReplay.cpp"
-#undef main
-
+#include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <optional>
+#include <thread>
 
+#include "ClothReplayFixture.inc"
 #include "SyntheticWindowRecording.hpp"
 #include "window/cloth/ClothTransitionStep.hpp"
 #include "window/shared/PackageEdgeFrame.hpp"

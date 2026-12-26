@@ -83,29 +83,35 @@ native blur; recentered authorization, capture re-render and exact scene-receipt
 limitations remain separate. This capability does not retire a native style.
 
 The bundled Cloth packages share the solver for
-[Move](../examples/shaders/cloth-gpu/),
-[Resize](../examples/shaders/cloth-resize/), and
-[Open/Close](../examples/shaders/cloth-transition/). Motion publishes a
+[Move](../effects/cloth-gpu/),
+[Resize](../effects/cloth-resize/), and
+[Open/Close](../effects/cloth-transition/). Motion publishes a
 bounded Cloth-owned checkpoint with the successfully drawn pose and velocity;
 Open-to-Close retains the last drawn checkpoint rather than speculative work.
 Open/Close use the shared per-edge hook-and-pull transition scripts and solver,
 including the bounded obstacle snapshot. The production native adapter was
 removed at the [package-only cutover](unified-runtime.md#cloth-package-only-cutover).
-The following records predate that cutover. On actual Mesa GLES 3.0, the v3 transition
-held-fade Move/Resize-to-Close comparisons, including exact bridge, first Close
-and erasure in the latter ([logs](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/)).
+
+Current offscreen coverage uses `shader-cloth-gpu-replay` for Move and
+`shader-cloth-resize-replay-*` and `shader-cloth-fault-*` for Resize and
+worker faults, with `shader-cloth-transition-replay` opt-in. The old CPU-worker
+Move replay is no longer built.
+
+The following records predate that cutover. The Mesa GLES 3.0 v3 transition
+comparison covered held-fade Move/Resize-to-Close, including the exact bridge,
+first Close, and erasure in the Resize case ([logs](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/)).
 These are offscreen, truncated or fixed-opacity cases, not live fade or
 scene-acceptance witnesses. The full replay failed its fresh Close silhouette
 comparison ([log](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/replay-transition-staged.log)).
 At the supported scale-1 normalized configuration, strict Move/Resize raster
-parity and actual-Cloth fault isolation now pass on both NVIDIA GLES (default
-EGL) and Mesa GLES 3.0 via the registered `shader-cloth-move-replay-*`,
+parity and actual-Cloth fault isolation passed on both NVIDIA GLES (default
+EGL) and Mesa GLES 3.0 via the then-registered `shader-cloth-move-replay-*`,
 `shader-cloth-resize-replay-*` and `shader-cloth-fault-*` tests (Move: 63
 poses, max RGBA channel error 2, zero edge pixels; Resize: 6 poses in three
 shading modes, max channel error 2, zero edge pixels; trap, one-unit-fuel and
 bad-pose faults retire the instance with the target untouched and a healthy
-sibling rendering). Current private lifecycle qualification is closed
-(below); native selections remain the default pending the retirement flip.
+sibling rendering). The pre-cutover lifecycle qualification was closed
+(below); native selections remained the default until the cutover.
 On stock Hyprland 0.57.2, the 2026-12-08 fade-on runs (fresh Close, interrupted
 Open-to-Close, Move-to-Close, Resize-to-Close) passed, and the 2026-12-09 held
 Move-to-Close fade-on rerun captured the first confirmed Close marker

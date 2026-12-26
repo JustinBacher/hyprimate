@@ -16,7 +16,6 @@
 #include <hyprland/src/render/types.hpp>
 #include <hyprutils/math/Box.hpp>
 
-#include "SwarmLiveState.hpp"
 #include "SwarmRenderer.hpp"
 #include "SwarmSurface.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
@@ -39,12 +38,15 @@ namespace {
     constexpr int SHAPE_CELLS = hyprimate::swarm_geometry::SHAPE_CELLS;
 }  // namespace
 
+CSwarmSprites::CSwarmSprites(std::string sprite_dir) : m_sprite_dir(std::move(sprite_dir)) {
+}
+
 CSwarmSprites::SEntry &CSwarmSprites::entry(const std::string &creature) {
     SEntry &sprite_entry = m_entries[creature];
     if (!sprite_entry.tried) {
         try {
             const bool baked = hyprimate::bake_swarm_atlas(
-                creature, HYPRIMATE_SPRITE_DIR, sprite_entry.sheet, sprite_entry.pixels);
+                creature, m_sprite_dir, sprite_entry.sheet, sprite_entry.pixels);
             sprite_entry.tried = true;
             if (baked) return sprite_entry;
         } catch (const std::bad_alloc &) {

@@ -36,8 +36,8 @@
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
-#include "compositors/hyprland/window/swarm/tests/NativeSwarmStyle.hpp"
 #include "compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.hpp"
+#include "compositors/hyprland/window/swarm/tests/SwarmNativeReference.hpp"
 #include "gl/Storage.hpp"
 #include "shared/ScopeExit.hpp"
 #include "window/swarm/tests/SwarmAcceptanceFixture.hpp"
@@ -211,11 +211,10 @@ namespace {
         }
     };
 
-    // The oracle calls test-only SNativeSwarmModule, preserving the original native
-    // reference renderer. It is not the shipped production Swarm path.
+    // Draw the test-only native reference in the compositor's real render context.
     SP<Render::IFramebuffer> draw_native(Render::CRenderContext &ctx,
-        SSwarmStyle &state,
-        SNativeSwarmResources &resources,
+        SSwarmNativeReferenceState &state,
+        CSwarmSprites &sprites,
         CHyprAnimationCanvas::Resources &canvas_resources,
         const SourceImage &source,
         unsigned width,
@@ -229,7 +228,7 @@ namespace {
             .canvas_box = box,
             .image_origin = {0, 0},
             .image_size = {double(width), double(height)}};
-        require(SNativeSwarmModule::draw(state, draw, resources) && canvas.layer(),
+        require(draw_swarm_native_reference(state, draw, sprites) && canvas.layer(),
             "native canvas draw failed");
         return canvas.layer();
     }
@@ -352,7 +351,7 @@ namespace {
         unsigned width,
         unsigned height,
         Scenario scenario,
-        SNativeSwarmResources &resources,
+        CSwarmSprites &sprites,
         CHyprAnimationCanvas::Resources &canvas_resources,
         bool tail_trace,
         bool tail_gpu,
@@ -368,7 +367,7 @@ namespace {
         s::Instance instance;
         std::string error;
         require(instance.initialize(program, width, height, error), "guest initialize: " + error);
-        SSwarmStyle native;
+        SSwarmNativeReferenceState native;
         native.creature = "spider";
         hyprimate::EdgeSet sides;
         for (const auto edge : {hyprimate::Edge::Top,
@@ -518,8 +517,8 @@ namespace {
                 const auto begin = Clock::now();
                 {
                     const TailGpuQueries::Scope query(gpu, gpuMeasured, queries[0]);
-                    native_output = draw_native(
-                        ctx, native, resources, canvas_resources, source, width, height);
+                    native_output =
+                        draw_native(ctx, native, sprites, canvas_resources, source, width, height);
                 }
                 glFinish();
                 native_ms = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
@@ -762,7 +761,8 @@ namespace {
         else
             require(major == 3 && minor == 2 && renderer.find("NVIDIA") != std::string::npos,
                 "gate requires actual NVIDIA GLES 3.2");
-        SNativeSwarmResources resources;
+        // Bake the reference from the staged package's raw sprites, not a host checkout path.
+        CSwarmSprites sprites(std::filesystem::path(package_path).parent_path().string());
         CHyprAnimationCanvas::Resources canvas_resources;
         std::string error;
         const char *tail_env = std::getenv("HYPRIMATE_SWARM_TAIL_TRACE");
@@ -779,8 +779,8 @@ namespace {
             {"renderer", renderer},
             {"backend", requested_backend},
             {"native_path",
-                "test-only SNativeSwarmModule reference -> original "
-                "draw_canvas/layer/filter/final-pieces renderer; not production"},
+                "test-only native reference -> original layer/filter/final-pieces renderer; "
+                "not production"},
             {"source", "generated synthetic premultiplied RGBA; no window/output capture"},
             {"scale", 1},
             {"clip", "full isolated window-sized canvas, identical on both paths"},
@@ -860,7 +860,7 @@ namespace {
                         width,
                         height,
                         scenario,
-                        resources,
+                        sprites,
                         canvas_resources,
                         tailTrace,
                         tailGpu,

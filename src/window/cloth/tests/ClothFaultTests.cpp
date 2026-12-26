@@ -16,9 +16,11 @@
 // lifecycle failures are intentionally out of scope.
 //
 //   shader-cloth-fault-tests <cloth-resize-dir> [--require-es30]
-#define main cloth_move_replay_main
-#include "ClothPackageReplay.cpp"
-#undef main
+#include <chrono>
+#include <cstdio>
+#include <thread>
+
+#include "ClothReplayFixture.inc"
 
 namespace {
 
@@ -28,7 +30,7 @@ namespace {
         std::string error;
     };
 
-    // Drive one instance tick by tick (mirroring ClothPackageReplay) until its
+    // Drive one instance tick by tick until its
     // first successful Owner draw or until the host ends the instance.
     Outcome drive(s::Instance &instance,
         wasm::WindowWorkerPool &pool,
