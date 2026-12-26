@@ -11,8 +11,8 @@ needs no EGL/GLES context. Mutated copies in a temp directory then prove
 that an invalid shader type, an incompatible stage interface, and an
 unknown transform-feedback varying are rejected with pass diagnostics.
 
-Phase A extensions: the tree inventory (35 effect.json packages, 159
-shader sources) and the blueprint's ten integer/bitwise sources are
+Phase A extensions: the tree inventory (effect.json package and shader
+source counts) and the blueprint's ten integer/bitwise sources are
 checked against the checkout; --capabilities must print a deterministic
 machine-readable report whose findings match those known sources
 (gl_VertexID and bitwise operators in rotation, transform feedback in
@@ -33,8 +33,8 @@ from pathlib import Path
 
 INVALID_EGL_PLATFORM = "hyprimate-invalid-offline-platform"
 
-BLUEPRINT_MANIFESTS = 35
-BLUEPRINT_SHADER_SOURCES = 171
+BLUEPRINT_MANIFESTS = 36
+BLUEPRINT_SHADER_SOURCES = 195
 SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
 # The blueprint's eleven integer/bitwise sources: seven gl_VertexID manifests
 # and four uint/uvec kernels or helpers. The wasm-* packages need built
