@@ -39,7 +39,7 @@ Pick a style and your windows bring it to life when they **open**, **move**, and
 <table>
   <thead>
     <tr>
-      <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Liquid">💧 Liquid</a> <sub>(default)</sub></th>
+      <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Liquid">💧 Liquid</a></th>
       <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Cloth">🧵 Cloth</a></th>
       <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Paper">📄 Paper</a></th>
       <th align="center" width="240"><a href="https://github.com/JustinBacher/hyprimate/wiki/Swarm">🕷️ Swarm</a></th>
