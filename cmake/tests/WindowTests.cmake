@@ -41,31 +41,6 @@ target_link_libraries(sheet-mesh-tests PRIVATE sheet-oracle liquid-oracle)
 target_include_directories(sheet-mesh-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 add_test(NAME sheet-mesh-tests COMMAND sheet-mesh-tests)
 
-add_executable(got-redirect-tests tests/GotRedirectTests.cpp tests/GotRedirect.cpp)
-target_include_directories(got-redirect-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-target_compile_definitions(got-redirect-tests PRIVATE HYPRIMATE_GOT_REDIRECT_TESTING=1)
-target_compile_options(got-redirect-tests PRIVATE -fplt)
-target_link_options(got-redirect-tests PRIVATE -Wl,-z,now,-z,relro)
-target_link_libraries(got-redirect-tests PRIVATE ${CMAKE_DL_LIBS})
-add_test(NAME got-redirect-tests COMMAND got-redirect-tests)
-
-# -fsemantic-interposition: clang at -O2 otherwise inlines
-# hyprimate_import_value/hyprimate_import_bias into hyprimate_import_consumer
-# and constant-folds it (mov $10), leaving no PLT/JUMP_SLOT entries for
-# writable_plugin_imports to find; GCC calls through the PLT by default.
-add_library(plugin-import-fixture SHARED tests/PluginImportFixture.cpp)
-target_compile_options(plugin-import-fixture PRIVATE -fsemantic-interposition)
-target_link_options(plugin-import-fixture PRIVATE -Wl,-z,lazy,-z,relro)
-add_library(plugin-import-protected-fixture SHARED tests/PluginImportFixture.cpp)
-target_compile_options(plugin-import-protected-fixture PRIVATE -fsemantic-interposition)
-target_link_options(plugin-import-protected-fixture PRIVATE -Wl,-z,now,-z,relro)
-add_executable(plugin-import-tests tests/PluginImportTests.cpp)
-target_include_directories(plugin-import-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(plugin-import-tests PRIVATE ${CMAKE_DL_LIBS})
-add_dependencies(plugin-import-tests plugin-import-fixture plugin-import-protected-fixture)
-add_test(NAME plugin-import-tests COMMAND plugin-import-tests
-    $<TARGET_FILE:plugin-import-fixture> $<TARGET_FILE:plugin-import-protected-fixture>)
-
 add_executable(slot-pool-tests tests/SlotPoolTests.cpp)
 target_include_directories(slot-pool-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_test(NAME slot-pool-tests COMMAND slot-pool-tests)

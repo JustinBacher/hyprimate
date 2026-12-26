@@ -30,7 +30,7 @@ Extend the existing [`dev-check` workflow](../.github/workflows/dev-check.yml) w
 |---|---|
 | CPU | Existing model tests; real Liquid and Paper style tests; window controller/tracker; workspace transition, turn, and inventory; CPU profiler and host-free config checks. Keep Linux-specific CPU fault fixtures runnable on Linux without treating their linker flags as portable requirements. |
 | GLES | Existing offscreen materials, renderer, and raw GL tests; Shader package/executor tests; GL allocation-fault wiring. |
-| Native | Plugin import checks, mesh ABI, Hyprutils spring comparison, workspace swipe probe, and nested Hyprland checks. Keep ELF-only auxiliary fixtures with native tooling, not in the core contract. |
+| Native | Post-link plugin symbol audit and its tests, mesh ABI, Hyprutils spring comparison, workspace swipe probe, and nested Hyprland checks. |
 
 ## 4. Acceptance gates
 

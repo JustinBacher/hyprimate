@@ -224,17 +224,6 @@ if(BUILD_TESTING)
         add_dependencies(swarm-session-lock-client generate-capture-protocols)
     endif()
 
-    pkg_check_modules(BUBBLE_TEST_PIXMAN REQUIRED IMPORTED_TARGET pixman-1)
-    add_executable(bubble-vestige-tests
-        src/compositors/hyprland/window/bubble/tests/BubbleVestigeTests.cpp
-        src/compositors/hyprland/window/bubble/tests/BubbleLiveStyle.cpp
-        src/compositors/hyprland/window/bubble/tests/BubbleVestige.cpp)
-    target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_SNAPSHOT_DIR} ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_compile_options(bubble-vestige-tests PRIVATE -ffunction-sections -fdata-sections)
-    target_link_options(bubble-vestige-tests PRIVATE -Wl,--gc-sections)
-    target_link_libraries(bubble-vestige-tests PRIVATE bubble-oracle PkgConfig::HYPRLAND PkgConfig::BUBBLE_TEST_PIXMAN)
-    add_test(NAME bubble-vestige-tests COMMAND bubble-vestige-tests)
-
     # Private compositor pass using the retired native renderer and package runtime.
     add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
         src/compositors/hyprland/window/swarm/tests/SwarmNativePassProbe.cpp

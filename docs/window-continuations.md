@@ -335,7 +335,7 @@ an owner binding, pending sample or scope exists, and keeps the output damaged
 and scheduled while any retained work exists.
 
 Historical placement: the wake lies under its owner while the owner draws and over the windows
-after the owner is gone, as native's `CBubbleVestige::queue_under` does. At
+after the owner is gone, following the former native wake's placement. At
 `RENDER_PRE_WINDOW` the host queues one pass element ahead of each owner window that
 has a live binding. When that element runs, only that owner's under-owner draws paint;
 any under-owner draw whose owner did not render this frame is skipped at the end of the
