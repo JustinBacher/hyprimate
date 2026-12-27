@@ -288,7 +288,7 @@ class StyleIndependenceTests(unittest.TestCase):
         self.assertRegex(native.read_text(encoding='utf-8'),
                          r'\bclass\s+HyprWindowAnimations\b[^;{}]*'
                          r'\bWindowAnimationBinding\s*<\s*CHyprWindowPort\s*,\s*ProductionStyles\s*>')
-        full_tests = (ROOT / 'tests/WindowAnimationsTests.cpp').read_text(encoding='utf-8')
+        full_tests = (ROOT / 'src/window/tests/WindowAnimationsTests.cpp').read_text(encoding='utf-8')
         self.assertRegex(full_tests, r'\bWindowAnimationBinding\s*<\s*FakeWindowPort\s*,')
         self.assertIn('${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/WindowTests.cmake', cmake)
         for target, build in (

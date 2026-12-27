@@ -357,6 +357,10 @@ if(BUILD_TESTING)
     target_include_directories(shader-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME shader-package-tests COMMAND shader-package-tests)
 
+    add_executable(presentation-tracker-tests src/shader/tests/PresentationTrackerTests.cpp)
+    target_include_directories(presentation-tracker-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME presentation-tracker-tests COMMAND presentation-tracker-tests)
+
     add_executable(effect-catalog-tests src/shader/tests/EffectCatalogTests.cpp)
     target_link_libraries(effect-catalog-tests PRIVATE shader-package nlohmann_json::nlohmann_json)
     add_test(NAME effect-catalog-tests COMMAND effect-catalog-tests)
