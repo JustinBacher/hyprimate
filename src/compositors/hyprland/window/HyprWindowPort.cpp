@@ -490,8 +490,8 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     result.window_rounding_power = windowValue->presentation().roundingPower();
     result.output_transform = static_cast<std::uint32_t>(monitorValue->m_transform);
     result.mapped = windowValue->mapped();
-    result.fullscreen =
-        Fullscreen::controller()->isFullscreen(windowValue, Fullscreen::FSMODE_FULLSCREEN);
+    result.fullscreen = result.mapped && Fullscreen::controller()->isFullscreen(
+                                             windowValue, Fullscreen::FSMODE_FULLSCREEN);
     result.hidden = windowValue->isHidden();
     result.floating = windowValue->isFloating();
     result.animating_in = windowValue->presentation().animatingIn();
