@@ -21,12 +21,11 @@ namespace hyprimate::shader {
         constexpr std::string_view ALL_CHOICES = "all";
 
         // Host-handled options that any effect may declare.
-        constexpr std::array<std::pair<std::string_view, OptionType>, 8> HOST_OPTIONS{
+        constexpr std::array<std::pair<std::string_view, OptionType>, 7> HOST_OPTIONS{
             {{"sprite", OptionType::String},
                 {"curve", OptionType::String},
                 {"keep_overlays_static", OptionType::Bool},
                 {"live_boundary", OptionType::Float},
-                {"depth_image", OptionType::String},
                 {"window_mode", OptionType::Choice},
                 {"overlay_mode", OptionType::Choice},
                 {"planet_layout", OptionType::Choice}}};

@@ -51,7 +51,7 @@ namespace hyprimate::workspace {
                 result.overlay_mode = value.overlayMode;
                 using Layout = planet_hop::Layout;
                 using ConfigLayout = config::PlanetHopPlanetLayout;
-                switch (value.planetLayout) {
+                switch (value.planet.layout) {
                     case ConfigLayout::Focused:
                         result.layout = Layout::Focused;
                         break;

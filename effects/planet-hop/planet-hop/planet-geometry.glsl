@@ -1,5 +1,5 @@
 // Shared native-density chart, projection and relief; Apache-2.0 license.
-// Hash without Sine by David Hoskins, Copyright (c) 2014; MIT. See THIRD_PARTY_NOTICES.md.
+
 struct PlanetVertex {
     vec4 clip;
     vec2 uv;
@@ -11,12 +11,7 @@ struct PlanetVertex {
     float hemisphere;
     float envelope;
 };
-uniform highp sampler2D depth_image;
-float planet_hash31(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
-float planet_noise3(vec3 p){
- vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
- return mix(mix(mix(planet_hash31(i),planet_hash31(i+vec3(1,0,0)),f.x),mix(planet_hash31(i+vec3(0,1,0)),planet_hash31(i+vec3(1,1,0)),f.x),f.y),mix(mix(planet_hash31(i+vec3(0,0,1)),planet_hash31(i+vec3(1,0,1)),f.x),mix(planet_hash31(i+vec3(0,1,1)),planet_hash31(i+vec3(1,1,1)),f.x),f.y),f.z);
-}
+
 float planet_quintic(float x){x=clamp(x,0.0,1.0);return x*x*x*(x*(x*6.0-15.0)+10.0);}
 // Match the focused CPU path: one clear diameter beyond the elevated shells.
 float planet_spacing(){
@@ -99,9 +94,7 @@ PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D
   float horizon=mix(-1.05,0.0,chart);
   float mask=boundary.x*boundary.y*radial*smoothstep(horizon,horizon+0.06,localNormal.z);
   if(depth_enabled&&mask>0.0){
-   float field=depth_png?textureLod(depth_image,clamp(guv,0.0,1.0),0.0).r:planet_noise3(localNormal*5.0+vec3(19,7,3));
-   if(!depth_png&&sampling_quality>0)field=field*0.72+planet_noise3(localNormal*13.0)*0.28;
-   if(!depth_png&&sampling_quality>1)field=field*0.88+planet_noise3(localNormal*29.0)*0.12;
+   float field=planet_terrain(localNormal);
    relief=(field-0.5)*depth_strength*mask;
   }
  }

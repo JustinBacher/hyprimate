@@ -1,5 +1,4 @@
 // Shared native-density chart, projection and relief; Apache-2.0 license.
-// Hash without Sine by David Hoskins, Copyright (c) 2014; MIT. See THIRD_PARTY_NOTICES.md.
 struct PlanetVertex {
     vec4 clip;
     vec2 uv;
@@ -13,12 +12,7 @@ vec4 planet_frame(highp sampler2D frame,int n){return texelFetch(frame,ivec2(n,0
 mat4 planet_projection(highp sampler2D frame){return mat4(planet_frame(frame,0),planet_frame(frame,1),planet_frame(frame,2),planet_frame(frame,3));}
 vec4 planet_endpoint(highp sampler2D frame,int side){return planet_frame(frame,8+side);}
 float planet_yaw(highp sampler2D frame,int side){return planet_frame(frame,12)[side];}
-uniform highp sampler2D depth_image;
-float planet_hash31(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
-float planet_noise3(vec3 p){
- vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
- return mix(mix(mix(planet_hash31(i),planet_hash31(i+vec3(1,0,0)),f.x),mix(planet_hash31(i+vec3(0,1,0)),planet_hash31(i+vec3(1,1,0)),f.x),f.y),mix(mix(planet_hash31(i+vec3(0,0,1)),planet_hash31(i+vec3(1,0,1)),f.x),mix(planet_hash31(i+vec3(0,1,1)),planet_hash31(i+vec3(1,1,1)),f.x),f.y),f.z);
-}
+
 // The projection's W row contains the camera's forward direction. When the
 // eye turns away from -Z, show the night side instead of a black backing.
 // The head-on monitor and all views keep their original rim.
@@ -65,9 +59,7 @@ PlanetVertex planet_geometry(highp sampler2D frame,int vertexID,int layer,vec4 p
   float horizon=mix(-1.05,0.0,chart);
   float mask=boundary.x*boundary.y*radial*smoothstep(horizon,horizon+0.06,surface.localNormal.z);
   if(depth_enabled&&mask>0.0){
-   float field=depth_png?textureLod(depth_image,clamp(guv,0.0,1.0),0.0).r:planet_noise3(surface.localNormal*5.0+vec3(19,7,3));
-   if(!depth_png&&sampling_quality>0)field=field*0.72+planet_noise3(surface.localNormal*13.0)*0.28;
-   if(!depth_png&&sampling_quality>1)field=field*0.88+planet_noise3(surface.localNormal*29.0)*0.12;
+   float field=planet_terrain(surface.localNormal);
    relief=(field-0.5)*depth_strength*mask;
   }
  }

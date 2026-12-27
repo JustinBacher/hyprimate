@@ -123,7 +123,7 @@
     "description": "Changes how bars and overlays appear: `world` places them in the scene, `hud` keeps them aligned with the screen, and `fade` fades them during the hop."
   },
   {
-    "path": "workspace.options.planet_hop.planet_layout",
+    "path": "workspace.options.planet_hop.planet.layout",
     "member": "m_workspacePlanetHopPlanetLayout",
     "type": "string",
     "default": "focused",
@@ -169,7 +169,7 @@
     "description": "Changes the smoothness and detail of the planets. Lower values reduce rendering work without turning off the individual visual effects."
   },
   {
-    "path": "workspace.options.planet_hop.planet_size",
+    "path": "workspace.options.planet_hop.planet.size",
     "member": "m_workspacePlanetHopPlanetSize",
     "type": "float",
     "default": 1,
@@ -178,7 +178,7 @@
     "description": "Changes the apparent size of the planets."
   },
   {
-    "path": "workspace.options.planet_hop.planet_separation",
+    "path": "workspace.options.planet_hop.planet.separation",
     "member": "m_workspacePlanetHopPlanetSeparation",
     "type": "float",
     "default": 4,
@@ -187,7 +187,7 @@
     "description": "Changes the distance between planets, measured in planet radii."
   },
   {
-    "path": "workspace.options.planet_hop.solar_vertical_spread",
+    "path": "workspace.options.planet_hop.planet.solar_vertical_spread",
     "member": "m_workspacePlanetHopSolarVerticalSpread",
     "type": "float",
     "default": 0.65,
@@ -196,7 +196,7 @@
     "description": "Changes how far apart the planets are spread vertically in the `solar_system` layout."
   },
   {
-    "path": "workspace.options.planet_hop.solar_background_scale",
+    "path": "workspace.options.planet_hop.planet.background_scale",
     "member": "m_workspacePlanetHopSolarBackgroundScale",
     "type": "float",
     "default": 0.75,
@@ -205,7 +205,7 @@
     "description": "Changes the size of other workspace planets relative to the departure and destination planets in `monitor`, `all`, and `solar_system` layouts."
   },
   {
-    "path": "workspace.options.planet_hop.planet_coverage",
+    "path": "workspace.options.planet_hop.planet.coverage",
     "member": "m_workspacePlanetHopPlanetCoverage",
     "type": "float",
     "default": 0.7,
@@ -214,7 +214,7 @@
     "description": "Changes how much of the planet front is occupied by the center of the desktop. Higher values give the center more room while the desktop edges still reach the planet edge."
   },
   {
-    "path": "workspace.options.planet_hop.indirect_brightness",
+    "path": "workspace.options.planet_hop.lighting.indirect_brightness",
     "member": "m_workspacePlanetHopIndirectBrightness",
     "type": "float",
     "default": 0.18,
@@ -241,14 +241,14 @@
     "description": "Changes how much of the hop is spent fading windows and overlays when their fade modes are selected."
   },
   {
-    "path": "workspace.options.planet_hop.rotation_enabled",
+    "path": "workspace.options.planet_hop.rotation.enabled",
     "member": "m_workspacePlanetHopRotationEnabled",
     "type": "boolean",
     "default": true,
     "description": "Turns planet rotation during the hop on or off."
   },
   {
-    "path": "workspace.options.planet_hop.rotation_limit",
+    "path": "workspace.options.planet_hop.rotation.limit",
     "member": "m_workspacePlanetHopRotationLimit",
     "type": "float",
     "default": 0.35,
@@ -257,14 +257,14 @@
     "description": "Limits how far the planet can rotate, in radians."
   },
   {
-    "path": "workspace.options.planet_hop.stars_enabled",
+    "path": "workspace.options.planet_hop.stars.enabled",
     "member": "m_workspacePlanetHopStarsEnabled",
     "type": "boolean",
     "default": true,
     "description": "Shows or hides the background stars."
   },
   {
-    "path": "workspace.options.planet_hop.star_density",
+    "path": "workspace.options.planet_hop.stars.density",
     "member": "m_workspacePlanetHopStarDensity",
     "type": "float",
     "default": 0.5,
@@ -273,7 +273,7 @@
     "description": "Changes how many stars appear in the background."
   },
   {
-    "path": "workspace.options.planet_hop.star_parallax",
+    "path": "workspace.options.planet_hop.stars.parallax",
     "member": "m_workspacePlanetHopStarParallax",
     "type": "float",
     "default": 1,
@@ -282,14 +282,14 @@
     "description": "Changes how much background stars appear to move as the viewpoint travels."
   },
   {
-    "path": "workspace.options.planet_hop.atmosphere_enabled",
+    "path": "workspace.options.planet_hop.atmosphere.enabled",
     "member": "m_workspacePlanetHopAtmosphereEnabled",
     "type": "boolean",
     "default": true,
     "description": "Shows or hides the glow around the planet."
   },
   {
-    "path": "workspace.options.planet_hop.atmosphere_intensity",
+    "path": "workspace.options.planet_hop.atmosphere.intensity",
     "member": "m_workspacePlanetHopAtmosphereIntensity",
     "type": "float",
     "default": 0.3,
@@ -298,7 +298,7 @@
     "description": "Changes the brightness of the glow around the planet."
   },
   {
-    "path": "workspace.options.planet_hop.atmosphere_thickness",
+    "path": "workspace.options.planet_hop.atmosphere.thickness",
     "member": "m_workspacePlanetHopAtmosphereThickness",
     "type": "float",
     "default": 0.035,
@@ -307,14 +307,14 @@
     "description": "Changes the thickness of the glow around the planet relative to its radius."
   },
   {
-    "path": "workspace.options.planet_hop.lighting_enabled",
+    "path": "workspace.options.planet_hop.lighting.enabled",
     "member": "m_workspacePlanetHopLightingEnabled",
     "type": "boolean",
     "default": true,
     "description": "Turns directional lighting on the planet on or off."
   },
   {
-    "path": "workspace.options.planet_hop.light_direction_x",
+    "path": "workspace.options.planet_hop.lighting.direction.x",
     "member": "m_workspacePlanetHopLightDirectionX",
     "type": "float",
     "default": -0.6,
@@ -323,7 +323,7 @@
     "description": "Changes the horizontal direction of the light shining on the planet."
   },
   {
-    "path": "workspace.options.planet_hop.light_direction_y",
+    "path": "workspace.options.planet_hop.lighting.direction.y",
     "member": "m_workspacePlanetHopLightDirectionY",
     "type": "float",
     "default": -0.3,
@@ -332,7 +332,7 @@
     "description": "Changes the vertical direction of the light shining on the planet."
   },
   {
-    "path": "workspace.options.planet_hop.light_direction_z",
+    "path": "workspace.options.planet_hop.lighting.direction.z",
     "member": "m_workspacePlanetHopLightDirectionZ",
     "type": "float",
     "default": 1,
@@ -341,7 +341,7 @@
     "description": "Changes the front-to-back direction of the light shining on the planet."
   },
   {
-    "path": "workspace.options.planet_hop.night_brightness",
+    "path": "workspace.options.planet_hop.lighting.night_brightness",
     "member": "m_workspacePlanetHopNightBrightness",
     "type": "float",
     "default": 0.45,
@@ -350,14 +350,14 @@
     "description": "Changes the brightness of the unlit side of the planet."
   },
   {
-    "path": "workspace.options.planet_hop.clouds_enabled",
+    "path": "workspace.options.planet_hop.clouds.enabled",
     "member": "m_workspacePlanetHopCloudsEnabled",
     "type": "boolean",
     "default": true,
     "description": "Shows or hides clouds over the planet."
   },
   {
-    "path": "workspace.options.planet_hop.cloud_coverage",
+    "path": "workspace.options.planet_hop.clouds.coverage",
     "member": "m_workspacePlanetHopCloudCoverage",
     "type": "float",
     "default": 0.45,
@@ -366,7 +366,7 @@
     "description": "Changes how much of the planet is covered by clouds."
   },
   {
-    "path": "workspace.options.planet_hop.cloud_opacity",
+    "path": "workspace.options.planet_hop.clouds.opacity",
     "member": "m_workspacePlanetHopCloudOpacity",
     "type": "float",
     "default": 0.18,
@@ -375,7 +375,7 @@
     "description": "Changes how solid or transparent the clouds look."
   },
   {
-    "path": "workspace.options.planet_hop.cloud_speed",
+    "path": "workspace.options.planet_hop.clouds.speed",
     "member": "m_workspacePlanetHopCloudSpeed",
     "type": "float",
     "default": 0.025,
@@ -384,14 +384,14 @@
     "description": "Changes the speed of cloud drift in radians per second."
   },
   {
-    "path": "workspace.options.planet_hop.depth_enabled",
+    "path": "workspace.options.planet_hop.depth.enabled",
     "member": "m_workspacePlanetHopDepthEnabled",
     "type": "boolean",
     "default": true,
     "description": "Turns the raised and recessed appearance of the planet surface on or off."
   },
   {
-    "path": "workspace.options.planet_hop.depth_strength",
+    "path": "workspace.options.planet_hop.depth.strength",
     "member": "m_workspacePlanetHopDepthStrength",
     "type": "float",
     "default": 0.018,
@@ -400,11 +400,13 @@
     "description": "Changes how raised or recessed the planet surface looks, relative to the planet radius. At zero the surface has no relief."
   },
   {
-    "path": "workspace.options.planet_hop.depth_source",
-    "member": "m_workspacePlanetHopDepthSource",
-    "type": "string",
-    "default": "",
-    "description": "Selects a grayscale PNG image to give the planet surface raised and recessed areas. An empty path or unusable image uses generated relief; images are limited to 4096 pixels per side and 16 MiB."
+    "path": "workspace.options.planet_hop.depth.seed",
+    "member": "m_workspacePlanetHopDepthSeed",
+    "type": "int",
+    "default": 0,
+    "min": 0,
+    "max": 65535,
+    "description": "Selects a repeatable terrain pattern. Zero keeps the original procedural terrain; changing the seed does not change the strength of the relief."
   },
   {
     "path": "workspace.options.cube.variant",

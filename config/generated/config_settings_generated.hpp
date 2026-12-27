@@ -432,42 +432,82 @@ struct SWorkspaceRotation {
     bool operator==(const SWorkspaceRotation &) const = default;
 };
 
+struct SWorkspacePlanetHopPlanet {
+    PlanetHopPlanetLayout layout{};
+    double size{};
+    double separation{};
+    double solarVerticalSpread{};
+    double backgroundScale{};
+    double coverage{};
+    bool operator==(const SWorkspacePlanetHopPlanet &) const = default;
+};
+
+struct SWorkspacePlanetHopLightingDirection {
+    double x{};
+    double y{};
+    double z{};
+    bool operator==(const SWorkspacePlanetHopLightingDirection &) const = default;
+};
+
+struct SWorkspacePlanetHopLighting {
+    double indirectBrightness{};
+    bool enabled{};
+    SWorkspacePlanetHopLightingDirection direction{};
+    double nightBrightness{};
+    bool operator==(const SWorkspacePlanetHopLighting &) const = default;
+};
+
+struct SWorkspacePlanetHopRotation {
+    bool enabled{};
+    double limit{};
+    bool operator==(const SWorkspacePlanetHopRotation &) const = default;
+};
+
+struct SWorkspacePlanetHopStars {
+    bool enabled{};
+    double density{};
+    double parallax{};
+    bool operator==(const SWorkspacePlanetHopStars &) const = default;
+};
+
+struct SWorkspacePlanetHopAtmosphere {
+    bool enabled{};
+    double intensity{};
+    double thickness{};
+    bool operator==(const SWorkspacePlanetHopAtmosphere &) const = default;
+};
+
+struct SWorkspacePlanetHopClouds {
+    bool enabled{};
+    double coverage{};
+    double opacity{};
+    double speed{};
+    bool operator==(const SWorkspacePlanetHopClouds &) const = default;
+};
+
+struct SWorkspacePlanetHopDepth {
+    bool enabled{};
+    double strength{};
+    int seed{};
+    bool operator==(const SWorkspacePlanetHopDepth &) const = default;
+};
+
 struct SWorkspacePlanetHop {
     PlanetHopWindowMode windowMode{};
     PlanetHopOverlayMode overlayMode{};
-    PlanetHopPlanetLayout planetLayout{};
+    SWorkspacePlanetHopPlanet planet{};
     double duration{};
     std::string curve;
     double liveBoundary{};
     int samplingQuality{};
-    double planetSize{};
-    double planetSeparation{};
-    double solarVerticalSpread{};
-    double solarBackgroundScale{};
-    double planetCoverage{};
-    double indirectBrightness{};
+    SWorkspacePlanetHopLighting lighting{};
     double elevation{};
     double fade{};
-    bool rotationEnabled{};
-    double rotationLimit{};
-    bool starsEnabled{};
-    double starDensity{};
-    double starParallax{};
-    bool atmosphereEnabled{};
-    double atmosphereIntensity{};
-    double atmosphereThickness{};
-    bool lightingEnabled{};
-    double lightDirectionX{};
-    double lightDirectionY{};
-    double lightDirectionZ{};
-    double nightBrightness{};
-    bool cloudsEnabled{};
-    double cloudCoverage{};
-    double cloudOpacity{};
-    double cloudSpeed{};
-    bool depthEnabled{};
-    double depthStrength{};
-    std::string depthSource;
+    SWorkspacePlanetHopRotation rotation{};
+    SWorkspacePlanetHopStars stars{};
+    SWorkspacePlanetHopAtmosphere atmosphere{};
+    SWorkspacePlanetHopClouds clouds{};
+    SWorkspacePlanetHopDepth depth{};
     bool operator==(const SWorkspacePlanetHop &) const = default;
 };
 

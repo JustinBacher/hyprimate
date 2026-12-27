@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <span>
 #include <string>
@@ -21,14 +20,11 @@
 #include <GLES3/gl32.h>
 #include <GLES2/gl2ext.h>
 // clang-format on
-#include <png.h>
-#include <sys/stat.h>
 
 #include "GlHarness.hpp"
 #include "GoldenImage.hpp"
 #include "config_settings_generated.hpp"
 #include "shader/GlesRuntime.hpp"
-#include "shared/ScopeExit.hpp"
 #include "workspace/WorkspaceInventoryPackage.hpp"
 #include "workspace/WorkspacePackageScene.hpp"
 #include "workspace/WorkspaceTransition.hpp"
@@ -505,7 +501,8 @@ namespace {
                 // a single triangle can lose the depth test as the chart flattens.
                 for (float phase : {.005F, .01F, .015F, .985F, .99F, .995F}) {
                     if (!render_package(phase, direction, 1.F, 1.F, reversed, true)) {
-                        std::fprintf(stderr, "Planet near-endpoint render failed: %s\n", error.c_str());
+                        std::fprintf(
+                            stderr, "Planet near-endpoint render failed: %s\n", error.c_str());
                         return false;
                     }
                     const auto pixels = fixture.read();
@@ -948,8 +945,8 @@ namespace {
     }
 
     // Ported from PlanetRendererTests: each visual feature toggle must independently
-    // alter the rendered frame when turned off, and depth_png must visibly differ from
-    // procedural relief.
+    // alter the rendered frame when turned off, and seeded relief must be reproducible
+    // at the same depth_seed while different seeds visibly differ.
     bool check_effect_toggles(const shader::Package &package) {
         const Fixture fixture(false);
         if (!fixture.valid()) return false;
@@ -1019,16 +1016,47 @@ namespace {
             }
         }
 
-        // Depth PNG vs procedural relief at matching depth_strength=0.06.
-        Pixels proc_depth;
-        Pixels png_depth;
+        // Seeded relief at matching depth_strength=0.06: the same seed reproduces
+        // exactly, different seeds visibly differ, and depth_enabled=false ignores
+        // the seed.
+        Pixels seed_zero;
+        Pixels seed_a;
+        Pixels seed_a_repeat;
+        Pixels seed_max;
         if (!render_with(
-                "{\"depth_png\":false,\"depth_strength\":0.06}", DEPARTURE_PHASE, proc_depth) ||
+                "{\"depth_seed\":0,\"depth_strength\":0.06}", DEPARTURE_PHASE, seed_zero) ||
             !render_with(
-                "{\"depth_png\":true,\"depth_strength\":0.06}", DEPARTURE_PHASE, png_depth))
+                "{\"depth_seed\":1729,\"depth_strength\":0.06}", DEPARTURE_PHASE, seed_a) ||
+            !render_with(
+                "{\"depth_seed\":1729,\"depth_strength\":0.06}", DEPARTURE_PHASE, seed_a_repeat) ||
+            !render_with(
+                "{\"depth_seed\":65535,\"depth_strength\":0.06}", DEPARTURE_PHASE, seed_max))
             return false;
-        if (changed(proc_depth, png_depth) < 16) {
-            std::fprintf(stderr, "Planet depth_png=true did not visibly differ from procedural\n");
+        if (changed(seed_zero, seed_a) < 16) {
+            std::fprintf(stderr, "Planet seed 1729 did not visibly differ from seed 0\n");
+            return false;
+        }
+        if (seed_a != seed_a_repeat) {
+            std::fprintf(stderr, "Planet seed 1729 was not reproducible across renders\n");
+            return false;
+        }
+        if (changed(seed_a, seed_max) < 16) {
+            std::fprintf(stderr, "Planet seed 65535 did not visibly differ from seed 1729\n");
+            return false;
+        }
+        Pixels off_zero;
+        Pixels off_seed;
+        if (!render_with("{\"depth_seed\":0,\"depth_strength\":0.06,\"depth_enabled\":false}",
+                DEPARTURE_PHASE,
+                off_zero) ||
+            !render_with("{\"depth_seed\":1729,\"depth_strength\":0.06,\"depth_enabled\":false}",
+                DEPARTURE_PHASE,
+                off_seed))
+            return false;
+        if (off_zero != off_seed) {
+            std::fprintf(stderr,
+                "Planet depth_enabled=false did not ignore depth_seed "
+                "(seed 0 vs seed 1729 at departure)\n");
             return false;
         }
         return glGetError() == GL_NO_ERROR;
@@ -1130,108 +1158,16 @@ namespace {
     bool configured_package_settings(const std::filesystem::path &manifest) {
         const auto bundle = shader::load_package(manifest.string());
         if (!bundle) return false;
-        const auto asset = std::ranges::find_if(bundle->textures,
-            [](const shader::Texture &texture) { return texture.name == "depth_image"; });
-        const auto depth = std::ranges::find_if(bundle->parameters,
-            [](const shader::Parameter &parameter) { return parameter.name == "depth_png"; });
-        if (asset == bundle->textures.end() || depth == bundle->parameters.end()) return false;
-        const auto assetIndex = asset - bundle->textures.begin();
-        const auto depthIndex = depth - bundle->parameters.begin();
-
-        auto directory =
-            (std::filesystem::temp_directory_path() / "planet-package-depth-XXXXXX").string();
-        if (!mkdtemp(directory.data())) return false;
-        const hyprimate::ScopeExit cleanup{[&]() noexcept {
-            std::error_code error;
-            std::filesystem::remove_all(directory, error);
-        }};
-        const auto root = std::filesystem::path(directory);
-        const auto png = root / "custom.png";
-        const auto malformed = root / "malformed.png";
-        const auto oversized = root / "oversized.png";
-        const auto fifo = root / "fifo.png";
-        std::ofstream(malformed) << "not a PNG";
-        std::ofstream(oversized).put(' ');
-        std::error_code error;
-        std::filesystem::resize_file(oversized, 16 * 1024 * 1024 + 1, error);
-        if (error || mkfifo(fifo.c_str(), 0600) != 0) return false;
-        const std::array<unsigned char, 6> pixels{3, 57, 76, 133, 175, 244};
-        png_image image{};
-        image.version = PNG_IMAGE_VERSION;
-        image.width = 3;
-        image.height = 2;
-        image.format = PNG_FORMAT_GRAY;
-        if (!png_image_write_to_file(&image, png.c_str(), 0, pixels.data(), 0, nullptr))
-            return false;
-
-        hyprimate::config::SWorkspacePlanetHop planet_options{};
-        planet_options.liveBoundary = .08;
-        if (asset->image.size() !=
-            static_cast<std::size_t>(asset->image_width) * asset->image_height * 4)
-            return false;
-        const std::vector<std::uint8_t> bundledReds = [&]() {
-            std::vector<std::uint8_t> reds(
-                static_cast<std::size_t>(asset->image_width) * asset->image_height);
-            for (std::size_t i = 0; i < reds.size(); ++i) {
-                reds[i] = asset->image[i * 4];
-            }
-            return reds;
-        }();
         const auto defaults = shader::parameter_values(*bundle);
         if (!defaults) return false;
-        auto bundled = planet::prepare_package(*bundle, *defaults, planet_options);
-        if (!bundled || !shader::validate_package(bundled->package)) return false;
-        const auto &bundled_configured = bundled->package.textures[assetIndex];
-        if (bundled_configured.format != shader::Format::R8 ||
-            bundled_configured.image_depth != 0 ||
-            bundled_configured.image_width != asset->image_width ||
-            bundled_configured.image_height != asset->image_height ||
-            bundled_configured.image != bundledReds)
-            return false;
-        planet_options.depthSource = png.string();
-        auto prepared = planet::prepare_package(*bundle, *defaults, planet_options);
+        hyprimate::config::SWorkspacePlanetHop options{};
+        options.liveBoundary = .08;
+        auto prepared = planet::prepare_package(*bundle, *defaults, options);
         if (!prepared || !shader::validate_package(prepared->package) ||
-            prepared->package.workspace_capture.live_boundary != planet_options.liveBoundary ||
+            prepared->package.workspace_capture.live_boundary != options.liveBoundary ||
             prepared->package.workspace_capture.live_boundary ==
-                bundle->workspace_capture.live_boundary ||
-            prepared->values[depthIndex].integer != 1)
+                bundle->workspace_capture.live_boundary)
             return false;
-        const auto &configured = prepared->package.textures[assetIndex];
-        const std::vector<std::uint8_t> expected{3, 57, 76, 133, 175, 244};
-        if (configured.format != shader::Format::R8 || configured.image_depth != 0 ||
-            configured.image_width != 3 || configured.image_height != 2 ||
-            configured.image != expected)
-            return false;
-
-        const auto redPng = root / "red.png";
-        const std::array<unsigned char, 8> redPixels{10, 200, 30, 255, 99, 0, 128, 40};
-        png_image red_image{};
-        red_image.version = PNG_IMAGE_VERSION;
-        red_image.width = 2;
-        red_image.height = 1;
-        red_image.format = PNG_FORMAT_RGBA;
-        if (!png_image_write_to_file(&red_image, redPng.c_str(), 0, redPixels.data(), 0, nullptr))
-            return false;
-        planet_options.depthSource = redPng.string();
-        auto red_prepared = planet::prepare_package(*bundle, *defaults, planet_options);
-        if (!red_prepared || !shader::validate_package(red_prepared->package) ||
-            red_prepared->values[depthIndex].integer != 1)
-            return false;
-        const auto &red_configured = red_prepared->package.textures[assetIndex];
-        const std::vector<std::uint8_t> redExpected{10, 99};
-        if (red_configured.format != shader::Format::R8 || red_configured.image_width != 2 ||
-            red_configured.image_height != 1 || red_configured.image_depth != 0 ||
-            red_configured.image != redExpected)
-            return false;
-
-        planet_options.liveBoundary = .35;
-        for (const auto &bad : {root / "missing.png", malformed, oversized, fifo, root}) {
-            planet_options.depthSource = bad.string();
-            auto rejected = planet::prepare_package(*bundle, *defaults, planet_options);
-            if (rejected || rejected.error().empty()) return false;
-            if (bad == malformed && rejected.error().find("depthSource") == std::string::npos)
-                return false;
-        }
         return true;
     }
 }  // namespace
@@ -1267,8 +1203,7 @@ int main(int argc, char *const *argv) {
 
     if (settings_only) {
         if (configured_package_settings(argv[1])) return 0;
-        std::fprintf(
-            stderr, "Configured Planet package did not preserve depth or capture boundary\n");
+        std::fprintf(stderr, "Configured Planet package did not apply the capture boundary\n");
         return 1;
     }
 
@@ -1324,7 +1259,7 @@ int main(int argc, char *const *argv) {
                            false,
                            false,
                            {},
-                           "\"depth_png\":true,\"depth_strength\":0.06") &&
+                           "\"depth_seed\":1729,\"depth_strength\":0.06") &&
                        run_wide(*wide, false, false, false, {}, "\"sampling_quality\":0") &&
                        run_wide(*wide, false, false, false, {}, "\"sampling_quality\":1")
                    ? 0
@@ -1384,7 +1319,7 @@ int main(int argc, char *const *argv) {
                 false,
                 witness,
                 false,
-                "\"depth_png\":true,\"depth_strength\":0.06",
+                "\"depth_seed\":1729,\"depth_strength\":0.06",
                 false,
                 "focused-material-depth-p025")) {
             std::fprintf(stderr, "Planet material-depth check failed\n");
@@ -1535,7 +1470,7 @@ int main(int argc, char *const *argv) {
                     true,
                     true,
                     {},
-                    "\"depth_png\":true,\"depth_strength\":0.06",
+                    "\"depth_seed\":1729,\"depth_strength\":0.06",
                     .7,
                     false,
                     "wide-material-depth-p025",

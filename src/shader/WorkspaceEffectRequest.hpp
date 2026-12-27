@@ -46,14 +46,12 @@ namespace hyprimate::workspace {
                     toggle(settings.rotation.keepOverlaysStatic);
                 else if (name == "live_boundary")
                     number(planet.liveBoundary);
-                else if (name == "depth_image")
-                    planet.depthSource = text();
                 else if (name == "window_mode")
                     planet.windowMode = config::detail::parse_planet_hop_window_mode(text());
                 else if (name == "overlay_mode")
                     planet.overlayMode = config::detail::parse_planet_hop_overlay_mode(text());
                 else if (name == "planet_layout")
-                    planet.planetLayout = config::detail::parse_planet_hop_planet_layout(text());
+                    planet.planet.layout = config::detail::parse_planet_hop_planet_layout(text());
             }
         }
         return {std::move(settings), effect.path, effect.package, effect.values};

@@ -175,7 +175,7 @@ namespace {
         // Floating windows need a wide Planet Hop layout.
         const bool supported =
             style != WorkspaceStyle::PlanetHop ||
-            expected.planetHop.planetLayout != hyprimate::config::PlanetHopPlanetLayout::Focused ||
+            expected.planetHop.planet.layout != hyprimate::config::PlanetHopPlanetLayout::Focused ||
             expected.planetHop.windowMode != hyprimate::config::PlanetHopWindowMode::Floating;
         check(supported == bool(prepared.package), where + "support differs");
         const auto request = workspace::prepare_workspace_request({}, prepared);
@@ -198,7 +198,7 @@ namespace {
                 where + "host option " + field + " is " + std::to_string(now) + " instead of " +
                     std::to_string(before));
         };
-        const auto &planet = host.planetHop, &old = expected.planetHop;
+        const auto &hop = host.planetHop, &old = expected.planetHop;
         if (style == WorkspaceStyle::Rotation) {
             near(host.rotation.duration, expected.rotation.duration, "rotation.duration");
             same(host.rotation.curve, expected.rotation.curve, "rotation.curve");
@@ -209,13 +209,12 @@ namespace {
             near(host.cube.duration, expected.cube.duration, "cube.duration");
             same(host.cube.curve, expected.cube.curve, "cube.curve");
         } else if (style == WorkspaceStyle::PlanetHop) {
-            near(planet.duration, old.duration, "planet.duration");
-            same(planet.curve, old.curve, "planet.curve");
-            near(planet.liveBoundary, old.liveBoundary, "planet.liveBoundary");
-            same(planet.windowMode, old.windowMode, "planet.windowMode");
-            same(planet.overlayMode, old.overlayMode, "planet.overlayMode");
-            same(planet.depthSource, old.depthSource, "planet.depthSource");
-            same(planet.planetLayout, old.planetLayout, "planet.planetLayout");
+            near(hop.duration, old.duration, "planet.duration");
+            same(hop.curve, old.curve, "planet.curve");
+            near(hop.liveBoundary, old.liveBoundary, "planet.liveBoundary");
+            same(hop.windowMode, old.windowMode, "planet.windowMode");
+            same(hop.overlayMode, old.overlayMode, "planet.overlayMode");
+            same(hop.planet.layout, old.planet.layout, "hop.planet.layout");
             const auto value = [&](std::string_view key) -> const hyprimate::shader::Value & {
                 const auto &parameters = prepared.package->parameters;
                 const auto found =
@@ -235,21 +234,26 @@ namespace {
                 check(entry.type == ValueType::Bool && entry.integer == static_cast<int>(expected),
                     where + "shader bool " + std::string(key) + " differs");
             };
-            float_value("depth_strength", old.depthStrength);
+            float_value("depth_strength", old.depth.strength);
             float_value("fade", old.fade);
-            float_value("planet_size", old.planetSize);
-            float_value("planet_separation", old.planetSeparation);
-            float_value("planet_coverage", old.planetCoverage);
+            float_value("planet_size", old.planet.size);
+            float_value("planet_separation", old.planet.separation);
+            float_value("planet_coverage", old.planet.coverage);
             float_value("elevation", old.elevation);
-            float_value("rotation_limit", old.rotationLimit);
-            bool_value("depth_enabled", old.depthEnabled);
-            bool_value("rotation_enabled", old.rotationEnabled);
-            if (old.planetLayout != hyprimate::config::PlanetHopPlanetLayout::Focused) {
-                float_value("solar_vertical_spread", old.solarVerticalSpread);
-                float_value("solar_background_scale", old.solarBackgroundScale);
+            float_value("rotation_limit", old.rotation.limit);
+            bool_value("depth_enabled", old.depth.enabled);
+            {
+                const auto &entry = value("depth_seed");
+                check(entry.type == ValueType::Int && entry.integer == old.depth.seed,
+                    where + "shader int depth_seed differs");
+            }
+            bool_value("rotation_enabled", old.rotation.enabled);
+            if (old.planet.layout != hyprimate::config::PlanetHopPlanetLayout::Focused) {
+                float_value("solar_vertical_spread", old.planet.solarVerticalSpread);
+                float_value("solar_background_scale", old.planet.backgroundScale);
                 const auto &entry = value("planet_layout");
                 check(entry.type == ValueType::Int &&
-                          entry.integer == static_cast<int>(old.planetLayout),
+                          entry.integer == static_cast<int>(old.planet.layout),
                     where + "shader int planet_layout differs");
             }
         }
@@ -284,7 +288,7 @@ namespace {
         const auto selector = std::ranges::find_if(entries, [](const auto &entry) {
             return entry.first.ends_with(":burn:version") ||
                    entry.first.ends_with(":cube:variant") ||
-                   entry.first.ends_with(":planet_hop:planet_layout");
+                   entry.first.ends_with(":planet_hop:planet:layout");
         });
         std::vector<OptionValue> selections{{}};
         if (selector != entries.end()) {

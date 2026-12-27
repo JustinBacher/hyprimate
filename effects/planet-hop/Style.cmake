@@ -1,22 +1,8 @@
-add_library(planet-depth STATIC src/workspace/planet_hop/PlanetDepth.cpp)
-target_include_directories(planet-depth PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(planet-depth PRIVATE PNG::PNG hyprimate-plugin-options)
-
 add_library(planet-package STATIC src/workspace/planet_hop/PlanetPackage.cpp)
 target_include_directories(planet-package PRIVATE ${CONFIG_SNAPSHOT_DIR})
-target_link_libraries(planet-package PRIVATE planet-depth shader-package hyprimate-plugin-options)
+target_link_libraries(planet-package PRIVATE shader-package hyprimate-plugin-options)
 
 if(BUILD_TESTING)
-    add_executable(planet-depth-io-tests
-        effects/planet-hop/tests/PlanetDepthIoTests.cpp)
-    target_include_directories(planet-depth-io-tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(planet-depth-io-tests PRIVATE planet-depth)
-    target_link_options(planet-depth-io-tests PRIVATE "LINKER:--wrap=open"
-        "LINKER:--wrap=_ZNSt10filesystem9file_sizeERKNS_7__cxx114pathERSt10error_code")
-    add_test(NAME planet-depth-io-tests COMMAND planet-depth-io-tests)
-    set_tests_properties(planet-depth-io-tests PROPERTIES TIMEOUT 10)
-
     add_executable(planet-package-tests effects/planet-hop/tests/PlanetPackageTests.cpp)
     target_include_directories(planet-package-tests PRIVATE ${CONFIG_SNAPSHOT_DIR} tests)
     target_compile_definitions(planet-package-tests PRIVATE

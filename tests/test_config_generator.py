@@ -235,20 +235,23 @@ class ConfigGeneratorTests(unittest.TestCase):
         modes = {
             'window_mode': (['surface', 'floating', 'fade'], 'surface'),
             'overlay_mode': (['world', 'hud', 'fade'], 'fade'),
-            'planet_layout': (['focused', 'monitor', 'all', 'solar_system'], 'focused'),
+            'planet.layout': (['focused', 'monitor', 'all', 'solar_system'], 'focused'),
         }
         for name, (choices, default) in modes.items():
             with self.subTest(name=name):
                 self.assertEqual(items[name]['choices'], choices)
                 self.assertEqual(items[name]['default'], default)
-        for name in ('stars_enabled', 'atmosphere_enabled', 'lighting_enabled', 'clouds_enabled',
-                     'depth_enabled', 'rotation_enabled'):
+        for name in ('stars.enabled', 'atmosphere.enabled', 'lighting.enabled', 'clouds.enabled',
+                     'depth.enabled', 'rotation.enabled'):
             self.assertIs(items[name]['default'], True)
         self.assertEqual(items['duration']['default'], 800)
         self.assertEqual(items['duration']['min'], 0)
         self.assertNotIn('max', items['duration'])
         self.assertEqual(items['curve']['default'], 'linear')
-        self.assertEqual(items['depth_source']['default'], '')
+        self.assertIsInstance(items['depth.seed']['default'], int)
+        self.assertEqual(items['depth.seed']['default'], 0)
+        self.assertEqual(items['depth.seed']['min'], 0)
+        self.assertEqual(items['depth.seed']['max'], 65535)
         self.assertEqual((items['live_boundary']['min'], items['live_boundary']['default'],
                           items['live_boundary']['max']), (0.08, 0.22, 0.35))
         self.assertEqual((items['elevation']['min'], items['elevation']['default'],
@@ -564,7 +567,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertIn('### Liquid', ref)
         self.assertIn('### Planet Hop', ref)
         self.assertIn('`duration`', (wiki / 'Paper.md').read_text())
-        self.assertIn('`planet_layout`', (wiki / 'Planet-Hop.md').read_text())
+        self.assertIn('`planet.layout`', (wiki / 'Planet-Hop.md').read_text())
         self.assertIn('`variant`', (wiki / 'Lava.md').read_text())
         # Mutating a single style page should be detected by --check.
         liquid = wiki / 'Liquid.md'

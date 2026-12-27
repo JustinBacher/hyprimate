@@ -120,7 +120,7 @@
     "description": "Planetary shell shading and workspace captures scale with quality and resolution.",
     "quality_settings": [
       "workspace.options.planet_hop.sampling_quality",
-      "workspace.options.planet_hop.planet_layout"
+      "workspace.options.planet_hop.planet.layout"
     ],
     "window_size_sensitive": false,
     "worker_threaded": false,

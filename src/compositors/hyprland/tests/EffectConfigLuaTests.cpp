@@ -100,13 +100,27 @@ namespace {
                     open = { options = { paper = { size = size * 2 } } },
                     movement = { enabled = false, workspace_movement = false },
                 },
-                workspace = { enabled = true, effect = "rotation" },
+                workspace = {
+                    enabled = true,
+                    effect = "planet_hop",
+                    options = {
+                        planet_hop = {
+                            atmosphere = {
+                                enabled = false,
+                                intensity = accent[2],
+                            },
+                            lighting = {
+                                direction = { x = -0.25 },
+                            },
+                        },
+                    },
+                },
             }))");
         if (!config) throw std::runtime_error(config.error());
         check(config->window.effect == "paper" && !config->window.enabled &&
                   config->during_workspace_switch && !config->workspace_movement &&
                   config->events[2].enabled == false && config->workspace.enabled == true &&
-                  config->workspace.effect == "rotation",
+                  config->workspace.effect == "planet_hop",
             "selection and host settings");
         const auto value = [&](const EffectChoice &choice,
                                std::string_view effect,
@@ -125,7 +139,13 @@ namespace {
                   value(config->window, "my-ripple", "edge") == OptionValue{std::string("top")} &&
                   value(config->window, "my-ripple", "tint") ==
                       OptionValue{std::vector{0.25, 0.5, 1.0}} &&
-                  value(config->events[0], "paper", "size") == OptionValue{2.5},
+                  value(config->events[0], "paper", "size") == OptionValue{2.5} &&
+                  value(config->workspace, "planet_hop", "atmosphere.enabled") ==
+                      OptionValue{false} &&
+                  value(config->workspace, "planet_hop", "atmosphere.intensity") ==
+                      OptionValue{0.5} &&
+                  value(config->workspace, "planet_hop", "lighting.direction.x") ==
+                      OptionValue{-0.25},
             "Lua variables keep their types");
         check(bool(run("configure({})")), "an empty table uses the defaults");
     }

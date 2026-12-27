@@ -204,8 +204,8 @@ struct SConfigValues {
     CConfigValue<Config::BOOL> m_workspacePlanetHopDepthEnabledSet;
     SP<Config::Values::CFloatValue> m_workspacePlanetHopDepthStrength;
     CConfigValue<Config::FLOAT> m_workspacePlanetHopDepthStrengthSet;
-    SP<Config::Values::CStringValue> m_workspacePlanetHopDepthSource;
-    CConfigValue<Config::STRING> m_workspacePlanetHopDepthSourceSet;
+    SP<Config::Values::CIntValue> m_workspacePlanetHopDepthSeed;
+    CConfigValue<Config::INTEGER> m_workspacePlanetHopDepthSeedSet;
     SP<Config::Values::CStringValue> m_workspaceCubeVariant;
     CConfigValue<Config::STRING> m_workspaceCubeVariantSet;
     SP<Config::Values::CFloatValue> m_workspaceCubeDuration;
