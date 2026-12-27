@@ -34,8 +34,8 @@ enum class PlanetHopPlanetLayout : std::uint8_t { Focused, Monitor, All, SolarSy
 enum class CubeVariant : std::uint8_t { Solid, InsideOut };
 enum class LavaVariant : std::uint8_t { CoolingFlow, BasaltFlow, Pahoehoe, CrustPlates };
 enum class LavaWindowBehavior : std::uint8_t { MeltWithWorkspace, BurnUp };
-enum class Style : std::uint8_t { Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction, None, Shader };
-inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction};
+enum class Style : std::uint8_t { Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction, Shred, None, Shader };
+inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction, Style::Shred};
 enum class BurnFinish : std::uint8_t { Ember, Scorch, Erradicate };
 enum class BurnClosingStyle : std::uint8_t { Consume, Curl };
 enum class BurnDebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
@@ -422,6 +422,28 @@ struct SSwarmSettings {
     bool operator==(const SSwarmSettings &) const = default;
 };
 
+struct SShredShared {
+    double duration{};
+    int strips{};
+    double spread{};
+    double curl{};
+    double shading{};
+    double gravity{};
+    bool operator==(const SShredShared &) const = default;
+};
+
+struct SShredTransition {
+    double duration{};
+    bool operator==(const SShredTransition &) const = default;
+};
+
+struct SShredSettings {
+    SShredShared shared{};
+    SShredTransition open{};
+    SShredTransition close{};
+    bool operator==(const SShredSettings &) const = default;
+};
+
 struct SWorkspaceRotation {
     double duration{};
     std::string curve;
@@ -611,6 +633,7 @@ struct SConfig {
     SBubbleSettings bubble{};
     SSmokeSettings smoke{};
     SSwarmSettings swarm{};
+    SShredSettings shred{};
     SWorkspaceSettings workspace{};
     SWallpaperSettings wallpaper{};
     bool enabled{};

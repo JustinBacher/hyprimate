@@ -130,7 +130,7 @@ namespace {
         constexpr std::array<std::uint64_t, 4> expected{0x544c02da33bd23aeULL,
             0xaeb4c989ca4ab933ULL,
             0x49090b55cec0aa95ULL,
-            0x5bfebf119d23a3f5ULL};
+            0xc4515f6b1bbb1490ULL};
         const SmokeRoute edgeValue{.edge = true, .direction = {.x = 0.6, .y = -0.8}, .reach = 900};
         std::size_t index = 0;
         for (const auto direction : {Transition::Open, Transition::Close}) {

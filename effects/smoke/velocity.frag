@@ -274,7 +274,8 @@ void main() {
     }
 
     // The air turns round the head: a gentle, gusty current, strongest a little outside the
-    // mass, with a slight inflow and lift, that wraps tendrils round it before they escape.
+    // mass, with a slight inflow and directional drift, that wraps tendrils round it before they escape.
+    vec2 driftDir = length(p16.zw) > 0.5 ? normalize(p16.zw) : vec2(0.0, -1.0);
     if (p15.w != 0.0) {
         float core = .7 * scale;
         float profile = 2.0 * headDistance * core / (headDistance * headDistance + core * core);
@@ -282,7 +283,7 @@ void main() {
         float gust = 1.0 + .6 * (1.0 + p16.y) *
             (noise3(vec3(world / extent * 1.3, p12.y * .45 + p12.z * 17.0)) - .5);
         v += p12.x * p15.w * scale * 5.0 * profile * gust *
-            (vec2(-radial.y, radial.x) - .3 * radial + vec2(0.0, -.15));
+            (vec2(-radial.y, radial.x) - .3 * radial + .15 * driftDir);
     }
 
     // Settling: where the noise puffs out, the reforming body's rim throws off rising, curling
@@ -337,11 +338,12 @@ void main() {
     vec2 roll = curlNoise(vec3(world / extent * 2.8 + 23.0, p12.y * .9 + p12.z * 11.0));
     vec2 shred = curlNoise(vec3(world / extent * 8.0 + 57.0, p12.y * 2.0 + p12.z * 5.0));
     v += p12.x * vigour * (roll * 7.0 * windup + shred * 2.5 * shredding) * min(density * 3.0, 1.0);
-    // Ageing smoke lifts and rolls over as it loosens.
-    v.y -= p12.x * extent * .35 * loose * rolling * min(density, 1.0);
+    // Ageing smoke drifts along its configured direction and rolls over as it loosens.
+    v += p12.x * driftDir * extent * .35 * loose * rolling * min(density, 1.0);
 
-    // Smoke is lighter than air, and dissipating smoke breaks apart from its body.
-    v.y -= p12.x * extent * min(density, 1.5) * (.15 + .9 * p13.w);
+    // Smoke drifts along its configured direction, and dissipating smoke breaks apart from its body.
+    float driftBoost = p09.z > 0.0 ? .55 : .15;
+    v += p12.x * driftDir * extent * min(density, 1.5) * (driftBoost + .9 * p13.w);
     v += p12.x * p13.w * (1.0 - p09.w) * extent * .6 * normalize(fromHead + vec2(.001)) *
         (1.0 - .5 * outside);
 

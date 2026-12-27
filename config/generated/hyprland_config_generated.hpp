@@ -113,6 +113,8 @@ struct SConfigValues {
     CConfigValue<Config::FLOAT> m_globalSmokeDurationSet;
     SP<Config::Values::CStringValue> m_globalSmokeDirection;
     CConfigValue<Config::STRING> m_globalSmokeDirectionSet;
+    SP<Config::Values::CFloatValue> m_globalShredDuration;
+    CConfigValue<Config::FLOAT> m_globalShredDurationSet;
     SP<Config::Values::CStringValue> m_globalLiquidSide;
     CConfigValue<Config::STRING> m_globalLiquidSideSet;
     SP<Config::Values::CBoolValue> m_globalLiquidSplash;
@@ -387,6 +389,16 @@ struct SConfigValues {
     CConfigValue<Config::FLOAT> m_smokeDensitySet;
     SP<Config::Values::CFloatValue> m_smokeVariation;
     CConfigValue<Config::FLOAT> m_smokeVariationSet;
+    SP<Config::Values::CIntValue> m_shredStrips;
+    CConfigValue<Config::INTEGER> m_shredStripsSet;
+    SP<Config::Values::CFloatValue> m_shredSpread;
+    CConfigValue<Config::FLOAT> m_shredSpreadSet;
+    SP<Config::Values::CFloatValue> m_shredCurl;
+    CConfigValue<Config::FLOAT> m_shredCurlSet;
+    SP<Config::Values::CFloatValue> m_shredShading;
+    CConfigValue<Config::FLOAT> m_shredShadingSet;
+    SP<Config::Values::CFloatValue> m_shredGravity;
+    CConfigValue<Config::FLOAT> m_shredGravitySet;
     SP<Config::Values::CBoolValue> m_movementEnabled;
     SP<Config::Values::CBoolValue> m_workspaceMovement;
     SP<Config::Values::CStringValue> m_movementConstructionVariant;
@@ -538,6 +550,8 @@ struct SConfigValues {
     CConfigValue<Config::FLOAT> m_openSmokeTurbulenceSet;
     SP<Config::Values::CStringValue> m_openSmokeDirection;
     CConfigValue<Config::STRING> m_openSmokeDirectionSet;
+    SP<Config::Values::CFloatValue> m_openShredDuration;
+    CConfigValue<Config::FLOAT> m_openShredDurationSet;
     SP<Config::Values::CBoolValue> m_closeEnabled;
     SP<Config::Values::CFloatValue> m_closeLiquidDuration;
     CConfigValue<Config::FLOAT> m_closeLiquidDurationSet;
@@ -609,6 +623,8 @@ struct SConfigValues {
     CConfigValue<Config::FLOAT> m_closeSmokeTurbulenceSet;
     SP<Config::Values::CStringValue> m_closeSmokeDirection;
     CConfigValue<Config::STRING> m_closeSmokeDirectionSet;
+    SP<Config::Values::CFloatValue> m_closeShredDuration;
+    CConfigValue<Config::FLOAT> m_closeShredDurationSet;
     SP<Config::Values::CStringValue> m_movementSwarmSprite;
     CConfigValue<Config::STRING> m_movementSwarmSpriteSet;
     SP<Config::Values::CIntValue> m_movementSwarmCount;

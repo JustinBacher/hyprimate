@@ -19,7 +19,11 @@ namespace hyprimate {
         }
     }  // namespace
 
-    void Smoke::begin(Transition direction, double duration, Vec2 size, SmokeRoute route) noexcept {
+    void Smoke::begin(Transition direction,
+        double duration,
+        Vec2 size,
+        SmokeRoute route,
+        std::optional<Vec2> cursor_uv) noexcept {
         m_frame.size = safe_size(size);
         if (direction != Transition::Close || m_frame.transit >= 1.0) {
             m_frame.close_source_body.reset();
@@ -53,6 +57,13 @@ namespace hyprimate {
         } else {
             m_route.direction = mul(route.direction, 1.0 / directionValue);
             m_route.reach = std::max(route.reach, 0.0);
+        }
+        if (direction == Transition::Close && cursor_uv && std::isfinite(cursor_uv->x) &&
+            std::isfinite(cursor_uv->y)) {
+            m_cursor_uv = Vec2{
+                .x = std::clamp(cursor_uv->x, 0.0, 1.0), .y = std::clamp(cursor_uv->y, 0.0, 1.0)};
+        } else {
+            m_cursor_uv.reset();
         }
         for (auto &draw : m_draw) {
             draw = unit_draw(m_rng);
@@ -145,38 +156,82 @@ namespace hyprimate {
             m_frame.wind = (bow < 0 ? -spin : spin) * 0.5 * smoothstep(0.2, 0.45, p) *
                            (1.0 - smoothstep(0.72, 0.99, p));
         } else if (!m_route.edge) {
-            // The window breaks down from its rim into a swirling mass at a random point, which
+            // The window breaks down into a swirling mass (at the cursor when available), which
             // contracts and thins away.
+            Vec2 origin = inside;
+            if (m_cursor_uv) {
+                const double limitX = std::max(window.x - (0.35 * massValue.half.x), 0.0);
+                const double limitY = std::max(window.y - (0.35 * massValue.half.y), 0.0);
+                origin = {.x = std::clamp((m_cursor_uv->x - 0.5) * m_frame.size.x, -limitX, limitX),
+                    .y = std::clamp((m_cursor_uv->y - 0.5) * m_frame.size.y, -limitY, limitY)};
+            }
             half = blend(blend(mul(massValue.half, 0.3), massValue.half, smoothstep(0.0, 0.4, p)),
                 mul(massValue.half, 0.12),
                 smoothstep(0.55, 1.0, p));
             radius = std::min(half.x, half.y);
-            head = add(inside, mul(wander, 0.04 * shortest));
+            head = add(origin, mul(wander, 0.04 * shortest));
             smoke = blend(m_start_smoke, 1.0, smoothstep(0.0, 0.6, p));
             presence = blend(m_start_presence, 0.0, smoothstep(0.55, 1.0, p));
             m_frame.attract = smoothstep(0.0, 0.2, p) * (1.0 - (0.5 * smoothstep(0.8, 1.0, p)));
             m_frame.wind =
                 spin * 0.9 * smoothstep(0.1, 0.4, p) * (1.0 - (0.6 * smoothstep(0.7, 1.0, p)));
             m_frame.dispersal = 0.8 * smoothstep(0.65, 1.0, p);
-            m_frame.origin_uv = uv(inside);
+            m_frame.origin_uv = m_cursor_uv ? *m_cursor_uv : uv(origin);
         } else {
-            // A head gathers on the side opposite the exit, facing away from it. It rears back
-            // round a loop to face the exit, pauses, then leaves through the edge with the rest
-            // of the window converting behind it and pulled along after it.
+            // Closing toward a configured edge. When the pointer is known, unravel and drop/rise
+            // directly from the cursor's side with a gentle inward curl.
+            m_frame.edge_dir = d;
             Vec2 turn = std::abs(d.x) > 0.5 ? Vec2{.x = 0, .y = -1}
                                             : (along > 1e-6 ? mul(side, -1.0) : side);
-            if (m_draw[5] < 0.5 * variationValue) {
-                turn = mul(turn, -1.0);
+            Vec2 origin;
+            double loopScale;
+            double backFrac;
+            double angle;
+            double depart;
+            double departExp;
+            if (m_cursor_uv) {
+                const Vec2 cursorLocal{.x = (m_cursor_uv->x - 0.5) * m_frame.size.x,
+                    .y = (m_cursor_uv->y - 0.5) * m_frame.size.y};
+                const double cursorAlong =
+                    std::clamp(dot(cursorLocal, side), -0.88 * span, 0.88 * span);
+                const double cursorDepth =
+                    std::clamp(dot(cursorLocal, d), -0.85 * depth, 0.55 * depth);
+                origin = add(mul(d, cursorDepth), mul(side, cursorAlong));
+                if (dot(turn, cursorLocal) > 0.0) {
+                    turn = mul(turn, -1.0);
+                } else if (std::abs(dot(turn, cursorLocal)) < 1e-4 &&
+                           m_draw[5] < 0.5 * variationValue) {
+                    turn = mul(turn, -1.0);
+                }
+                loopScale = 0.14 + (0.06 * centred(m_draw[2]) * variationValue);
+                backFrac = -0.15;
+                angle = (-0.5 * PI) - (PI * smoothstep(0.10, 0.36, p));
+                depart = std::clamp((p - 0.25) / 0.75, 0.0, 1.0);
+                departExp = 1.45;
+                follow = smoothstep(0.22, 0.62, p);
+                smoke = blend(m_start_smoke, 1.0, smoothstep(0.02, 0.72, p));
+                presence = blend(m_start_presence, 0.0, smoothstep(0.75, 1.0, p));
+                m_frame.origin_uv = *m_cursor_uv;
+            } else {
+                if (m_draw[5] < 0.5 * variationValue) {
+                    turn = mul(turn, -1.0);
+                }
+                origin = add(mul(d, -0.82 * depth), mul(side, along));
+                loopScale = 0.45 + (0.12 * centred(m_draw[2]) * variationValue);
+                backFrac = -0.3;
+                angle = (-0.5 * PI) - (PI * smoothstep(0.18, 0.5, p));
+                depart = std::clamp((p - 0.44) / 0.56, 0.0, 1.0);
+                departExp = 1.7;
+                follow = smoothstep(0.4, 0.75, p);
+                smoke = blend(m_start_smoke, 1.0, smoothstep(0.03, 0.78, p));
+                presence = blend(m_start_presence, 0.0, smoothstep(0.8, 1.0, p));
+                m_frame.origin_uv = uv(origin);
             }
-            const Vec2 origin = add(mul(d, -0.82 * depth), mul(side, along));
-            const double loop = std::max(20.0,
-                std::min(span, depth) * (0.45 + (0.12 * centred(m_draw[2]) * variationValue)));
-            const double back = -0.3 * loop * smoothstep(0.0, 0.2, p);
-            const double angle = (-0.5 * PI) - (PI * smoothstep(0.18, 0.5, p));
-            const double depart = std::clamp((p - 0.44) / 0.56, 0.0, 1.0);
+            const double loop = std::max(16.0, std::min(span, depth) * loopScale);
+            const double back = backFrac * loop * smoothstep(0.0, 0.2, p);
             const double exit =
                 m_route.reach + (1.2 * std::max(massValue.half.x, massValue.half.y)) + 40.0;
-            const double distance = (exit - dot(origin, d) - back) * std::pow(depart, 1.7);
+            const double distance = (exit - dot(origin, d) - back) * std::pow(depart, departExp);
             const double serpent =
                 loop * 0.35 *
                 std::sin((depart * 2.0 * PI * 1.2) + (6.28 * m_draw[3] * variationValue)) *
@@ -190,9 +245,6 @@ namespace hyprimate {
                 massValue.half,
                 smoothstep(0.44, 0.7, p));
             radius = std::min(half.x, half.y);
-            smoke = blend(m_start_smoke, 1.0, smoothstep(0.03, 0.78, p));
-            presence = blend(m_start_presence, 0.0, smoothstep(0.8, 1.0, p));
-            follow = smoothstep(0.4, 0.75, p);
             m_frame.attract = smoothstep(0.06, 0.25, p) * (1.0 - smoothstep(0.9, 1.0, p));
             // The air turns with the head's loop: the sense of rotation from D toward turn.
             const double sense = ((d.x * turn.y) - (d.y * turn.x)) > 0 ? -1.0 : 1.0;
@@ -200,7 +252,6 @@ namespace hyprimate {
                            smoothstep(0.1, 0.3, p) * (1.0 - smoothstep(0.6, 1.0, p));
             m_frame.dispersal = 0.7 * smoothstep(0.85, 1.0, p);
             m_frame.order = 1;
-            m_frame.origin_uv = uv(origin);
         }
 
         // A transition interrupting another continues from where its head was.

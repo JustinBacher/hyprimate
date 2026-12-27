@@ -195,7 +195,7 @@ inline LavaWindowBehavior parse_lava_window_behavior(const std::string& text) no
 }
 
 inline Style parse_style(const std::string& text) noexcept {
-    constexpr std::array<std::pair<std::string_view, Style>, 9> CHOICES{{{"liquid", Style::Liquid}, {"paper", Style::Paper}, {"cloth", Style::Cloth}, {"swarm", Style::Swarm}, {"bubble", Style::Bubble}, {"smoke", Style::Smoke}, {"burn", Style::Burn}, {"construction", Style::Construction}, {"none", Style::None}}};
+    constexpr std::array<std::pair<std::string_view, Style>, 10> CHOICES{{{"liquid", Style::Liquid}, {"paper", Style::Paper}, {"cloth", Style::Cloth}, {"swarm", Style::Swarm}, {"bubble", Style::Bubble}, {"smoke", Style::Smoke}, {"burn", Style::Burn}, {"construction", Style::Construction}, {"shred", Style::Shred}, {"none", Style::None}}};
     return parse_choice(text, CHOICES, Style::None);
 }
 
@@ -276,6 +276,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.bubble.shared.duration = detail::clamp_float(detail::read_value(values.m_globalBubbleDuration), 0.0F);
     config.smoke.shared.duration = detail::clamp_float(detail::read_value(values.m_globalSmokeDuration), 0.0F);
     config.smoke.shared.direction = detail::parse_smoke_direction(detail::read_value(values.m_globalSmokeDirection));
+    config.shred.shared.duration = detail::clamp_float(detail::read_value(values.m_globalShredDuration), 0.0F);
     config.liquid.shared.side = detail::parse_liquid_side(detail::read_value(values.m_globalLiquidSide));
     config.liquid.shared.splash = detail::read_value(values.m_globalLiquidSplash);
     config.cloth.shared.side = detail::parse_cloth_side(detail::read_value(values.m_globalClothSide));
@@ -425,6 +426,11 @@ inline SConfig resolveConfig(const Values& values) {
     config.smoke.shared.color = static_cast<std::uint32_t>(detail::read_value(values.m_smokeColor));
     config.smoke.shared.density = detail::clamp_float(detail::read_value(values.m_smokeDensity), 0.25F, 2.0F);
     config.smoke.shared.variation = detail::clamp_float(detail::read_value(values.m_smokeVariation), 0.0F, 1.0F);
+    config.shred.shared.strips = detail::clamp_int(detail::read_value(values.m_shredStrips), 8, 64);
+    config.shred.shared.spread = detail::clamp_float(detail::read_value(values.m_shredSpread), 0.0F, 1.0F);
+    config.shred.shared.curl = detail::clamp_float(detail::read_value(values.m_shredCurl), 0.0F, 1.0F);
+    config.shred.shared.shading = detail::clamp_float(detail::read_value(values.m_shredShading), 0.0F, 1.0F);
+    config.shred.shared.gravity = detail::clamp_float(detail::read_value(values.m_shredGravity), 0.2F, 2.5F);
     config.movement.enabled = detail::read_value(values.m_movementEnabled);
     config.movement.workspaceMovement = detail::read_value(values.m_workspaceMovement);
     config.construction.movement.variant = detail::parse_construction_variant(detail::read_value(values.m_movementConstructionVariant));
@@ -502,6 +508,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.smoke.open.duration = detail::clamp_float((detail::was_set(values.m_openSmokeDurationSet) || !detail::was_set(values.m_globalSmokeDurationSet) ? detail::read_value(values.m_openSmokeDuration) : detail::read_value(values.m_globalSmokeDuration)), 0.0F);
     config.smoke.open.turbulence = detail::clamp_float((detail::was_set(values.m_openSmokeTurbulenceSet) || !detail::was_set(values.m_globalSmokeTurbulenceSet) ? detail::read_value(values.m_openSmokeTurbulence) : detail::read_value(values.m_globalSmokeTurbulence)), 0.0F, 1.0F);
     config.smoke.open.direction = detail::parse_smoke_direction((detail::was_set(values.m_openSmokeDirectionSet) || !detail::was_set(values.m_globalSmokeDirectionSet) ? detail::read_value(values.m_openSmokeDirection) : detail::read_value(values.m_globalSmokeDirection)));
+    config.shred.open.duration = detail::clamp_float((detail::was_set(values.m_openShredDurationSet) || !detail::was_set(values.m_globalShredDurationSet) ? detail::read_value(values.m_openShredDuration) : detail::read_value(values.m_globalShredDuration)), 0.0F);
     config.close.enabled = detail::read_value(values.m_closeEnabled);
     config.liquid.close.duration = (detail::was_set(values.m_closeLiquidDurationSet) || detail::was_set(values.m_globalLiquidDurationSet) ? detail::clamp_float((detail::was_set(values.m_closeLiquidDurationSet) || !detail::was_set(values.m_globalLiquidDurationSet) ? detail::read_value(values.m_closeLiquidDuration) : detail::read_value(values.m_globalLiquidDuration)), 0.0F) : -1.0);
     config.liquid.close.strength = detail::clamp_float((detail::was_set(values.m_closeLiquidStrengthSet) || !detail::was_set(values.m_globalLiquidStrengthSet) ? detail::read_value(values.m_closeLiquidStrength) : detail::read_value(values.m_globalLiquidStrength)), 0.0F, 1.5F);
@@ -538,6 +545,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.smoke.close.duration = detail::clamp_float((detail::was_set(values.m_closeSmokeDurationSet) || !detail::was_set(values.m_globalSmokeDurationSet) ? detail::read_value(values.m_closeSmokeDuration) : detail::read_value(values.m_globalSmokeDuration)), 0.0F);
     config.smoke.close.turbulence = detail::clamp_float((detail::was_set(values.m_closeSmokeTurbulenceSet) || !detail::was_set(values.m_globalSmokeTurbulenceSet) ? detail::read_value(values.m_closeSmokeTurbulence) : detail::read_value(values.m_globalSmokeTurbulence)), 0.0F, 1.0F);
     config.smoke.close.direction = detail::parse_smoke_direction((detail::was_set(values.m_closeSmokeDirectionSet) || !detail::was_set(values.m_globalSmokeDirectionSet) ? detail::read_value(values.m_closeSmokeDirection) : detail::read_value(values.m_globalSmokeDirection)));
+    config.shred.close.duration = detail::clamp_float((detail::was_set(values.m_closeShredDurationSet) || !detail::was_set(values.m_globalShredDurationSet) ? detail::read_value(values.m_closeShredDuration) : detail::read_value(values.m_globalShredDuration)), 0.0F);
     config.swarm.movement.sprite = (detail::was_set(values.m_movementSwarmSpriteSet) ? detail::read_value(values.m_movementSwarmSprite) : detail::read_value(values.m_swarmSprite));
     config.swarm.movement.count = detail::clamp_int((detail::was_set(values.m_movementSwarmCountSet) ? detail::read_value(values.m_movementSwarmCount) : detail::read_value(values.m_swarmCount)), 1, 400);
     config.swarm.movement.speed = detail::clamp_float((detail::was_set(values.m_movementSwarmSpeedSet) ? detail::read_value(values.m_movementSwarmSpeed) : detail::read_value(values.m_swarmSpeed)), 100.0F, 6000.0F);

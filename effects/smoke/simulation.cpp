@@ -19,10 +19,12 @@ namespace {
                    CFG_LIFETIME = PARAM_CFG_TRAIL_LIFETIME,
                    CFG_THICKNESS = PARAM_CFG_TRAIL_THICKNESS,
                    CFG_TRANSIT_TURBULENCE = PARAM_CFG_TRANSIT_TURBULENCE,
-                   CFG_TURBULENCE = PARAM_CFG_TURBULENCE, CFG_VARIATION = PARAM_CFG_VARIATION;
+                   CFG_TURBULENCE = PARAM_CFG_TURBULENCE, CFG_VARIATION = PARAM_CFG_VARIATION,
+                   CFG_DIRECTION = PARAM_DIRECTION;
     struct Config {
         SmokeParams movement{};
         double transit_turbulence = 0.65;
+        std::int32_t direction = -1;
     };
     struct FluidHistory {
         SmokeFrame frame{};
@@ -55,6 +57,12 @@ namespace {
         v = std::bit_cast<float>(p.words[0]);
         return std::isfinite(v);
     }
+    bool integer(std::uint32_t i, std::int32_t &v) {
+        HyprimateParameterV1 p{};
+        if (!parameter(i, HyprimateInt, p)) return false;
+        v = std::bit_cast<std::int32_t>(p.words[0]);
+        return true;
+    }
     bool color(std::uint32_t i, std::uint32_t &v) {
         HyprimateParameterV1 p{};
         if (!parameter(i, HyprimateVeC4, p)) return false;
@@ -85,7 +93,8 @@ namespace {
             !scalar(CFG_DENSITY, cfg.movement.density) ||
             !scalar(CFG_VARIATION, cfg.movement.variation) ||
             !scalar(CFG_DRAG, cfg.movement.drag_follow) || !color(CFG_COLOR, cfg.movement.color) ||
-            !scalar(CFG_TRANSIT_TURBULENCE, cfg.transit_turbulence))
+            !scalar(CFG_TRANSIT_TURBULENCE, cfg.transit_turbulence) ||
+            !integer(CFG_DIRECTION, cfg.direction))
             return false;
         cfg.movement.trail_lifetime /= 1000.0;
         return true;
@@ -119,6 +128,50 @@ namespace {
         }
         return {.edge = true, .direction = direction, .reach = o.edge_frame[0]};
     }
+    SmokeRoute resolve_route(const HyprimateWindowObservationV1 &o, std::int32_t directionParam) {
+        if (directionParam == 0) return {};
+        const bool hasScreen = o.screen[2] > 0.0 && o.screen[3] > 0.0 &&
+                               std::isfinite(o.screen[0]) && std::isfinite(o.screen[1]) &&
+                               std::isfinite(o.screen[2]) && std::isfinite(o.screen[3]);
+        const double cx = o.capture[0] + (o.capture[2] * 0.5);
+        const double cy = o.capture[1] + (o.capture[3] * 0.5);
+        const double fallbackH = std::max(o.capture[3], 240.0);
+        const double fallbackW = std::max(o.capture[2], 240.0);
+        switch (directionParam) {
+            case 1:
+                return {.edge = true,
+                    .direction = {0, -1},
+                    .reach =
+                        hasScreen ? std::max(cy - o.screen[1], o.capture[3] * 0.75) : fallbackH};
+            case 2:
+                return {.edge = true,
+                    .direction = {0, 1},
+                    .reach = hasScreen
+                                 ? std::max((o.screen[1] + o.screen[3]) - cy, o.capture[3] * 0.75)
+                                 : fallbackH};
+            case 3:
+                return {.edge = true,
+                    .direction = {-1, 0},
+                    .reach =
+                        hasScreen ? std::max(cx - o.screen[0], o.capture[2] * 0.75) : fallbackW};
+            case 4:
+                return {.edge = true,
+                    .direction = {1, 0},
+                    .reach = hasScreen
+                                 ? std::max((o.screen[0] + o.screen[2]) - cx, o.capture[2] * 0.75)
+                                 : fallbackW};
+            default:
+                return edge_route(o);
+        }
+    }
+    std::optional<Vec2> close_cursor_uv(const HyprimateWindowObservationV1 &o) {
+        if (!(o.flags & HyprimateWindowPointerValid)) return std::nullopt;
+        if (!(o.capture[2] > 0.0) || !(o.capture[3] > 0.0)) return std::nullopt;
+        const double u = (o.pointer[0] - o.capture[0]) / o.capture[2];
+        const double v = (o.pointer[1] - o.capture[1]) / o.capture[3];
+        if (!std::isfinite(u) || !std::isfinite(v)) return std::nullopt;
+        return Vec2{.x = std::clamp(u, 0.0, 1.0), .y = std::clamp(v, 0.0, 1.0)};
+    }
     bool reconcile() {
         std::uint64_t ack = 0;
         if (hyprimate_window_last_promoted_tick(&ack) != 0) return false;
@@ -142,6 +195,14 @@ namespace {
         bool advance) {
         const auto body = smoke_body(f);
         const auto compositeBody = f.close_source_body.value_or(body);
+        Vec2 drift{0.0, -1.0};
+        if ((f.edge_dir.x * f.edge_dir.x) + (f.edge_dir.y * f.edge_dir.y) > 0.25) {
+            if (f.order > 0.0) {
+                drift = f.edge_dir;
+            } else if (f.order < 0.0) {
+                drift = {-f.edge_dir.x, -f.edge_dir.y};
+            }
+        }
         const std::uint32_t tint = f.color;
         const std::array<std::array<float, 4>, 22> p{{
             {float(width), float(height), float(domain_now.x), float(domain_now.y)},
@@ -169,7 +230,7 @@ namespace {
             {float(old.frame.smoke), float(f.presence), float(f.cohesion), float(f.dispersal)},
             {float(f.turbulence), float(f.trail), float(f.trail_length), float(f.trail_thickness)},
             {float(std::max(f.life, .05)), float(f.gather), float(f.fade), float(f.wind)},
-            {float(f.density), float(f.variation), 0, 0},
+            {float(f.density), float(f.variation), float(drift.x), float(drift.y)},
             {float((tint >> 16) & 255) / 255.F,
                 float((tint >> 8) & 255) / 255.F,
                 float(tint & 255) / 255.F,
@@ -241,10 +302,14 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             model.begin(Transition::Open,
                 o.requested_duration_s,
                 {o.rest_capture[2], o.rest_capture[3]},
-                edge_route(o));
+                resolve_route(o, cfg.direction));
         } else if (o.event == HyprimateClose) {
             if (!(o.requested_duration_s > 0)) return -1;
-            model.begin(Transition::Close, o.requested_duration_s, size, edge_route(o));
+            model.begin(Transition::Close,
+                o.requested_duration_s,
+                size,
+                resolve_route(o, cfg.direction),
+                close_cursor_uv(o));
         }
     }
     const bool dying = o.flags & HyprimateWindowDying;

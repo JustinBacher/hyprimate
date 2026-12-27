@@ -27,6 +27,8 @@ namespace hyprimate::shader {
                     return "burn";
                 case config::Style::Construction:
                     return "construction";
+                case config::Style::Shred:
+                    return "shred";
                 case config::Style::None:
                     break;
                 case config::Style::Shader:

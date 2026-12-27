@@ -122,8 +122,11 @@ namespace hyprimate {
     class Smoke {
       public:
         void seed(std::uint64_t value) noexcept;
-        void begin(
-            Transition direction, double duration, Vec2 size, SmokeRoute route = {}) noexcept;
+        void begin(Transition direction,
+            double duration,
+            Vec2 size,
+            SmokeRoute route = {},
+            std::optional<Vec2> cursor_uv = std::nullopt) noexcept;
         void drive(Vec2 translation, bool layout_animated = false, Vec2 size_change = {}) noexcept;
         void advance(
             double elapsed, Vec2 size, SmokeParams params = {}, bool pointer_drag = false) noexcept;
@@ -145,6 +148,7 @@ namespace hyprimate {
         SmokeFrame m_frame;
         SmokeParams m_params;
         SmokeRoute m_route;
+        std::optional<Vec2> m_cursor_uv;
         Vec2 m_layout_pending;
         Vec2 m_pending;
         double m_resize_pending = 0;  // accumulated half-extent travel, including centred resizes

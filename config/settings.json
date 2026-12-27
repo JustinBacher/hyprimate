@@ -775,6 +775,7 @@
       "smoke",
       "burn",
       "construction",
+      "shred",
       "none"
     ],
     "internal_choices": [
@@ -784,7 +785,7 @@
       "burn"
     ],
     "style_options_inherit": true,
-    "description": "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. `none` leaves windows to Hyprland except for events with their own `effect`. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn and Construction use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone."
+    "description": "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, `construction` has a tiny crew build the window, and `shred` slices the window into paper strips that scatter on close, gather back into a single sheet on open, and float apart while dragging or moving. `none` leaves windows to Hyprland except for events with their own `effect`. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction and Shred use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone; Shred handles opening, closing and moving."
   },
   {
     "path": "window.open.effect",
@@ -1301,6 +1302,51 @@
     "min": 0,
     "max": 1,
     "description": "Changes how much the smoke's shape, movement, density and wisps vary between windows and animations. Zero makes animations alike while keeping natural motion and respecting the chosen directions."
+  },
+  {
+    "path": "window.options.shred.strips",
+    "member": "m_shredStrips",
+    "type": "int",
+    "default": 24,
+    "min": 8,
+    "max": 64,
+    "description": "Number of vertical paper strips the window is sliced into when shredding on close and reassembling on open."
+  },
+  {
+    "path": "window.options.shred.spread",
+    "member": "m_shredSpread",
+    "type": "float",
+    "default": 0.6,
+    "min": 0,
+    "max": 1,
+    "description": "How far the paper strips fan apart sideways while falling or gathering."
+  },
+  {
+    "path": "window.options.shred.curl",
+    "member": "m_shredCurl",
+    "type": "float",
+    "default": 0.65,
+    "min": 0,
+    "max": 1,
+    "description": "How strongly the paper strips curl, twist, and flutter like light paper."
+  },
+  {
+    "path": "window.options.shred.shading",
+    "member": "m_shredShading",
+    "type": "float",
+    "default": 0.7,
+    "min": 0,
+    "max": 1,
+    "description": "Strength of lighting, cut-paper fiber bevels, and paper backing shading."
+  },
+  {
+    "path": "window.options.shred.gravity",
+    "member": "m_shredGravity",
+    "type": "float",
+    "default": 1.0,
+    "min": 0.2,
+    "max": 2.5,
+    "description": "Multiplier for how quickly the shredded strips drop on close and gather upward on open."
   },
   {
     "path": "window.movement.enabled",
@@ -2048,6 +2094,14 @@
     "description": "Chooses where opening smoke comes from: `inside` starts at a random point inside the window, while an edge streams smoke from that screen edge. An edge the window does not face uses liquid's `default_animation_edge` choice instead."
   },
   {
+    "path": "window.open.options.shred.duration",
+    "member": "m_openShredDuration",
+    "type": "float",
+    "default": 750,
+    "min": 0,
+    "description": "Sets how long the shredded paper strips take to gather and fuse into the opening window, in milliseconds."
+  },
+  {
     "path": "window.close.enabled",
     "member": "m_closeEnabled",
     "type": "boolean",
@@ -2412,5 +2466,13 @@
       "right"
     ],
     "description": "Chooses where closing smoke goes: `inside` gathers it at a random point in the window; an edge draws it toward that screen edge. An edge the window does not face uses liquid's `default_animation_edge` choice instead."
+  },
+  {
+    "path": "window.close.options.shred.duration",
+    "member": "m_closeShredDuration",
+    "type": "float",
+    "default": 900,
+    "min": 0,
+    "description": "Sets how long the closing window takes to shred into falling paper strips, in milliseconds."
   }
 ]
