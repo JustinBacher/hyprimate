@@ -115,7 +115,7 @@ hyprimate_enable_tracy(hyprimate-core)
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(sheet-oracle STATIC src/window/shared/SheetFrame.cpp)
-    # Match the WASI guest build (effects/SheetPackages.cmake) so native oracle geometry is bit-identical to the guest.
+    # Match the WASI guest build (effects/cloth/Style.cmake) so native oracle geometry is bit-identical to the guest.
     target_compile_options(sheet-oracle PRIVATE -ffp-contract=off)
     target_link_libraries(sheet-oracle PUBLIC hyprimate-core)
 endif()
@@ -181,16 +181,36 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/src/gl/Gl.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/compute/Compute.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/Wasm.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Runtime.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/sdk/PackageSdk.cmake)
 
-set(HYPRIMATE_STYLES liquid paper cloth swarm bubble smoke burn construction shader)
-foreach(style IN LISTS HYPRIMATE_STYLES)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/src/window/${style}/Style.cmake)
+set(HYPRIMATE_EFFECTS
+    liquid paper cloth swarm bubble smoke burn construction
+    rotation planet-hop cube lava)
+foreach(effect IN LISTS HYPRIMATE_EFFECTS)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/effects/${effect}/Style.cmake)
 endforeach()
-set(HYPRIMATE_WORKSPACE_STYLES rotation planet_hop cube lava)
-foreach(style IN LISTS HYPRIMATE_WORKSPACE_STYLES)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/${style}/Style.cmake)
-endforeach()
+include(${CMAKE_CURRENT_SOURCE_DIR}/src/window/shader/Style.cmake)
+
+# Every first-party WASM package target now exists; wire the module size test.
+if(TARGET shader-wasm-module-size-tests)
+    foreach(package IN ITEMS swarm paper-worker paper-resize paper-crumple)
+        hyprimate_wasm_package_is_staged("${package}" package_staged)
+        if(package_staged)
+            list(APPEND size_test_module_paths "${HYPRIMATE_STAGED_SHADER_DIR}/${package}/simulation.wasm")
+        else()
+            if(package STREQUAL "swarm")
+                list(APPEND size_test_module_paths "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/${package}/simulation.wasm")
+            else()
+                list(APPEND size_test_module_paths "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/${package}/simulation.wasm")
+            endif()
+            if(TARGET "${package}-package")
+                add_dependencies(shader-wasm-module-size-tests "${package}-package")
+            endif()
+        endif()
+    endforeach()
+    add_test(NAME shader-wasm-module-size-tests COMMAND shader-wasm-module-size-tests ${size_test_module_paths})
+endif()
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/sdk/PackageSdk.cmake)
 
 if(BUILD_TESTING)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/GlTests.cmake)

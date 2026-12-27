@@ -96,18 +96,23 @@ def compositor_header_violations(source_root: Path):
 
 
 def shared_cmake_violations(source_root: Path):
-    """Ensure shared CMake modules under src/ (outside src/compositors/) never bind to a compositor."""
+    """Ensure shared CMake modules under src/ (outside src/compositors/) and effects/ never bind to a compositor."""
     violations = []
-    for cmake_file in sorted(source_root.rglob('*.cmake')):
-        rel = cmake_file.relative_to(source_root)
-        if rel.parts and rel.parts[0] == 'compositors':
-            continue
+    cmake_files = [(f'src/{cmake_file.relative_to(source_root)}', cmake_file)
+                   for cmake_file in sorted(source_root.rglob('*.cmake'))
+                   if not (cmake_file.relative_to(source_root).parts and
+                           cmake_file.relative_to(source_root).parts[0] == 'compositors')]
+    effects_root = source_root.parent / 'effects'
+    if effects_root.is_dir():
+        for cmake_file in sorted(effects_root.rglob('*.cmake')):
+            cmake_files.append((f'effects/{cmake_file.relative_to(effects_root)}', cmake_file))
+    for display, cmake_file in cmake_files:
         for line_number, line in enumerate(cmake_file.read_text(encoding='utf-8').splitlines(), 1):
             stripped = line.lstrip()
             if stripped.startswith('#'):
                 continue
             for match in FORBIDDEN_SHARED_CMAKE.finditer(line):
-                violations.append(f'src/{rel}:{line_number}: {match.group()}')
+                violations.append(f'{display}:{line_number}: {match.group()}')
     return violations
 
 

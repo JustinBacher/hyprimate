@@ -9,10 +9,26 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*(["<])([^">]+)[">]', re.MULTILINE)
 SOURCE_EXTENSIONS = {'.h', '.hh', '.hpp', '.hxx', '.c', '.cc', '.cpp', '.cxx'}
 
 
+def discover_styles(source_root, category):
+    directory = source_root / category
+    if not directory.is_dir():
+        return set()
+    styles = {path.name for path in directory.iterdir()
+              if path.is_dir() and (path / 'Style.cmake').is_file()}
+    effects_root = source_root.parent / 'effects'
+    if effects_root.is_dir():
+        for effect in effects_root.iterdir():
+            if not effect.is_dir() or not (effect / 'Style.cmake').is_file():
+                continue
+            style_name = effect.name.replace('-', '_')
+            if (directory / style_name).is_dir():
+                styles.add(style_name)
+    return styles
+
+
 def include_violations(source_root, category='window'):
     window = source_root / category
-    styles = {path.name for path in window.iterdir()
-              if path.is_dir() and (path / 'Style.cmake').is_file()}
+    styles = discover_styles(source_root, category)
     violations = []
     for owner in sorted(styles | {'shared'}):
         directory = window / owner
@@ -38,8 +54,7 @@ def include_violations(source_root, category='window'):
 
 def configuration_violations(source_root, category='window'):
     window = source_root / category
-    styles = {path.name for path in window.iterdir()
-              if path.is_dir() and (path / 'Style.cmake').is_file()}
+    styles = discover_styles(source_root, category)
     forbidden = re.compile(rb'SConfig|m_config')
     violations = []
     for owner in sorted(styles | {'shared'}):
@@ -58,9 +73,7 @@ def style_name_pattern(styles):
     return '|'.join('_?'.join(map(re.escape, name.split('_'))) for name in styles)
 
 def runtime_style_violations(source_root):
-    window = source_root / 'window'
-    styles = sorted(path.name for path in window.iterdir()
-                    if path.is_dir() and (path / 'Style.cmake').is_file())
+    styles = sorted(discover_styles(source_root, 'window'))
     names = '|'.join(re.escape(name.capitalize()) for name in styles)
     directories = '|'.join(re.escape(name) for name in styles)
     patterns = [
@@ -70,9 +83,7 @@ def runtime_style_violations(source_root):
         rf'\bStyle\s*::\s*(?:{names})\b',
     ]
     # Workspace styles are reached only through the workspace style list as well.
-    workspace = source_root / 'workspace'
-    workspace_styles = sorted(path.name for path in workspace.iterdir()
-                              if path.is_dir() and (path / 'Style.cmake').is_file()) if workspace.is_dir() else []
+    workspace_styles = sorted(discover_styles(source_root, 'workspace'))
     if workspace_styles:
         workspace_names = style_name_pattern(workspace_styles)
         patterns.append(rf'(?i:workspace/(?:{workspace_names})/|\b\w*(?:{workspace_names})\w*\b)')
@@ -97,8 +108,7 @@ def generic_window_style_violations(source_root):
     window = source_root / 'window'
     if not window.is_dir():
         return []
-    styles = sorted(path.name for path in window.iterdir()
-                    if path.is_dir() and (path / 'Style.cmake').is_file())
+    styles = sorted(discover_styles(source_root, 'window'))
     if not styles:
         return []
     names = '|'.join(re.escape(name.capitalize()) for name in styles)
@@ -128,8 +138,7 @@ def generic_window_style_violations(source_root):
 
 def workspace_orchestration_style_violations(source_root):
     workspace = source_root / 'workspace'
-    styles = sorted(path.name for path in workspace.iterdir()
-                    if path.is_dir() and (path / 'Style.cmake').is_file())
+    styles = sorted(discover_styles(source_root, 'workspace'))
     if not styles:
         return []
     names = style_name_pattern(styles)

@@ -16,7 +16,7 @@ if(NOT smoke_staged)
         message(FATAL_ERROR "HYPRIMATE_SMOKE_PRESSURE_ITERATIONS must be an integer between 1 and 22")
     endif()
 
-    set(smoke_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/smoke/smoke")
+    set(smoke_source_dir "${CMAKE_CURRENT_LIST_DIR}/smoke")
     set(smoke_output_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/smoke")
     set(smoke_build_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/smoke-build")
     set(smoke_mode "${smoke_build_dir}/build-mode")
@@ -72,4 +72,47 @@ if(NOT smoke_staged)
         LINK_OPTIONS ${smoke_link_options}
         VARIANT_SOURCE effects/smoke/smoke/simulation.cpp VARIANT_OPTIONS ${smoke_entry_options}
         INCLUDE_DIRS "${smoke_build_dir}" DEPENDS smoke-stage)
+endif()
+
+if(BUILD_TESTING)
+    add_library(smoke-test-model STATIC src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp)
+    target_link_libraries(smoke-test-model PUBLIC hyprimate-core)
+
+    add_executable(smoke-tests effects/smoke/tests/SmokeTests.cpp)
+    target_link_libraries(smoke-tests PRIVATE smoke-test-model)
+    target_include_directories(smoke-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME smoke-tests COMMAND smoke-tests)
+
+    hyprimate_wasm_package_is_staged(smoke smoke_package_staged)
+    set(smoke_package_manifest "")
+    if(smoke_package_staged)
+        set(smoke_package_manifest "${HYPRIMATE_STAGED_SHADER_DIR}/smoke/effect.json")
+    elseif(TARGET smoke-package AND NOT HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP)
+        set(smoke_package_manifest "${smoke_output_dir}/effect.json")
+    endif()
+
+    add_executable(smoke-package-tests
+        effects/smoke/tests/SmokePackageTests.cpp)
+    target_compile_definitions(smoke-package-tests PRIVATE
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/smoke/tests/golden")
+    target_include_directories(smoke-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(smoke-package-tests PRIVATE
+        smoke-test-model shader-gles PkgConfig::TEST_EGL PNG::PNG)
+
+    if(smoke_package_manifest)
+        if(TARGET smoke-package AND NOT smoke_package_staged)
+            add_dependencies(smoke-package-tests smoke-package)
+        endif()
+        add_test(NAME smoke-package-tests
+            COMMAND smoke-package-tests "${smoke_package_manifest}"
+                --experimental-pressure-iterations "${HYPRIMATE_SMOKE_PRESSURE_ITERATIONS}")
+        add_test(NAME smoke-package-es30-tests
+            COMMAND smoke-package-tests "${smoke_package_manifest}"
+                --require-es30
+                --experimental-pressure-iterations "${HYPRIMATE_SMOKE_PRESSURE_ITERATIONS}")
+        set_tests_properties(smoke-package-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless"
+            SKIP_RETURN_CODE 77)
+        hyprimate_configure_es30_test(smoke-package-es30-tests)
+    endif()
 endif()

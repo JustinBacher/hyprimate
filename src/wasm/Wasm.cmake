@@ -153,7 +153,7 @@ if(BUILD_TESTING)
         src/window/paper/PaperRenderMesh.cpp)
     target_link_libraries(shader-paper-worker-comparison PRIVATE shader-wasm paper-oracle)
 
-    # First-party module size budgets. effects/SwarmPackage.cmake appends the
+    # First-party module size budgets. CMakeLists.txt appends the
     # effect packages and registers the single test once every package target exists.
     add_executable(shader-wasm-module-size-tests src/wasm/tests/WasmModuleSizeTests.cpp)
     target_link_libraries(shader-wasm-module-size-tests PRIVATE shader-wasm)

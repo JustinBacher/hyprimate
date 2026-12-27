@@ -262,6 +262,7 @@ function(hyprimate_add_wasm_package name)
         install(FILES ${outputs} ${package_GENERATED_ASSETS}
             DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${installed_dir}"
             COMPONENT shader-packages)
-        set(generated_shader_checks ${generated_shader_checks} "${name}=${package_OUTPUT_DIR}" PARENT_SCOPE)
+        set_property(TARGET hyprimate-packages APPEND PROPERTY
+            HYPRIMATE_GENERATED_SHADER_CHECKS "${name}=${package_OUTPUT_DIR}")
     endif()
 endfunction()

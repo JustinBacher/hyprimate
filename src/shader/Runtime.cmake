@@ -9,7 +9,8 @@ if(NOT Python3_Interpreter_FOUND)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
 
-set(generated_shader_checks)
+# Build installable packages even when no compositor plugin is enabled.
+add_custom_target(hyprimate-packages ALL)
 
 # Checked-in packages contain their complete runtime assets. Generated guests are
 # built below unless an explicitly staged copy supplies them.
@@ -62,7 +63,8 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
                 COMPONENT shader-packages)
             set_property(GLOBAL APPEND PROPERTY HYPRIMATE_BUILT_PACKAGES "${package}=${staged}")
             if(NOT package STREQUAL "claw")
-                list(APPEND generated_shader_checks "${package}=")
+                set_property(TARGET hyprimate-packages APPEND PROPERTY
+                    HYPRIMATE_GENERATED_SHADER_CHECKS "${package}=")
             endif()
             math(EXPR staged_shader_count "${staged_shader_count} + 1")
         endif()
@@ -212,20 +214,8 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
     endif()
 endif()
 
-# Build installable packages even when no compositor plugin is enabled.
-add_custom_target(hyprimate-packages ALL)
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SheetPackages.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/PaperPackages.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/BubblePackages.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/BurnPackage.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/BurnV2Package.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/ConstructionPackage.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SmokePackage.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SwarmPackage.cmake")
-
-# The installation test receives one name=build-dir argument per package
-# (empty when staged); commas keep the list a single CTest argument.
-string(REPLACE ";" "," generated_shader_checks "${generated_shader_checks}")
+# Effect Style.cmake files are included from the top-level CMakeLists.txt so
+# each built-in effect owns both its WASM package build and its tests in one place.
 
 option(HYPRIMATE_SMOKE_DIAGNOSTICS "Enable intrusive Smoke qualification diagnostics" OFF)
 if(HYPRIMATE_SMOKE_DIAGNOSTICS)
@@ -390,7 +380,7 @@ if(BUILD_TESTING)
         "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
         "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
-        "-Dgenerated=${generated_shader_checks}"
+        "-Dgenerated=$<JOIN:$<TARGET_PROPERTY:hyprimate-packages,HYPRIMATE_GENERATED_SHADER_CHECKS>,$<COMMA>>"
         "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"
         "-Dsettings_executable=$<TARGET_FILE:registered-effects-tests>"
         "-Dconfig=$<CONFIG>"
