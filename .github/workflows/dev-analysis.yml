@@ -94,13 +94,13 @@ jobs:
           MEMCHECK_ONLY: ${{ matrix.only }}
         run: |
           set -eu
-          # Run 51192097343 recorded Mesa driver errors and a separately timed-out full software Smoke replay.
-          egl='compute-tests|shader-gles-tests|smoke-material-tests'
+          # Run 51192097343 recorded Mesa driver errors under Valgrind.
+          egl='compute-tests|shader-gles-tests'
           # Run 51946471571 exhausted LibVEX temporary storage during Rotation llvmpipe code translation.
           # Run 51946471571: Planet Hop's full software image replay timed out before Valgrind could finish.
           egl_replay='rotation-package-tests|planet-package-tests'
           # Run 51192097343 recorded Wasmtime 51 parser/JIT reports, including a Valgrind crash.
-          wasmtime='bubble-wake-parity-tests|shader-cloth-fault-tests|shader-continuation-consumer-tests|shader-continuation-tests|shader-swarm-package-replay|shader-wasm-package-tests|shader-wasm-runtime-tests|shader-window-edge-sides-tests|shader-window-lifecycle-tests|shader-window-worker-tests'
+          wasmtime='bubble-wake-parity-tests|shader-cloth-fault-tests|shader-continuation-consumer-tests|shader-continuation-tests|shader-swarm-package-replay|shader-wasm-package-tests|shader-wasm-runtime-tests|shader-window-edge-sides-tests|shader-window-lifecycle-tests|shader-window-worker-tests|smoke-package-tests'
           # These tests remain in coverage and dev-check ASan/UBSan; standalone memcheck does not exclude them by default, and selection is exact (no family wildcard).
           python3 tools/dev.py memcheck --only "$MEMCHECK_ONLY" --exclude "^($egl|$egl_replay|$wasmtime)$"
       - name: Report static analysis advisories

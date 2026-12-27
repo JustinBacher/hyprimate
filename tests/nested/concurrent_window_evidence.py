@@ -20,7 +20,8 @@ from PIL import ImageChops
 import compute_evidence as evidence
 import construction_evidence as construction
 from cube_package_evidence import configure, difference
-from smoke_native_evidence import require_native_smoke, smoke_settings
+from smoke_evidence import smoke_settings
+from smoke_package_bench import native_smoke_settings, require_native_smoke
 from swarm_close_evidence import configure_events, count_frames, profile, require
 from swarm_open_evidence import (SWARM_OPTIONS, package_artifacts, require_package_selection,
                                  stable_wallpaper)
@@ -55,7 +56,7 @@ def select(session, style, mode, paper_move, paper_close, smoke, swarm, enabled)
     elif style == 'swarm':
         configure_events(session, None, 'move')
     elif style == 'smoke':
-        settings = smoke_settings(smoke if package else None)
+        settings = smoke_settings(smoke) if package else native_smoke_settings()
         configure(session, 'workspace={enabled=false},window={enabled=true,style="smoke",' + settings + '}')
         session.hc('eval', 'hl.config({plugin={hyprimate={window={open={enabled=false}}}}})')
     else:

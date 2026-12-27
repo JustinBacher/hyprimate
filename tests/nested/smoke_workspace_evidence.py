@@ -19,8 +19,8 @@ from pathlib import Path
 
 import compute_evidence as compute
 import workspace_swipe_evidence as swipe
-from smoke_native_evidence import scaled_monitor, smoke_settings
-from smoke_package_bench import sweep
+from smoke_evidence import scaled_monitor
+from smoke_package_bench import native_smoke_settings, require_native_smoke, sweep
 from swarm_open_evidence import option_value
 
 
@@ -63,7 +63,7 @@ def focus(session, target, label):
 
 
 def configure(session, manifest, policy):
-    settings = (smoke_settings(None) if manifest is None else
+    settings = (native_smoke_settings() if manifest is None else
                 'movement={enabled=true},open={enabled=true},close={enabled=true}')
     session.hc('eval', 'hl.config({plugin={hyprimate={'
                'workspace={enabled=true,style="rotation"},'
@@ -243,7 +243,6 @@ def main():
                                  'package-during-false', 'package-during-true'),
                         help='route/policy groups to run (default: all four)')
     args = parser.parse_args()
-    from smoke_native_evidence import require_native_smoke
     require_native_smoke(args.native_plugin)
     if args.cases and len(args.cases) != len(set(args.cases)):
         parser.error('--cases must not contain duplicates')

@@ -18,7 +18,7 @@ from types import SimpleNamespace
 sys.path.insert(0, '/mnt/project/tests/nested')
 import compute_evidence as evidence
 import concurrent_window_evidence as concurrent
-import smoke_native_evidence as smoke
+import smoke_evidence as smoke
 from vkms_guest import GuestDrmSession as BaseGuestDrmSession, install_guest_drm_session
 
 OUT = Path('/evidence')
@@ -191,10 +191,8 @@ def main():
     cases = []
     if not witness_options.get('workspace_only', False):
         for scale in (.75, 1.5):
-            for mode in ('native', 'package'):
-                manifest = PACKAGE if mode == 'package' else None
-                cases.append((f'visual-{mode}-{scale}',
-                              lambda s, scale=scale, manifest=manifest: visual(s, scale, manifest)))
+            cases.append((f'visual-package-{scale}',
+                          lambda s, scale=scale: visual(s, scale, PACKAGE)))
         for mode in ('native', 'package'):
             cases.append((f'concurrent-{mode}-2', lambda s, mode=mode: dual(s, mode)))
     failed = []

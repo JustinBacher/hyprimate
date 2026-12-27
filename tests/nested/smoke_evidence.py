@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Capture window open, travel, resize and interrupted close privately.
+"""Capture Smoke and window open, travel, resize and interrupted close privately.
 
-Without a manifest, Smoke is the frozen native reference, not the current plugin.
-An ordinary Smoke manifest can replay the same input requests; screenshot times are not phase-locked.
+Smoke runs through the shader package pipeline (either an explicit --package
+manifest or the bundled Smoke package). Screenshot times are not phase-locked.
 """
 import argparse
 import json
@@ -20,24 +20,12 @@ FIXTURE_GL_ENV = {
 }
 
 
-NATIVE_SMOKE_SHA256 = '8c08ab32f8f2a5074e098eb137ed87884e38df1c32b70a208be741c9e10bbaa3'
-
-
-def require_native_smoke(plugin):
-    if evidence.construction.digest(plugin) != NATIVE_SMOKE_SHA256:
-        raise ValueError('native Smoke evidence requires the frozen native reference plugin')
-
-
 def smoke_settings(manifest=None, direction=None, *, bottom_open=False):
     if not manifest:
         return ('options={smoke={variation=0}},movement={enabled=true},'
-                'open={enabled=true,effect="",effect_duration=0,effect_parameters="",'
-                'options={smoke={duration=1400,direction="' +
+                'open={enabled=true,options={smoke={duration=1400,direction="' +
                 ('bottom' if bottom_open else 'inside') + '"}}},'
-                'close={enabled=true,effect="",effect_duration=0,effect_parameters="",'
-                'options={smoke={duration=1600,direction="bottom"}}},'
-                'move={effect="",effect_duration=0,effect_parameters=""},'
-                'resize={effect="",effect_duration=0,effect_parameters=""}')
+                'close={enabled=true,options={smoke={duration=1600,direction="bottom"}}}')
     values = {'cfg_variation': 0}
     if direction is not None:
         values['direction'] = direction
@@ -68,8 +56,6 @@ def scaled_monitor(session, scale):
 
 
 def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=None):
-    if style == 'smoke' and manifest is None:
-        require_native_smoke(session.plugin)
     if scale is not None:
         monitor = scaled_monitor(session, scale)
     else:
@@ -91,7 +77,7 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=No
                  'open={enabled=true,options={cloth={duration=1400,variation=0}}},'
                  'close={enabled=true,options={cloth={duration=1600,variation=0}}}',
     }
-    route = 'shader' if manifest else style
+    route = 'shader' if style == 'smoke' else style
     configure(session, 'workspace={enabled=false},window={enabled=true,style="' + style + '",'
               + settings[style] + '}')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
@@ -117,6 +103,7 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=No
                                                monitor['height'] / monitor['scale']],
                           'physical_geometry': [monitor['width'], monitor['height']]},
               'backend_gl': backend_gl}
+
     def profile(name, action, offsets, settle, operation='shared', require_animation=True, *, flat=None):
         session.hc('hyprimate:profile', 'start')
         started = time.monotonic()
@@ -142,13 +129,13 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=No
         distance = [difference(frame, terminal) for frame in frames]
         if require_animation and (draws < 4 or max(distance) < .5):
             raise RuntimeError((f'{route} did not visibly animate', name, draws, distance))
-        if manifest and any(row['domain'] == 'window' and row['style'] != route and
-                            row['drawn_frames'] > 0 for row in report['styles']):
-            raise RuntimeError(('ordinary Smoke fell through to a native renderer', name, report))
+        if style == 'smoke' and any(row['domain'] == 'window' and row['style'] != route and
+                                    row['drawn_frames'] > 0 for row in report['styles']):
+            raise RuntimeError(('Smoke fell through to a non-shader renderer', name, report))
         stages[name] = {'draws': draws, 'request_at_s': times, 'difference_from_last': distance}
         return terminal
 
-    ident = f'{style}-native-reference'
+    ident = f'{style}-evidence'
     window = None
 
     def open_window():
@@ -274,7 +261,7 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=No
     def interrupt():
         sweep(resized, (250, 200, *resized[2:]), 6)
         if style != 'smoke':
-            # Shared mapped draws prove this close actually interrupts a native
+            # Shared mapped draws prove this close actually interrupts a mapped
             # translation, not merely a move request or a previous phase.
             session.snap('move-to-close-before-close')
             report = json.loads(session.hc('hyprimate:profile', 'report'))
@@ -283,7 +270,7 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=No
                         if row['domain'] == 'window' and row['style'] == style
                         and row['operation'] == 'shared')
             if draws < 1:
-                raise RuntimeError(('no native movement draw before close', style, draws))
+                raise RuntimeError(('no movement draw before close', style, draws))
         session.close(ident)
 
     close_offsets = (.46, .77, 1.12, 1.48)
@@ -308,7 +295,8 @@ def main():
                         help='Requested private output scale (default: 1)')
     parser.add_argument('--es30', action='store_true',
                         help='Force and verify software Mesa GLES 3.0')
-    parser.add_argument('--package', type=Path, help='staged ordinary Smoke manifest')
+    parser.add_argument('--package', type=Path,
+                        help='optional staged Smoke effect.json (defaults to bundled Smoke)')
     parser.add_argument('--bottom-open-only', action='store_true',
                         help='verify configured Bottom Open and exact flat handoff only')
     args = parser.parse_args()
@@ -332,7 +320,8 @@ def main():
             path.name: evidence.construction.digest(path)
             for path in sorted(manifest.parent.iterdir()) if path.is_file()}
     evidence.save(out / 'observations.json', result)
-    print(f'{"Ordinary" if manifest else "Native"} {args.style.capitalize()} evidence written to {out}')
+    prefix = 'Package ' if manifest else 'Bundled ' if args.style == 'smoke' else ''
+    print(f'{prefix}{args.style.capitalize()} evidence written to {out}')
 
 
 if __name__ == '__main__':

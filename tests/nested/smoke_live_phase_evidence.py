@@ -14,7 +14,8 @@ import time
 import compute_evidence as evidence
 import construction_evidence as construction
 from cube_package_evidence import configure
-from smoke_native_evidence import scaled_monitor, smoke_settings
+from smoke_evidence import scaled_monitor, smoke_settings
+from smoke_package_bench import native_smoke_settings
 
 
 PHASES = ('open', 'move', 'resize', 'close')
@@ -37,10 +38,11 @@ def run(session, manifest, recorder, receipts, route):
     session.hc('eval', 'hl.window_rule({name="smoke-live-tiled-open",'
                'match={title="^PaperEvidence-(71|72)$"},float=false})')
     for route, ident in ((route, 71 if route == 'native' else 72),):
-        settings = smoke_settings(None if route == 'native' else manifest) if route != 'default' else (
-            'options={smoke={variation=0}},movement={enabled=true},'
-            'open={enabled=true,options={smoke={duration=1400,direction="inside"}}},'
-            'close={enabled=true,options={smoke={duration=1600,direction="bottom"}}}')
+        settings = (native_smoke_settings() if route == 'native'
+                    else smoke_settings(manifest) if route != 'default' else
+                    'options={smoke={variation=0}},movement={enabled=true},'
+                    'open={enabled=true,options={smoke={duration=1400,direction="inside"}}},'
+                    'close={enabled=true,options={smoke={duration=1600,direction="bottom"}}}')
         if route == 'package':
             parameters = json.dumps(json.dumps({'cfg_variation': 0}))
             selection = 'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' + parameters

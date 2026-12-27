@@ -12,7 +12,7 @@ panel-edge transition (blur witness). Settled endpoints must return
 pixel-exactly. Failures are recorded in observations.json, not hidden.
 
 --scale runs the same fixture at a fractional output scale via
-smoke_native_evidence.scaled_monitor (nested 1440x900 pixel modes).
+smoke_evidence.scaled_monitor (nested 1440x900 pixel modes).
 """
 import argparse
 import json
@@ -29,7 +29,7 @@ import compute_evidence as evidence
 import construction_evidence as construction
 import workspace_stack_evidence as stack
 from cube_package_evidence import configure, difference
-from smoke_native_evidence import scaled_monitor
+from smoke_evidence import scaled_monitor
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'effects/rotation/effect-live-layers.json'

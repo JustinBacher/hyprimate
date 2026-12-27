@@ -49,29 +49,30 @@ only after an authorized Project. Source sampling uses
 
 ## Qualification
 
-For phase-matched Inside and Bottom Open, Move, Resize, replay, and Bottom
-Close, configure with `BUILD_TESTING=ON` and compare against native Smoke on
-the same GLES driver:
+For deterministic golden-image and behavioral verification of Inside and Bottom
+Open, stationary Close, Move, retained Resize, Replay, and Bottom Close,
+configure with `BUILD_TESTING=ON` and run `smoke-package-tests`:
 
 ```sh
 cmake -S . -B build-smoke-test -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON
-cmake --build build-smoke-test --target smoke-package smoke-package-replay
+cmake --build build-smoke-test --target smoke-package smoke-package-tests
 manifest=build-smoke-test/generated-shaders/smoke/effect.json
-EGL_PLATFORM=surfaceless build-smoke-test/smoke-package-replay --package "$manifest"
+EGL_PLATFORM=surfaceless build-smoke-test/smoke-package-tests "$manifest"
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
-  build-smoke-test/smoke-package-replay --package "$manifest" --require-es30
+  build-smoke-test/smoke-package-tests "$manifest" --require-es30
 ```
 
-The ordinary package uses 22 pressure iterations. To reproduce the optional
-12-iteration comparison without replacing the ordinary package, configure a
-separate build and pass its manifest to the replay or nested fixture:
+The ordinary package uses 22 pressure iterations. To exercise the optional
+12-iteration package without replacing the ordinary package, configure a
+separate build and pass `--experimental-pressure-iterations 12`:
 
 ```sh
 cmake -S . -B build-smoke-pressure12 -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON \
   -DHYPRIMATE_SMOKE_PRESSURE_ITERATIONS=12
 cmake --build build-smoke-pressure12 --target smoke-package
-EGL_PLATFORM=surfaceless build-smoke-test/smoke-package-replay \
-  --package build-smoke-pressure12/generated-shaders/smoke/effect.json
+EGL_PLATFORM=surfaceless build-smoke-test/smoke-package-tests \
+  build-smoke-pressure12/generated-shaders/smoke/effect.json \
+  --experimental-pressure-iterations 12
 ```
 
 `BUILD_TESTING` enables guest state capture and caps guest memory at 16 MiB.
@@ -80,19 +81,18 @@ are off by default. They require `BUILD_TESTING=ON` and are for private
 instrumentation or fault-injection runs, not ordinary replay or distribution.
 
 For the nested witness, configure for Hyprland instead of the compositor-free
-build and pass the package manifest explicitly:
+build and run `tests/nested/smoke_evidence.py` (passing `--package` to test an
+explicit manifest, or omitting it to exercise `bundled:smoke`):
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=hyprland
 cmake --build build --target hyprimate smoke-package
-python tests/nested/smoke_native_evidence.py /tmp/smoke-package \
+python tests/nested/smoke_evidence.py /tmp/smoke-package \
   --plugin build/hyprimate.so --package build/generated-shaders/smoke/effect.json
 ```
 
 Pass `--bottom-open-only` to check entry from the bottom edge and exact
-handoff to a flat client. To capture the native reference, omit `--package`
-and use the frozen native reference plugin required by the fixture, not the
-current `hyprimate.so`. Use separate output directories. The nested captures
-match input requests, not animation phases. See the
+handoff to a flat client. The nested captures match input requests, not
+animation phases. See the
 [cutover record](../../docs/unified-runtime.md#smoke-package-only-cutover-2026-12-12)
 for the scope and limits of the evidence.

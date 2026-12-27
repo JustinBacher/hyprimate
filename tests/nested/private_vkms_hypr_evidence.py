@@ -875,7 +875,7 @@ def main():
     if smoke_guest:
         if args.smoke_native_plugin is None:
             parser.error('Smoke evidence requires --smoke-native-plugin for frozen native reference routes')
-        from smoke_native_evidence import require_native_smoke
+        from smoke_package_bench import require_native_smoke
         require_native_smoke(args.smoke_native_plugin.resolve(strict=True))
         copy(args.smoke_native_plugin, '/artifacts/hyprimate-native.so')
         package = args.smoke_package.resolve(strict=True)
@@ -934,9 +934,9 @@ def main():
                     'burn_evidence'] if args.cube_coverage else
                    ['swarm_open_evidence', 'swarm_close_evidence', 'swarm_move_evidence',
                     'swarm_resize_evidence', 'paper_scene'] if swarm else
-                   ['smoke_native_evidence', 'concurrent_window_evidence', 'paper_scene',
+                   ['smoke_evidence', 'concurrent_window_evidence', 'paper_scene',
                     'smoke_package_bench'] if smoke_pairs else
-                   ['smoke_native_evidence', 'concurrent_window_evidence', 'paper_scene'])
+                   ['smoke_evidence', 'concurrent_window_evidence', 'paper_scene'])
         if args.smoke_live:
             pending.append('smoke_live_phase_evidence')
         if args.smoke_cold_pairs:

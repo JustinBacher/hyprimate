@@ -16,10 +16,29 @@ import time
 
 import compute_evidence as evidence
 from cube_package_evidence import configure
-from smoke_native_evidence import require_native_smoke, scaled_monitor, smoke_settings
+from smoke_evidence import scaled_monitor, smoke_settings
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare
 
 from PIL import ImageChops
+
+
+NATIVE_SMOKE_SHA256 = '8c08ab32f8f2a5074e098eb137ed87884e38df1c32b70a208be741c9e10bbaa3'
+
+
+def require_native_smoke(plugin):
+    if evidence.construction.digest(plugin) != NATIVE_SMOKE_SHA256:
+        raise ValueError('native Smoke evidence requires the frozen native reference plugin')
+
+
+def native_smoke_settings(*, bottom_open=False):
+    return ('options={smoke={variation=0}},movement={enabled=true},'
+            'open={enabled=true,effect="",effect_duration=0,effect_parameters="",'
+            'options={smoke={duration=1400,direction="' +
+            ('bottom' if bottom_open else 'inside') + '"}}},'
+            'close={enabled=true,effect="",effect_duration=0,effect_parameters="",'
+            'options={smoke={duration=1600,direction="bottom"}}},'
+            'move={effect="",effect_duration=0,effect_parameters=""},'
+            'resize={effect="",effect_duration=0,effect_parameters=""}')
 
 
 GROUPS = ('control_a', 'control_b', 'native', 'package')
@@ -80,8 +99,8 @@ def concurrent_count(phase):
 def route_settings(manifest, phase, route, duration_ms=None):
     base = base_phase(phase)
     direction = PHASES[base][3]
-    settings = smoke_settings(None if route == 'native' else manifest,
-                              None if route == 'native' else direction)
+    settings = (native_smoke_settings() if route == 'native'
+                else smoke_settings(manifest, direction))
     if route == 'package':
         # Native trials explicitly clear these durations; restore package values.
         settings = settings.replace('move={effect=', 'move={effect_duration=1400,effect=')
@@ -164,7 +183,7 @@ def prepare_window(session, ident):
 
 
 def sweep(session, client, target, count=10):
-    # The same programmatic translation as smoke_native_evidence.py: window
+    # The same programmatic translation as smoke_evidence.py: window
     # movement animation is disabled, so each request is one deterministic step.
     selector = 'window="address:' + client['address'] + '"'
     start = client['at']

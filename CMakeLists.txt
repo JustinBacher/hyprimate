@@ -237,7 +237,7 @@ endif()
 add_custom_target(generate-all)
 if(BUILD_TESTING)
     foreach(generator generate-bubble-parameter-indices
-            generate-smoke-shaders generate-capture-protocols)
+            generate-capture-protocols)
         if(TARGET ${generator})
             add_dependencies(generate-all ${generator})
         endif()
