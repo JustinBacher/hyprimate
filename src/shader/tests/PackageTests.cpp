@@ -3041,14 +3041,62 @@ namespace {
                     {"clear", false},
                     {"inputs", {{"cardImage", "workspace.item.image"}}},
                     {"outputs", {"output"}}}})}};
-        for (const char *scene : {"planet_hop", "item_cards"}) {
-            manifest["workspace_capture"]["scene"] = scene;
-            const auto loaded = f.load(manifest);
-            check(loaded && loaded->workspace_capture.scene == WorkspaceScene::ItemCards &&
-                      loaded->passes[0].inputs[0].resource ==
-                          Ref{ResourceKind::WorkspaceItem, 0, Side::Single},
-                "both scene spellings preserve workspace item binding names");
-        }
+        manifest["workspace_capture"]["scene"] = "item_cards";
+        const auto loaded = f.load(manifest);
+        check(loaded && loaded->workspace_capture.scene == WorkspaceScene::ItemCards &&
+                  loaded->passes[0].inputs[0].resource ==
+                      Ref{ResourceKind::WorkspaceItem, 0, Side::Single},
+            "item_cards resolves workspace item bindings");
+        manifest["workspace_capture"]["scene"] = "planet_hop";
+        check(!f.load(manifest), "the retired Planet Hop scene selector is rejected");
+    }
+    void workspace_inventory_package() {
+        Fixture f;
+        f.file("inventory.vert",
+            "out vec2 hypr_uv;\nvoid main() {\n    vec4 row = texelFetch(inventory, ivec2(0, 2), "
+            "0);\n    hypr_uv = row.xy;\n    gl_Position = vec4(row.zw * 2.0 - 1.0, 0.0, "
+            "1.0);\n}\n");
+        f.file("inventory.frag",
+            "layout(location=0) out vec4 color;\nvoid main() {\n    color = texelFetch(inventory, "
+            "ivec2(1, 1), 0);\n}\n");
+        f.file("shadow.vert",
+            "uniform highp sampler2D inventory;\nout vec2 hypr_uv;\nvoid main() { gl_Position = "
+            "vec4(0.0); }\n");
+        f.file("shadow.frag",
+            "uniform highp sampler2D inventory;\nlayout(location=0) out vec4 color;\nvoid main() { "
+            "color = vec4(0.0); }\n");
+        auto manifest = Json{{"version", 2},
+            {"events", {"workspace"}},
+            {"workspace_capture", {{"profile", "scene_stack"}, {"scene", "item_cards"}}},
+            {"passes",
+                Json::array({{{"name", "draw"},
+                    {"vertex", "inventory.vert"},
+                    {"fragment", "inventory.frag"},
+                    {"workspace_items", "previews"},
+                    {"clear", false},
+                    {"inputs", {{"inventory", "workspace.inventory"}}},
+                    {"outputs", {"output"}}}})}};
+        const auto loaded = f.load(manifest);
+        check(loaded && loaded->workspace_capture.scene == WorkspaceScene::ItemCards &&
+                  loaded->passes[0].inputs.size() == 1 &&
+                  loaded->passes[0].inputs[0].resource ==
+                      Ref{ResourceKind::WorkspaceInventory, 0, Side::Single},
+            "vertex and fragment stages share one workspace inventory binding");
+        auto no_capture = manifest;
+        no_capture.erase("workspace_capture");
+        check(!f.load(no_capture), "workspace inventory requires the item cards capture");
+        auto vertex_shadow = manifest;
+        vertex_shadow["passes"][0]["vertex"] = "shadow.vert";
+        auto vertex_rejected = f.load(vertex_shadow);
+        check(!vertex_rejected &&
+                  vertex_rejected.error().find("declared by the runtime") != std::string::npos,
+            "vertex stage cannot redeclare workspace inventory");
+        auto fragment_shadow = manifest;
+        fragment_shadow["passes"][0]["fragment"] = "shadow.frag";
+        auto fragment_rejected = f.load(fragment_shadow);
+        check(!fragment_rejected &&
+                  fragment_rejected.error().find("declared by the runtime") != std::string::npos,
+            "fragment stage cannot redeclare workspace inventory");
     }
     void generated_helper_names() {
         Fixture f;
@@ -3232,6 +3280,7 @@ int main() {
         window_gpu_update_contract();
         workspace_capture_contract();
         workspace_item_scene();
+        workspace_inventory_package();
         generated_helper_names();
         error_paths();
         std::cout << "PackageTests passed\n";

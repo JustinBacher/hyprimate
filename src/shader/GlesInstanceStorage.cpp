@@ -5,6 +5,8 @@
 #include <utility>
 
 #include "GlesRuntimePrivate.hpp"
+#include "GlesState.hpp"
+#include "gl/Gles2PixelTransfer.hpp"
 #include "gl/Storage.hpp"
 #include "shared/ScopeExit.hpp"
 
@@ -77,6 +79,8 @@ namespace hyprimate::shader {
         if (window_depth.framebuffer) glDeleteFramebuffers(1, &window_depth.framebuffer);
         if (window_depth.renderbuffer) glDeleteRenderbuffers(1, &window_depth.renderbuffer);
         if (private_output_framebuffer) glDeleteFramebuffers(1, &private_output_framebuffer);
+        if (inventory != 0) glDeleteTextures(1, &inventory);
+        inventory = 0;
         if (feedback != 0) {
             glDeleteTransformFeedbacks(1, &feedback);
         }
@@ -371,9 +375,46 @@ namespace hyprimate::shader {
         return true;
     }
     bool Instance::Impl::GpuResourceStore::owns_texture(GLuint name) const {
+        if (inventory != 0 && name == inventory) return true;
         return std::ranges::any_of(textures, [name](const TexturePair &pair) {
             return pair.names[0] == name || pair.names[1] == name;
         });
+    }
+    bool Instance::Impl::GpuResourceStore::upload_inventory(
+        std::span<const std::array<float, 4>> texels, std::string &error) {
+        const auto rows = texels.size() / 4;
+        GLint max_size = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
+        if (texels.empty() || texels.size() % 4 != 0 || rows > static_cast<std::size_t>(max_size)) {
+            error = "workspace inventory cannot be represented by this GL context";
+            return false;
+        }
+        if (inventory == 0) glGenTextures(1, &inventory);
+        if (inventory == 0) {
+            error = "workspace inventory texture allocation failed";
+            return false;
+        }
+        // The compositor may leave an unpack buffer or row layout of its own bound.
+        const gl::Gles2ClientPixelTransfer transfer{
+            gl::current_pixel_transfer_caps(), gl::Gles2ClientPixelTransfer::Direction::Unpack};
+        const auto previous = static_cast<GLuint>(integer(GL_TEXTURE_BINDING_2D));
+        glBindTexture(GL_TEXTURE_2D, inventory);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D,
+            0,
+            GL_RGBA32F,
+            4,
+            static_cast<GLsizei>(rows),
+            0,
+            GL_RGBA,
+            GL_FLOAT,
+            texels.data());
+        glBindTexture(GL_TEXTURE_2D, previous);
+        inventory_rows = static_cast<unsigned>(rows);
+        return gl_ok(error, "uploading workspace inventory");
     }
 
     GLuint Instance::Impl::GpuResourceStore::texture(
@@ -381,6 +422,7 @@ namespace hyprimate::shader {
         if (ref.kind == ResourceKind::Source) return source.texture;
         if (ref.kind == ResourceKind::Destination) return source.destination_texture;
         if (ref.kind == ResourceKind::LowerScene) return source.lower_scene;
+        if (ref.kind == ResourceKind::WorkspaceInventory) return inventory;
         if (ref.kind == ResourceKind::WorkspaceView) {
             const auto name = source.workspace_views[ref.index];
             if (name || ref.index < WORKSPACE_CURRENT_VIEW_COUNT) return name;

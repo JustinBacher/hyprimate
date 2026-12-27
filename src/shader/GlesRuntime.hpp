@@ -105,14 +105,17 @@ namespace hyprimate::shader {
     struct WorkspaceSceneItem {
         // Current image/backdrop, previous image/backdrop. Zero denotes an absent image.
         std::array<GLuint, 4> textures{};
-        std::array<float, 16> transform{};
-        std::array<float, 4> geometry{}, material{}, tint{};
         bool mipmapped = false;
+        // state = {inventory row, live mix, opacity, kind (0 bottom,1 window,2 floating,3 top,4
+        // preview)}; rect = normalized desktop rect of a floating window; image_rect = part of the
+        // image sampled; images = 1/0 per image slot presence.
+        std::array<float, 4> state{}, rect{0, 0, 1, 1}, image_rect{0, 0, 1, 1}, images{};
     };
     struct WorkspaceSceneInputs {
-        std::array<float, 16> projection{}, inverse{};
-        std::array<float, 4> from{}, to{}, camera{}, origin{}, options{};
         std::span<const WorkspaceSceneItem> previews{}, foreground{};
+        // RGBA32F texels, 4 per row, row 0 source, row 1 destination, rows 2.. previews in draw
+        // order; empty means no inventory texture.
+        std::span<const std::array<float, 4>> inventory{};
     };
     struct Source {
         GLuint texture = 0;

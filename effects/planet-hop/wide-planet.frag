@@ -1,8 +1,9 @@
 // Planet Hop default parametric material adapted from Hyprimate; Apache-2.0 license.
+uniform highp sampler2D frame;
 layout(location=0) out vec4 color;
 in vec2 vUV;
 in vec3 vNormal;
-in vec3 vLocalNormal;
+
 in vec3 vWorld;
 flat in float vHemisphere;
 flat in float vEnvelope;
@@ -23,27 +24,15 @@ float clouds(vec3 n){
  return smoothstep(threshold-0.07,threshold+0.07,f);
 }
 void main(){
- float p=clamp(hypr_progress,0.0,1.0),envelope=clamp(vEnvelope,0.0,1.0);
- bool preview=vSide==2;
- float a=preview?hypr_item_material.x:max(hypr_size.x/hypr_size.y,0.001);
- float radius=preview?hypr_item_geometry.w:hypr_scene_options.x;
- float direction=hypr_direction<0.0?-1.0:1.0;
- vec3 camera=hypr_scene_camera.xyz;
- vec3 center=preview?hypr_item_geometry.xyz:(vSide==0?hypr_scene_from.xyz:hypr_scene_to.xyz);
+ float envelope=clamp(vEnvelope,0.0,1.0);
+ float a=scene_aspect(),radius=scene_radius();
+ vec3 camera=planet_frame(frame,10).xyz;
+ vec3 center=planet_endpoint(frame,vSide).xyz;
  if(vHemisphere<0.0&&dot(vNormal,camera-vWorld)<=0.0)discard;
- float live=preview?hypr_item_material.z:(vSide==0?hypr_workspace_live_mix.x:hypr_workspace_live_mix.y);
- vec4 c;
- #ifdef PLANET_PREVIEW
- int flags=int(hypr_item_tint.w+0.5);
- vec4 neutral=vec4(72.0/255.0,78.0/255.0,86.0/255.0,1.0);
- vec4 current=(flags&1)!=0?texture(image,vUV):neutral;
- vec4 previous=(flags&2)!=0?texture(oldImage,vUV):neutral;
- c=mix(previous,current,live);c.rgb*=vec3(1.0)+hypr_item_tint.rgb;
- #else
- c=vSide==0?generation(sw,spw,vUV,live):generation(dw,dpw,vUV,live);
- #endif
+ float live=vSide==0?hypr_workspace_live_mix.x:hypr_workspace_live_mix.y;
+ vec4 c=vSide==0?generation(sw,spw,vUV,live):generation(dw,dpw,vUV,live);
  c.a=1.0;
- if(vHemisphere<0.0)c=vec4(0.008,0.012,0.023,1.0);
+ if(vHemisphere<0.0)c.rgb=planet_back(frame,c.rgb);
  if(envelope==0.0){color=c;return;}
  vec3 n=normalize(vNormal);
  vec3 facet=cross(dFdx(vWorld),dFdy(vWorld));
@@ -51,6 +40,10 @@ void main(){
  if(facetLength>0.000001){facet/=facetLength;if(dot(facet,n)<0.0)facet=-facet;n=normalize(mix(n,facet,0.35*envelope));}
  vec3 lightInput=light_direction;
  vec3 light=length(lightInput)>0.0001?normalize(lightInput):vec3(0.0,0.0,1.0);
+ // Each world keeps its lit side toward the camera's stop.
+ float facing=planet_frame(frame,12).z;
+ float lightYaw=vSide==0?facing:-facing,lc=cos(lightYaw),ls=sin(lightYaw);
+ light=vec3(lc*light.x+ls*light.z,light.y,lc*light.z-ls*light.x);
  float day=smoothstep(-0.24,0.5,dot(n,light)),indirect=clamp(indirect_brightness,0.0,1.0);
  float ambient=clamp(night_brightness+indirect*0.25,0.0,1.0);
  if(lighting_enabled){
@@ -60,7 +53,7 @@ void main(){
  vec3 cameraToSurface=vWorld-camera;
  float surfaceDistance=length(cameraToSurface),rayLength=max(surfaceDistance,0.000001);
  vec3 ray=cameraToSurface/rayLength,origin=camera-center;
- float spin=(preview?hypr_item_material.y:hypr_scene_options.z*(16.0*p*p*(1.0-p)*(1.0-p))*direction*(vSide==0?1.0:-1.0))*envelope;
+ float spin=planet_yaw(frame,vSide);
  float co=cos(spin),si=sin(spin);
  mat3 shellRotation=mat3(co,0.0,-si,0.0,1.0,0.0,si,0.0,co);
  vec3 shellCenter=vec3(0.0,0.0,radius*(1.0-envelope));
@@ -91,9 +84,9 @@ void main(){
   }
  }
  vec3 view=normalize(camera-vWorld);
- float facing=clamp(abs(dot(n,view)),0.0,1.0);
+ float viewFacing=clamp(abs(dot(n,view)),0.0,1.0);
  if(atmosphere_enabled&&atmosphere_intensity>0.0){
-  float limb=pow(1.0-facing,mix(12.0,2.0,clamp(atmosphere_thickness*8.0,0.0,1.0)));
+  float limb=pow(1.0-viewFacing,mix(12.0,2.0,clamp(atmosphere_thickness*8.0,0.0,1.0)));
   c.rgb+=vec3(0.12,0.36,0.68)*limb*atmosphere_intensity*envelope*c.a;
  }
  color=vec4(c.rgb,1.0);

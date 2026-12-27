@@ -229,17 +229,10 @@ namespace hyprimate::shader::gles_detail {
         WindowRounding,
         WindowRadii,
         WindowRoundingPower,
-        SceneProjection,
-        SceneInverse,
-        SceneFrom,
-        SceneTo,
-        SceneCamera,
-        SceneOrigin,
-        SceneOptions,
-        ItemTransform,
-        ItemGeometry,
-        ItemMaterial,
-        ItemTint,
+        ItemState,
+        ItemRect,
+        ItemImageRect,
+        ItemImages,
         UniformCount
     };
 
@@ -720,6 +713,10 @@ namespace hyprimate::shader {
             std::array<gles_detail::DepthAttachment, MAX_PASSES> depth_attachments;
             unsigned depth_count = 0;
             GLuint private_output_framebuffer = 0;
+            // Host RGBA32F inventory: 4 texels per row, row 0 source, row 1 destination, rows 2..
+            // previews. Sampled with texelFetch only, never linear.
+            GLuint inventory = 0;
+            unsigned inventory_rows = 0;
             std::uint64_t retired_depth_bytes = 0;
             struct WindowOutputDepth {
                 gles_detail::Extent size{};
@@ -747,6 +744,7 @@ namespace hyprimate::shader {
                 const Program::Impl &program, std::optional<unsigned> continuation) noexcept;
             bool allocate_deferred(
                 const Program::Impl &program, Statistics &stats, std::string &error);
+            bool upload_inventory(std::span<const std::array<float, 4>> texels, std::string &error);
             bool owns_texture(GLuint name) const;
             static bool budget_fits(std::optional<std::uint64_t> limit,
                 std::uint64_t owned,

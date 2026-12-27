@@ -171,18 +171,6 @@ namespace hyprimate::shader {
                 glUniform2fv(u[WorkspaceLiveMix], 1, source.workspace_view_mix.data());
             if (u[WorkspaceSameWallpaper] >= 0)
                 glUniform1i(u[WorkspaceSameWallpaper], source.workspace_same_wallpaper);
-            if (source.workspace_scene) {
-                const auto &scene = *source.workspace_scene;
-                if (u[SceneProjection] >= 0)
-                    glUniformMatrix4fv(u[SceneProjection], 1, GL_FALSE, scene.projection.data());
-                if (u[SceneInverse] >= 0)
-                    glUniformMatrix4fv(u[SceneInverse], 1, GL_FALSE, scene.inverse.data());
-                if (u[SceneFrom] >= 0) glUniform4fv(u[SceneFrom], 1, scene.from.data());
-                if (u[SceneTo] >= 0) glUniform4fv(u[SceneTo], 1, scene.to.data());
-                if (u[SceneCamera] >= 0) glUniform4fv(u[SceneCamera], 1, scene.camera.data());
-                if (u[SceneOrigin] >= 0) glUniform4fv(u[SceneOrigin], 1, scene.origin.data());
-                if (u[SceneOptions] >= 0) glUniform4fv(u[SceneOptions], 1, scene.options.data());
-            }
             if (source.snapshot_sampling) {
                 const auto &snapshot = *source.snapshot_sampling;
                 if (u[SnapshotBacking] >= 0)
@@ -942,14 +930,11 @@ namespace hyprimate::shader {
                                            : scene.foreground;
                     for (const auto &item : items) {
                         const auto &u = compiled.uniforms;
-                        if (u[ItemTransform] >= 0)
-                            glUniformMatrix4fv(
-                                u[ItemTransform], 1, GL_FALSE, item.transform.data());
-                        if (u[ItemGeometry] >= 0)
-                            glUniform4fv(u[ItemGeometry], 1, item.geometry.data());
-                        if (u[ItemMaterial] >= 0)
-                            glUniform4fv(u[ItemMaterial], 1, item.material.data());
-                        if (u[ItemTint] >= 0) glUniform4fv(u[ItemTint], 1, item.tint.data());
+                        if (u[ItemState] >= 0) glUniform4fv(u[ItemState], 1, item.state.data());
+                        if (u[ItemRect] >= 0) glUniform4fv(u[ItemRect], 1, item.rect.data());
+                        if (u[ItemImageRect] >= 0)
+                            glUniform4fv(u[ItemImageRect], 1, item.image_rect.data());
+                        if (u[ItemImages] >= 0) glUniform4fv(u[ItemImages], 1, item.images.data());
                         for (unsigned unit = 0; unit < compiled.sampler_count; ++unit) {
                             const auto ref = compiled.samplers[unit];
                             if (ref.kind != ResourceKind::WorkspaceItem) continue;
@@ -1064,6 +1049,10 @@ namespace hyprimate::shader {
             range = phase_range(phase);
         }
         if (!range) return fail(error, "undeclared continuation placement");
+        if (phase == Phase::Render && source.workspace_scene &&
+            !source.workspace_scene->inventory.empty() &&
+            !gpu.upload_inventory(source.workspace_scene->inventory, error))
+            return false;
         const auto [begin, endIndex] = *range;
         for (std::size_t i = std::max<std::size_t>(start_index, begin); i < endIndex;) {
             if (passes[i].phase != phase) {
@@ -2961,15 +2950,12 @@ namespace hyprimate::shader {
                 return std::ranges::all_of(
                     values, [](float value) { return std::isfinite(value); });
             };
-            if (!finite(scene.projection) || !finite(scene.inverse) || !finite(scene.from) ||
-                !finite(scene.to) || !finite(scene.camera) || !finite(scene.origin) ||
-                !finite(scene.options) || scene.previews.size() > 4096 ||
-                scene.foreground.size() > 4096)
+            if (scene.previews.size() > 4096 || scene.foreground.size() > 4096)
                 return fail(error, "invalid or excessive workspace scene data");
             for (const auto items : {scene.previews, scene.foreground}) {
                 for (const auto &item : items) {
-                    if (!finite(item.transform) || !finite(item.geometry) ||
-                        !finite(item.material) || !finite(item.tint))
+                    if (!finite(item.state) || !finite(item.rect) || !finite(item.image_rect) ||
+                        !finite(item.images))
                         return fail(error, "nonfinite workspace scene item");
                     for (const auto name : item.textures)
                         if (name && (name == target.texture || instance.owns_texture(name) ||
@@ -2977,6 +2963,22 @@ namespace hyprimate::shader {
                             return fail(error, "invalid or aliased workspace item texture");
                 }
             }
+            const auto &inventory = scene.inventory;
+            if (!inventory.empty()) {
+                if (inventory.size() % 4 != 0 || inventory.size() / 4 < 2 ||
+                    inventory.size() / 4 > 4096 ||
+                    !std::ranges::all_of(
+                        inventory, [&](const auto &texel) { return finite(texel); }))
+                    return fail(error, "invalid workspace inventory");
+            }
+            const bool usesInventory =
+                std::ranges::any_of(program.PACKAGE.passes, [](const auto &pass) {
+                    return std::ranges::any_of(pass.inputs, [](const auto &input) {
+                        return input.resource.kind == ResourceKind::WorkspaceInventory;
+                    });
+                });
+            if (usesInventory && inventory.empty())
+                return fail(error, "workspace inventory required by package");
         }
         if (!workspace && !source.workspace_views.empty())
             return fail(error, "legacy packages cannot borrow workspace views");

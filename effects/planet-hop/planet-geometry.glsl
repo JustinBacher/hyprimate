@@ -4,6 +4,8 @@ struct PlanetVertex {
     vec4 clip;
     vec2 uv;
     vec3 world;
+    vec3 eye;
+    vec3 shell;
     vec3 normal;
     vec3 localNormal;
     float hemisphere;
@@ -16,7 +18,42 @@ float planet_noise3(vec3 p){
  return mix(mix(mix(planet_hash31(i),planet_hash31(i+vec3(1,0,0)),f.x),mix(planet_hash31(i+vec3(0,1,0)),planet_hash31(i+vec3(1,1,0)),f.x),f.y),mix(mix(planet_hash31(i+vec3(0,0,1)),planet_hash31(i+vec3(1,0,1)),f.x),mix(planet_hash31(i+vec3(0,1,1)),planet_hash31(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
 float planet_quintic(float x){x=clamp(x,0.0,1.0);return x*x*x*(x*(x*6.0-15.0)+10.0);}
-float planet_spacing(){return max(planet_separation*planet_size,2.0*(planet_size+abs(elevation)));}
+// Match the focused CPU path: one clear diameter beyond the elevated shells.
+float planet_spacing(){
+ float diameter=2.0*planet_size;
+ return max(planet_separation*planet_size,2.0*(planet_size+abs(elevation))+diameter);
+}
+const float PLANET_FOCAL=2.414213562373095;
+const float PLANET_FLANK=0.8726646259971648;
+float planet_travel(float p){return p>=0.9?1.0:planet_quintic((p-0.1)/0.8);}
+struct PlanetCamera {
+ vec3 back;
+ vec3 right;
+ vec3 up;
+ float pull;
+ float range;
+ vec3 eye;
+ float delta;
+ float travel;
+};
+// Both planets face the camera's stop between them.
+float planet_facing(int endpoint){return (hypr_direction<0.0?-1.0:1.0)*(endpoint==0?PLANET_FLANK:-PLANET_FLANK);}
+// Back straight out, turn on the spot, then fly straight in.
+PlanetCamera planet_camera(float p,float aspect){
+ float age=min(p,1.0-p),travel=planet_travel(p);
+ float reach=(2.0*planet_size+planet_spacing())/min(1.0,aspect);
+ float pull=planet_quintic((age-0.09)/0.23)*reach;
+ float range=planet_size+PLANET_FOCAL+pull;
+ float yaw=planet_facing(0),delta=2.0*(planet_size+PLANET_FOCAL+reach)*sin(yaw);
+ bool arriving=p>=0.5;
+ float x=delta*(arriving?1.0-travel:-travel);
+ vec3 eye=vec3(x+range*sin(arriving?-yaw:yaw),0.0,range*cos(yaw));
+ float pan=clamp((p-0.32)/0.36,0.0,1.0);
+ float look=mix(yaw,-yaw,pan*pan*(3.0-2.0*pan));
+ vec3 back=vec3(sin(look),0.0,cos(look));
+ vec3 right=vec3(back.z,0.0,-back.x);
+ return PlanetCamera(back,right,vec3(0.0,1.0,0.0),pull,range,eye,delta,travel);
+}
 PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D frame){
  PlanetVertex result;
  const int side=65,vertexCount=side*side;
@@ -27,20 +64,21 @@ PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D
  if(sampling_quality==0)guv=floor(uv*24.0+0.5)/24.0;
  else if(sampling_quality==1)guv=floor(uv*40.0+0.5)/40.0;
  float p=clamp(hypr_progress,0.0,1.0),env=16.0*p*p*(1.0-p)*(1.0-p);
- float travel=p>=0.9?1.0:planet_quintic((p-0.1)/0.8),dir=hypr_direction<0.0?-1.0:1.0;
- float a=max(hypr_size.x/hypr_size.y,0.001),f=2.414213562373095;
- float r=planet_size,spacing=planet_spacing();
- float pull=planet_quintic((p-0.09)/0.23)*planet_quintic((1.0-p-0.09)/0.23)*(2.0*r+f*0.65*spacing/a),cz=r+f+pull;
- float sx=-dir*spacing*travel,dx=dir*spacing*(1.0-travel);
- float bc=f/max(0.001,length(vec2(sx,cz))-r),bd=f/max(0.001,length(vec2(dx,cz))-r);
- float bend=endpoint==0?max(planet_quintic((1.0-bc)/0.18),planet_quintic(p/0.15)):max(planet_quintic((1.0-bd)/0.18),planet_quintic((1.0-p)/0.15));
+ float dir=hypr_direction<0.0?-1.0:1.0;
+ float a=max(hypr_size.x/hypr_size.y,0.001),r=planet_size;
+ PlanetCamera camera=planet_camera(p,a);
+ float centerX=camera.delta*(endpoint==0?-camera.travel:1.0-camera.travel);
+ vec4 c0=texelFetch(frame,ivec2(0,0),0),c1=texelFetch(frame,ivec2(1,0),0),c2=texelFetch(frame,ivec2(2,0),0),c3=texelFetch(frame,ivec2(3,0),0);
+ result.eye=camera.eye;
+ float coverage=PLANET_FOCAL/max(0.001,length(result.eye-vec3(centerX,0.0,0.0))-r);
+ float bend=max(planet_quintic((1.0-coverage)/0.18),planet_quintic((endpoint==0?p:1.0-p)/0.15));
  float curve=bend,hemi=hemisphere==0?1.0:-1.0;
  vec2 n=vec2(2.0*guv.x-1.0,1.0-2.0*guv.y),density=planet_coverage*vec2(min(1.0,a),min(1.0,1.0/a));
  vec2 q=n*(density+(1.0-density)*n*n),root=sqrt(max(vec2(0.0),1.0-0.5*q.yx*q.yx));
  float z=sqrt(max(0.0,(1.0-q.x*q.x)*(1.0-q.y*q.y)));
  vec3 sph=vec3(q*root,hemi*z),desktop=vec3(a*n.x,n.y,r);
  vec3 pos=vec3(mix(desktop.xy,r*sph.xy,curve),r*(1.0-curve+curve*hemi*z));
- float angle=(rotation_enabled?rotation_limit:0.0)*env*dir*(endpoint==0?1.0:-1.0)*curve,co=cos(angle),si=sin(angle);
+ float angle=planet_facing(endpoint)+(rotation_enabled?rotation_limit:0.0)*env*dir*(endpoint==0?1.0:-1.0)*curve,co=cos(angle),si=sin(angle);
  pos=vec3(co*pos.x+si*pos.z,pos.y,-si*pos.x+co*pos.z);
  vec3 localNormal=normalize(sph);vec2 derivative=density+3.0*(1.0-density)*n*n;
  float curved=curve*r;
@@ -69,8 +107,8 @@ PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D
  }
  float layerElevation=layer<0?0.0:layer==0?0.003:layer==1?0.006:max(elevation,0.0)+0.01;
  pos+=normal*(layerElevation+relief)*bend;
- vec3 world=vec3((endpoint==0?sx:dx)+pos.x,pos.y,pos.z);
- vec4 c0=texelFetch(frame,ivec2(0,0),0),c1=texelFetch(frame,ivec2(1,0),0),c2=texelFetch(frame,ivec2(2,0),0),c3=texelFetch(frame,ivec2(3,0),0);
+ vec3 world=vec3(centerX+pos.x,pos.y,pos.z);
+ result.shell=vec3(centerX,co,si);
  vec4 clip=mat4(c0,c1,c2,c3)*vec4(world,1.0);
  clip.y=-clip.y;
  result.clip=clip;result.uv=guv;result.world=world;result.normal=normal;result.localNormal=localNormal;result.hemisphere=hemi;result.envelope=bend;

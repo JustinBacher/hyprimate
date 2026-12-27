@@ -124,6 +124,8 @@ namespace hyprimate::shader {
                         return {ResourceKind::WorkspaceItem,
                             static_cast<std::uint16_t>(i),
                             Side::Single};
+                if (name == "workspace.inventory")
+                    return {ResourceKind::WorkspaceInventory, 0, Side::Single};
             }
             if (name == "output") return {ResourceKind::Output, 0, Side::Single};
             if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy) {
@@ -1583,9 +1585,8 @@ namespace hyprimate::shader {
                 }
                 if (capture.contains("scene"))
                     package.workspace_capture.scene = field(capture, "scene", [](const Json &v) {
-                        return choice<WorkspaceScene>(v,
-                            {{"planet_hop", WorkspaceScene::ItemCards},
-                                {"item_cards", WorkspaceScene::ItemCards}});
+                        return choice<WorkspaceScene>(
+                            v, {{"item_cards", WorkspaceScene::ItemCards}});
                     });
             }
             if (root.contains("bounds")) {

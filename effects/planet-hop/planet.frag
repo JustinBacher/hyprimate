@@ -7,7 +7,8 @@ in vec3 vWorld;
 flat in float vHemisphere;
 flat in float vEnvelope;
 flat in int vSide;
-flat in vec4 vFrameParams;
+flat in vec3 vEye;
+flat in vec3 vShell;
 flat in vec3 vLightDir;
 vec4 generation(highp sampler2D now,highp sampler2D old,vec2 uv,float amount){
  if(amount<=0.0)return textureLod(old,uv,0.0);
@@ -27,8 +28,8 @@ float clouds(vec3 n){
 void main(){
  float envelope=clamp(vEnvelope,0.0,1.0);
  float a=max(hypr_size.x/hypr_size.y,0.001);
- vec3 camera=vec3(0.0,0.0,vFrameParams.x);
- vec3 center=vec3(vFrameParams.y,0.0,0.0);
+ vec3 camera=vEye;
+ vec3 center=vec3(vShell.x,0.0,0.0);
  if(vHemisphere<0.0&&dot(vNormal,camera-vWorld)<=0.0)discard;
  float live=vSide==0?hypr_workspace_live_mix.x:hypr_workspace_live_mix.y;
  vec4 c=vSide==0?generation(sw,spw,vUV,live):generation(dw,dpw,vUV,live);c.a=1.0;
@@ -50,7 +51,7 @@ void main(){
  vec3 ray=cameraToSurface/rayLength;
  if(clouds_enabled&&cloud_opacity>0.0){
   vec3 origin=camera-center;
-  float co=vFrameParams.z,si=vFrameParams.w;
+  float co=vShell.y,si=vShell.z;
   mat3 shellRotation=mat3(co,0.0,-si,0.0,1.0,0.0,si,0.0,co);
   float r=planet_size;
   vec3 shellCenter=vec3(0.0,0.0,r*(1.0-envelope));

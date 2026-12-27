@@ -5,7 +5,7 @@
 
 #include "Check.hpp"
 #include "compositors/hyprland/workspace/WorkspaceSpring.hpp"
-#include "workspace/planet_hop/PlanetScene.hpp"
+#include "workspace/planet_hop/PlanetHopPolicy.hpp"
 
 int main() {
     using hyprimate::workspace::Direction;

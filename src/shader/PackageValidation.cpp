@@ -526,6 +526,10 @@ namespace hyprimate::shader::package_detail {
                     require(capture.scene == WorkspaceScene::ItemCards && ref.index < 4,
                         "invalid workspace item ref");
                     break;
+                case ResourceKind::WorkspaceInventory:
+                    require(capture.scene == WorkspaceScene::ItemCards && ref.index == 0,
+                        "invalid workspace inventory ref");
+                    break;
                 default:
                     fail("invalid resource kind");
             }
@@ -2018,10 +2022,13 @@ namespace hyprimate::shader::package_detail {
                                 binding.resource.kind == ResourceKind::Field ||
                                 binding.resource.kind == ResourceKind::WorkspaceView ||
                                 (binding.resource.kind == ResourceKind::WorkspaceItem &&
-                                    pass.workspace_items != WorkspaceItems::None),
-                        "sampler requires a texture, field, or workspace item");
+                                    pass.workspace_items != WorkspaceItems::None) ||
+                                (binding.resource.kind == ResourceKind::WorkspaceInventory &&
+                                    capture.scene == WorkspaceScene::ItemCards),
+                        "sampler requires a texture, field, workspace view, item, or inventory");
                     if (binding.resource.kind == ResourceKind::WorkspaceView ||
-                        binding.resource.kind == ResourceKind::WorkspaceItem) {
+                        binding.resource.kind == ResourceKind::WorkspaceItem ||
+                        binding.resource.kind == ResourceKind::WorkspaceInventory) {
                         require(pass.phase == Phase::Render && !computePass && !cpuPass &&
                                     !pass.transform_feedback,
                             "workspace views require raster render inputs");

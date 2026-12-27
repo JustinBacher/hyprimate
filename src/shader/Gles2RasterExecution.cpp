@@ -297,6 +297,10 @@ namespace hyprimate::shader {
                                    "raster path does not own");
         if (pass.workspace_items != WorkspaceItems::None)
             return std::unexpected(prefix + "workspace item passes are not direct raster draws");
+        for (const auto &input : pass.inputs)
+            if (input.resource.kind == ResourceKind::WorkspaceInventory)
+                return std::unexpected(
+                    prefix + "workspace inventory passes are not direct raster draws");
         // Static mesh admission: a referenced package Mesh must carry no
         // attributes, no indices, no instancing and no draw-count parameter;
         // its count must be a whole number of primitives. pass.mesh < 0 keeps
@@ -892,7 +896,6 @@ namespace hyprimate::shader {
         }
 
         glUseProgram(m_program_value2);
-        const WorkspaceSceneInputs *scene = source.workspace_scene;
         const std::optional<IsolatedSnapshotSampling> &snapshot = source.snapshot_sampling;
         const EnvironmentInputs &environment = source.environment;
         for (const auto &slot : m_uniforms_value2) {
@@ -1063,30 +1066,6 @@ namespace hyprimate::shader {
                             glUniform4fv(slot.location, 1, snapshot->presentation.data());
                         else
                             glUniform4f(slot.location, 0, 0, 0, 0);
-                        break;
-                    case BuiltinSceneProjection:
-                        if (scene)
-                            glUniformMatrix4fv(
-                                slot.location, 1, GL_FALSE, scene->projection.data());
-                        break;
-                    case BuiltinSceneInverse:
-                        if (scene)
-                            glUniformMatrix4fv(slot.location, 1, GL_FALSE, scene->inverse.data());
-                        break;
-                    case BuiltinSceneFrom:
-                        if (scene) glUniform4fv(slot.location, 1, scene->from.data());
-                        break;
-                    case BuiltinSceneTo:
-                        if (scene) glUniform4fv(slot.location, 1, scene->to.data());
-                        break;
-                    case BuiltinSceneCamera:
-                        if (scene) glUniform4fv(slot.location, 1, scene->camera.data());
-                        break;
-                    case BuiltinSceneOrigin:
-                        if (scene) glUniform4fv(slot.location, 1, scene->origin.data());
-                        break;
-                    case BuiltinSceneOptions:
-                        if (scene) glUniform4fv(slot.location, 1, scene->options.data());
                         break;
                     default:
                         break;  // environment slots below

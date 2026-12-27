@@ -165,7 +165,6 @@ target_link_libraries(hyprimate PRIVATE
     hyprimate-core
     shader-gles
     planet-package
-    planet-scene
 )
 # Keep only used host dependencies and prevent internal static libraries from interposing.
 target_link_options(hyprimate PRIVATE LINKER:--as-needed -Wl,--exclude-libs,ALL)
@@ -233,7 +232,7 @@ if(BUILD_TESTING)
     add_executable(planet-spring-tests src/compositors/hyprland/workspace/planet_hop/tests/PlanetSpringTests.cpp
         src/compositors/hyprland/workspace/WorkspaceSpring.cpp)
     target_include_directories(planet-spring-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(planet-spring-tests PRIVATE hyprimate-core planet-scene PkgConfig::PLANET_HYPRUTILS)
+    target_link_libraries(planet-spring-tests PRIVATE hyprimate-core PkgConfig::PLANET_HYPRUTILS)
     add_test(NAME planet-spring-tests COMMAND planet-spring-tests)
 
     add_executable(planet-curves-tests

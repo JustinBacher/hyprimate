@@ -3,7 +3,8 @@ foreach(_hyprimate_workspace_test IN ITEMS
         workspace-turn-tests|src/workspace/tests/WorkspaceTurnTests.cpp
         workspace-hook-lifetime-tests|src/workspace/tests/WorkspaceHookLifetimeTests.cpp
         workspace-capture-activity-tests|src/workspace/tests/WorkspaceCaptureActivityTests.cpp
-        workspace-inventory-tests|src/workspace/tests/WorkspaceInventoryTests.cpp)
+        workspace-inventory-tests|src/workspace/tests/WorkspaceInventoryTests.cpp
+        workspace-inventory-package-tests|src/workspace/tests/WorkspaceInventoryPackageTests.cpp)
     string(REPLACE "|" ";" _hyprimate_workspace_test_parts "${_hyprimate_workspace_test}")
     list(GET _hyprimate_workspace_test_parts 0 _hyprimate_workspace_test_target)
     list(GET _hyprimate_workspace_test_parts 1 _hyprimate_workspace_test_source)

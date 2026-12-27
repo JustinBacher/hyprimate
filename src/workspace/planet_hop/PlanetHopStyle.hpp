@@ -6,11 +6,11 @@
 
 #include "config_settings_generated.hpp"
 #include "shared/StyleSettingsCache.hpp"
+#include "workspace/WorkspaceInventoryPackage.hpp"
 #include "workspace/WorkspaceJourney.hpp"
 #include "workspace/WorkspaceTransition.hpp"
+#include "workspace/planet_hop/PlanetHopPolicy.hpp"
 #include "workspace/planet_hop/PlanetPackage.hpp"
-#include "workspace/planet_hop/PlanetPackageScene.hpp"
-#include "workspace/planet_hop/PlanetScene.hpp"
 
 namespace hyprimate::workspace {
     template <class NamedCurves>
@@ -26,11 +26,7 @@ namespace hyprimate::workspace {
             double live_boundary = 0.22;
             config::PlanetHopWindowMode window_mode{};
             config::PlanetHopOverlayMode overlay_mode{};
-            float fade = 0;
-            float solar_background_scale = 0;
-            float depth_strength = 0;
-            bool depth_enabled = false;
-            planet_hop::SceneOptions scene;
+            planet_hop::Layout layout = planet_hop::Layout::Focused;
         };
         struct Resources {
             NamedCurves curves;
@@ -53,34 +49,22 @@ namespace hyprimate::workspace {
                 result.live_boundary = value.liveBoundary;
                 result.window_mode = value.windowMode;
                 result.overlay_mode = value.overlayMode;
-                result.fade = static_cast<float>(value.fade);
-                result.solar_background_scale = static_cast<float>(value.solarBackgroundScale);
-                result.depth_strength = static_cast<float>(value.depthStrength);
-                result.depth_enabled = value.depthEnabled;
-                auto &scene = result.scene;
                 using Layout = planet_hop::Layout;
                 using ConfigLayout = config::PlanetHopPlanetLayout;
                 switch (value.planetLayout) {
                     case ConfigLayout::Focused:
-                        scene.planet_layout = Layout::Focused;
+                        result.layout = Layout::Focused;
                         break;
                     case ConfigLayout::Monitor:
-                        scene.planet_layout = Layout::Monitor;
+                        result.layout = Layout::Monitor;
                         break;
                     case ConfigLayout::All:
-                        scene.planet_layout = Layout::All;
+                        result.layout = Layout::All;
                         break;
                     case ConfigLayout::SolarSystem:
-                        scene.planet_layout = Layout::SolarSystem;
+                        result.layout = Layout::SolarSystem;
                         break;
                 }
-                scene.planet_size = value.planetSize;
-                scene.solar_vertical_spread = value.solarVerticalSpread;
-                scene.planet_separation = value.planetSeparation;
-                scene.planet_coverage = value.planetCoverage;
-                scene.elevation = value.elevation;
-                scene.rotation_enabled = value.rotationEnabled;
-                scene.rotation_limit = value.rotationLimit;
                 return result;
             });
         }
@@ -90,8 +74,7 @@ namespace hyprimate::workspace {
             return resources.settings.prepared.duration;
         }
         static WorkspaceTravel travel(const Resources &resources) {
-            if (resources.settings.prepared.scene.planet_layout ==
-                planet_hop::Layout::SolarSystem) {
+            if (resources.settings.prepared.layout == planet_hop::Layout::SolarSystem) {
                 return +[](double position, bool destination) {
                     return planet_hop::remaining_travel(position, destination, true);
                 };
@@ -111,14 +94,14 @@ namespace hyprimate::workspace {
             return resources.settings.prepared.overlay_mode == config::PlanetHopOverlayMode::Hud;
         }
         static bool uses_workspace_previews(const Resources &resources) {
-            return resources.settings.prepared.scene.planet_layout != planet_hop::Layout::Focused;
+            return resources.settings.prepared.layout != planet_hop::Layout::Focused;
         }
         static bool includes_workspace(const Resources &resources,
             const JourneyEndpoint &candidate,
             const JourneyEndpoint &source,
             const JourneyEndpoint &destination) {
             return planet_hop::scene_member(
-                candidate, source, destination, resources.settings.prepared.scene.planet_layout);
+                candidate, source, destination, resources.settings.prepared.layout);
         }
         static bool needs_individual_windows(const Resources &resources) {
             return resources.settings.prepared.window_mode == config::PlanetHopWindowMode::Floating;
@@ -132,11 +115,15 @@ namespace hyprimate::workspace {
         static bool prepare_package_scene(const Resources &resources,
             WorkspacePackageScene &storage,
             const Frame &frame,
-            double progress,
-            double aspect,
             const TextureResolver &texture) {
-            return PlanetPackageScene::prepare(
-                storage, frame, resources.settings.prepared, progress, aspect, texture);
+            const auto &from = frame.source.endpoint;
+            const auto &to = frame.destination.endpoint;
+            const auto included = [&](const JourneyEndpoint &endpoint) {
+                return endpoint.identity != from.identity && endpoint.identity != to.identity &&
+                       includes_workspace(resources, endpoint, from, to);
+            };
+            return prepare_workspace_scene(
+                storage, frame, included, needs_individual_windows(resources), texture);
         }
     };
 }  // namespace hyprimate::workspace

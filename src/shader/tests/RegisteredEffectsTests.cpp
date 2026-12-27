@@ -1,5 +1,5 @@
 // Every registered setting must have an option in a shipped effect, prepare without error,
-// change what that effect prepares, and reach the host code that reads it.
+// change what that effect prepares, and reach its shader or host consumer.
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -214,21 +214,44 @@ namespace {
             near(planet.liveBoundary, old.liveBoundary, "planet.liveBoundary");
             same(planet.windowMode, old.windowMode, "planet.windowMode");
             same(planet.overlayMode, old.overlayMode, "planet.overlayMode");
-            near(planet.fade, old.fade, "planet.fade");
-            near(planet.solarBackgroundScale,
-                old.solarBackgroundScale,
-                "planet.solarBackgroundScale");
-            near(planet.solarVerticalSpread, old.solarVerticalSpread, "planet.solarVerticalSpread");
-            near(planet.depthStrength, old.depthStrength, "planet.depthStrength");
-            same(planet.depthEnabled, old.depthEnabled, "planet.depthEnabled");
             same(planet.depthSource, old.depthSource, "planet.depthSource");
             same(planet.planetLayout, old.planetLayout, "planet.planetLayout");
-            near(planet.planetSize, old.planetSize, "planet.planetSize");
-            near(planet.planetSeparation, old.planetSeparation, "planet.planetSeparation");
-            near(planet.planetCoverage, old.planetCoverage, "planet.planetCoverage");
-            near(planet.elevation, old.elevation, "planet.elevation");
-            same(planet.rotationEnabled, old.rotationEnabled, "planet.rotationEnabled");
-            near(planet.rotationLimit, old.rotationLimit, "planet.rotationLimit");
+            const auto value = [&](std::string_view key) -> const hyprimate::shader::Value & {
+                const auto &parameters = prepared.package->parameters;
+                const auto found =
+                    std::ranges::find(parameters, key, &hyprimate::shader::Parameter::name);
+                check(found != parameters.end(),
+                    where + "missing Planet shader parameter " + std::string(key));
+                return prepared.values[static_cast<std::size_t>(found - parameters.begin())];
+            };
+            const auto float_value = [&](std::string_view key, double expected) {
+                const auto &entry = value(key);
+                check(entry.type == ValueType::Float &&
+                          entry.numbers[0] == static_cast<float>(expected),
+                    where + "shader float " + std::string(key) + " differs");
+            };
+            const auto bool_value = [&](std::string_view key, bool expected) {
+                const auto &entry = value(key);
+                check(entry.type == ValueType::Bool && entry.integer == static_cast<int>(expected),
+                    where + "shader bool " + std::string(key) + " differs");
+            };
+            float_value("depth_strength", old.depthStrength);
+            float_value("fade", old.fade);
+            float_value("planet_size", old.planetSize);
+            float_value("planet_separation", old.planetSeparation);
+            float_value("planet_coverage", old.planetCoverage);
+            float_value("elevation", old.elevation);
+            float_value("rotation_limit", old.rotationLimit);
+            bool_value("depth_enabled", old.depthEnabled);
+            bool_value("rotation_enabled", old.rotationEnabled);
+            if (old.planetLayout != hyprimate::config::PlanetHopPlanetLayout::Focused) {
+                float_value("solar_vertical_spread", old.solarVerticalSpread);
+                float_value("solar_background_scale", old.solarBackgroundScale);
+                const auto &entry = value("planet_layout");
+                check(entry.type == ValueType::Int &&
+                          entry.integer == static_cast<int>(old.planetLayout),
+                    where + "shader int planet_layout differs");
+            }
         }
         return effects;
     }
@@ -256,9 +279,12 @@ namespace {
         check(!entries.empty(), std::string(name) + " has no registered settings");
         std::ranges::sort(entries);
 
-        // Burn's version and Cube's variant decide which other settings apply.
+        // Burn's version, Cube's variant, and Planet Hop's wide layout decide
+        // which other settings apply.
         const auto selector = std::ranges::find_if(entries, [](const auto &entry) {
-            return entry.first.ends_with(":burn:version") || entry.first.ends_with(":cube:variant");
+            return entry.first.ends_with(":burn:version") ||
+                   entry.first.ends_with(":cube:variant") ||
+                   entry.first.ends_with(":planet_hop:planet_layout");
         });
         std::vector<OptionValue> selections{{}};
         if (selector != entries.end()) {

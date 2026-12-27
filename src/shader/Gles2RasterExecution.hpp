@@ -102,27 +102,8 @@ namespace hyprimate::shader {
         BuiltinWindowRounding,
         BuiltinWindowRadii,
         BuiltinWindowRoundingPower,
-        BuiltinSceneProjection,
-        BuiltinSceneInverse,
-        BuiltinSceneFrom,
-        BuiltinSceneTo,
-        BuiltinSceneCamera,
-        BuiltinSceneOrigin,
-        BuiltinSceneOptions,
-        BuiltinItemTransform,  // unservable: per-item card draws
-        BuiltinItemGeometry,  // unservable: per-item card draws
-        BuiltinItemMaterial,  // unservable: per-item card draws
-        BuiltinItemTint,  // unservable: per-item card draws
         BuiltinCount,
     };
-
-    // True when the slot has no direct-raster value source in Frame / Source /
-    // Target / Values; an active such uniform declines at prepare.
-    [[nodiscard]] constexpr bool builtin_unservable(std::size_t slot) noexcept {
-        return slot == BuiltinPhysicalOrigin || slot == BuiltinPhysicalSource ||
-               slot == BuiltinItemTransform || slot == BuiltinItemGeometry ||
-               slot == BuiltinItemMaterial || slot == BuiltinItemTint;
-    }
 
     // Per-draw values that belong to the pass schedule rather than the frame:
     // hypr_iteration / hypr_iterations and the frame's expanded hypr_seed.

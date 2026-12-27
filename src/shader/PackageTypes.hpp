@@ -23,7 +23,8 @@ namespace hyprimate::shader {
         WorkspaceView,
         MeshIndices,
         WorkspaceItem,
-        LowerScene
+        LowerScene,
+        WorkspaceInventory
     };
     struct Ref {
         ResourceKind kind = ResourceKind::Source;

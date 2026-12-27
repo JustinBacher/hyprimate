@@ -17,11 +17,8 @@ namespace hyprimate::shader {
             if (package.workspace_capture.scene == WorkspaceScene::ItemCards &&
                 pass.phase == Phase::Render && !pass.transform_feedback) {
                 helpers +=
-                    "uniform highp mat4 hypr_scene_projection, hypr_scene_inverse;\n"
-                    "uniform highp vec4 hypr_scene_from, hypr_scene_to, hypr_scene_camera, "
-                    "hypr_scene_origin, hypr_scene_options;\n"
-                    "uniform highp mat4 hypr_item_transform;\n"
-                    "uniform highp vec4 hypr_item_geometry, hypr_item_material, hypr_item_tint;\n";
+                    "uniform highp vec4 hypr_item_state, hypr_item_rect, hypr_item_image_rect, "
+                    "hypr_item_images;\n";
             }
             if (pass.phase == Phase::Render && !pass.transform_feedback && !pass.outputs.empty() &&
                 pass.outputs.front().kind == ResourceKind::Output)
@@ -30,7 +27,8 @@ namespace hyprimate::shader {
                     "uniform highp vec4 hypr_physical_source;\n";
             for (const auto &input : pass.inputs) {
                 if (input.resource.kind == ResourceKind::WorkspaceView ||
-                    input.resource.kind == ResourceKind::WorkspaceItem) {
+                    input.resource.kind == ResourceKind::WorkspaceItem ||
+                    input.resource.kind == ResourceKind::WorkspaceInventory) {
                     helpers += "uniform highp sampler2D ";
                     helpers += input.name;
                     helpers += ";\n";

@@ -3477,6 +3477,292 @@ void main() {
         if (context != EGL_NO_CONTEXT) CHECK(eglDestroyContext(display, context) == EGL_TRUE);
     }
 
+    using Texel = std::array<float, 4>;
+    constexpr Pixel SENTINEL{9, 18, 27, 36};
+
+    void fill_target(const Target &target, const Pixel &value) {
+        const auto before = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+        glClearColor(value[0] / 255.F, value[1] / 255.F, value[2] / 255.F, value[3] / 255.F);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(before));
+    }
+
+    bool target_is(const Target &target, const Pixel &value) {
+        bool same = true;
+        for (int y = 0; y < static_cast<int>(target.height); ++y)
+            for (int x = 0; x < static_cast<int>(target.width); ++x)
+                same = near(pixel(target, x, y), value) && same;
+        return same;
+    }
+
+    // Columns left of `covered` carry `colour`; every other pixel keeps the sentinel.
+    void check_columns(const Target &target, int covered, const Pixel &colour) {
+        for (int y = 0; y < static_cast<int>(target.height); ++y)
+            for (int x = 0; x < static_cast<int>(target.width); ++x)
+                CHECK(near(pixel(target, x, y), x < covered ? colour : SENTINEL));
+    }
+
+    // Row 0 source, row 1 destination colour, row 2 quad extent (column 0 of each row).
+    std::vector<Texel> quad_inventory(std::size_t rows, const Texel &destination, float extent) {
+        std::vector<Texel> texels(rows * 4, Texel{0, 0, 0, 1});
+        texels[4] = destination;
+        texels[8] = Texel{extent, 0, 0, 0};
+        return texels;
+    }
+
+    Frame workspace_frame(std::uint64_t tick) {
+        Frame frame;
+        frame.tick = tick;
+        frame.event = Event::Workspace;
+        frame.progress = 0.5F;
+        return frame;
+    }
+
+    // Owns the borrowed workspace views and scene; keep it alive for every render and
+    // keep any inventory vector assigned to scene.inventory alive too (it is a span).
+    struct QuadScene {
+        std::array<GLuint, WORKSPACE_VIEW_COUNT> views{};
+        WorkspaceSceneInputs scene{};
+
+        QuadScene() {
+            const Pixel white{255, 255, 255, 255};
+            for (std::uint16_t index : {1, 2, 3, 4, 6, 7, 8, 9})
+                views[index] = texture(1, 1, &white);
+        }
+        ~QuadScene() {
+            for (GLuint view : views) glDeleteTextures(1, &view);
+        }
+        QuadScene(const QuadScene &) = delete;
+        QuadScene &operator=(const QuadScene &) = delete;
+
+        Source source_of(const Layers &layers) {
+            Source source = layers.source;
+            source.workspace_views = views;
+            source.workspace_scene = &scene;
+            return source;
+        }
+    };
+
+    Package quad_package() {
+        auto package = simple();
+        package.version = 2;
+        package.events = {Event::Workspace};
+        package.workspace_capture.profile = WorkspaceCaptureProfile::SceneStack;
+        package.workspace_capture.scene = WorkspaceScene::ItemCards;
+        package.meshes = {Mesh{.name = "quad", .count = 6}};
+        package.passes[0].vertex = R"(
+out vec2 hypr_uv;
+void main() {
+    const vec2 corner[6] = vec2[6](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0),
+        vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0));
+    vec2 p = corner[gl_VertexID];
+    hypr_uv = p;
+    float extent = texelFetch(inventory, ivec2(0, 2), 0).x;
+    gl_Position = vec4(mix(-1.0, 2.0 * extent - 1.0, p.x), mix(-1.0, 1.0, p.y), 0.0, 1.0);
+}
+)";
+        package.passes[0].fragment = R"(
+layout(location=0) out vec4 color;
+void main() { color = texelFetch(inventory, ivec2(0, 1), 0) + max(hypr_progress - 1.0, 0.0) * texelFetch(before, ivec2(0, 0), 0); }
+)";
+        package.passes[0].mesh = 0;
+        package.passes[0].clear = false;
+        package.passes[0].inputs = {
+            {"inventory", {ResourceKind::WorkspaceInventory, 0, Side::Single}},
+            {"before", {ResourceKind::WorkspaceView, 1, Side::Single}}};
+        return package;
+    }
+
+    Package previews_package() {
+        auto package = quad_package();
+        package.passes[0].vertex = R"(
+out vec2 hypr_uv;
+void main() {
+    const vec2 corner[6] = vec2[6](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0),
+        vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0));
+    vec2 p = corner[gl_VertexID];
+    hypr_uv = p;
+    vec2 placed = hypr_item_rect.xy + p * hypr_item_rect.zw;
+    gl_Position = vec4(placed * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+        package.passes[0].fragment = R"(
+layout(location=0) out vec4 color;
+void main() {
+    float tone = texelFetch(inventory, ivec2(0, int(hypr_item_state.x)), 0).x;
+    color = vec4(tone, hypr_item_state.y, hypr_item_image_rect.z, hypr_item_images.x + 0.5 * hypr_item_images.y)
+        + max(hypr_progress - 1.0, 0.0) * texelFetch(before, ivec2(0, 0), 0);
+}
+)";
+        package.passes[0].workspace_items = WorkspaceItems::Previews;
+        return package;
+    }
+
+    void workspace_inventory_quad_covers_only_its_extent() {
+        // Two triangles scaled by the row-2 extent: columns 0-1 take row 1's colour,
+        // columns 2-3 keep the sentinel the target was filled with.
+        Layers layers(4, 4);
+        QuadScene workspace;
+        const auto rows = quad_inventory(4, {0.5F, 0.25F, 0.75F, 1.F}, 0.5F);
+        workspace.scene.inventory = rows;
+        const Source source = workspace.source_of(layers);
+        Program program;
+        Instance instance;
+        std::string error;
+        if (checked(program.initialize(quad_package(), {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 4, 4, error), error)) {
+            fill_target(layers.target, SENTINEL);
+            instance.advance(workspace_frame(1));
+            CHECK(checked(instance.render(source, layers.target, true, error), error));
+            check_columns(layers.target, 2, {128, 64, 191, 255});
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void workspace_previews_route_each_uniform_set_to_its_item() {
+        // Per item: state.x picks the inventory row (red), state.y is green, image_rect.z is
+        // blue, images feeds alpha. rect places each quad. Columns 2-3 and 6-7 keep the sentinel.
+        Layers layers(8, 4);
+        QuadScene workspace;
+        std::vector<Texel> rows(6 * 4, Texel{0, 0, 0, 1});
+        rows[3 * 4] = {0.25F, 0, 0, 1};
+        rows[4 * 4] = {0.75F, 0, 0, 1};
+        workspace.scene.inventory = rows;
+        std::vector<WorkspaceSceneItem> items(2);
+        items[0].state = {3.F, 0.5F, 1.F, 4.F};
+        items[0].rect = {0.F, 0.F, 0.25F, 1.F};
+        items[0].image_rect = {0.F, 0.F, 1.F, 1.F};
+        items[0].images = {1.F, 0.F, 0.F, 0.F};
+        items[1].state = {4.F, 0.25F, 1.F, 4.F};
+        items[1].rect = {0.5F, 0.F, 0.25F, 1.F};
+        items[1].image_rect = {0.25F, 0.F, 0.5F, 1.F};
+        items[1].images = {0.F, 1.F, 0.F, 0.F};
+        workspace.scene.previews = items;
+        const Source source = workspace.source_of(layers);
+        Program program;
+        Instance instance;
+        std::string error;
+        if (checked(program.initialize(previews_package(), {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 8, 4, error), error)) {
+            fill_target(layers.target, SENTINEL);
+            instance.advance(workspace_frame(1));
+            CHECK(checked(instance.render(source, layers.target, true, error), error));
+            for (int y = 0; y < 4; ++y) {
+                CHECK(near(pixel(layers.target, 0, y), {64, 128, 255, 255}));
+                CHECK(near(pixel(layers.target, 1, y), {64, 128, 255, 255}));
+                CHECK(near(pixel(layers.target, 2, y), SENTINEL));
+                CHECK(near(pixel(layers.target, 3, y), SENTINEL));
+                CHECK(near(pixel(layers.target, 4, y), {191, 64, 128, 128}));
+                CHECK(near(pixel(layers.target, 5, y), {191, 64, 128, 128}));
+                CHECK(near(pixel(layers.target, 6, y), SENTINEL));
+                CHECK(near(pixel(layers.target, 7, y), SENTINEL));
+            }
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void workspace_inventory_reupload_on_one_instance() {
+        Layers layers(4, 4);
+        QuadScene workspace;
+        const auto four = quad_inventory(4, {0.5F, 0.25F, 0.75F, 1.F}, 0.5F);
+        const auto six = quad_inventory(6, {0.25F, 0.75F, 0.5F, 1.F}, 0.75F);
+        const auto three = quad_inventory(3, {0.75F, 0.5F, 0.25F, 1.F}, 0.25F);
+        const Source source = workspace.source_of(layers);
+        Program program;
+        Instance instance;
+        std::string error;
+        if (checked(program.initialize(quad_package(), {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 4, 4, error), error)) {
+            const auto draw = [&](const std::vector<Texel> &rows, std::uint64_t tick) {
+                workspace.scene.inventory = rows;
+                fill_target(layers.target, SENTINEL);
+                instance.advance(workspace_frame(tick));
+                return checked(instance.render(source, layers.target, true, error), error);
+            };
+            if (draw(four, 1)) check_columns(layers.target, 2, {128, 64, 191, 255});
+            if (draw(six, 2)) check_columns(layers.target, 3, {64, 191, 128, 255});
+            if (draw(three, 3)) check_columns(layers.target, 1, {191, 128, 64, 255});
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void workspace_invalid_inventory_fails_without_touching_target() {
+        Layers layers(4, 4);
+        QuadScene workspace;
+        const auto valid = quad_inventory(4, {0.5F, 0.25F, 0.75F, 1.F}, 0.5F);
+        auto notANumber = valid;
+        notANumber[4][0] = std::numeric_limits<float>::quiet_NaN();
+        const std::vector<Texel> none;
+        const std::vector<Texel> oneRow(4, Texel{0, 0, 0, 1});
+        const std::vector<Texel> nineTexels(9, Texel{0, 0, 0, 1});
+        const auto tooMany = quad_inventory(4097, {0.5F, 0.25F, 0.75F, 1.F}, 0.5F);
+        const Source source = workspace.source_of(layers);
+        Program program;
+        Instance instance;
+        std::string error;
+        if (checked(program.initialize(quad_package(), {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 4, 4, error), error)) {
+            std::uint64_t tick = 1;
+            const auto renderRows = [&](const std::vector<Texel> &rows) {
+                workspace.scene.inventory = rows;
+                error.clear();
+                fill_target(layers.target, SENTINEL);
+                instance.advance(workspace_frame(tick++));
+                return instance.render(source, layers.target, true, error);
+            };
+            const std::array<const std::vector<Texel> *, 5> invalid{
+                &none, &oneRow, &nineTexels, &notANumber, &tooMany};
+            for (const std::vector<Texel> *rows : invalid) {
+                CHECK(!renderRows(*rows));
+                CHECK(!error.empty());
+                CHECK(target_is(layers.target, SENTINEL));
+            }
+            CHECK(checked(renderRows(valid), error));
+            check_columns(layers.target, 2, {128, 64, 191, 255});
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void workspace_render_restores_texture_unit_state() {
+        Layers layers(4, 4);
+        QuadScene workspace;
+        const auto rows = quad_inventory(4, {0.5F, 0.25F, 0.75F, 1.F}, 0.5F);
+        workspace.scene.inventory = rows;
+        const Source source = workspace.source_of(layers);
+        const Pixel known{200, 100, 50, 255};
+        Program program;
+        Instance instance;
+        std::string error;
+        GLuint bound = 0;
+        if (checked(program.initialize(quad_package(), {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 4, 4, error), error)) {
+            bound = texture(1, 1, &known);
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, bound);
+            // The host may also leave its own upload layout and buffer bound.
+            GLuint unpack = 0;
+            glGenBuffers(1, &unpack);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack);
+            glBufferData(GL_PIXEL_UNPACK_BUFFER, 1024, nullptr, GL_STREAM_DRAW);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 7);
+            fill_target(layers.target, SENTINEL);
+            instance.advance(workspace_frame(1));
+            CHECK(checked(instance.render(source, layers.target, true, error), error));
+            check_columns(layers.target, 2, {128, 64, 191, 255});
+            CHECK(integer(GL_ACTIVE_TEXTURE) == static_cast<GLint>(GL_TEXTURE3));
+            CHECK(integer(GL_TEXTURE_BINDING_2D) == static_cast<GLint>(bound));
+            CHECK(integer(GL_PIXEL_UNPACK_BUFFER_BINDING) == static_cast<GLint>(unpack));
+            CHECK(integer(GL_UNPACK_ROW_LENGTH) == 7);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            glDeleteBuffers(1, &unpack);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        glDeleteTextures(1, &bound);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
 }  // namespace
 
 int main(int argc, char *const *argv) {
@@ -3533,5 +3819,10 @@ int main(int argc, char *const *argv) {
     private_output_depth_context_recreation();
     private_output_depth_shares_owned_group_and_rejects_extent_mismatch();
     full_source_edges_ignore_borrowed_sampler_state();
+    workspace_inventory_quad_covers_only_its_extent();
+    workspace_previews_route_each_uniform_set_to_its_item();
+    workspace_inventory_reupload_on_one_instance();
+    workspace_invalid_inventory_fails_without_touching_target();
+    workspace_render_restores_texture_unit_state();
     return g_failures == 0 ? 0 : 1;
 }

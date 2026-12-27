@@ -595,8 +595,6 @@ namespace {
                         return false;
                     const GLuint output = texture_name(scene_frame.presentation);
                     if (!output) return false;
-                    const double aspect =
-                        scene_frame.presentation->m_size.x / scene_frame.presentation->m_size.y;
                     const GLuint liveOutput = texture_name(ctx.m_data.outFB);
                     const GLuint liveCurrent = texture_name(ctx.m_data.currentFB);
                     // Non-exportable or feedback textures (mirrors, non-normal transforms, or
@@ -617,19 +615,11 @@ namespace {
                     owner.m_styles.for_each([&]<class Style>(const auto &resources) {
                         if (Style::KIND != owner.m_style_kind) return;
                         if constexpr (requires {
-                                          Style::prepare_package_scene(resources,
-                                              entry.package_scene,
-                                              scene_frame,
-                                              sample.progress,
-                                              aspect,
-                                              texture);
+                                          Style::prepare_package_scene(
+                                              resources, entry.package_scene, scene_frame, texture);
                                       }) {
-                            prepared = Style::prepare_package_scene(resources,
-                                entry.package_scene,
-                                scene_frame,
-                                sample.progress,
-                                aspect,
-                                texture);
+                            prepared = Style::prepare_package_scene(
+                                resources, entry.package_scene, scene_frame, texture);
                         }
                     });
                     if (!prepared || !authorized()) return false;

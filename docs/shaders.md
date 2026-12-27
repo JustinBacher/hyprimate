@@ -410,17 +410,29 @@ or over-budget stack declines rather than reducing capture quality or
 reusing stale images. The [scene stack example](../effects/workspace-stack/effect.json)
 visualizes the stages without WASM or compute.
 
-### Experimental Planet Hop scene items
+### Scene stack items
 
-A `scene_stack` package may request `"scene": "planet_hop"` to use the
-selected Planet Hop style's scene options and its retained workspace inventory.
-This is a Planet-specific contract, not a general-purpose scene graph. It
-requires `style="planet_hop"`; HUD mode additionally requires `live_layers`,
-and the non-HUD manifest cannot request it. Authorization remains tied to the
-current output, endpoint receipts and inventory owners, and is rechecked
-before display. Protected content, output changes and failed capture revoke
-the presentation. Preview images retain the existing one-preview-capture per
+A `scene_stack` package may request `"scene": "item_cards"` to receive the
+retained workspace inventory and one texture set per item. The interface is
+generic: the host supplies no camera, projection, or layout, so the package
+decides placement from the inventory and item state. It requires
+`style="planet_hop"`; HUD mode additionally requires `live_layers`, and the
+non-HUD manifest cannot request it. Authorization remains tied to the current
+output, endpoint receipts and inventory owners, and is rechecked before
+display. Protected content, output changes and failed capture revoke the
+presentation. Preview images retain the existing one-preview-capture per
 output frame and two-million-texel journey budget.
+
+The `workspace.inventory` sampler is an RGBA32F texture with four texels per
+row. Rows 0 and 1 are the source and destination endpoints; rows 2 and up are
+the previews, in draw order. Each row uses these texels:
+
+- Texel 0: monitor rectangle `x, y, width, height` in logical pixels.
+- Texel 1: zero-based order within the monitor, the monitor's row count, its
+  zero-based monitor index, and flags (1 numbered, 2 special, summed).
+- Texel 2: unsigned placement as four little-endian 16-bit chunks, lowest
+  chunk first.
+- Texel 3: workspace number, or 0 when unnumbered, then reserved zeros.
 
 Raster render passes can declare `"workspace_items": "previews"` or
 `"workspace_items": "foreground"` to draw once per corresponding item.
@@ -428,23 +440,30 @@ They must preserve their color target (`"clear": false`) and may bind
 `workspace.item.image`, `workspace.item.backdrop`,
 `workspace.item.previous.image` and `workspace.item.previous.backdrop`;
 missing item textures are zero and must only be sampled when present.
-The runtime supplies the item uniforms `hypr_item_transform` (mat4) and
-`hypr_item_geometry`, `hypr_item_material`, `hypr_item_tint` (vec4).
-The foreground material contains kind (bottom 0, window surface 1, floating
-window 2, top 3), current-generation mix, opacity, and endpoint index.
-Floating geometry contains the normalized image rectangle and transform.
-Preview geometry contains the relative center and radius; its material contains
-owner aspect, Y rotation, current-generation mix, and placement modulo three.
-Preview tint holds RGB tint and an image-presence bitmask in its fourth lane.
 
-Scene render passes also receive `hypr_scene_projection` and
-`hypr_scene_inverse` matrices, `hypr_scene_from` and `hypr_scene_to`
-(relative center and curvature), `hypr_scene_camera` (camera position and
-envelope), `hypr_scene_origin` (world origin and travel progress), and
-`hypr_scene_options` (radius, coverage, rotation limit, elevation). The
-[wide Planet manifests](../effects/planet-hop/effect-wide.json)
-show the ordered preview, opaque and foreground passes sharing named private
-depth. This experimental route is not a native renderer retirement claim.
+Raster render passes under `item_cards` also receive these vec4 item uniforms:
+
+- `hypr_item_state` is `{row, mix, opacity, kind}`. Foreground layers use row
+  0 for the source endpoint and 1 for the destination; previews use their
+  inventory row. Kind is 0 bottom, 1 window surface, 2 independent (floating
+  window), 3 top, or 4 preview. Mix is the current generation's weight;
+  layers use 1 when there is no previous generation. Layers have opacity 1, and
+  floating windows keep their own mix and opacity.
+- `hypr_item_rect` and `hypr_item_image_rect` are the normalized desktop
+  rectangle and sampled image rectangle, each `x, y, width, height`. Only floating windows
+  use them; the other items leave both at the default `{0, 0, 1, 1}`. A cropped
+  window samples the whole image, `{0, 0, 1, 1}`; otherwise its sample
+  rectangle equals its desktop rectangle.
+- `hypr_item_images` holds presence flags, 1 or 0, for the current image,
+  current backdrop, previous image, and previous backdrop. Previews set only
+  the current and previous image flags. Preview textures are mipmapped;
+  foreground textures are not.
+
+The package owns all layout and styling: fades, overlay modes, transforms,
+elevation and tint are chosen in the package, not supplied by the host.
+The [wide manifest](../effects/planet-hop/effect-wide.json) is the portable
+example. Its ordered preview, opaque and foreground passes share named private
+depth. This is a scene-stack interface, not a native renderer retirement claim.
 
 ## Optional portable compute
 

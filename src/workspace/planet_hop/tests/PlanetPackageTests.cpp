@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,9 +29,11 @@
 #include "config_settings_generated.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shared/ScopeExit.hpp"
+#include "workspace/WorkspaceInventoryPackage.hpp"
+#include "workspace/WorkspacePackageScene.hpp"
 #include "workspace/WorkspaceTransition.hpp"
+#include "workspace/planet_hop/PlanetHopPolicy.hpp"
 #include "workspace/planet_hop/PlanetPackage.hpp"
-#include "workspace/planet_hop/PlanetScene.hpp"
 
 namespace {
     namespace shader = hyprimate::shader;
@@ -38,6 +41,7 @@ namespace {
     using hyprimate::workspace::Direction;
     using hyprimate::workspace::JourneyEndpoint;
     using hyprimate::workspace::Transition;
+    using hyprimate::workspace::WorkspacePackageScene;
     using shader::WorkspaceView;
     using Pixels = std::vector<unsigned char>;
 
@@ -45,6 +49,9 @@ namespace {
     constexpr float DURATION = .8F;
     constexpr std::array<float, 9> FULL_PHASES{0.F, .025F, .1F, .25F, .5F, .75F, .9F, .975F, 1.F};
     constexpr std::array<float, 5> CORE_PHASES{0.F, .25F, .5F, .75F, 1.F};
+    // Row flights look between both planets halfway through the turn. Compare
+    // materials on the way out, while one is in view.
+    constexpr float PLANET_PHASE = .25F;
     constexpr std::array<WorkspaceView, 4> PLANES{WorkspaceView::Wallpaper,
         WorkspaceView::BeforeWindows,
         WorkspaceView::AfterWindows,
@@ -55,33 +62,63 @@ namespace {
     bool g_software_renderer = false;
 
     struct WideSceneConfig {
-        bool depth_enabled = true;
-        float depth_strength = 0.018F;
         float fade = 0.2F;
-        float elevation = 0.2F;
         float solar_background_scale = 0.75F;
-        bool rotation_enabled = true;
-        float rotation_limit = 0.35F;
+        float elevation = .2F;
+        float rotation_limit = .35F;
+        hyprimate::config::PlanetHopWindowMode window_mode =
+            hyprimate::config::PlanetHopWindowMode::Surface;
+        hyprimate::config::PlanetHopOverlayMode overlay_mode =
+            hyprimate::config::PlanetHopOverlayMode::Fade;
     };
 
-    struct LayerTextures {
-        GLuint image = 0;
+    // Frame duck type consumed by prepare_workspace_scene; textures are fixture views.
+    struct PackageLayer {
+        GLuint accumulated = 0;
         GLuint backdrop = 0;
-        GLuint previous_image = 0;
-        GLuint previous_backdrop = 0;
+    };
+
+    struct PackageGeneration {
+        PackageLayer bottom;
+        PackageLayer windows;
+        PackageLayer top;
+    };
+
+    struct PackageRect {
+        float x = 0, y = 0, w = 0, h = 0;
+    };
+
+    struct PackageWindow {
+        PackageLayer layer;
+        PackageLayer previous_layer;
         float live_mix = 1.F;
+        float opacity = 1.F;
+        PackageRect rect;
+        bool cropped = false;
     };
 
-    struct FloatingWindow {
-        LayerTextures layer;
-        std::array<float, 4> rect{};
-    };
-
-    struct NeighborInfo {
+    struct PackageCapture {
         JourneyEndpoint endpoint;
-        planet::Vec3 center;
+        PackageLayer bottom;
+        PackageLayer windows;
+        PackageLayer top;
+        std::shared_ptr<const PackageGeneration> previous;
+        float live_mix = 1.F;
+        const std::vector<PackageWindow> *floating = nullptr;
+    };
+
+    struct PackagePreview {
+        JourneyEndpoint endpoint;
         GLuint image = 0;
         GLuint previous_image = 0;
+        float live_mix = .5F;
+    };
+
+    struct PackageFrame {
+        PackageCapture source;
+        PackageCapture destination;
+        const std::vector<PackagePreview> *neighbors = nullptr;
+        bool native_hud = false;
     };
 
     shader::GlProc resolver(const char *name) {
@@ -207,6 +244,10 @@ namespace {
                         const auto index = shader::workspace_view_index(
                             destination != 0, PLANES[plane], previous != 0);
                         views[index] = make_texture(&captures[previous][destination][plane]);
+                        // Fixture previews have just one level. Make them complete for the
+                        // adapter's mipmapped sampler without altering the source samples.
+                        if (PLANES[plane] == WorkspaceView::AfterShell)
+                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
                     }
                 }
             }
@@ -229,14 +270,6 @@ namespace {
         }
         GLuint view(bool destination, WorkspaceView plane, bool previous = false) const {
             return views[shader::workspace_view_index(destination, plane, previous)];
-        }
-        LayerTextures layer(
-            bool destination, WorkspaceView image, WorkspaceView backdrop, float mix) const {
-            return {.image = view(destination, image),
-                .backdrop = view(destination, backdrop),
-                .previous_image = view(destination, image, true),
-                .previous_backdrop = view(destination, backdrop, true),
-                .live_mix = mix};
         }
         shader::Source source(float source_mix, float destination_mix, bool reversed) const {
             for (std::size_t previous = 0; previous < 2; ++previous) {
@@ -309,6 +342,96 @@ namespace {
         return count;
     }
 
+    // Durable placement slot plus owner geometry, as snapshotted by the compositor.
+    JourneyEndpoint package_endpoint(std::uint32_t number,
+        std::uint64_t placement,
+        std::uint64_t owner = 0,
+        double x = 0,
+        double y = 0,
+        double width = WIDTH,
+        double height = HEIGHT) {
+        return {.identity = number,
+            .numbered = number,
+            .logical_order = number,
+            .placement = placement,
+            .owner = owner,
+            .monitor_x = x,
+            .monitor_y = y,
+            .monitor_width = width,
+            .monitor_height = height};
+    }
+
+    struct PackageCase {
+        JourneyEndpoint from;
+        JourneyEndpoint to;
+        std::vector<JourneyEndpoint> neighbors{};
+    };
+
+    PackageCase package_case(planet::Layout layout, bool reversed) {
+        if (layout == planet::Layout::Monitor) {
+            return {.from = reversed ? package_endpoint(2, 1) : package_endpoint(1, 0),
+                .to = reversed ? package_endpoint(1, 0) : package_endpoint(2, 1),
+                .neighbors = {package_endpoint(3, 2)}};
+        }
+        if (layout == planet::Layout::All) {
+            const auto one = package_endpoint(1, 2, 0, 700, 900, 1920, 1080);
+            const auto three = package_endpoint(3, 6, 0, 700, 900, 1920, 1080);
+            return {.from = reversed ? three : one,
+                .to = reversed ? one : three,
+                .neighbors = {package_endpoint(10, 20, 0, 700, 900, 1920, 1080),
+                    package_endpoint(2, 4, 1, 0, 0, 1600, 900),
+                    package_endpoint(9, 18, 2, 1600, 0, 1600, 900)}};
+        }
+        PackageCase result{.from = reversed ? package_endpoint(3, 6) : package_endpoint(1, 2),
+            .to = reversed ? package_endpoint(1, 2) : package_endpoint(3, 6)};
+        for (const std::uint32_t number : {2U, 4U, 5U, 6U, 7U, 8U, 9U, 10U})
+            result.neighbors.push_back(package_endpoint(number, 2ULL * number));
+        return result;
+    }
+
+    PackageGeneration package_generation(const Fixture &fixture, bool destination, bool previous) {
+        const auto layer = [&](WorkspaceView image, WorkspaceView backdrop) {
+            return PackageLayer{.accumulated = fixture.view(destination, image, previous),
+                .backdrop = fixture.view(destination, backdrop, previous)};
+        };
+        return {.bottom = layer(WorkspaceView::BeforeWindows, WorkspaceView::Wallpaper),
+            .windows = layer(WorkspaceView::AfterWindows, WorkspaceView::BeforeWindows),
+            .top = layer(WorkspaceView::AfterShell, WorkspaceView::AfterWindows)};
+    }
+
+    PackageCapture package_capture(const Fixture &fixture,
+        const JourneyEndpoint &endpoint,
+        bool destination,
+        float mix,
+        const std::vector<PackageWindow> *floating) {
+        const auto current = package_generation(fixture, destination, false);
+        return {.endpoint = endpoint,
+            .bottom = current.bottom,
+            .windows = current.windows,
+            .top = current.top,
+            .previous = std::make_shared<const PackageGeneration>(
+                package_generation(fixture, destination, true)),
+            .live_mix = mix,
+            .floating = floating};
+    }
+
+    PackageWindow package_window(
+        const Fixture &fixture, bool destination, float mix, PackageRect rect) {
+        return {.layer = package_generation(fixture, destination, false).windows,
+            .previous_layer = package_generation(fixture, destination, true).windows,
+            .live_mix = mix,
+            .opacity = 1.F,
+            .rect = rect,
+            .cropped = false};
+    }
+
+    PackagePreview package_preview(const Fixture &fixture, const JourneyEndpoint &endpoint) {
+        return {.endpoint = endpoint,
+            .image = fixture.view(false, WorkspaceView::AfterShell),
+            .previous_image = fixture.view(true, WorkspaceView::AfterShell),
+            .live_mix = .5F};
+    }
+
     bool run_focused(const shader::Package &package,
         bool overlay_world,
         bool window_fade,
@@ -316,7 +439,7 @@ namespace {
         bool hud = false,
         const std::string &material_overrides = {},
         bool exhaustive_phases = false,
-        std::string_view golden_mid_name = {},
+        std::string_view golden_name = {},
         bool verify_multi_phase_goldens = false) {
         if (package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
             package.workspace_capture.timing != shader::WorkspaceCaptureTiming::Configured ||
@@ -414,7 +537,8 @@ namespace {
                                 phase);
                             return false;
                         }
-                        if (direction == 1 && mixes[0] == 1.F && !descending && phase == .5F)
+                        if (direction == 1 && mixes[0] == 1.F && !descending &&
+                            phase == PLANET_PHASE)
                             witness = candidate;
                         if ((phase == .25F || phase == .5F || phase == .75F) &&
                             changed(fixture.endpoint(reversed, false), candidate) < 32) {
@@ -434,11 +558,12 @@ namespace {
                                 if (direction == 1 && phase == .75F &&
                                     !verify_golden("focused-default-fwd-p075", candidate))
                                     return false;
-                                if (direction == -1 && phase == .5F &&
-                                    !verify_golden("focused-default-rev-p050", candidate))
+                                if (direction == -1 && phase == PLANET_PHASE &&
+                                    !verify_golden("focused-default-rev-p025", candidate))
                                     return false;
-                            } else if (!golden_mid_name.empty() && direction == 1 && phase == .5F) {
-                                if (!verify_golden(std::string(golden_mid_name), candidate))
+                            } else if (!golden_name.empty() && direction == 1 &&
+                                       phase == PLANET_PHASE) {
+                                if (!verify_golden(std::string(golden_name), candidate))
                                     return false;
                             }
                         }
@@ -490,27 +615,14 @@ namespace {
         std::string_view single_golden_name = {},
         planet::Layout single_golden_layout = planet::Layout::Monitor,
         Pixels *monitor_witness = nullptr) {
-        if (package.parameters.size() != 18 ||
-            package.workspace_capture.scene != shader::WorkspaceScene::ItemCards ||
+        if (package.workspace_capture.scene != shader::WorkspaceScene::ItemCards ||
             package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
             package.workspace_capture.live_layers != hud) {
             std::fprintf(stderr,
-                "wide Planet manifest does not declare the scene_stack planet_hop contract\n");
+                "wide Planet manifest does not declare the scene_stack item_cards contract\n");
             return false;
         }
-        auto values = material_overrides.empty()
-                          ? shader::parameter_values(package)
-                          : shader::parameter_values(package, "{" + material_overrides + "}");
         std::string error;
-        shader::Program program;
-        shader::Instance instance;
-        if (!values || !program.initialize(package, *values, error, resolver) ||
-            !instance.initialize(program, WIDTH, HEIGHT, error)) {
-            std::fprintf(stderr,
-                "wide Planet package initialization failed: %s\n",
-                values ? error.c_str() : values.error().c_str());
-            return false;
-        }
         const Fixture fixture(hud);
         if (!fixture.valid()) return false;
         std::uint64_t tick = 0;
@@ -519,33 +631,87 @@ namespace {
             g_quick_wide ? std::span<const float>{CORE_PHASES}.subspan(2, 1)
                          : std::span<const float>{CORE_PHASES};
 
+        const auto resolve_texture = [](GLuint texture) { return texture; };
         for (const auto layout :
             {planet::Layout::Monitor, planet::Layout::All, planet::Layout::SolarSystem}) {
+            std::string overrides = material_overrides;
+            const auto number = [&](const char *name, auto value) {
+                if (!overrides.empty()) overrides += ',';
+                overrides += std::string("\"") + name + "\":" + std::to_string(value);
+            };
+            const auto boolean = [&](const char *name, bool value) {
+                if (!overrides.empty()) overrides += ',';
+                overrides += std::string("\"") + name + "\":" + (value ? "true" : "false");
+            };
+            number("planet_layout", static_cast<int>(layout));
+            number("planet_coverage", coverage);
+            number("elevation", config.elevation);
+            number("rotation_limit", config.rotation_limit);
+            number("solar_background_scale", config.solar_background_scale);
+            number("fade", config.fade);
+            boolean("window_fade",
+                !floating && config.window_mode == hyprimate::config::PlanetHopWindowMode::Fade);
+            boolean("overlay_world",
+                config.overlay_mode == hyprimate::config::PlanetHopOverlayMode::World);
+            auto values = shader::parameter_values(package, "{" + overrides + "}");
+            shader::Program program;
+            shader::Instance instance;
+            if (!values || !program.initialize(package, *values, error, resolver) ||
+                !instance.initialize(program, WIDTH, HEIGHT, error)) {
+                std::fprintf(stderr,
+                    "wide Planet package initialization failed layout=%d: %s\n",
+                    int(layout),
+                    values ? error.c_str() : values.error().c_str());
+                return false;
+            }
             bool preview_seen = false;
             for (const int direction : {1, -1}) {
                 const bool reversed = direction < 0;
-                const JourneyEndpoint from{.identity = reversed ? 2 : 1,
-                    .numbered = reversed ? 2U : 1U,
-                    .logical_order = reversed ? 2U : 1U,
-                    .placement = reversed ? 1U : 0U,
-                    .owner = 0,
-                    .monitor_width = WIDTH,
-                    .monitor_height = HEIGHT};
-                const JourneyEndpoint to{.identity = reversed ? 1 : 2,
-                    .numbered = reversed ? 1U : 2U,
-                    .logical_order = reversed ? 1U : 2U,
-                    .placement = reversed ? 0U : 1U,
-                    .owner = 0,
-                    .monitor_width = WIDTH,
-                    .monitor_height = HEIGHT};
-                planet::SceneOptions options{};
-                options.planet_layout = layout;
-                options.planet_coverage = coverage;
-                options.rotation_enabled = config.rotation_enabled;
-                options.rotation_limit = config.rotation_limit;
-                const auto journey =
-                    planet::make_journey(from, to, options, double(WIDTH) / HEIGHT);
+                const auto topology = package_case(layout, reversed);
 
+                const auto include = [&](const JourneyEndpoint &candidate) {
+                    return candidate.identity != topology.from.identity &&
+                           candidate.identity != topology.to.identity &&
+                           planet::scene_member(candidate, topology.from, topology.to, layout);
+                };
+
+                const PackageRect full{0.F, 0.F, 1.F, 1.F};
+                std::vector<PackageWindow> source_windows, destination_windows;
+                if (floating) {
+                    const auto source_rect = hud ? full : PackageRect{.15F, .15F, .65F, .7F};
+                    const auto destination_rect = hud ? full : PackageRect{.2F, .2F, .65F, .7F};
+                    source_windows.push_back(package_window(fixture, reversed, .3F, source_rect));
+                    destination_windows.push_back(
+                        package_window(fixture, !reversed, .7F, destination_rect));
+                }
+
+                std::vector<PackagePreview> neighbors;
+                if (inventory)
+                    for (const auto &endpoint : topology.neighbors)
+                        neighbors.push_back(package_preview(fixture, endpoint));
+
+                const PackageFrame frame{.source = package_capture(fixture,
+                                             topology.from,
+                                             reversed,
+                                             .3F,
+                                             floating ? &source_windows : nullptr),
+                    .destination = package_capture(fixture,
+                        topology.to,
+                        !reversed,
+                        .7F,
+                        floating ? &destination_windows : nullptr),
+                    .neighbors = inventory ? &neighbors : nullptr,
+                    .native_hud = hud};
+
+                WorkspacePackageScene storage;
+                if (!hyprimate::workspace::prepare_workspace_scene(
+                        storage, frame, include, floating, resolve_texture)) {
+                    std::fprintf(stderr,
+                        "wide Planet prepare failed layout=%d direction=%d\n",
+                        int(layout),
+                        direction);
+                    return false;
+                }
                 std::vector<Pixels> ascending(phases.size());
                 for (const bool descending : {false, true}) {
                     if (g_quick_wide && descending) continue;
@@ -553,199 +719,8 @@ namespace {
                         const std::size_t slot =
                             descending ? phases.size() - 1 - phase_index : phase_index;
                         const float phase = phases[slot];
-                        const auto frame = planet::evaluate(journey, phase, double(WIDTH) / HEIGHT);
-
-                        const auto side_capture = [&](int side) {
-                            const bool dest = side != 0 ? !reversed : reversed;
-                            const float mix = side != 0 ? .7F : .3F;
-                            return std::array<LayerTextures, 3>{fixture.layer(dest,
-                                                                    WorkspaceView::BeforeWindows,
-                                                                    WorkspaceView::Wallpaper,
-                                                                    mix),
-                                fixture.layer(dest,
-                                    WorkspaceView::AfterWindows,
-                                    WorkspaceView::BeforeWindows,
-                                    mix),
-                                fixture.layer(dest,
-                                    WorkspaceView::AfterShell,
-                                    WorkspaceView::AfterWindows,
-                                    mix)};
-                        };
-
-                        std::array<FloatingWindow, 2> windows{};
-                        if (floating) {
-                            for (int side = 0; side < 2; ++side) {
-                                const auto layers_side = side_capture(side);
-                                windows[side] = {.layer = layers_side[1],
-                                    .rect = hud ? std::array{0.F, 0.F, 1.F, 1.F}
-                                                : (side == 0 ? std::array{.15F, .15F, .65F, .7F}
-                                                             : std::array{.2F, .2F, .65F, .7F})};
-                            }
-                        }
-
-                        std::vector<NeighborInfo> neighbors;
-                        const unsigned count = layout == planet::Layout::SolarSystem ? 20U : 3U;
-                        if (inventory) {
-                            for (unsigned slot_idx = 2; slot_idx < count; ++slot_idx) {
-                                const JourneyEndpoint neighbor{
-                                    .identity = std::int64_t(slot_idx + 1),
-                                    .numbered = slot_idx + 1,
-                                    .logical_order = slot_idx + 1,
-                                    .placement = slot_idx,
-                                    .owner = 0,
-                                    .monitor_width = WIDTH,
-                                    .monitor_height = HEIGHT};
-                                const auto position =
-                                    planet::layout_position(neighbor, options, frame.aspect);
-                                const planet::Vec3 center{position.x - frame.world_origin.x,
-                                    position.y - frame.world_origin.y,
-                                    position.z - frame.world_origin.z};
-                                if (!planet::neighbor_visible(frame,
-                                        center,
-                                        frame.radius * config.solar_background_scale))
-                                    continue;
-                                neighbors.push_back({.endpoint = neighbor,
-                                    .center = center,
-                                    .image = fixture.view(false, WorkspaceView::AfterShell),
-                                    .previous_image =
-                                        fixture.view(true, WorkspaceView::AfterShell)});
-                            }
-                        }
-
-                        const auto vec = [](planet::Vec3 v, double w) {
-                            return std::array<float, 4>{
-                                float(v.x), float(v.y), float(v.z), float(w)};
-                        };
-                        shader::WorkspaceSceneInputs scene{};
-                        scene.projection = frame.view_projection;
-                        scene.inverse = frame.inverse_view_projection;
-                        scene.from = vec(frame.source_center, frame.source_curvature);
-                        scene.to = vec(frame.destination_center, frame.destination_curvature);
-                        scene.camera = vec(frame.camera_position, frame.endpoint_envelope);
-                        scene.origin = vec(frame.world_origin, frame.travel_progress);
-                        scene.options = {float(frame.radius),
-                            float(frame.coverage),
-                            config.rotation_enabled ? float(config.rotation_limit) : 0.F,
-                            config.elevation};
-
-                        std::vector<shader::WorkspaceSceneItem> previews;
-                        for (const auto &neighbor : neighbors) {
-                            const auto nslot = neighbor.endpoint.placement;
-                            shader::WorkspaceSceneItem preview{};
-                            const float phaseOffset =
-                                float((nslot * 11400714819323198485ULL) >> 56U) / 255.F - .5F;
-                            const float limit = config.rotation_enabled
-                                                    ? std::clamp(config.rotation_limit, 0.F, .5F)
-                                                    : 0.F;
-                            const float angle =
-                                limit * float(frame.endpoint_envelope) *
-                                (.3F * phaseOffset +
-                                    .08F * float(std::sin(phase * 3.141592653589793)));
-                            preview.geometry =
-                                vec(neighbor.center, frame.radius * config.solar_background_scale);
-                            preview.material = {
-                                float(WIDTH) / HEIGHT, angle, .5F, float(nslot % 3)};
-                            const float tint = .04F * float(frame.endpoint_envelope);
-                            preview.tint[nslot % 3] = -tint;
-                            preview.tint[((nslot / 3) + 1) % 3] -= tint * .5F;
-                            preview.tint[3] = 3.F;
-                            preview.textures = {neighbor.image, 0, neighbor.previous_image, 0};
-                            previews.push_back(preview);
-                        }
-                        scene.previews = previews;
-
-                        std::vector<shader::WorkspaceSceneItem> layers;
-                        const auto append =
-                            [&](const LayerTextures &layer, int kind, int side, float opacity) {
-                                shader::WorkspaceSceneItem item{};
-                                item.textures = {layer.image,
-                                    layer.backdrop,
-                                    layer.previous_image,
-                                    layer.previous_backdrop};
-                                item.material = {float(kind), layer.live_mix, opacity, float(side)};
-                                layers.push_back(item);
-                            };
-                        for (int side = 0; side < 2; ++side) {
-                            const auto layers_side = side_capture(side);
-                            const float d = side ? 1.F - phase : phase;
-                            const float a =
-                                std::clamp(d / std::clamp(config.fade, .02F, 1.F), 0.F, 1.F);
-                            const float fade = 1.F - a * a * (3.F - 2.F * a);
-                            if (!hud) append(layers_side[0], 0, side, fade);
-                            if (!floating) {
-                                append(layers_side[1], 1, side, 1.F);
-                            } else {
-                                const auto &window = windows[side];
-                                const auto &rect = window.rect;
-                                const double u = rect[0] + rect[2] * .5;
-                                const double v = rect[1] + rect[3] * .5;
-                                const auto center =
-                                    side ? frame.destination_center : frame.source_center;
-                                const auto &rotation =
-                                    side ? frame.destination_rotation : frame.source_rotation;
-                                const double curve =
-                                    side ? frame.destination_curvature : frame.source_curvature;
-                                const auto project = [&](double x, double elevation) {
-                                    return planet::project_surface({.u = x,
-                                        .v = v,
-                                        .aspect = frame.aspect,
-                                        .radius = frame.radius,
-                                        .coverage = frame.coverage,
-                                        .curvature = curve,
-                                        .rotation = rotation,
-                                        .center = center,
-                                        .elevation = elevation});
-                                };
-                                const auto anchor = project(u,
-                                    (config.depth_enabled ? std::abs(config.depth_strength) * .5F
-                                                          : 0.F) +
-                                        std::max(0.F, config.elevation));
-                                const auto east = project(u + .001, 0).position;
-                                const auto west = project(u - .001, 0).position;
-                                planet::Vec3 right{
-                                    east.x - west.x, east.y - west.y, east.z - west.z};
-                                const double length = std::hypot(right.x, right.y, right.z);
-                                if (length > 1e-6) {
-                                    right = {right.x / length, right.y / length, right.z / length};
-                                    const auto n = anchor.normal;
-                                    const planet::Vec3 up{n.y * right.z - n.z * right.y,
-                                        n.z * right.x - n.x * right.z,
-                                        n.x * right.y - n.y * right.x};
-                                    const float w = 2.F * float(frame.aspect) * rect[2];
-                                    const float h = 2.F * rect[3];
-                                    shader::WorkspaceSceneItem item{};
-                                    const auto &layer = window.layer;
-                                    item.textures = {layer.image,
-                                        layer.backdrop,
-                                        layer.previous_image,
-                                        layer.previous_backdrop};
-                                    item.transform = {float(right.x) * w,
-                                        float(right.y) * w,
-                                        float(right.z) * w,
-                                        0,
-                                        float(up.x) * h,
-                                        float(up.y) * h,
-                                        float(up.z) * h,
-                                        0,
-                                        0,
-                                        0,
-                                        1,
-                                        0,
-                                        float(anchor.position.x),
-                                        float(anchor.position.y),
-                                        float(anchor.position.z),
-                                        1};
-                                    item.geometry = rect;
-                                    item.material = {2.F, layer.live_mix, 1.F, float(side)};
-                                    layers.push_back(item);
-                                }
-                            }
-                            if (!hud) append(layers_side[2], 3, side, fade);
-                        }
-                        scene.foreground = layers;
-
                         auto source = fixture.source(.3F, .7F, reversed);
-                        source.workspace_scene = &scene;
+                        source.workspace_scene = &storage.inputs;
                         instance.advance({.tick = ++tick,
                             .event = shader::Event::Workspace,
                             .progress = phase,
@@ -796,8 +771,10 @@ namespace {
                             return false;
                         }
 
-                        if (!previews.empty() && phase > 0.F && phase < 1.F && !descending) {
-                            scene.previews = {};
+                        if (!storage.inputs.previews.empty() && phase > 0.F && phase < 1.F &&
+                            !descending) {
+                            const auto previews = storage.inputs.previews;
+                            storage.inputs.previews = {};
                             fixture.clear();
                             if (!instance.render(source, fixture.target(), true, error)) {
                                 std::fprintf(stderr,
@@ -806,23 +783,28 @@ namespace {
                                 return false;
                             }
                             preview_seen |= changed(actual, fixture.read()) > 2;
-                            scene.previews = previews;
+                            storage.inputs.previews = previews;
                         }
 
-                        if (direction == 1 && !descending && phase == .5F) {
-                            if (monitor_witness != nullptr && layout == planet::Layout::Monitor)
-                                *monitor_witness = actual;
-                            if (check_layout_goldens) {
-                                const char *lname =
-                                    layout == planet::Layout::Monitor
-                                        ? "wide-monitor-p050"
-                                        : (layout == planet::Layout::All ? "wide-all-p050"
-                                                                         : "wide-solarsystem-p050");
-                                if (!verify_golden(lname, actual)) return false;
-                            } else if (!single_golden_name.empty() &&
-                                       layout == single_golden_layout) {
-                                if (!verify_golden(std::string(single_golden_name), actual))
-                                    return false;
+                        if (direction == 1 && !descending) {
+                            const bool solar = layout == planet::Layout::SolarSystem;
+                            if (check_layout_goldens && layout == planet::Layout::All &&
+                                phase == .5F && !verify_golden("wide-all-p050", actual))
+                                return false;
+                            if (phase == (solar ? .5F : PLANET_PHASE)) {
+                                if (monitor_witness != nullptr && layout == planet::Layout::Monitor)
+                                    *monitor_witness = actual;
+                                if (check_layout_goldens) {
+                                    const char *lname = solar ? "wide-solarsystem-p050"
+                                                              : (layout == planet::Layout::All
+                                                                        ? "wide-all-p025"
+                                                                        : "wide-monitor-p025");
+                                    if (!verify_golden(lname, actual)) return false;
+                                } else if (!single_golden_name.empty() &&
+                                           layout == single_golden_layout) {
+                                    if (!verify_golden(std::string(single_golden_name), actual))
+                                        return false;
+                                }
                             }
                         }
 
@@ -856,9 +838,9 @@ namespace {
                                     error.c_str());
                                 return false;
                             }
-                            auto invalid = layers;
+                            auto invalid = storage.foreground;
                             invalid.front().textures[0] = fixture.target().texture;
-                            scene.foreground = invalid;
+                            storage.inputs.foreground = invalid;
                             fixture.clear();
                             const auto untouched = fixture.read();
                             if (instance.render(source, fixture.target(), true, error) ||
@@ -867,7 +849,7 @@ namespace {
                                     stderr, "wide Planet accepted aliased scene capture\n");
                                 return false;
                             }
-                            scene.foreground = layers;
+                            storage.inputs.foreground = storage.foreground;
                         }
                     }
                 }
@@ -976,9 +958,12 @@ namespace {
             return true;
         };
 
-        Pixels baseline_p25;
+        // Sample relief while the curved surface is still large enough to resolve
+        // at 160x100, before the camera has finished backing out.
+        constexpr float DEPARTURE_PHASE = .18F;
+        Pixels departure;
         Pixels baseline_p50;
-        if (!render_with({}, .25F, baseline_p25) || !render_with({}, .5F, baseline_p50))
+        if (!render_with({}, DEPARTURE_PHASE, departure) || !render_with({}, .5F, baseline_p50))
             return false;
 
         struct ToggleCase {
@@ -989,15 +974,15 @@ namespace {
         };
         constexpr std::array<ToggleCase, 5> cases{{
             {"stars_enabled", "{\"stars_enabled\":false}", .5F, 1},
-            {"atmosphere_enabled", "{\"atmosphere_enabled\":false}", .5F, 16},
-            {"lighting_enabled", "{\"lighting_enabled\":false}", .25F, 32},
-            {"clouds_enabled", "{\"clouds_enabled\":false}", .25F, 16},
-            {"depth_enabled", "{\"depth_enabled\":false}", .25F, 8},
+            {"atmosphere_enabled", "{\"atmosphere_enabled\":false}", DEPARTURE_PHASE, 16},
+            {"lighting_enabled", "{\"lighting_enabled\":false}", DEPARTURE_PHASE, 32},
+            {"clouds_enabled", "{\"clouds_enabled\":false}", DEPARTURE_PHASE, 16},
+            {"depth_enabled", "{\"depth_enabled\":false}", DEPARTURE_PHASE, 8},
         }};
         for (const auto &tc : cases) {
             Pixels toggled;
             if (!render_with(tc.json, tc.phase, toggled)) return false;
-            const Pixels &ref = tc.phase == .25F ? baseline_p25 : baseline_p50;
+            const Pixels &ref = tc.phase == DEPARTURE_PHASE ? departure : baseline_p50;
             const std::size_t diff = changed(ref, toggled);
             if (diff < tc.min_changed) {
                 std::fprintf(stderr,
@@ -1012,8 +997,10 @@ namespace {
         // Depth PNG vs procedural relief at matching depth_strength=0.06.
         Pixels proc_depth;
         Pixels png_depth;
-        if (!render_with("{\"depth_png\":false,\"depth_strength\":0.06}", .5F, proc_depth) ||
-            !render_with("{\"depth_png\":true,\"depth_strength\":0.06}", .5F, png_depth))
+        if (!render_with(
+                "{\"depth_png\":false,\"depth_strength\":0.06}", DEPARTURE_PHASE, proc_depth) ||
+            !render_with(
+                "{\"depth_png\":true,\"depth_strength\":0.06}", DEPARTURE_PHASE, png_depth))
             return false;
         if (changed(proc_depth, png_depth) < 16) {
             std::fprintf(stderr, "Planet depth_png=true did not visibly differ from procedural\n");
@@ -1292,7 +1279,7 @@ int main(int argc, char *const *argv) {
                    false,
                    "\"planet_size\":1.35,\"planet_separation\":6.5",
                    false,
-                   "focused-geometry-p050")
+                   "focused-geometry-p025")
                    ? 0
                    : 1;
     }
@@ -1305,17 +1292,13 @@ int main(int argc, char *const *argv) {
             std::fprintf(stderr, "wide Planet package failed: %s\n", wide.error().c_str());
             return 1;
         }
-        WideSceneConfig off{};
-        off.depth_enabled = false;
-        WideSceneConfig png{};
-        png.depth_strength = .06F;
         return run_wide(*wide, false, false, false) &&
-                       run_wide(*wide, false, false, false, off, "\"depth_enabled\":false") &&
+                       run_wide(*wide, false, false, false, {}, "\"depth_enabled\":false") &&
                        run_wide(*wide,
                            false,
                            false,
                            false,
-                           png,
+                           {},
                            "\"depth_png\":true,\"depth_strength\":0.06") &&
                        run_wide(*wide, false, false, false, {}, "\"sampling_quality\":0") &&
                        run_wide(*wide, false, false, false, {}, "\"sampling_quality\":1")
@@ -1329,8 +1312,8 @@ int main(int argc, char *const *argv) {
         for (int windows = 0; windows < 2; ++windows) {
             const bool is_default = overlay == 0 && windows == 0;
             std::string_view golden_name;
-            if (overlay == 1 && windows == 0) golden_name = "focused-overlayworld-p050";
-            if (overlay == 0 && windows == 1) golden_name = "focused-windowfade-p050";
+            if (overlay == 1 && windows == 0) golden_name = "focused-overlayworld-p025";
+            if (overlay == 0 && windows == 1) golden_name = "focused-windowfade-p025";
             if (!run_focused(*package,
                     overlay != 0,
                     windows != 0,
@@ -1367,7 +1350,7 @@ int main(int argc, char *const *argv) {
                 "\"stars_enabled\":false,\"atmosphere_enabled\":false,\"lighting_enabled\":false,"
                 "\"clouds_enabled\":false,\"depth_enabled\":false",
                 false,
-                "focused-material-off-p050")) {
+                "focused-material-off-p025")) {
             std::fprintf(stderr, "Planet material-off check failed\n");
             return 1;
         }
@@ -1378,7 +1361,7 @@ int main(int argc, char *const *argv) {
                 false,
                 "\"depth_png\":true,\"depth_strength\":0.06",
                 false,
-                "focused-material-depth-p050")) {
+                "focused-material-depth-p025")) {
             std::fprintf(stderr, "Planet material-depth check failed\n");
             return 1;
         }
@@ -1393,7 +1376,7 @@ int main(int argc, char *const *argv) {
                 "\"cloud_opacity\":0.55,\"cloud_speed\":0.35,\"depth_strength\":0.06,"
                 "\"elevation\":0.55,\"fade\":0.45,\"planet_coverage\":0.45,\"rotation_limit\":1.2",
                 false,
-                "focused-material-alternate-p050")) {
+                "focused-material-alternate-p025")) {
             std::fprintf(stderr, "Planet material-alternate check failed\n");
             return 1;
         }
@@ -1404,7 +1387,7 @@ int main(int argc, char *const *argv) {
                 false,
                 "\"planet_size\":1.35,\"planet_separation\":6.5",
                 false,
-                "focused-geometry-p050")) {
+                "focused-geometry-p025")) {
             std::fprintf(stderr, "Planet focused-geometry check failed\n");
             return 1;
         }
@@ -1438,7 +1421,7 @@ int main(int argc, char *const *argv) {
     for (int overlay = 0; overlay < 2; ++overlay) {
         for (int windows = 0; windows < 2; ++windows) {
             const std::string_view golden =
-                (overlay == 0 && windows == 0) ? "focused-hud-p050" : std::string_view{};
+                (overlay == 0 && windows == 0) ? "focused-hud-p025" : std::string_view{};
             if (!run_focused(*hudPackage,
                     overlay != 0,
                     windows != 0,
@@ -1512,35 +1495,30 @@ int main(int argc, char *const *argv) {
             return 1;
         }
         if (!hud) {
-            WideSceneConfig off{};
-            off.depth_enabled = false;
             if (!run_wide(*wide,
                     false,
                     true,
                     true,
-                    off,
+                    {},
                     "\"stars_enabled\":false,\"atmosphere_enabled\":false,\"lighting_enabled\":"
                     "false,\"clouds_enabled\":false,\"depth_enabled\":false")) {
                 std::fprintf(stderr, "wide Planet material-off check failed\n");
                 return 1;
             }
-            WideSceneConfig depth{};
-            depth.depth_strength = .06F;
             if (!run_wide(*wide,
                     false,
                     true,
                     true,
-                    depth,
+                    {},
                     "\"depth_png\":true,\"depth_strength\":0.06",
                     .7,
                     false,
-                    "wide-material-depth-p050",
+                    "wide-material-depth-p025",
                     planet::Layout::Monitor)) {
                 std::fprintf(stderr, "wide Planet material-depth check failed\n");
                 return 1;
             }
             WideSceneConfig alternate{};
-            alternate.depth_strength = .06F;
             alternate.elevation = .55F;
             alternate.fade = .45F;
             alternate.rotation_limit = 1.2F;
