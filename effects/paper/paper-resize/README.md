@@ -21,7 +21,7 @@ Without a retention fence, it keeps the newest eight published checkpoints.
 The host hands the selected displayed pose to a following Paper Move (which
 continues bit-for-bit without a jump) or to the crumple Close. Selection is an
 exact scene receipt on the patched private Hyprland host and best-effort
-present pairing on stock Hyprland; see [the worker ABI](../../docs/wasm-effects.md).
+present pairing on stock Hyprland; see [the worker ABI](../../../docs/wasm-effects.md).
 The handoff is bounded geometry and solver state, not a client image.
 
 Because the worker runs asynchronously, a pose may have been projected for a

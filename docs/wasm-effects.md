@@ -14,7 +14,7 @@ cmake --build build-wasm --target hyprimate swarm-package shader-wasm-package-te
 ctest --test-dir build-wasm -R "^shader-wasm-" --output-on-failure
 ```
 
-The normal build generates the complete built-in `swarm` package; `cmake --install` installs it. The combined `compute` test fixture (`src/shader/tests/fixtures/compute`) remains a separately staged package at `build-wasm/compute/effect.json` for runtime tests and nested evidence; it is not a replacement for the built-in package or a config default. For an author-facing WASM + compute example, see [Aperture](../examples/shaders/window-compute/) or the standalone [package SDK](../sdk/README.md).
+The normal build generates the complete built-in `swarm` package; `cmake --install` installs it. The combined `compute` test fixture (`src/shader/tests/fixtures/compute`) remains a separately staged package at `build-wasm/compute/effect.json` for runtime tests and nested evidence; it is not a replacement for the built-in package or a config default. For an author-facing WASM + compute example, see [Aperture](../sdk/examples/shaders/window-compute/) or the standalone [package SDK](../sdk/README.md).
 
 For a standalone 1920×1080 submission sample, build `shader-runtime-bench`
 and pass `--package build-wasm/compute/effect.json`. This does not measure
@@ -31,7 +31,7 @@ python tests/nested/wasm_evidence.py /tmp/wasm-evidence \
 Choose the render node expected by the private compute harness. Use `--backend slibs`
 to request the raster backend in that same hardware compositor.
 
-To build a freestanding module without CMake, copy [the `compute` test fixture](../src/shader/tests/fixtures/compute/) (or an author-facing package such as [Aperture](../examples/shaders/window-compute/)) into a working directory and use Clang with its `wasm32` target plus LLD:
+To build a freestanding module without CMake, copy [the `compute` test fixture](../src/shader/tests/fixtures/compute/) (or an author-facing package such as [Aperture](../sdk/examples/shaders/window-compute/)) into a working directory and use Clang with its `wasm32` target plus LLD:
 
 ```sh
 clang --target=wasm32 -O2 -ffreestanding -I /path/to/hyprimate/sdk/include \
@@ -304,7 +304,7 @@ an exact post-composition receipt. Blur capability does not override native
 policy, protected-source denial or recentered snapshot proof. See
 [Native blur](shaders.md#native-blur) for route and capture restrictions.
 
-The [Liquid candidate](../effects/liquid/) demonstrates the
+The [Liquid package](../effects/liquid/liquid/) demonstrates the
 profile with reproducible WASM builds. It remains an opt-in candidate rather
 than a qualified replacement for native Liquid.
 
@@ -648,12 +648,12 @@ that order, the effect retires. Deferred inputs neither extend the 250 ms
 progress deadline nor transfer to Close; only exact scene acceptance can
 authorize a receipt-dependent handoff.
 
-See the [Paper movement example](../effects/paper-worker/)
-and the opt-in [Paper Open package](../effects/paper-crumple/).
+See the [Paper movement package](../effects/paper/paper-worker/)
+and the [Paper Open/Close package](../effects/paper/paper-crumple/).
 
 
-The opt-in [`cloth-resize`](../effects/cloth-resize/) and
-[`cloth`](../effects/cloth-gpu/) packages use v3 normalized
+The [`cloth-resize`](../effects/cloth/cloth-resize/) and
+[`cloth-gpu`](../effects/cloth/cloth-gpu/) packages use v3 normalized
 motion with Cloth-owned drawn-pose handoffs. Resize retains ordered target
 segments under bounded integration debt. Earlier v2 Resize fuel measurements
 do not qualify the v3 build; its fuel and presentation costs need new evidence.

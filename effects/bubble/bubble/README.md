@@ -50,5 +50,5 @@ build/shader-bubble-fuel-probe build/generated-shaders/bubble-probes/fuel-probe.
 The lifecycle replay and wake tests verify reviewed golden PNGs, package bounds,
 live lower-scene refraction, and CPU oracle (`Bubble` / `BubbleWake`) behavior;
 the screen replay checks the numerical oracle. See the
-[cutover record](../../docs/unified-runtime.md#bubble-package-only-cutover)
+[runtime contract](../../../docs/unified-runtime.md#stock-bubble-backdrop)
 for stock witnesses and their scope.

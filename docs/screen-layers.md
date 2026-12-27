@@ -18,7 +18,7 @@ only has to describe its own simulation and drawing.
 | screen guest | advances one owner's state and draws it |
 
 Everything else is in [`hyprimate_screen_layer_v1.hpp`](../sdk/include/hyprimate_screen_layer_v1.hpp).
-[`effects/bubble`](../effects/bubble/) is the reference.
+[`effects/bubble/bubble`](../effects/bubble/bubble/) is the reference.
 
 ### Manifest
 
@@ -106,7 +106,4 @@ of the guest's per-frame cost.
 
 ## Acceptance for a migrated effect
 
-Render the same scenarios through the native effect and the package and compare. Bubble's
-harness, `bubble-wake-parity-tests`, reports max, mean and p99.9 pixel difference, the fractions
-over 2/255 and 8/255, and draw time p50/p95/p99 with `glFinish` (gates in
-[window-continuations.md](window-continuations.md#native-parity-and-draw-time)).
+Bubble's harness, `bubble-wake-package-tests`, checks wake geometry, bounds, and reviewed golden frames on both hardware GLES and Mesa GLES 3.0.

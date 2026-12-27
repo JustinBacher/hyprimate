@@ -136,7 +136,7 @@ Comparing: `bench run --name before`, change code, `bench run --name after`, the
 `inconclusive`; otherwise `no-measurable-change`. Use a quiet machine (governor `performance`, low load); `dev.py` warns
 when it is not. Interleave rather than run sequentially if you suspect drift: `compare-codegen --run-bench` does.
 
-The [cloth replay](../../src/window/cloth/tests/ClothReplay.md) compares displayed motion,
+The [cloth replay](../../effects/cloth/tests/ClothReplay.md) compares displayed motion,
 contact response and handoff continuity against frozen reference traces. It is separate
 from both the model throughput benchmark and the live compositor profiler.
 
@@ -264,7 +264,6 @@ unexempted errors and compiler or analyzer failures block. The other jobs keep t
 The scheduled Memcheck lane excludes only the named Mesa and Wasmtime compatibility cases listed in the
 workflow; coverage and the `dev-check` sanitizer lane still run those tests, and `tools/dev.py memcheck`
 without `--exclude` still attempts all standalone tests. In CI, Memcheck runs in four non-overlapping jobs
-and stores a separate XML file per process under `build/dev/reports/memcheck/<test>/`. See [the remediation
-plan](../../plans/STATIC_ANALYSIS_CI.md) for the evidence and the conditions for removing the exclusions.
+and stores a separate XML file per process under `build/dev/reports/memcheck/<test>/`. See [the static analysis backlog](../../plans/STATIC_ANALYSIS_BACKLOG.md#memcheck-compatibility-in-ci) for the evidence and the conditions for removing the exclusions.
 
 Performance measurement is not run in CI.

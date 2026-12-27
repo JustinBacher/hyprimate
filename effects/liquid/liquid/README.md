@@ -15,11 +15,11 @@ cmake --build build --target liquid-package
 
 The target compiles the guest and shared solver, links a freestanding module with no start function, and generates the little-endian topology. It stages the manifest, WASM, indices, vertex shader, and two fragment shaders in `build/generated-shaders/liquid`. The runtime admitted this module without granting WASI or host math imports; the solver math is linked into the module. The authoring sources are not runtime native plugins.
 
-Normal Hyprimate builds install this package and select it for `window.style = "liquid"`. To test a locally built copy, set the event's `effect` to the generated `effect.json` path. For a separate install-time override, see [staging first-party packages](../../docs/shaders.md#installed-first-party-packages). Use positive `effect_duration` and set `effect_parameters = "{\"natural_timing\":false}"` to retime Open rather than using the solver's natural timing.
+Normal Hyprimate builds install this package and select it for `window.style = "liquid"`. To test a locally built copy, set the event's `effect` to the generated `effect.json` path. For a separate install-time override, see [staging first-party packages](../../../docs/shaders.md#installed-first-party-packages). Use positive `effect_duration` and set `effect_parameters = "{\"natural_timing\":false}"` to retime Open rather than using the solver's natural timing.
 
 ## Integration limitations
 
-Close can recenter the presentation of an authorized isolated crop without changing its source-local UVs. It does not reproduce legacy sampling of the monitor image at the new position. When recentering is unavailable, the same package can run a fixed Close, with transparent padding for any clipped source. A denied source, unavailable package, or fault leaves ordinary compositor presentation, never a built-in Liquid effect. Protected sources remain denied. See the [stock cutover record](../../docs/unified-runtime.md#liquid-package-only-cutover-2026-12-11).
+Close can recenter the presentation of an authorized isolated crop without changing its source-local UVs. It does not reproduce legacy sampling of the monitor image at the new position. When recentering is unavailable, the same package can run a fixed Close, with transparent padding for any clipped source. A denied source, unavailable package, or fault leaves ordinary compositor presentation, never a built-in Liquid effect. Protected sources remain denied. See [unified-runtime.md](../../../docs/unified-runtime.md).
 
 Mapped blur uses the deformed package matte; Close selects the guarded
 `native_unwarped` policy so Hyprland's original pre-blur rectangle is drawn

@@ -45,7 +45,7 @@ not invent elapsed or publish partially completed work. A preparation tick is a
 bound on tick *count*, not on its cost.
 
 The package opts in to presentation checkpoints (`"presentation_checkpoints": 8`,
-see [the worker ABI](../../docs/wasm-effects.md)). The guest keeps up to eight
+see [the worker ABI](../../../docs/wasm-effects.md)). The guest keeps up to eight
 solver checkpoints keyed by published serial and drops those older than the
 host's `retain_from_serial`. On an interrupted Close the host selects the newest
 confirmed draw no more than two frames older than the latest draw and passes it
@@ -96,7 +96,7 @@ shared inline implementation over IEEE `sqrt`, compiled identically into native
 and guest code. `hyprimate_math_v1` remains available to ABI v1 guests,
 including third-party ones. Their math calls keep a separate budget of 131,072
 per quantum (16× that per invocation) and trap on non-finite arguments or
-results. See [the worker ABI](../../docs/wasm-effects.md#window-worker-profile-v1).
+results. See [the worker ABI](../../../docs/wasm-effects.md#window-worker-profile-v1).
 
 ## Interaction handoff
 
@@ -166,7 +166,7 @@ and erasure, direct Open checkpoint reversal, Move→Close and Resize→Close
 interaction traces, and malformed, truncated and wrong-serial PIH1 v3
 rejection. Live witnesses on stock and patched Hyprland pass interrupted
 Open→Close and Move→Close with fade on and off. Current results are recorded in
-[the runtime report](../../docs/unified-runtime.md).
+[the runtime contract](../../../docs/unified-runtime.md).
 
 Close raster parity is phase-aware: while native opacity is fully opaque, the
 existing strict mean/local pixel oracle is unchanged. Once native opacity

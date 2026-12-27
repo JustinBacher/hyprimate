@@ -15,7 +15,7 @@ cmake --build build --target cloth-resize-package
 ```
 
 Use `build/generated-shaders/cloth-resize/effect.json` to test without installing.
-For a separate install-time override, see [staging first-party packages](../../docs/shaders.md#installed-first-party-packages).
+For a separate install-time override, see [staging first-party packages](../../../docs/shaders.md#installed-first-party-packages).
 When the host authorizes mapped blur,
 the package uses the native window shape to submit coverage for its mesh.
 The retained motion-to-Close bridge is limited to scale 1.

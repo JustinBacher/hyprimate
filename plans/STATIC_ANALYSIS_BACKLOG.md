@@ -1,6 +1,6 @@
 # Static analysis backlog
 
-**Status: open.** [CI remediation](STATIC_ANALYSIS_CI.md) is complete. This backlog does not block the restored `dev-analysis` workflow; new unexempted errors, compiler errors, and failed or incomplete analysis still block CI.
+**Status: open.** CI static-analysis remediation (`dev-analysis`) is complete and green on `main`. This backlog does not block the workflow; new unexempted errors, compiler errors, and failed or incomplete analysis still block CI.
 
 ## Work
 
@@ -8,7 +8,19 @@
 2. **Reconcile the backlog.** Compare the inventory with the historical CI reports, committed baselines, and November cleanup. Use checks, messages, source context, and rename history to distinguish recurring findings, moved-file debt, new findings, and resolved findings. Review ambiguous matches individually and record deduplicated counts by check and component. Identify generated and third-party diagnostics separately while retaining their full output and baseline classification. Keep baselines intact during triage; review any proposed move adjustments or exceptions individually.
 3. **Triage defects before style.** Prioritize lifetime, ownership, leak, null, use-after-move, optional access, initialization, bounds, and numeric findings. Reproduce Cppcheck errors and warnings with the CI version and review informational and unused-function reports separately. Fix confirmed defects at the source with focused regressions; document verified false positives before seeking exceptions. The sidecar null report was resolved without suppression, but deterministic allocation-failure coverage for uniform-name and source cloning in `Gles2SidecarModule.cpp` is still open.
 4. **Reduce mechanical findings in reviewable batches.** Group naming, braces, const-correctness, designated initializers, and boolean conversions by check and component. Reuse prior fixes and approved exceptions, preserve `.clang-tidy` severity (including the promoted `misc-const-correctness` check), and regenerate generated files through their generators. Run affected tests and check code generation or performance where changes could affect hot paths. Preserve behavior and ABI.
-5. **Revisit Memcheck exceptions as dependencies change.** Use the exact cases and evidence in the [CI remediation plan](STATIC_ANALYSIS_CI.md#memcheck-compatibility-in-ci). Restore individual tests when they produce finished, zero-error XML under the hosted dependency versions. Keep them in LLVM coverage and ASan/UBSan; do not blanket-exclude new driver or Wasmtime tests.
+5. **Revisit Memcheck exceptions as dependencies change.** Use the exact cases and evidence in [Memcheck compatibility in CI](#memcheck-compatibility-in-ci) below. Restore individual tests when they produce finished, zero-error XML under the hosted dependency versions. Keep them in LLVM coverage and ASan/UBSan; do not blanket-exclude new driver or Wasmtime tests.
+
+## Memcheck compatibility in CI
+
+The scheduled Memcheck lane excludes only the tests named in [`dev-analysis.yml`](../.github/workflows/dev-analysis.yml). Local `tools/dev.py memcheck` still defaults to all standalone tests, and LLVM coverage plus `dev-check` ASan/UBSan run all of them with no exceptions.
+
+| Driver / runtime | Excluded tests | Reason |
+| --- | --- | --- |
+| Mesa | `bubble-material-tests`, `compute-tests`, `shader-gles-tests` | Uninitialized-data reports inside Gallium and Mesa's shader cache (zstd/crc32) on software Mesa. |
+| Mesa runtime | `smoke-material-tests` | Times out inside Gallium before completing XML under Memcheck. |
+| Wasmtime 51 | Nine Wasmtime tests named in `dev-analysis.yml` | Repeated Wasmtime parser/JIT reports and a Valgrind internal crash on `shader-wasm-runtime-tests`. |
+| Mesa / Valgrind LibVEX | `rotation-package-tests` | Fails inside Valgrind's translator (`VEX temporary storage exhausted`) under llvmpipe. |
+| Mesa runtime | `planet-package-tests` | Exceeds 1800 s software-render timeout under Memcheck. |
 
 ## Historical starting points
 

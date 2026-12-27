@@ -27,7 +27,7 @@ cmake --build build --target cloth-transition-package
 ```
 
 Use `build/generated-shaders/cloth-transition/effect.json` to test without installing.
-For a separate install-time override, see [staging first-party packages](../../docs/shaders.md#installed-first-party-packages).
+For a separate install-time override, see [staging first-party packages](../../../docs/shaders.md#installed-first-party-packages).
 Fixed-scale
 draws are supported, but the retained motion-to-Close bridge is limited to
 scale 1. The package does not claim a compositor frame-time bound.

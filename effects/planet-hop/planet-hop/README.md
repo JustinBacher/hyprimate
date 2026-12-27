@@ -73,7 +73,7 @@ layout plus `--probe` pointing to the matching test-only revocation plugin.
 These scripts start isolated nested compositors; they do not exercise the live
 desktop.
 
-The [qualification report](../../docs/unified-runtime.md#focused-planet-hop-package)
+The [runtime contract](../../../docs/unified-runtime.md)
 records phase-matched render comparisons for all ordinary and HUD modes on
 two GLES contexts. Both HUD window modes also repainted the stationary Top
 and Bottom panels during forward and reverse turns in private NVIDIA Hyprland,
@@ -83,4 +83,4 @@ or performance qualification.
 
 The shaders were adapted from Hyprimate's Apache-2.0-licensed native Planet Hop.
 The procedural hash is “Hash without Sine” by David Hoskins,
-Copyright (c) 2014, MIT; see [third-party notices](../../THIRD_PARTY_NOTICES.md).
+Copyright (c) 2014, MIT; see [third-party notices](../../../THIRD_PARTY_NOTICES.md).

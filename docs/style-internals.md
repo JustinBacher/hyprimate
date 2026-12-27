@@ -12,9 +12,9 @@ The bundled [`effects/burn/`](../effects/burn/) package implements the `burn` st
 
 On stock Hyprland, an eligible unprotected close can leave an aftermath after the window is destroyed. The host checks the owner's live privacy rule and records its final state at destruction; protection or an unknown state denies or revokes the effect. Lock, output and workspace changes, incompatible geometry or producer changes can retire it. Cross-output footprints are denied. When the explicitly selected package is rejected or cannot run on a protected or unsupported route, no built-in animation is substituted; the normal compositor surface or close fade remains.
 
-The aftermath shares an output/workspace effect with other contributing windows, compositing as ordinary output content (included in `grim` for an unprotected owner, omitted on separate capture/snapshot passes, and drawn only on the normal unlocked output route without zoom). Blurred mapped Open, Move, and Resize remain unsupported for Burn; the package selects `native_unwarped` Close blur. See [unified-runtime.md](unified-runtime.md#burn-package-only-cutover) for the cutover record and timings.
+The aftermath shares an output/workspace effect with other contributing windows, compositing as ordinary output content (included in `grim` for an unprotected owner, omitted on separate capture/snapshot passes, and drawn only on the normal unlocked output route without zoom). Blurred mapped Open, Move, and Resize remain unsupported for Burn; the package selects `native_unwarped` Close blur. See [unified-runtime.md](unified-runtime.md) for the runtime contract and stock limits.
 
-The private `tests/nested/burn_package_evidence.py` harness offers `--blur` and `--mode` selectors and the phases `close`, `aftermath-concurrent`, `aftermath-lock`, `owner-revocation`, and `cross-output`.
+The private `effects/burn/tests/` suite validates Burn Open, Move, Close, and aftermath continuation behavior (`burn-package-tests`, `burn-ground-package-replay`, and `burn-v2-package-replay`).
 
 ### Native Burn material & wallpaper pass
 
@@ -26,10 +26,9 @@ Burn samples the compositor's live window image on opening and its retained fade
 cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
 cmake --build build
 ctest --test-dir build --output-on-failure -R burn
-/usr/bin/python tests/nested/burn_evidence.py build/burn-review --record
 ```
 
-Use a new output directory per run (add `--single-output` if Aquamarine cannot allocate a second virtual output). For interactive inspection, `tests/nested/run.sh --no-build --style burn` starts a disposable nested compositor.
+For interactive inspection, `tests/nested/run.sh --no-build --style burn` starts a disposable nested compositor.
 
 ---
 
@@ -45,7 +44,7 @@ To regenerate the committed PNG (authoring only, exported with `resvg 0.49.0`):
 resvg src/window/construction/art/construction.svg src/window/construction/art/construction.png
 ```
 
-The package build premultiplies the PNG into `atlas.png` via `effects/construction/atlas.cpp`.
+The package build premultiplies the PNG into `atlas.png` via `effects/construction/construction/atlas.cpp`.
 
 ### Internal models & blur integration
 
@@ -63,10 +62,10 @@ Construction keeps compositor blur enabled during opening, movement, resize, and
 The current witnesses use the bundled Construction package on a private compositor. Pass the plugin from a build with its bundled packages installed; use `--render-node` to select the private compositor GPU.
 
 ```sh
-python3 tests/nested/construction_evidence.py /tmp/construction-proof --plugin <abs-hyprimate.so>
-python3 tests/nested/construction_carry_evidence.py /tmp/construction-carry-proof --plugin <abs-hyprimate.so>
+python3 effects/construction/tests/construction_carry_evidence.py /tmp/construction-carry-proof --plugin <abs-hyprimate.so>
 # Build with HYPRIMATE_DIAGNOSTICS=ON for paired blur receipts.
-python3 tests/nested/construction_blur_evidence.py /tmp/construction-blur-proof --plugin <abs-hyprimate.so>
+python3 tests/nested/mapped_package_blur_evidence.py /tmp/construction-blur-proof --plugin <abs-hyprimate.so> \
+  --manifest build/generated-shaders/construction/effect-unified.json
 ```
 
 ---
@@ -83,9 +82,9 @@ Planet Hop follows Hyprland's normal monitor-scene render order: a background-la
 
 ```sh
 cmake --build build --target planet-package-tests
-EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/effect.json
-EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/effect.json --focused-geometry
-EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/effect.json --settings
+EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/planet-hop/effect.json
+EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/planet-hop/effect.json --focused-geometry
+EGL_PLATFORM=surfaceless build/planet-package-tests effects/planet-hop/planet-hop/effect.json --settings
 ```
 
 Validates focused and wide Planet Hop packages (including live-layers HUD, floating windows, inactive-world inventory previews, depth PNG loading, effect toggles, reversal handoff, and GL unpack-state preservation) against reviewed golden reference images.
@@ -102,8 +101,8 @@ Validates focused and wide Planet Hop packages (including live-layers HUD, float
 
 ```sh
 cmake --build build --target lava-package-tests
-EGL_PLATFORM=surfaceless build/lava-package-tests effects/lava/melt.json effects/lava/burn-up.json
-EGL_PLATFORM=surfaceless build/lava-package-tests effects/lava/melt.json effects/lava/burn-up.json --context-recreate
+EGL_PLATFORM=surfaceless build/lava-package-tests effects/lava/lava/melt.json effects/lava/lava/burn-up.json
+EGL_PLATFORM=surfaceless build/lava-package-tests effects/lava/lava/melt.json effects/lava/lava/burn-up.json --context-recreate
 ```
 
 Uses two synthetic desktops (not a live compositor session) to verify golden reference frames, endpoints, material variants, direction/retrace, parameter controls, aspect ratios, GL state restoration, and unshared context recreation.

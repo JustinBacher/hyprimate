@@ -4,10 +4,10 @@ Use a field when an effect's simulation has persistent, independently writable e
 
 ## Run the examples
 
-Install or point your Hyprland effect settings at either of the v1 packages in `effects/`. Use absolute paths in your configuration:
+Install or point your Hyprland effect settings at either of the v1 example packages in `sdk/examples/shaders/`. Use absolute paths in your configuration:
 
 ```lua
-local effects = "/absolute/path/to/hyprimate/effects/"
+local effects = "/absolute/path/to/hyprimate/sdk/examples/shaders/"
 hl.config({plugin = {hyprimate = {
     window = {
         open = {effect = effects .. "compute-stencil/effect.json", effect_duration = 850,
@@ -28,11 +28,11 @@ cmake --build "$B" -j2 --target compute-example
 EGL_PLATFORM=surfaceless "$B/compute-example" auto
 ```
 
-[`examples/compute/main.cpp`](../examples/compute/main.cpp) shows the complete C++ lifecycle: supply a resolver and owner-current check, prepare a kernel, allocate fields, upload initial data, then open a batch with a `KernelSet` span of references to its prepared kernels, dispatch a feedback chain, sample its result into an off-origin color target, and release in the owner context. The example uses one explicit offline readback to compare all elements, not to implement presentation. `native` and `slibs` arguments force a route. The Hyprland adapter instead reads `HYPRIMATE_COMPUTE_BACKEND=auto|native|slibs` from the compositor process environment when it prepares a compute package. Forcing a route fails if unavailable; it does not silently select another. Unset defaults to `auto`. None of these settings changes how the context is created.
+[`sdk/examples/compute/main.cpp`](../sdk/examples/compute/main.cpp) shows the complete C++ lifecycle: supply a resolver and owner-current check, prepare a kernel, allocate fields, upload initial data, then open a batch with a `KernelSet` span of references to its prepared kernels, dispatch a feedback chain, sample its result into an off-origin color target, and release in the owner context. The example uses one explicit offline readback to compare all elements, not to implement presentation. `native` and `slibs` arguments force a route. The Hyprland adapter instead reads `HYPRIMATE_COMPUTE_BACKEND=auto|native|slibs` from the compositor process environment when it prepares a compute package. Forcing a route fails if unavailable; it does not silently select another. Unset defaults to `auto`. None of these settings changes how the context is created.
 
 ## Fields and passes
 
-Example from [the stencil manifest](../effects/compute-stencil/effect.json):
+Example from [the stencil manifest](../sdk/examples/shaders/compute-stencil/effect.json):
 
 ```json
 "fields": {
@@ -57,12 +57,12 @@ The optional [window pre-paint profile](wasm-effects.md#window-pre-paint-profile
 admits kernels in the GPU `update` tail only, using persistent fields. In
 this profile, a new authorized owner draw executes those kernels after
 WASM Project; a capture or replay only samples the last committed fields.
-See [the opening reveal example](../examples/shaders/window-compute/)
+See [the opening reveal example](../sdk/examples/shaders/window-compute/)
 for a WASM-driven gate and a field consumed by GLSL without CPU readback.
 
 ## Kernel ABI
 
-Write GLSL ES 3.00-compatible arithmetic and helpers and one entry point. From [the stencil step](../effects/compute-stencil/step.glsl):
+Write GLSL ES 3.00-compatible arithmetic and helpers and one entry point. From [the stencil step](../sdk/examples/shaders/compute-stencil/step.glsl):
 
 ```glsl
 void kernel(ivec3 id, inout float energy) {
@@ -75,7 +75,7 @@ void kernel(ivec3 id, inout float energy) {
 }
 ```
 
-Each call sees a valid logical output coordinate. Outputs start at typed zero, including when the kernel returns early. The wrapper stores them once after return. `hc_domain` is the output domain; `hc_index(id)` gives its x-fastest linear index. Each input has `hc_size_ALIAS` and two overloads of `hc_read_ALIAS`: `ivec3` coordinates and a signed linear `int`. Both give typed zero outside the input's own domain. In a render pass, the same helpers are injected for field bindings in both stages. For example, [`particles.vert`](../effects/compute-particles/particles.vert) uses `hc_read_position(gl_InstanceID)` and `hc_read_velocity(gl_InstanceID)`.
+Each call sees a valid logical output coordinate. Outputs start at typed zero, including when the kernel returns early. The wrapper stores them once after return. `hc_domain` is the output domain; `hc_index(id)` gives its x-fastest linear index. Each input has `hc_size_ALIAS` and two overloads of `hc_read_ALIAS`: `ivec3` coordinates and a signed linear `int`. Both give typed zero outside the input's own domain. In a render pass, the same helpers are injected for field bindings in both stages. For example, [`particles.vert`](../sdk/examples/shaders/compute-particles/particles.vert) uses `hc_read_position(gl_InstanceID)` and `hc_read_velocity(gl_InstanceID)`.
 
 Package parameters appear as uniforms under their declared names. A manifest `bool` is an `int` 0/1 inside a kernel; use `enabled != 0`. The frame uniforms are `hypr_delta`, `hypr_elapsed`, `hypr_progress` (float), `hypr_iteration`/`hypr_iterations` (int, zero-based iteration), and `hypr_seed` (vec4). Kernels do not inherit other package shader bodies or arbitrary renderer resources.
 

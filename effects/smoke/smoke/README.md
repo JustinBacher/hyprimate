@@ -94,5 +94,5 @@ python effects/smoke/tests/smoke_evidence.py /tmp/smoke-package \
 Pass `--bottom-open-only` to check entry from the bottom edge and exact
 handoff to a flat client. The nested captures match input requests, not
 animation phases. See the
-[cutover record](../../docs/unified-runtime.md#smoke-package-only-cutover-2026-12-12)
+[runtime contract](../../../docs/unified-runtime.md)
 for the scope and limits of the evidence.

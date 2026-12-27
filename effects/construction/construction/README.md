@@ -47,7 +47,7 @@ do not establish stock compositor admission or dynamic pre-paint property parity
 
 ## Build and stage
 
-From the repository root, configure the [WASM build](../../docs/wasm-effects.md)
+From the repository root, configure the [WASM build](../../../docs/wasm-effects.md)
 and build the package target. Enable `BUILD_TESTING` for the replay below.
 
 ```sh

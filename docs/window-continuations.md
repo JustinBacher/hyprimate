@@ -265,7 +265,7 @@ capability does not itself authorize a compositor source.
 The source-free entry point is tested in [`GlesRuntimeTests.cpp`](../src/shader/tests/GlesRuntimeTests.cpp)
 (`source_free_transient_render_and_committed_replay`) and
 [`ContinuationRuntimeTests.cpp`](../src/shader/tests/ContinuationRuntimeTests.cpp);
-the bundled [`effects/bubble/`](../effects/bubble/) package now handles Bubble
+the bundled [`effects/bubble/bubble/`](../effects/bubble/bubble/) package now handles Bubble
 Open, Move, Close, and detached wakes end-to-end. Earlier private exclusion
 experiments do not establish capture exclusion for ordinary output content. The
 stock Burn route instead permits its unprotected wallpaper aftermath in output
@@ -421,5 +421,5 @@ Apply protection, session lock, output export/mirror, scope, and output retireme
 Limit records and bytes at packet and output-tick granularity. Bound pending, committed, and in-flight state, including preparation/generation retention. Charge the store, geometry, staging, textures, and private targets to existing budgets and adapter-owned queues to a bounded runtime reservation. Reject admission instead of silently evicting active paint. Damage the union of old and new clipped footprints, including expiry, layer change, and denial. Schedule the final erase without another drag. Lock, disable, output replacement, reload, or unload must clear stale work without migrating it to a new generation.
 
 1. Qualify manifest and source-free GLES behavior, render bounds, record validation, duplicate receipts, failures, and replay using both compute-capable GLES and actual GLES 3.0.
-2. Qualify the broker against the fake-Port [`WindowAnimations` test harness](../tests/WindowAnimationsTests.cpp): post-apply approval, output and workspace scope, popup deduplication, owner cancellation, generation invalidation, bounded admission, and final erase.
+2. Qualify the broker against the fake-Port [`WindowAnimations` test harness](../src/window/tests/WindowAnimationsTests.cpp): post-apply approval, output and workspace scope, popup deduplication, owner cancellation, generation invalidation, bounded admission, and final erase.
 3. Compare a deterministic Bubble drag followed by owner removal using the native wake solver/material. A stationary sibling crosses the trail and a Top-layer strip anchors the order. Verify source-free under-owner and orphan placement, fallback order, independent lifetime, and final erase using accepted revision receipts and real frames. This does not qualify refraction or Burn's sampled wallpaper.

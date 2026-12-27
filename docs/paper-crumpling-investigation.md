@@ -200,7 +200,7 @@ Build the existing `paper-open-package-replay` target with
 `HYPRIMATE_PAPER_OPEN_REPLAY` enabled, then, for example:
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash src/window/paper/tests/build-contact-meter-wasi.sh /tmp/paper-contact-meter 319 1000000
+WASI_SDK_PATH=/opt/wasi-sdk bash effects/paper/tests/build-contact-meter-wasi.sh /tmp/paper-contact-meter 319 1000000
 build-wasm/paper-open-package-replay /tmp/paper-contact-meter/effect.json --close-contact-meter
 ```
 
@@ -265,5 +265,5 @@ rows above.
 
 `PaperCrumple::begin` accepts an explicit seed for repeatable force loading.
 The `--crumpled` rendering harness generates its seeded pose bank before
-starting the GPU query. `tests/nested/paper_close_package_evidence.py --help`
+starting the GPU query. `effects/paper/tests/paper_close_package_evidence.py --help`
 describes the separate private-compositor test.
