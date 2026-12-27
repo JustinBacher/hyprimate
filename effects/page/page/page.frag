@@ -83,9 +83,14 @@ vec3 render_curl(float p) {
         float backCov = smoothstep(-aa, aa, backDist);
         if (backCov > 0.001) {
             vec3 backFront = sample_front(backLocal, backward);
-            float rim = (1.0 - smoothstep(0.0, aa * 2.4, backDist)) * 0.14 * shadow;
-            float rollShade = 0.88 - 0.10 * exp(s / (radius * 1.6 + 0.02));
-            vec3 backRgb = paper_back_color(backFront, backLocal, rollShade, rim);
+            vec3 nTop = vec3(0.0, 0.0, 1.0);
+            float ndlTop = max(dot(nTop, lightDir), 0.0);
+            float specTop = pow(max(dot(nTop, halfVec), 0.0), 18.0) * 0.24;
+            float rollShade = 0.56 + 0.50 * ndlTop;
+            // Subtle shadow deepening far from the roll and thin highlight along the trailing paper edge.
+            rollShade *= mix(0.88, 1.0, exp(s / (radius * 2.4 + 0.04)));
+            float rim = (1.0 - smoothstep(0.0, aa * 2.4, backDist)) * 0.14;
+            vec3 backRgb = paper_back_color(backFront, backLocal, rollShade, specTop + rim);
             outRgb = mix(outRgb, backRgb, backCov);
         }
     } else if (s <= radius) {
