@@ -10,7 +10,7 @@ import time
 from PIL import ImageStat
 
 import compute_evidence as evidence
-from cube_package_evidence import configure, difference
+from nested_session import configure, difference
 import workspace_revocation_evidence as revocation
 import workspace_stack_evidence as stack
 

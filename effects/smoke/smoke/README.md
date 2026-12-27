@@ -81,13 +81,13 @@ are off by default. They require `BUILD_TESTING=ON` and are for private
 instrumentation or fault-injection runs, not ordinary replay or distribution.
 
 For the nested witness, configure for Hyprland instead of the compositor-free
-build and run `tests/nested/smoke_evidence.py` (passing `--package` to test an
+build and run `effects/smoke/tests/smoke_evidence.py` (passing `--package` to test an
 explicit manifest, or omitting it to exercise `bundled:smoke`):
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=hyprland
 cmake --build build --target hyprimate smoke-package
-python tests/nested/smoke_evidence.py /tmp/smoke-package \
+python effects/smoke/tests/smoke_evidence.py /tmp/smoke-package \
   --plugin build/hyprimate.so --package build/generated-shaders/smoke/effect.json
 ```
 

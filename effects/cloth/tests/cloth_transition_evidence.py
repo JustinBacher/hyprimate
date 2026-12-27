@@ -12,18 +12,21 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import time
 import socket
 
 from PIL import Image, ImageChops, ImageStat
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-import construction_evidence as construction
+import nested_session as construction
 from nested_pointer import HeldPointer, peer
-from cube_package_evidence import configure
-from paper_worker_evidence import print_fiducial, printed_pixels
-from swarm_close_evidence import count_frames, profile, require
-from swarm_open_evidence import ORIGIN, SIZE, stable_wallpaper
+from nested_session import (ORIGIN, SIZE, configure, count_frames, print_fiducial,
+                            printed_pixels, profile, require, stable_wallpaper)
 
 IDENT = 'cloth-transition-package'
 # Playback (effect) duration in ms. The worker simulates 1.0s for Open and

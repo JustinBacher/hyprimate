@@ -105,7 +105,7 @@ darkening.
 ## Private compositor witness
 
 ```sh
-python tests/nested/paper_worker_evidence.py /tmp/paper-worker-evidence \
+python effects/paper/tests/paper_worker_evidence.py /tmp/paper-worker-evidence \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --manifest build/generated-shaders/paper-worker/effect.json
 # To exercise native/package Glide instead of Flutter, add --move-style glide.

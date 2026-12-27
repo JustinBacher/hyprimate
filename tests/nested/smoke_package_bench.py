@@ -15,11 +15,43 @@ import tempfile
 import time
 
 import compute_evidence as evidence
-from cube_package_evidence import configure
-from smoke_evidence import scaled_monitor, smoke_settings
+from nested_session import configure
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare
 
 from PIL import ImageChops
+
+
+def smoke_settings(manifest=None, direction=None, *, bottom_open=False):
+    if not manifest:
+        return ('options={smoke={variation=0}},movement={enabled=true},'
+                'open={enabled=true,options={smoke={duration=1400,direction="' +
+                ('bottom' if bottom_open else 'inside') + '"}}},'
+                'close={enabled=true,options={smoke={duration=1600,direction="bottom"}}}')
+    values = {'cfg_variation': 0}
+    if direction is not None:
+        values['direction'] = direction
+    parameters = json.dumps(json.dumps(values))
+    selection = 'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' + parameters
+    open_selection = selection if not bottom_open else (
+        'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' +
+        json.dumps(json.dumps(values | {'direction': 2})))
+    return ('movement={enabled=true},'
+            'open={enabled=true,effect_duration=1400,' + open_selection + '},'
+            'close={enabled=true,effect_duration=1600,' + selection + '},'
+            'move={' + selection + '},resize={' + selection + '}')
+
+
+def scaled_monitor(session, scale):
+    width, height = ((1920, 1440) if isinstance(session, evidence.DrmSession) and scale != 1 else
+                     (1280, 960) if isinstance(session, evidence.DrmSession) else
+                     (1440, 900))
+    session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
+               f',mode="{width}x{height}@60",position="0x0",scale={scale}}})')
+    return evidence.until(
+        lambda: (m := session.monitor()) and m.get('width') == width and
+        m.get('height') == height and abs(m.get('scale', 0) - scale) < .001 and
+        m.get('transform') == 0 and abs(m.get('refreshRate', 0) - 60) <= .1 and m,
+        session.hypr)
 
 
 NATIVE_SMOKE_SHA256 = '8c08ab32f8f2a5074e098eb137ed87884e38df1c32b70a208be741c9e10bbaa3'

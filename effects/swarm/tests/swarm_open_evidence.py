@@ -10,12 +10,17 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 from PIL import Image, ImageChops
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-from cube_package_evidence import configure, difference
+from nested_session import configure, difference
 
 IDENT = 'swarm-open-reference'
 SIZE = (440, 300)
@@ -291,7 +296,7 @@ def profile_open(session, background, source, home, size, scale):
 
 
 def builtin_sprite_controls(session, background, flat_source, home, size, scale):
-    sprite_root = Path(__file__).resolve().parents[2] / 'src/window/swarm/sprites'
+    sprite_root = Path(__file__).resolve().parents[3] / 'src/window/swarm/sprites'
     spider = (sprite_root / 'spider.png').resolve(strict=True)
     sprites = (('default', 'spider'), ('bird', 'bird'), ('cat', 'cat'),
                ('custom', str(spider)))

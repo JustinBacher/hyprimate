@@ -9,10 +9,8 @@ import time
 from PIL import ImageChops
 
 import compute_evidence as evidence
-from cube_package_evidence import configure, difference
-from paper_worker_evidence import print_fiducial
-from swarm_close_evidence import count_frames, profile, require
-from swarm_open_evidence import ORIGIN, SIZE, stable_wallpaper
+from nested_session import (ORIGIN, SIZE, configure, count_frames, difference,
+                            print_fiducial, profile, require, stable_wallpaper)
 
 IDENT = 'window-open-lifecycle'
 DURATION_MS = 1400

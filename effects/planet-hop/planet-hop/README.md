@@ -66,7 +66,7 @@ before presentation; failure revokes the borrowed scene instead of showing a
 stale frame.
 
 For a private NVIDIA Hyprland 0.57.0 witness, run
-`tests/nested/planet_wide_evidence.py OUTPUT --plugin PLUGIN --render-node NODE --layout monitor`
+`effects/planet-hop/tests/planet_wide_evidence.py OUTPUT --plugin PLUGIN --render-node NODE --layout monitor`
 (or `all`/`solar_system`; add `--hud` with the live-layer variant). The
 separate `planet_wide_revocation_evidence.py` takes the same plugin, node and
 layout plus `--probe` pointing to the matching test-only revocation plugin.
@@ -78,7 +78,7 @@ records phase-matched render comparisons for all ordinary and HUD modes on
 two GLES contexts. Both HUD window modes also repainted the stationary Top
 and Bottom panels during forward and reverse turns in private NVIDIA Hyprland,
 with exact native handoff and no shader substitution. Reproduce with
-`tests/nested/planet_focused_evidence.py --hud`. This is not a native retirement
+`effects/planet-hop/tests/planet_focused_evidence.py --hud`. This is not a native retirement
 or performance qualification.
 
 The shaders were adapted from Hyprimate's Apache-2.0-licensed native Planet Hop.

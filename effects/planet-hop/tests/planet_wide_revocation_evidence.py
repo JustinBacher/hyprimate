@@ -14,12 +14,16 @@ import sys
 
 from PIL import ImageStat
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
 import workspace_stack_evidence as stack
 import smoke_gpu_session
 from planet_focused_evidence import effective_config, option_value, resolve_plugin
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 LAYERS = ROOT / 'tests/nested/workspace_stack_evidence.py'
 PACKAGE = ROOT / 'effects/planet-hop/planet-hop/effect-wide.json'
 PROBE_PREFIX = 'workspace-revocation-probe '

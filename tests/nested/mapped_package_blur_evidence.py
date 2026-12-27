@@ -59,8 +59,7 @@ import time
 from PIL import ImageChops
 
 import compute_evidence as evidence
-from swarm_close_evidence import count_frames, profile, require
-from swarm_open_evidence import stable_wallpaper
+from nested_session import count_frames, profile, require, stable_wallpaper
 
 IDENT = 'mapped-package-blur'
 SECOND_TRANSFORMER_TITLE = f'PaperEvidence-{IDENT}'

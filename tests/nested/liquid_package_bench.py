@@ -13,10 +13,11 @@ import sys
 import time
 
 import compute_evidence as evidence
-import liquid_package_evidence as liquid
+from nested_session import configure
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare, summarize
 
 
+DURATION = 880
 METRICS = ('draw_intervals', 'presentation_intervals', 'presentation_callback_intervals')
 GROUPS = ('control_a', 'control_b', 'native', 'package')
 SETTLE_SECONDS = 1.55
@@ -24,12 +25,68 @@ PROFILE_SECONDS = 1.05
 GEOMETRY = {'at': [96, 96], 'size': [440, 300]}
 
 
+def _lua_options(options):
+    return ''.join(f',{key}={value}' for key, value in (options or {}).items())
+
+
+def configure_mode(session, manifest, mode, open_options=None, close_options=None):
+    if mode == 'default':
+        configure(session, 'workspace={enabled=false},window={enabled=true,style="liquid",'
+                           'movement={enabled=true},open={enabled=true' +
+                           (',options={liquid={' + _lua_options(open_options)[1:] + '}}' if open_options else '') +
+                           '},close={enabled=true' +
+                           (',options={liquid={' + _lua_options(close_options)[1:] + '}}' if close_options else '') +
+                           '}}')
+        return
+    selection = 'effect=""'
+    liquid = 'duration=' + str(DURATION)
+    movement_backend = ''
+    if mode == 'native':
+        liquid += ',backend="native"'
+        movement_backend = ',options={liquid={backend="native"}}'
+    elif mode == 'package':
+        parameters = json.dumps(json.dumps({'natural_timing': False}))
+        selection = ('effect=' + json.dumps(str(manifest)) +
+                     ',effect_duration=' + str(DURATION) +
+                     ',effect_parameters=' + parameters)
+    open_tail = '' if 'default_animation_edge' in (open_options or {}) else ',default_animation_edge="bottom"'
+    close_tail = ('side="auto",' if 'side' not in (close_options or {}) else '') + \
+        ('splash=true' if 'splash' not in (close_options or {}) else '') + \
+        ('' if 'default_animation_edge' in (close_options or {}) else ',default_animation_edge="bottom"')
+    settings = (
+        'workspace={enabled=false},window={enabled=true,style="liquid",movement={enabled=true' +
+        movement_backend + '},'
+        'open={enabled=true,options={liquid={' + liquid + _lua_options(open_options) +
+        open_tail + '}},' + selection + '},'
+        'close={enabled=true,options={liquid={' + liquid + _lua_options(close_options) +
+        (',' + close_tail if close_tail else '') + '}},' + selection + '},'
+        'move={' + selection + '},resize={' + selection + '}}'
+    )
+    configure(session, settings)
+
+
+def _manifest_route(manifest_path, expect_fixed=False):
+    manifest = json.loads(manifest_path.read_text())
+    lifecycle = manifest.get('window_lifecycle')
+    placement = lifecycle.get('close_placement') if isinstance(lifecycle, dict) else None
+    if placement not in ('fixed', 'recenter'):
+        raise ValueError(f'package close_placement is {placement!r}; expected fixed or recenter')
+    if expect_fixed and placement != 'fixed':
+        raise ValueError(f'package close_placement is {placement!r}; fixed is required')
+    if (lifecycle.get('version') != 1 or lifecycle.get('drive_body') is not True or
+            lifecycle.get('motion_trigger') != 'translation'):
+        raise ValueError('package must use the v1 driven-body translation Liquid lifecycle')
+    if not {'open', 'move', 'close'}.issubset(set(manifest.get('events', []))):
+        raise ValueError('package manifest must declare open, move, and close events')
+    return manifest_path
+
+
 def geometry(client):
     return {'at': client['at'], 'size': client['size']} if client else None
 
 
 def trial(session, manifest, route, warmup, out):
-    liquid.configure_mode(session, manifest, route)
+    configure_mode(session, manifest, route)
     # Close is not qualified on the production route and is never profiled.
     session.hc('eval', 'hl.config({plugin={hyprimate={window={close={enabled=false}}}}})')
     enabled = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:close:enabled'))
@@ -113,6 +170,8 @@ def diagnostic_scopes(observations):
 
 
 def main():
+    # Both routes read these when configuring and timing each opening.
+    global DURATION, SETTLE_SECONDS, PROFILE_SECONDS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--old-binary', type=Path, required=True,
                         help='pre-cutover plugin with the built-in Liquid renderer')
@@ -123,7 +182,7 @@ def main():
     parser.add_argument('--pairs', type=int, default=MIN_PAIRS)
     parser.add_argument('--warmup', type=int, default=1)
     parser.add_argument('--cpu-affinity', metavar='CPU_LIST')
-    parser.add_argument('--duration-ms', type=int, default=liquid.DURATION,
+    parser.add_argument('--duration-ms', type=int, default=DURATION,
                         help='opening duration for both routes; about 1800 ms or more reaches the '
                              '100-sample gate at 60 Hz (default: the 880 ms production fixture)')
     args = parser.parse_args()
@@ -131,13 +190,11 @@ def main():
         parser.error(f'--pairs must be at least {MIN_PAIRS} and --warmup must be positive')
     if not 200 <= args.duration_ms <= 10000:
         parser.error('--duration-ms must be between 200 and 10000')
-    # Both routes read these when configuring and timing each opening.
-    global SETTLE_SECONDS, PROFILE_SECONDS
-    liquid.DURATION = args.duration_ms
+    DURATION = args.duration_ms
     SETTLE_SECONDS = max(SETTLE_SECONDS, args.duration_ms / 1000 + .7)
     PROFILE_SECONDS = max(PROFILE_SECONDS, args.duration_ms / 1000 + .17)
     plugin = args.old_binary.resolve(strict=True)
-    manifest = liquid._manifest_route(args.manifest.resolve(strict=True), False)
+    manifest = _manifest_route(args.manifest.resolve(strict=True), False)
     node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
@@ -149,7 +206,7 @@ def main():
         'manifest': str(manifest), 'render_node': str(node),
         'package_files_sha256': {str(p): evidence.construction.digest(p)
                                  for p in sorted(manifest.parent.iterdir()) if p.is_file()},
-        'duration_ms': liquid.DURATION, 'package_parameters': {'natural_timing': False},
+        'duration_ms': DURATION, 'package_parameters': {'natural_timing': False},
         'workload': 'one 440x300 light fixture at (96,96), 1280x960 scale 1 60Hz',
         'geometry_required': GEOMETRY, 'instances': 1,
         'seed': 'uncontrolled and unobserved: production plugin initializes from random_device',

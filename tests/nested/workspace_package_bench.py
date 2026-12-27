@@ -14,7 +14,7 @@ import sys
 import time
 
 import compute_evidence as evidence
-from cube_package_evidence import configure
+from nested_session import configure
 
 
 PACKAGES = evidence.ROOT / 'effects'

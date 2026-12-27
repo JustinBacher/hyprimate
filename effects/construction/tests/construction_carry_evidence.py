@@ -17,13 +17,17 @@ is live ownership evidence, not a timing benchmark or parity claim.
 import argparse
 import json
 from pathlib import Path
+import sys
 import time
 
 from PIL import ImageChops
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-from paper_worker_evidence import print_fiducial
-from swarm_open_evidence import changed_pixels_outside, stable_wallpaper
+from nested_session import changed_pixels_outside, print_fiducial, stable_wallpaper
 
 IDENT = 'construction-carry-evidence'
 BASE = (180, 160)

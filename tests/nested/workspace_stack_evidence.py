@@ -15,8 +15,7 @@ import time
 from PIL import Image, ImageChops, ImageStat
 
 import compute_evidence as evidence
-from cube_package_evidence import configure
-from lava_cutover_evidence import start_follow
+from nested_session import configure, start_follow
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'sdk/examples/shaders/workspace-stack/effect.json'

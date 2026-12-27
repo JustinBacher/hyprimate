@@ -34,14 +34,17 @@ import time
 
 from PIL import Image, ImageChops
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-from construction_blur_evidence import configure_blur
-from cube_package_evidence import configure, difference
+from nested_session import configure, configure_blur, difference
 
 DURATION = 880
 IDENT = 'liquid-authored-proof'
 DENIAL_WARNING = 'recentered Liquid Close is unsupported'
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 BUNDLED_MANIFEST = ROOT / 'effects/liquid/liquid/effect.json'
 ARMS = ('open-tiled', 'open', 'move', 'resize-translated', 'resize-same-anchor',
         'edge-open', 'edge-close', 'close-fixed', 'close-recenter',

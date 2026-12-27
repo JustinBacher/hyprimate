@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 import compute_evidence as evidence
-import construction_evidence as construction
+import nested_session as construction
 
 DEFAULT_PCI = '0000:04:00.0'
 VENDOR = '/usr/share/glvnd/egl_vendor.d/10_nvidia.json'
@@ -252,7 +252,7 @@ class GpuHeadlessSession(evidence.DrmSession):
         if executable is None:
             raise FileNotFoundError(f'private client executable not found: {argv[0]}')
         name = Path(str(argv[0])).name
-        if len(argv) > 1 and Path(str(argv[1])).name in ('paper_scene.py', 'burn_evidence.py'):
+        if len(argv) > 1 and Path(str(argv[1])).name in ('paper_scene.py', 'nested_session.py'):
             name = Path(str(argv[1])).stem
         return self.sandbox_argv([str(Path(executable).absolute()), *argv[1:]],
                                  inventory_name=f'namespace-client-{name}.json')

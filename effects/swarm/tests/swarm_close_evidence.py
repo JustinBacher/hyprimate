@@ -4,12 +4,17 @@ import argparse
 import json
 from pathlib import Path
 import subprocess as sp
+import sys
 import time
 
 from PIL import Image, ImageChops
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-from cube_package_evidence import configure
+from nested_session import configure
 from swarm_open_evidence import (SIZE, SWARM_OPTIONS, changed_pixels_outside, fixture_geometry,
                                  open_fixture, package_artifacts, require_package_selection,
                                  stable_wallpaper)

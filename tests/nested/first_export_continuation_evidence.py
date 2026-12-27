@@ -212,7 +212,7 @@ class NoCaptureSession(evidence.Session):
                         GBM_BACKENDS_PATH='/opt/driver-lib/gbm', GSETTINGS_BACKEND='memory')
 
     def start(self, log, argv, **kwargs):
-        if len(argv) >= 3 and str(argv[1]).endswith('/burn_evidence.py') and argv[2] == '--wallpaper':
+        if len(argv) >= 3 and str(argv[1]).endswith('/nested_session.py') and argv[2] == '--wallpaper':
             argv = [sys.executable, str(self.scene_script or HERE / Path(__file__).name), '--wallpaper']
             if self.reconfigure_after_marker or self.unload_at_composed:
                 argv += ['--wallpaper-output', '0']
@@ -1024,7 +1024,7 @@ def protection_evidence(session, out, owner, marker, *, lock_after_marker=False)
     require(session.hc('getprop', selector, 'no_screen_share') == 'false', 'owner was already protected')
     if lock_after_marker:
         lock = session.start(out / 'session-lock.log',
-                             [sys.executable, str(HERE / 'shader_evidence.py'), '--lock-fixture'],
+                             [sys.executable, str(HERE / 'nested_session.py'), '--lock-fixture'],
                              stdin=subprocess.PIPE, extra={'LD_PRELOAD': 'libgtk4-layer-shell.so.0'})
         evidence.until(lambda: 'LOCKED' in (out / 'session-lock.log').read_text(errors='replace'), lock)
         require(lock.poll() is None, 'session lock client exited after LOCKED')
@@ -1139,7 +1139,7 @@ def protection_evidence(session, out, owner, marker, *, lock_after_marker=False)
                  composed=composed, result=result, completion=complete, recovery=recovered,
                  recovery_mask=clean_mask, recovery_commit=clean_commit)
     if lock_after_marker:
-        proof['session_lock'] = dict(client='shader_evidence.py --lock-fixture', handshake='LOCKED',
+        proof['session_lock'] = dict(client='nested_session.py --lock-fixture', handshake='LOCKED',
                                      unlock='stdin unlock', exit_status=lock.returncode,
                                      native_policy_state=2, owner_no_screen_share=False)
     return proof

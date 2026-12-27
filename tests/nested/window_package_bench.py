@@ -21,7 +21,7 @@ import time
 import re
 
 import compute_evidence as evidence
-from cube_package_evidence import configure
+from nested_session import configure
 from liquid_package_bench import GEOMETRY, GROUPS, geometry
 from smoke_package_bench import monitor_evidence
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare as compare_timing

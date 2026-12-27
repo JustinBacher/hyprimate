@@ -7,11 +7,16 @@ manifest or the bundled Smoke package). Screenshot times are not phase-locked.
 import argparse
 import json
 from pathlib import Path
+import sys
 import time
 from PIL import Image, ImageChops
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-from cube_package_evidence import configure, difference
+from nested_session import configure, difference
 
 FIXTURE_GL_ENV = {
     'LIBGL_ALWAYS_SOFTWARE': 'true',

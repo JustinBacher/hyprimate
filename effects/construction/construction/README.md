@@ -101,7 +101,7 @@ The [private Crew Carry run](/var/tmp/hyprimate-construction-carry-live.Azk6mv/e
 showed separate moving crew pixels on both translation legs, kept the
 asymmetric print aligned, and restored the exact client and wallpaper.
 Reproduce these with `tests/nested/window_open_lifecycle_evidence.py --style construction`
-and `tests/nested/construction_carry_evidence.py`, respectively.
+and `effects/construction/tests/construction_carry_evidence.py`, respectively.
 The [installed Close run](/var/tmp/hyprimate-installed-construction-close.c6zKfk/evidence/observations.json)
 selected `bundled:construction/effect-close` on the private output.
 Fresh Close presented a moving fold, made one authorized crop copy, then

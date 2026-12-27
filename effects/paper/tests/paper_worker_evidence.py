@@ -7,14 +7,19 @@ route is gone. Floating specimens are fine for Move; the floating skip
 This is visual/ownership evidence for worker-backed movement, not native Paper
 material or performance parity. Invocation follows compute_evidence.py's
 artifact convention:
-  python tests/nested/paper_worker_evidence.py OUTPUT --plugin FILE [--render-node NODE] --manifest FILE
+  python effects/paper/tests/paper_worker_evidence.py OUTPUT --plugin FILE [--render-node NODE] --manifest FILE
 """
 import argparse
 import json
 from pathlib import Path
+import sys
 import time
 
 from PIL import ImageChops, ImageStat
+
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
 
 import compute_evidence as evidence
 

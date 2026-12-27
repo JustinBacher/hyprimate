@@ -53,7 +53,7 @@ def require(condition, message):
 def preflight(args, *, drm=False):
     global evidence, peer, Image
     # Import every transitive dependency before launching anything.
-    import construction_evidence as evidence
+    import nested_session as evidence
     from nested_pointer import peer
     from PIL import Image
     for path in (args.plugin, args.probe, HYPRLAND):
@@ -133,7 +133,7 @@ def capture_size(monitor):
 
 
 def boot(self, mode, probe, gdb, *, drm=False):
-    # Only boot/setup differs from construction_evidence.Session. Its inherited
+    # Only boot/setup differs from nested_session.Session. Its inherited
     # start, hc and cleanup retain process-group ownership and private IPC.
     for key in ('XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'):
         Path(self.env[key]).mkdir(mode=0o700, parents=True, exist_ok=True)

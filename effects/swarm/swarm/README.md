@@ -44,7 +44,7 @@ From the repository root, with Hyprimate built with WASM and a private
 render node available:
 
 ```sh
-python tests/nested/swarm_open_evidence.py /tmp/swarm-open-evidence \
+python effects/swarm/tests/swarm_open_evidence.py /tmp/swarm-open-evidence \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --package build/swarm-shaders/swarm/effect.json
 ```
@@ -152,7 +152,7 @@ tick 140 with a worst bounds difference of 1.1e-13 px. The case fails at tick 1 
 model's held flag is changed for the first six ticks, so it does detect divergence.
 
 ```sh
-python tests/nested/swarm_move_evidence.py /tmp/swarm-move \
+python effects/swarm/tests/swarm_move_evidence.py /tmp/swarm-move \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --manifest build/swarm-shaders/swarm/effect.json
 ```
@@ -172,7 +172,7 @@ Resize, unaligned placement, workspace motion and arbitrary scaled presentation 
 ## Close: live retained-source handoff
 
 ```sh
-python tests/nested/swarm_close_evidence.py /tmp/swarm-close \
+python effects/swarm/tests/swarm_close_evidence.py /tmp/swarm-close \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --package build/swarm-shaders/swarm/effect.json
 ```

@@ -215,7 +215,7 @@ transparent preparation left only the wallpaper. Pop-in goal sizing and source
 placement are covered by that witness. These checks do not establish every seed,
 size, parameter, High quality, blurred path, or loaded-machine cadence.
 
-Before the exact scene-acceptance gate, `tests/nested/paper_close_package_evidence.py`
+Before the exact scene-acceptance gate, `effects/paper/tests/paper_close_package_evidence.py`
 also passed on private NVIDIA Hyprland 0.57.0 for fresh Close, visible-Open reversal, continuously active Move
 and continuously active Resize, each with fade on and off. Lossless screencopy
 frames showed the printed folded sheet without a flat intermediate for the

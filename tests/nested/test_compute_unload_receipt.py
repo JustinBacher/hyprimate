@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 
 import compute_evidence as evidence
-import construction_evidence as construction
+import nested_session as construction
 
 
 def session_with_rolling(tmp_path, after):

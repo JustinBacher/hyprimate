@@ -20,16 +20,19 @@ import shutil
 import re
 import signal
 import subprocess
+import sys
 import time
 
 from PIL import Image, ImageChops, ImageStat
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-import construction_evidence as construction
-from cube_package_evidence import configure
-from paper_worker_evidence import print_fiducial, printed_pixels
-from swarm_close_evidence import count_frames, profile, require
-from swarm_open_evidence import ORIGIN, SIZE, stable_wallpaper
+import nested_session as construction
+from nested_session import (ORIGIN, SIZE, configure, count_frames, print_fiducial,
+                            printed_pixels, profile, require, stable_wallpaper)
 
 IDENT = 'paper-close-package'
 DURATION = 5000
@@ -614,7 +617,7 @@ def main():
         global DURATION
         DURATION = 5000
     args.render_node = evidence.resolve_render_node(args.render_node)
-    recorder = shutil.which('wf-recorder') or str(Path(__file__).resolve().parents[2] /
+    recorder = shutil.which('wf-recorder') or str(Path(__file__).resolve().parents[3] /
                                                   '.project-manager/tools/usr/bin/wf-recorder')
     require(Path(recorder).is_file(), 'wf-recorder is required')
     if args.worker_receipts:

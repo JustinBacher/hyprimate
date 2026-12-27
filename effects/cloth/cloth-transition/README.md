@@ -45,7 +45,7 @@ The offscreen comparison is not a native scene or output-commit receipt.
 Stock Hyprland's mapped-scene confirmation is best-effort rather than an
 exact patched-host receipt.
 
-The private lifecycle witness is `tests/nested/cloth_transition_evidence.py`.
+The private lifecycle witness is `effects/cloth/tests/cloth_transition_evidence.py`.
 It requires a separate plugin built with
 `-DHYPRIMATE_WORKER_RECEIPT_MARKER=ON` and sets
 `HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE` only in its disposable session. The

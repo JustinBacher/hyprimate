@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect compute evidence in disposable KWin/Hyprland sessions.
 
-Requires the private-session dependencies of construction_evidence.py.  No host
+Requires the private-session dependencies of nested_session.py.  No host
 compositor configuration or socket is used.  A nonzero exit means the evidence
 is incomplete or failed; retained images and logs are part of the result.
 """
@@ -23,9 +23,8 @@ import time
 
 from PIL import Image, ImageChops, ImageStat
 
-import construction_evidence as construction
-from burn_evidence import ROOT, until
-from shader_evidence import client_box, settings
+import nested_session as construction
+from nested_session import ROOT, client_box, settings, until
 
 FIXTURES = ROOT / 'sdk/examples/shaders'
 PLUGIN_UNLOADED = re.compile(r'\bPlugin\s+hyprimate\s+unloaded\b', re.IGNORECASE)

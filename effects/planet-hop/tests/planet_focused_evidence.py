@@ -9,14 +9,18 @@ import time
 
 from PIL import ImageChops
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
-from cube_package_evidence import configure, difference
+from nested_session import configure, difference
 import workspace_live_layers_evidence as live
 import workspace_stack_evidence as stack
 import smoke_gpu_session
 
 DURATION_MS = 2000
-PACKAGE = Path(__file__).resolve().parents[2] / 'effects/planet-hop/planet-hop/effect.json'
+PACKAGE = Path(__file__).resolve().parents[3] / 'effects/planet-hop/planet-hop/effect.json'
 
 
 def require(condition, detail):
