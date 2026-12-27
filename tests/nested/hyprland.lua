@@ -260,6 +260,13 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         density = 1,
 --                         variation = 0.5,
 --                     },
+--                     shred = {
+--                         strips = 24,
+--                         spread = 0.6,
+--                         curl = 0.65,
+--                         shading = 0.7,
+--                         gravity = 1.0,
+--                     },
 --                 },
 --                 movement = {
 --                     options = {

@@ -1,0 +1,46 @@
+{
+  "version": 2,
+  "events": ["open", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {
+    "version": 1,
+    "drive_body": true,
+    "settle_open_fade": true,
+    "close_placement": "fixed"
+  },
+  "parameters": {
+    "curl": {"type": "float", "default": 0.65, "min": 0.0, "max": 1.0},
+    "gravity": {"type": "float", "default": 1.0, "min": 0.2, "max": 2.5},
+    "shading": {"type": "float", "default": 0.7, "min": 0.0, "max": 1.0},
+    "spread": {"type": "float", "default": 0.6, "min": 0.0, "max": 1.0},
+    "strip_count": {"type": "int", "default": 0, "min": 0, "max": 64},
+    "strips": {"type": "int", "default": 24, "min": 8, "max": 64}
+  },
+  "buffers": {
+    "strips": {"bytes": 6144}
+  },
+  "meshes": {
+    "strips": {
+      "primitive": "triangles",
+      "count": 192,
+      "instances": 64,
+      "draw_instances": "strip_count",
+      "attributes": [
+        {"location": 0, "buffer": "strips", "components": 4, "stride": 96, "offset": 0, "divisor": 1},
+        {"location": 1, "buffer": "strips", "components": 4, "stride": 96, "offset": 16, "divisor": 1},
+        {"location": 2, "buffer": "strips", "components": 4, "stride": 96, "offset": 32, "divisor": 1},
+        {"location": 3, "buffer": "strips", "components": 4, "stride": 96, "offset": 48, "divisor": 1},
+        {"location": 4, "buffer": "strips", "components": 4, "stride": 96, "offset": 64, "divisor": 1},
+        {"location": 5, "buffer": "strips", "components": 4, "stride": 96, "offset": 80, "divisor": 1}
+      ]
+    }
+  },
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project",
+     "outputs": ["strips"], "parameters": ["strip_count"]},
+    {"name": "shreds", "phase": "render", "vertex": "shred.vert", "fragment": "shred.frag",
+     "mesh": "strips", "outputs": ["output"], "blend": "premultiplied"}
+  ]
+}

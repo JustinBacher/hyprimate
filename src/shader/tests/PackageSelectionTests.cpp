@@ -162,13 +162,16 @@ namespace {
         }
         // Every window effect has the events it had as a style.
         for (const auto *name :
-            {"liquid", "paper", "cloth", "burn", "construction", "smoke", "bubble"}) {
+            {"liquid", "paper", "cloth", "burn", "construction", "smoke", "bubble", "shred"}) {
             const auto effect = load_effect({name, fs::canonical(root / name), {}});
             if (!effect) throw std::runtime_error(effect.error());
-            for (const auto event : {Event::Open, Event::Close, Event::Move, Event::Resize})
-                check(effect->supports(event) ==
-                          !(event == Event::Resize && std::string_view(name) == "bubble"),
-                    "shipped window effect events");
+            const std::string_view id{name};
+            for (const auto event : {Event::Open, Event::Close, Event::Move, Event::Resize}) {
+                const bool expected = id == "shred"
+                                          ? (event == Event::Open || event == Event::Close)
+                                          : !(event == Event::Resize && id == "bubble");
+                check(effect->supports(event) == expected, "shipped window effect events");
+            }
         }
         for (const auto &[name, event] : {std::pair{"fade", Event::Open},
                  std::pair{"rotation", Event::Workspace},
@@ -279,6 +282,13 @@ namespace {
             if (!buildDir.empty())
                 check(lifecycle && lifecycle->capture_projection,
                     "built Smoke provides capture projection");
+        } else if (name == "shred") {
+            check(package->supports(Event::Open) && package->supports(Event::Close) &&
+                      !package->supports(Event::Move) && !package->supports(Event::Resize) &&
+                      !package->supports(Event::Workspace) && !package->supports(Event::Wallpaper),
+                "installed Shred supports only Open and Close");
+            check(lifecycle && lifecycle->close_placement == WindowClosePlacement::Fixed,
+                "installed Shred uses fixed close placement");
         } else if (name == "swarm") {
             check(package->supports(Event::Open) && package->supports(Event::Close) &&
                       package->supports(Event::Move) && !package->supports(Event::Resize) &&

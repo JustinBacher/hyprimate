@@ -39,7 +39,7 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
         message(FATAL_ERROR "swarm is built from the checked-in source and cannot be externally staged")
     endif()
     foreach(package bubble burn claw cloth-gpu cloth-resize cloth-transition construction liquid
-            paper-crumple paper-resize paper-worker smoke)
+            paper-crumple paper-resize paper-worker shred smoke)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
@@ -209,6 +209,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/effects/BurnPackage.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/effects/BurnV2Package.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/effects/ConstructionPackage.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SmokePackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/ShredPackage.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SwarmPackage.cmake")
 
 # The installation test receives one name=build-dir argument per package
