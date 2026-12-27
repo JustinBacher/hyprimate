@@ -51,6 +51,25 @@ def save(path, data):
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + '\n')
 
 
+def monitor_evidence(session):
+    monitor = session.monitor()
+    width, height = monitor.get('width'), monitor.get('height')
+    scale = monitor.get('scale')
+    return {
+        'name': monitor.get('name'),
+        'physical_width': width,
+        'physical_height': height,
+        'scale': scale,
+        'logical_width': width / scale if width is not None and scale else None,
+        'logical_height': height / scale if height is not None and scale else None,
+        'transform': monitor.get('transform'),
+        'refresh_rate': monitor.get('refreshRate'),
+        'evidence_backend': ('drm-hardware' if isinstance(session, HardwareDrmSession)
+                             else 'drm-vkms' if isinstance(session, DrmSession)
+                             else 'nested-wayland'),
+    }
+
+
 def difference(a, b, box=None):
     delta = ImageChops.difference(a, b)
     if box:

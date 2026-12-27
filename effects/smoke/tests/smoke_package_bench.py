@@ -14,11 +14,17 @@ import sys
 import tempfile
 import time
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
 from nested_session import configure
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare
 
 from PIL import ImageChops
+
+monitor_evidence = evidence.monitor_evidence
 
 
 def smoke_settings(manifest=None, direction=None, *, bottom_open=False):
@@ -161,25 +167,6 @@ def configure_route(session, manifest, phase, route, duration_ms=None):
 
 def size(client):
     return {'size': client['size']} if client else None
-
-
-def monitor_evidence(session):
-    monitor = session.monitor()
-    width, height = monitor.get('width'), monitor.get('height')
-    scale = monitor.get('scale')
-    return {
-        'name': monitor.get('name'),
-        'physical_width': width,
-        'physical_height': height,
-        'scale': scale,
-        'logical_width': width / scale if width is not None and scale else None,
-        'logical_height': height / scale if height is not None and scale else None,
-        'transform': monitor.get('transform'),
-        'refresh_rate': monitor.get('refreshRate'),
-        'evidence_backend': ('drm-hardware' if isinstance(session, evidence.HardwareDrmSession)
-                             else 'drm-vkms' if isinstance(session, evidence.DrmSession)
-                             else 'nested-wayland'),
-    }
 
 
 def monitor_comparison(groups):

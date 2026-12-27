@@ -6,6 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import smoke_package_bench as bench
 
 

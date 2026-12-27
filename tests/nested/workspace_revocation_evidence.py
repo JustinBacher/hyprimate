@@ -233,7 +233,7 @@ def main():
         return verify(session, args.probe, args.package, stale_gl=args.stale_gl)
 
     if args.gpu_private_libs:
-        import smoke_gpu_session as gpu
+        import gpu_session as gpu
         result = gpu.session_run(output, args.plugin, run,
                                  private_lib=args.gpu_private_libs, child_env={})
     else:

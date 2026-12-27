@@ -12,6 +12,10 @@ from pathlib import Path
 import sys
 import time
 
+_NESTED_DIR = str(Path(__file__).resolve().parents[3] / 'tests' / 'nested')
+if _NESTED_DIR not in sys.path:
+    sys.path.insert(0, _NESTED_DIR)
+
 import compute_evidence as evidence
 from nested_session import configure
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare, summarize

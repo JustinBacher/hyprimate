@@ -20,7 +20,7 @@ if _NESTED_DIR not in sys.path:
 
 import compute_evidence as evidence
 import workspace_stack_evidence as stack
-import smoke_gpu_session
+import gpu_session
 from planet_focused_evidence import effective_config, option_value, resolve_plugin
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -139,13 +139,13 @@ def verify(session, probe, manifest, layout, windows):
         switch(session, 1)
 
         stack.configure(session, 'window={enabled=false,movement={enabled=false}},workspace={enabled=true,'
-            'style="planet_hop",options={planet_hop={curve="linear",planet_layout=' + json.dumps(layout) +
+            'style="planet_hop",options={planet_hop={curve="linear",planet={layout=' + json.dumps(layout) + '}'
             ',window_mode=' + json.dumps(windows) + ',overlay_mode="fade"}},effect=' +
             json.dumps(str(manifest)) + ',effect_duration=2100}')
         config = effective_config(session)
         config['style'] = json.loads(session.hc('getoption', '-j', 'plugin:hyprimate:workspace:style'))
         expected = {'enabled': True, 'style': 'planet_hop', 'effect': str(manifest), 'effect_duration': 2100,
-                    'options:planet_hop:curve': 'linear', 'options:planet_hop:planet_layout': layout,
+                    'options:planet_hop:curve': 'linear', 'options:planet_hop:planet:layout': layout,
                     'options:planet_hop:window_mode': windows, 'options:planet_hop:overlay_mode': 'fade'}
         actual = {key: option_value(config[key]) for key in expected}
         require(actual == expected, ('effective Planet configuration mismatch', expected, actual))
@@ -210,7 +210,7 @@ def main():
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--probe', required=True, type=Path)
     parser.add_argument('--private-lib', type=Path, required=True)
-    parser.add_argument('--pci', default=smoke_gpu_session.DEFAULT_PCI)
+    parser.add_argument('--pci', default=gpu_session.DEFAULT_PCI)
     parser.add_argument('--package', type=lambda path: Path(path).resolve(strict=True), default=PACKAGE)
     parser.add_argument('--layout', choices=('monitor', 'all', 'solar_system'), required=True)
     parser.add_argument('--windows', choices=('surface', 'floating', 'fade'), default='floating')
@@ -232,7 +232,7 @@ def main():
     if output.exists():
         parser.error(f'evidence directory already exists: {output}')
     output.parent.mkdir(parents=True, exist_ok=True)
-    result = smoke_gpu_session.session_run(
+    result = gpu_session.session_run(
         output, args.plugin,
         lambda session: verify(session, args.probe, args.package, args.layout, args.windows),
         private_lib=args.private_lib, child_env={}, pci=args.pci)

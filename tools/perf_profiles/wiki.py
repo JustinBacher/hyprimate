@@ -181,7 +181,7 @@ def render_methodology_markdown(
         "",
         "## Standardized Benchmark Protocol",
         "",
-        "All measurements are collected automatically via `python3 tools/perf_profiles.py bench` inside an isolated, hardware-backed headless Hyprland session (`tests/nested/smoke_gpu_session.py`) with `HYPRIMATE_OUTPUT_TIMING=1` and Hyprimate's built-in profiler (`hyprctl hyprimate:profile`):",
+        "All measurements are collected automatically via `python3 tools/perf_profiles.py bench` inside an isolated, hardware-backed headless Hyprland session (`tests/nested/gpu_session.py`) with `HYPRIMATE_OUTPUT_TIMING=1` and Hyprimate's built-in profiler (`hyprctl hyprimate:profile`):",
         "",
         f"- **Resolutions tested:** {res_list} at `60 Hz`.",
         "- **Stock baseline pairing:** At every resolution, an identical scripted workload runs with Hyprimate animations disabled (`window.enabled = false`, `workspace.enabled = false`) and then with the target animation enabled at default settings.",

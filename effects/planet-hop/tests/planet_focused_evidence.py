@@ -17,7 +17,7 @@ import compute_evidence as evidence
 from nested_session import configure, difference
 import workspace_live_layers_evidence as live
 import workspace_stack_evidence as stack
-import smoke_gpu_session
+import gpu_session
 
 DURATION_MS = 2000
 PACKAGE = Path(__file__).resolve().parents[3] / 'effects/planet-hop/planet-hop/effect.json'
@@ -53,7 +53,7 @@ def scene_topology(session, roles):
 
 def effective_config(session):
     names = ('enabled', 'effect', 'effect_duration', 'effect_parameters', 'options:planet_hop:curve',
-             'options:planet_hop:duration', 'options:planet_hop:planet_layout',
+             'options:planet_hop:duration', 'options:planet_hop:planet:layout',
              'options:planet_hop:overlay_mode', 'options:planet_hop:window_mode')
     return {name: json.loads(session.hc('getoption', '-j', 'plugin:hyprimate:workspace:' + name))
             for name in names}
@@ -74,7 +74,7 @@ def validate_config(config, *, route, selector, layout, overlay, windows, durati
     automatic = route == 'package' and package_mode == 'automatic'
     expected = {'enabled': True, 'effect': str(selector) if route == 'package' and not automatic else '',
                 'options:planet_hop:curve': 'linear', 'options:planet_hop:duration': duration,
-                'options:planet_hop:planet_layout': layout, 'options:planet_hop:overlay_mode': overlay,
+                'options:planet_hop:planet:layout': layout, 'options:planet_hop:overlay_mode': overlay,
                 'options:planet_hop:window_mode': windows}
     if route == 'package':
         expected['effect_duration'] = 600 if automatic else duration
@@ -121,7 +121,7 @@ def verify(session, selector, hud=False, window_mode=None, *, route):
             for route in (route,):
                 mode = f'{overlay}-{windows}-{route}'
                 expected = 'shader' if route == 'package' else 'planet_hop'
-                options = (f'curve=\"linear\",duration={DURATION_MS},planet_layout=\"focused\",'
+                options = (f'curve=\"linear\",duration={DURATION_MS},planet={{layout=\"focused\"}},'
                            f'overlay_mode=\"{overlay}\",window_mode=\"{windows}\"')
                 settings = ('workspace={enabled=true,style=\"planet_hop\",'
                             f'options={{planet_hop={{{options}}}}}')
@@ -194,7 +194,7 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--native-plugin', type=Path, required=True)
     parser.add_argument('--private-lib', type=Path, required=True)
-    parser.add_argument('--pci', default=smoke_gpu_session.DEFAULT_PCI)
+    parser.add_argument('--pci', default=gpu_session.DEFAULT_PCI)
     parser.add_argument('--effect', help='Manifest path or installed bundled selector')
     parser.add_argument('--hud', action='store_true', help='Verify stationary, repainting live shells')
     parser.add_argument('--window-mode', choices=('surface', 'fade'), help='Run one window mode')
@@ -206,7 +206,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     results = {}
     for route, plugin in plugins.items():
-        results[route] = smoke_gpu_session.session_run(
+        results[route] = gpu_session.session_run(
             output / route, plugin, lambda session: verify(session, selector, args.hud, args.window_mode, route=route),
             private_lib=args.private_lib, child_env={}, pci=args.pci)
         results[route]['plugin_sha256'] = evidence.construction.digest(plugin)

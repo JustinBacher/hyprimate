@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-import smoke_gpu_session
+import gpu_session
 from workspace_swipe_evidence import PRESENTED
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/dev'))
@@ -19,7 +19,7 @@ finally:
 
 class CompositorBenchTests(unittest.TestCase):
     def test_invalid_explicit_artifacts_never_reach_the_private_factory(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(smoke_gpu_session, 'session_run') as launch:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gpu_session, 'session_run') as launch:
             root = Path(tmp)
             fake = root / 'not-a-plugin.so'
             fake.write_text('not an ELF object')
@@ -180,7 +180,7 @@ class CompositorBenchTests(unittest.TestCase):
 class GpuFixtureIdentityTests(unittest.TestCase):
     def test_lookup_accepts_the_private_gtk_descendant_not_unrelated_or_recycled_pid(self):
         with tempfile.TemporaryDirectory() as tmp:
-            session = object.__new__(smoke_gpu_session.GpuHeadlessSession)
+            session = object.__new__(gpu_session.GpuHeadlessSession)
             session.out = Path(tmp)
             session.scene = SimpleNamespace(pid=100, poll=lambda: None)
             (session.out / 'namespace-client-paper_scene.json').write_text(json.dumps({'pid': 102, 'pid_start_ticks': 8}))
@@ -188,7 +188,7 @@ class GpuFixtureIdentityTests(unittest.TestCase):
             wrong = dict(client, pid=105)
             session.hc = Mock(return_value=json.dumps([wrong, client]))
             proc = {102: (101, 8), 101: (100, 7), 100: (1, 6), 105: (1, 8)}
-            with patch.object(smoke_gpu_session, 'process_identity', side_effect=proc.__getitem__):
+            with patch.object(gpu_session, 'process_identity', side_effect=proc.__getitem__):
                 self.assertEqual(session.lookup('a'), client)
                 proc[102] = (101, 10)
                 self.assertIsNone(session.lookup('a'))

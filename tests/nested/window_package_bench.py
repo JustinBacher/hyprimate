@@ -22,10 +22,16 @@ import re
 
 import compute_evidence as evidence
 from nested_session import configure
-from liquid_package_bench import GEOMETRY, GROUPS, geometry
-from smoke_package_bench import monitor_evidence
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare as compare_timing
 from nested_pointer import HeldPointer, peer
+
+GROUPS = ('control_a', 'control_b', 'native', 'package')
+GEOMETRY = {'at': [96, 96], 'size': [440, 300]}
+monitor_evidence = evidence.monitor_evidence
+
+
+def geometry(client):
+    return {'at': client['at'], 'size': client['size']} if client else None
 
 
 DROPS = ('preempted', 'unmatched', 'non_normal', 'context', 'clock', 'removed')

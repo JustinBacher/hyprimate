@@ -29,7 +29,7 @@ Animations that meet the objective resolution-sensitivity criteria animate smoot
 
 ## Standardized Benchmark Protocol
 
-All measurements are collected automatically via `python3 tools/perf_profiles.py bench` inside an isolated, hardware-backed headless Hyprland session (`tests/nested/smoke_gpu_session.py`) with `HYPRIMATE_OUTPUT_TIMING=1` and Hyprimate's built-in profiler (`hyprctl hyprimate:profile`):
+All measurements are collected automatically via `python3 tools/perf_profiles.py bench` inside an isolated, hardware-backed headless Hyprland session (`tests/nested/gpu_session.py`) with `HYPRIMATE_OUTPUT_TIMING=1` and Hyprimate's built-in profiler (`hyprctl hyprimate:profile`):
 
 - **Resolutions tested:** 1080p (`1920×1080`), 1440p (`2560×1440`), 4K (`3840×2160`) at `60 Hz`.
 - **Stock baseline pairing:** At every resolution, an identical scripted workload runs with Hyprimate animations disabled (`window.enabled = false`, `workspace.enabled = false`) and then with the target animation enabled at default settings.

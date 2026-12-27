@@ -17,7 +17,7 @@ import compute_evidence as evidence
 from nested_session import configure, difference
 import workspace_live_layers_evidence as live
 import workspace_stack_evidence as stack
-import smoke_gpu_session
+import gpu_session
 from planet_focused_evidence import scene_topology, effective_config, common_config, validate_config, resolve_plugin
 
 DURATION_MS = 2000
@@ -78,7 +78,7 @@ def verify(session, selector, layout, hud=False, window_mode=None, lifecycle=Tru
             for route in (route,):
                 mode = f'{overlay}-{windows}-{route}'
                 expected = 'shader' if route == 'package' else 'planet_hop'
-                options = (f'curve=\"linear\",duration={DURATION_MS},planet_layout=\"{layout}\",'
+                options = (f'curve=\"linear\",duration={DURATION_MS},planet={{layout=\"{layout}\"}},'
                            f'overlay_mode=\"{overlay}\",window_mode=\"{windows}\"')
                 settings = ('workspace={enabled=true,style=\"planet_hop\",'
                             f'options={{planet_hop={{{options}}}}}')
@@ -145,7 +145,7 @@ def verify(session, selector, layout, hud=False, window_mode=None, lifecycle=Tru
     # Remove an inventory owner during an authored turn. Its retained preview
     # must not keep a dead output alive or prevent native handoff.
     configure(session, 'workspace={enabled=true,style="planet_hop",options={planet_hop={curve="linear",'
-              'planet_layout=' + json.dumps(layout) + ',window_mode="floating",overlay_mode=' +
+              'planet={layout=' + json.dumps(layout) + '},window_mode="floating",overlay_mode=' +
               json.dumps('hud' if hud else 'fade') + '}},effect=' + json.dumps(selector) +
               ',effect_duration=' + str(DURATION_MS) + '}')
     session.hc('hyprimate:profile', 'start')
@@ -216,7 +216,7 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--native-plugin', type=Path, required=True)
     parser.add_argument('--private-lib', type=Path, required=True)
-    parser.add_argument('--pci', default=smoke_gpu_session.DEFAULT_PCI)
+    parser.add_argument('--pci', default=gpu_session.DEFAULT_PCI)
     parser.add_argument('--effect', help='Manifest path or installed bundled selector')
     parser.add_argument('--hud', action='store_true', help='Verify stationary, repainting live shells')
     parser.add_argument('--layout', choices=('monitor', 'all', 'solar_system'), required=True)
@@ -230,7 +230,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     results = {}
     for route, plugin in plugins.items():
-        results[route] = smoke_gpu_session.session_run(
+        results[route] = gpu_session.session_run(
             output / route, plugin, lambda session: verify(session, selector, args.layout, args.hud, args.window_mode, not args.no_lifecycle, route=route),
             private_lib=args.private_lib, child_env={}, pci=args.pci)
         results[route]['plugin_sha256'] = evidence.construction.digest(plugin)

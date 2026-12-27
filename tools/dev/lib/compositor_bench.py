@@ -70,8 +70,8 @@ def run_compositor(binary: Path | None, windows: int, callback, *, native_plugin
     plugin, digest = _plugin(selected)
     sys.path.insert(0, str(NESTED))
     try:
-        import smoke_gpu_session
-        from lava_cutover_evidence import start_follow
+        import gpu_session
+        from nested_session import start_follow
         from workspace_swipe_evidence import PRESENTED
     finally:
         sys.path.pop(0)
@@ -85,7 +85,7 @@ def run_compositor(binary: Path | None, windows: int, callback, *, native_plugin
     with tempfile.TemporaryDirectory(prefix="hyprimate-compositor-bench-") as temp:
         out = Path(temp) / "session"
         try:
-            return smoke_gpu_session.session_run(
+            return gpu_session.session_run(
                 out, plugin, collect, private_lib=private_lib, pci=gpu_pci, bundle_root=bundle_root,
                 child_env={"GDK_BACKEND": "wayland", "GTK_USE_PORTAL": "0", "NO_AT_BRIDGE": "1"})["result"]
         except BaseException:
@@ -476,16 +476,16 @@ end
         raise RuntimeError("burn.close: no committed package ground continuation draw")
 
     def _prepare_workspace(self, two_outputs: bool, duration: float):
-        layout = ('planet_layout="all"' if two_outputs else
-                  'planet_layout="monitor",planet_separation=2.5,solar_background_scale=1')
+        layout = ('planet={layout="all"}' if two_outputs else
+                  'planet={layout="monitor",separation=2.5,background_scale=1}')
         # The package-only candidate's selector picks the wide manifest for
         # monitor/all layouts and maps the requested options to its shader.
         backend = ',backend="native"' if self.native_reference else ''
         self.configure('window={enabled=false},workspace={enabled=false,style="planet_hop",effect="",'
                        f'options={{planet_hop={{duration={duration * 1000},{layout}{backend},'
                        f'curve="linear",live_boundary={PLANET_LIVE_BOUNDARY},'
-                       'stars_enabled=false,clouds_enabled=false,atmosphere_enabled=false,'
-                       'lighting_enabled=false,depth_enabled=false}}}')
+                       'stars={enabled=false},clouds={enabled=false},atmosphere={enabled=false},'
+                       'lighting={enabled=false},depth={enabled=false}}}}')
         primary = self.primary["name"]
         for workspace in (1, 2, 3):
             if workspace == 3:

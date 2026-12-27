@@ -440,7 +440,7 @@ def run_benchmarks(
 
     sys.path.insert(0, str(NESTED_DIR))
     try:
-        import smoke_gpu_session
+        import gpu_session
     finally:
         sys.path.pop(0)
 
@@ -628,7 +628,7 @@ def run_benchmarks(
 
     with tempfile.TemporaryDirectory(prefix="hyprimate-perf-bench-") as temp:
         out_dir = Path(temp) / "session"
-        result = smoke_gpu_session.session_run(
+        result = gpu_session.session_run(
             out_dir,
             plugin_path,
             collect,

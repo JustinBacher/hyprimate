@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import compute_evidence as evidence
-import smoke_gpu_session as gpu
+import gpu_session as gpu
 
 
 class GpuRoutingTests(unittest.TestCase):
