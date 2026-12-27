@@ -785,7 +785,7 @@
       "burn"
     ],
     "style_options_inherit": true,
-    "description": "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, `construction` has a tiny crew build the window, and `shred` slices the window into paper strips that scatter on close and gather back into a single sheet on open. `none` leaves windows to Hyprland except for events with their own `effect`. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction and Shred use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone; Shred handles opening and closing."
+    "description": "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, `construction` has a tiny crew build the window, and `shred` slices the window into paper strips that scatter on close, gather back into a single sheet on open, and float apart while dragging or moving. `none` leaves windows to Hyprland except for events with their own `effect`. Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction and Shred use their bundled packages. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone; Shred handles opening, closing and moving."
   },
   {
     "path": "window.open.effect",

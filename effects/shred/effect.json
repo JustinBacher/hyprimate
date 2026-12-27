@@ -1,11 +1,12 @@
 {
   "version": 2,
-  "events": ["open", "close"],
+  "events": ["open", "close", "move"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {
     "version": 1,
     "drive_body": true,
     "settle_open_fade": true,
+    "motion_trigger": "translation",
     "close_placement": "fixed"
   },
   "parameters": {

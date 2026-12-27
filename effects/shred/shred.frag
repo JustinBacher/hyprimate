@@ -40,7 +40,8 @@ void main() {
     vec3 light = normalize(vec3(-0.32, -0.52, 0.80));
     float tilt = clamp(1.0 - nf.z, 0.0, 1.0);
     float ndl = max(dot(nf, light), 0.0);
-    float litMix = clamp(shading * (0.28 + 0.95 * tilt + 0.65 * seam), 0.0, 1.0);
+    float activeShade = clamp(tilt * 3.0 + seam, 0.0, 1.0);
+    float litMix = clamp(shading * (0.28 * activeShade + 0.95 * tilt + 0.65 * seam), 0.0, 1.0);
     float diffuse = mix(1.0, 0.62 + 0.52 * ndl, litMix);
     float spec = pow(max(dot(reflect(-light, nf), vec3(0.0, 0.0, 1.0)), 0.0), 14.0)
         * 0.14 * shading * tilt;

@@ -167,9 +167,8 @@ namespace {
             if (!effect) throw std::runtime_error(effect.error());
             const std::string_view id{name};
             for (const auto event : {Event::Open, Event::Close, Event::Move, Event::Resize}) {
-                const bool expected = id == "shred"
-                                          ? (event == Event::Open || event == Event::Close)
-                                          : !(event == Event::Resize && id == "bubble");
+                const bool expected =
+                    !(event == Event::Resize && (id == "bubble" || id == "shred"));
                 check(effect->supports(event) == expected, "shipped window effect events");
             }
         }
@@ -284,9 +283,9 @@ namespace {
                     "built Smoke provides capture projection");
         } else if (name == "shred") {
             check(package->supports(Event::Open) && package->supports(Event::Close) &&
-                      !package->supports(Event::Move) && !package->supports(Event::Resize) &&
+                      package->supports(Event::Move) && !package->supports(Event::Resize) &&
                       !package->supports(Event::Workspace) && !package->supports(Event::Wallpaper),
-                "installed Shred supports only Open and Close");
+                "installed Shred supports only Open, Close and Move");
             check(lifecycle && lifecycle->close_placement == WindowClosePlacement::Fixed,
                 "installed Shred uses fixed close placement");
         } else if (name == "swarm") {
