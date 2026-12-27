@@ -184,7 +184,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Runtime.cmake)
 
 set(HYPRIMATE_EFFECTS
     liquid paper cloth swarm bubble smoke burn construction
-    rotation planet-hop cube lava)
+    rotation planet-hop cube page lava)
 foreach(effect IN LISTS HYPRIMATE_EFFECTS)
     include(${CMAKE_CURRENT_SOURCE_DIR}/effects/${effect}/Style.cmake)
 endforeach()

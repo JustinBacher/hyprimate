@@ -87,6 +87,7 @@ namespace {
                  "fade",
                  "lava",
                  "motion",
+                 "page",
                  "particles",
                  "planet_hop",
                  "private-blend",

@@ -32,8 +32,8 @@ namespace hyprimate::workspace {
         } else {
             settings.style = config::detail::parse_workspace_style(effect.workspace_host);
             auto &planet = settings.planetHop;
-            settings.rotation.duration = settings.cube.duration = planet.duration =
-                effect.duration_ms;
+            settings.rotation.duration = settings.cube.duration = settings.page.duration =
+                planet.duration = effect.duration_ms;
             for (const auto &[name, value] : effect.host) {
                 const auto number = [&](double &target) { target = std::get<double>(value); };
                 const auto toggle = [&](bool &target) { target = std::get<bool>(value); };
@@ -41,7 +41,8 @@ namespace hyprimate::workspace {
                     return std::get<std::string>(value);
                 };
                 if (name == "curve")
-                    settings.rotation.curve = settings.cube.curve = planet.curve = text();
+                    settings.rotation.curve = settings.cube.curve = settings.page.curve =
+                        planet.curve = text();
                 else if (name == "keep_overlays_static")
                     toggle(settings.rotation.keepOverlaysStatic);
                 else if (name == "live_boundary")

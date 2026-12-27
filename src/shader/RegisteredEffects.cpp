@@ -42,6 +42,8 @@ namespace hyprimate::shader {
                     return "planet_hop";
                 case config::WorkspaceStyle::Cube:
                     return "cube";
+                case config::WorkspaceStyle::Page:
+                    return "page";
                 case config::WorkspaceStyle::Lava:
                     return "lava";
                 case config::WorkspaceStyle::None:

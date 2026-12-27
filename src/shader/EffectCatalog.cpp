@@ -29,8 +29,8 @@ namespace hyprimate::shader {
                 {"window_mode", OptionType::Choice},
                 {"overlay_mode", OptionType::Choice},
                 {"planet_layout", OptionType::Choice}}};
-        constexpr std::array<std::string_view, 4> WORKSPACE_HOSTS{
-            "rotation", "planet_hop", "cube", "lava"};
+        constexpr std::array<std::string_view, 5> WORKSPACE_HOSTS{
+            "rotation", "planet_hop", "cube", "page", "lava"};
 
         constexpr std::size_t index_of(Event event) noexcept {
             return static_cast<std::size_t>(event);

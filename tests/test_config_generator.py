@@ -107,7 +107,7 @@ class ConfigGeneratorTests(unittest.TestCase):
                           'workspace.options.rotation.keep_overlays_static'})
         items = {item['path']: item for item in SCHEMA}
         self.assertIs(items['workspace.enabled']['default'], False)
-        self.assertEqual(items['workspace.style']['choices'], ['rotation', 'planet_hop', 'cube', 'lava', 'none'])
+        self.assertEqual(items['workspace.style']['choices'], ['rotation', 'planet_hop', 'cube', 'page', 'lava', 'none'])
         self.assertEqual(items['workspace.style']['default'], 'none')
         self.assertNotIn('workspace.options.cube.backend', items)
         self.assertEqual({path.removeprefix('workspace.options.cube.') for path in items
@@ -132,11 +132,11 @@ class ConfigGeneratorTests(unittest.TestCase):
 
     def test_workspace_and_window_styles_have_independent_enums_and_validators(self):
         header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_implementation(SCHEMA)
-        self.assertIn('enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava, None };', header)
+        self.assertIn('enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Page, Lava, None };', header)
         self.assertIn('WorkspaceStyle style{};', header)
         self.assertIn('Style style{};', header)
         window_styles = ['liquid', 'paper', 'cloth', 'swarm', 'bubble', 'smoke', 'burn', 'construction', 'none']
-        workspace_styles = ['rotation', 'planet_hop', 'cube', 'lava', 'none']
+        workspace_styles = ['rotation', 'planet_hop', 'cube', 'page', 'lava', 'none']
         for path, accepted, rejected in [('workspace.style', workspace_styles, window_styles[:-1]),
                                          ('window.style', window_styles, workspace_styles[:-1]),
                                          ('workspace.options.cube.variant',
@@ -184,7 +184,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         header = GEN.settings_header(SCHEMA + [other])
         self.assertIn('enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };', header)
         self.assertIn('enum class OtherGapFillStyle : std::uint8_t { Solid, Clear };', header)
-        self.assertIn('inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};', header)
+        self.assertIn('inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Page, WorkspaceStyle::Lava};', header)
         self.assertIn('inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction};', header)
         styles = [dict(item) for item in SCHEMA]
         selection = next(item for item in styles if item['path'] == 'workspace.style')
@@ -420,7 +420,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         expected = [item for item in SCHEMA if not item.get('inherited')]
         self.assertEqual(set(rows), {item['path'] for item in expected})
         window_styles = {'liquid', 'cloth', 'paper', 'bubble', 'swarm', 'smoke', 'burn', 'construction'}
-        workspace_styles = {'rotation', 'planet_hop', 'cube', 'lava'}
+        workspace_styles = {'rotation', 'planet_hop', 'cube', 'page', 'lava'}
         for item in expected:
             path = item['path']
             parts = path.split('.')
@@ -507,11 +507,11 @@ class ConfigGeneratorTests(unittest.TestCase):
     def test_reference_marks_work_in_progress_styles(self):
         self.assertEqual(list(GEN.wiki_style_pages(SCHEMA)),
                          ['Liquid.md', 'Paper.md', 'Cloth.md', 'Swarm.md', 'Bubble.md', 'Smoke.md', 'Burn.md',
-                          'Construction.md', 'Rotation.md', 'Planet-Hop.md', 'Cube.md', 'Lava.md'])
+                          'Construction.md', 'Rotation.md', 'Planet-Hop.md', 'Cube.md', 'Page.md', 'Lava.md'])
         self.assertEqual(set(GEN.work_in_progress_styles(SCHEMA)), {'burn', 'planet_hop', 'lava'})
         self.assertEqual(GEN.derived_styles(SCHEMA, 'window'),
                          ['liquid', 'paper', 'cloth', 'swarm', 'bubble', 'smoke', 'burn', 'construction'])
-        self.assertEqual(GEN.derived_styles(SCHEMA, 'workspace'), ['rotation', 'planet_hop', 'cube', 'lava'])
+        self.assertEqual(GEN.derived_styles(SCHEMA, 'workspace'), ['rotation', 'planet_hop', 'cube', 'page', 'lava'])
         with self.assertRaisesRegex(ValueError, 'work_in_progress'):
             GEN.validate([dict(next(item for item in SCHEMA if item['path'] == 'window.style'),
                                work_in_progress=['wiggle'])])
@@ -519,7 +519,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         for title in ('Burn', 'Planet Hop', 'Lava'):
             section = block.split(f'### {title}\n', 1)[1].split('\n### ', 1)[0]
             self.assertIn(f'> {title} is a work in progress.', section)
-        for title in ('Liquid', 'Paper', 'Rotation', 'Cube'):
+        for title in ('Liquid', 'Paper', 'Rotation', 'Cube', 'Page'):
             section = block.split(f'### {title}\n', 1)[1].split('\n### ', 1)[0]
             self.assertNotIn('work in progress', section)
 

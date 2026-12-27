@@ -15,6 +15,7 @@
       "rotation",
       "planet_hop",
       "cube",
+      "page",
       "lava",
       "none"
     ],
@@ -22,14 +23,14 @@
       "planet_hop",
       "lava"
     ],
-    "description": "Chooses the workspace transition: `rotation`, `planet_hop`, `cube` or `lava`. `none` leaves workspace changes to Hyprland. Invalid names are rejected."
+    "description": "Chooses the workspace transition: `rotation`, `planet_hop`, `cube`, `page` or `lava`. `none` leaves workspace changes to Hyprland. Invalid names are rejected."
   },
   {
     "path": "workspace.effect",
     "member": "m_workspaceEffect",
     "type": "string",
     "default": "",
-    "description": "Selects a custom shader transition using the path to its manifest. An empty string uses the selected workspace style. Rotation, Planet Hop, Cube, and Lava use their bundled packages by default."
+    "description": "Selects a custom shader transition using the path to its manifest. An empty string uses the selected workspace style. Rotation, Planet Hop, Cube, Page, and Lava use their bundled packages by default."
   },
   {
     "path": "workspace.effect_parameters",
@@ -469,6 +470,59 @@
     "min": 0,
     "max": 1,
     "description": "Pulls the viewpoint back inside the room during the middle of the turn. Higher values move it closer to the maximum safe distance."
+  },
+  {
+    "path": "workspace.options.page.variant",
+    "member": "m_workspacePageVariant",
+    "type": "string",
+    "default": "curl",
+    "choices": [
+      "curl",
+      "flip"
+    ],
+    "description": "Chooses how the page turns: `curl` peels a curved leaf across the screen with a paper back, while `flip` turns over a center spine like an open book."
+  },
+  {
+    "path": "workspace.options.page.duration",
+    "member": "m_workspacePageDuration",
+    "type": "float",
+    "default": 650,
+    "min": 0,
+    "description": "Sets how long the page turn takes in milliseconds. Zero skips the transition."
+  },
+  {
+    "path": "workspace.options.page.curve",
+    "member": "m_workspacePageCurve",
+    "type": "string",
+    "default": "default",
+    "description": "Changes the pace of the page turn using an animation curve name, as defined with hl.curve. An unknown name keeps the previous valid curve, or uses the default if none was valid."
+  },
+  {
+    "path": "workspace.options.page.curl",
+    "member": "m_workspacePageCurl",
+    "type": "float",
+    "default": 0.55,
+    "min": 0,
+    "max": 1,
+    "description": "Changes how wide the rolled cylinder is in `curl` mode, or how much the page bows in `flip` mode."
+  },
+  {
+    "path": "workspace.options.page.shadow",
+    "member": "m_workspacePageShadow",
+    "type": "float",
+    "default": 0.65,
+    "min": 0,
+    "max": 1,
+    "description": "Strength of the fold crease, cast shadow, and paper shading during the page turn."
+  },
+  {
+    "path": "workspace.options.page.tilt",
+    "member": "m_workspacePageTilt",
+    "type": "float",
+    "default": 0.25,
+    "min": 0,
+    "max": 1,
+    "description": "Adds a diagonal corner lift slant in `curl` mode, or stronger 3D perspective depth in `flip` mode."
   },
   {
     "path": "workspace.options.lava.variant",

@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "events": ["workspace"],
+  "workspace_capture": {"profile": "composite"},
+  "parameters": {
+    "variant": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "curl": {"type": "float", "default": 0.55, "min": 0.0, "max": 1.0},
+    "shadow": {"type": "float", "default": 0.65, "min": 0.0, "max": 1.0},
+    "tilt": {"type": "float", "default": 0.25, "min": 0.0, "max": 1.0}
+  },
+  "passes": [
+    {
+      "name": "page",
+      "vertex": "page.vert",
+      "fragment": "page.frag",
+      "outputs": ["output"],
+      "clear": false,
+      "inputs": {
+        "sourceImage": "workspace.source.composite",
+        "destinationImage": "workspace.destination.composite"
+      }
+    }
+  ]
+}

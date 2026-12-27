@@ -128,6 +128,14 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                             zoom = 0.45,
 --                         },
 --                     },
+--                     page = {
+--                         variant = "curl",
+--                         duration = 650,
+--                         curve = "default",
+--                         curl = 0.55,
+--                         shadow = 0.65,
+--                         tilt = 0.25,
+--                     },
 --                     lava = {
 --                         variant = "crust_plates",
 --                         window_behavior = "melt_with_workspace",

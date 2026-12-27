@@ -25,13 +25,14 @@ enum class SwarmLoneWindowSides : std::uint8_t { Top = 1, Bottom = 2, Left = 4, 
 enum class SmokeDirection : std::uint8_t { Inside, Top, Bottom, Left, Right };
 enum class LiquidSide : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
 enum class ClothSide : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
-enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava, None };
-inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
+enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Page, Lava, None };
+inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Page, WorkspaceStyle::Lava};
 enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };
 enum class PlanetHopWindowMode : std::uint8_t { Surface, Floating, Fade };
 enum class PlanetHopOverlayMode : std::uint8_t { World, Hud, Fade };
 enum class PlanetHopPlanetLayout : std::uint8_t { Focused, Monitor, All, SolarSystem };
 enum class CubeVariant : std::uint8_t { Solid, InsideOut };
+enum class PageVariant : std::uint8_t { Curl, Flip };
 enum class LavaVariant : std::uint8_t { CoolingFlow, BasaltFlow, Pahoehoe, CrustPlates };
 enum class LavaWindowBehavior : std::uint8_t { MeltWithWorkspace, BurnUp };
 enum class Style : std::uint8_t { Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction, None, Shader };
@@ -532,6 +533,16 @@ struct SWorkspaceCube {
     bool operator==(const SWorkspaceCube &) const = default;
 };
 
+struct SWorkspacePage {
+    PageVariant variant{};
+    double duration{};
+    std::string curve;
+    double curl{};
+    double shadow{};
+    double tilt{};
+    bool operator==(const SWorkspacePage &) const = default;
+};
+
 struct SWorkspaceLavaCoolingFlow {
     double leadingBulge{};
     double trailingStretch{};
@@ -592,6 +603,7 @@ struct SWorkspaceSettings {
     SWorkspaceRotation rotation{};
     SWorkspacePlanetHop planetHop{};
     SWorkspaceCube cube{};
+    SWorkspacePage page{};
     SWorkspaceLava lava{};
     bool operator==(const SWorkspaceSettings &) const = default;
 };
