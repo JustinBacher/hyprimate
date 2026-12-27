@@ -3,7 +3,7 @@
 Build and stage from the repository checkout with a WASI SDK:
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/window-compute/build.sh /tmp/aperture
+WASI_SDK_PATH=/opt/wasi-sdk bash sdk/examples/shaders/window-compute/build.sh /tmp/aperture
 ```
 
 Or build from a staged package SDK outside the repository:
@@ -28,5 +28,5 @@ or readback. Only a successful owned draw advances the GPU field;
 capture replay samples the committed field, without invoking the guest
 or stepping the kernel. The GLES backend is selected by Hyprimate.
 
-See [the pre-paint ABI](../../../docs/wasm-effects.md#window-pre-paint-profile-v1)
-and [portable compute](../../../docs/compute.md).
+See [the pre-paint ABI](../../../../docs/wasm-effects.md#window-pre-paint-profile-v1)
+and [portable compute](../../../../docs/compute.md).

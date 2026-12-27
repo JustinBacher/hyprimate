@@ -23,7 +23,7 @@ foreach(package IN LISTS bundled_shader_packages)
     if(package IN_LIST nested_bundled_shader_packages)
         set(package_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/${package}")
     else()
-        set(package_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}")
+        set(package_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders/${package}")
     endif()
     install(DIRECTORY "${package_source_dir}/"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${installed_dir}"
@@ -243,7 +243,7 @@ if(HYPRIMATE_COMPUTE_BENCH_ADAPTER)
     target_sources(shader-gles PRIVATE src/compute/tests/NestedCpuAdapter.cpp)
     target_compile_definitions(shader-gles PUBLIC HYPRIMATE_COMPUTE_BENCH_ADAPTER)
     target_compile_definitions(shader-gles PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders")
 endif()
 
 if(BUILD_TESTING)
@@ -270,7 +270,7 @@ if(BUILD_TESTING)
         add_executable(gles2-source-frontend-tests src/shader/tests/Gles2SourceFrontendTests.cpp)
         target_link_libraries(gles2-source-frontend-tests PRIVATE
             hyprimate-gles2-source-frontend hyprimate-gles2-compiler shader-package)
-        add_test(NAME gles2-source-frontend-tests COMMAND gles2-source-frontend-tests "${CMAKE_CURRENT_SOURCE_DIR}/effects")
+        add_test(NAME gles2-source-frontend-tests COMMAND gles2-source-frontend-tests "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders")
 
         add_executable(gles2-admission-tests src/shader/tests/Gles2AdmissionTests.cpp)
         target_link_libraries(gles2-admission-tests PRIVATE
@@ -289,7 +289,7 @@ if(BUILD_TESTING)
             shader-package glslang::SPIRV glslang-default-resource-limits gles2-sidecar-loader)
         add_dependencies(gles2-sidecar-tests hyprimate-gles2-compat)
         add_test(NAME gles2-sidecar-tests COMMAND gles2-sidecar-tests
-            $<TARGET_FILE:hyprimate-gles2-compat> "${CMAKE_CURRENT_SOURCE_DIR}/effects")
+            $<TARGET_FILE:hyprimate-gles2-compat> "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders")
 
         add_executable(gles2-volume-lowering-tests src/shader/tests/Gles2VolumeLoweringTests.cpp
             src/gl/Gles2TextureAtlas.cpp)
@@ -306,13 +306,13 @@ if(BUILD_TESTING)
         target_link_libraries(gles2-raster-execution-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
         add_dependencies(gles2-raster-execution-tests hyprimate-gles2-compat)
         add_test(NAME gles2-raster-execution-tests COMMAND gles2-raster-execution-tests
-            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders/fade/effect.json"
             $<TARGET_FILE:hyprimate-gles2-compat>)
         hyprimate_configure_software_egl_test(2.0 gles2-raster-execution-tests)
         set_property(TEST gles2-raster-execution-tests APPEND PROPERTY ENVIRONMENT
             "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-raster")
         add_test(NAME gles2-raster-mrt-split-tests COMMAND gles2-raster-execution-tests
-            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders/fade/effect.json"
             $<TARGET_FILE:hyprimate-gles2-compat> --require-mrt-split)
         hyprimate_configure_software_egl_test(2.0 gles2-raster-mrt-split-tests)
         set_property(TEST gles2-raster-mrt-split-tests APPEND PROPERTY ENVIRONMENT
@@ -323,14 +323,14 @@ if(BUILD_TESTING)
         # must reproduce them.
         set(GLES2_EFFECT_REFERENCE "${CMAKE_CURRENT_BINARY_DIR}/gles2-effect-reference.bin")
         add_test(NAME gles2-effect-es30-ref COMMAND gles2-raster-execution-tests
-            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders/fade/effect.json"
             $<TARGET_FILE:hyprimate-gles2-compat> --parity-reference "${GLES2_EFFECT_REFERENCE}")
         hyprimate_configure_software_egl_test(3.0 gles2-effect-es30-ref)
         set_tests_properties(gles2-effect-es30-ref PROPERTIES FIXTURES_SETUP gles2-effect-reference)
         set_property(TEST gles2-effect-es30-ref APPEND PROPERTY ENVIRONMENT
             "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-effect-ref")
         add_test(NAME gles2-effect-parity-tests COMMAND gles2-raster-execution-tests
-            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders/fade/effect.json"
             $<TARGET_FILE:hyprimate-gles2-compat> --parity "${GLES2_EFFECT_REFERENCE}")
         hyprimate_configure_software_egl_test(2.0 gles2-effect-parity-tests)
         set_tests_properties(gles2-effect-parity-tests PROPERTIES
@@ -350,7 +350,7 @@ if(BUILD_TESTING)
     target_link_libraries(compute-package-example-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(compute-package-example-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME compute-package-example-tests COMMAND compute-package-example-tests
-        "${CMAKE_CURRENT_SOURCE_DIR}/effects")
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders")
     set_tests_properties(compute-package-example-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
 
@@ -400,7 +400,7 @@ if(BUILD_TESTING)
     target_link_libraries(shader-gles-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(shader-gles-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(shader-gles-tests PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders")
     add_test(NAME shader-gles-tests COMMAND shader-gles-tests)
     set_tests_properties(shader-gles-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
@@ -431,7 +431,8 @@ if(BUILD_TESTING)
     stage_wasm_package(src/shader/tests/fixtures compute simulation fixture signal.glsl compose.vert compose.frag)
     stage_wasm_package(src/shader/tests/fixtures mesh simulation fixture cards.vert cards.frag source.frag)
     stage_wasm_package(src/shader/tests/fixtures indexed simulation fixture geometry.vert material.frag)
-    stage_wasm_package(examples/shaders window-compute aperture example advance.glsl reveal.frag)
+    stage_wasm_package(sdk/examples/shaders window-compute aperture example advance.glsl reveal.frag)
+    stage_wasm_package(sdk/examples/shaders worker simulation example common.glsl triangle.vert triangle.frag)
     add_executable(shader-wasm-package-tests src/shader/tests/WasmPackageTests.cpp)
     add_dependencies(shader-wasm-package-tests
         shader-compute-fixture shader-mesh-fixture shader-indexed-fixture
@@ -553,7 +554,7 @@ if(BUILD_TESTING)
 
     if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
         set(claw_package "${CMAKE_CURRENT_BINARY_DIR}/claw")
-        set(claw_source "examples/shaders/claw")
+        set(claw_source "sdk/examples/shaders/claw")
         hyprimate_add_wasm_package(claw OUTPUT_DIR "${claw_package}" TARGET shader-claw-package
             SOURCES "${claw_source}/simulation.cpp" "${claw_source}/ClawModel.cpp"
             ASSETS "${claw_source}/effect.json" "${claw_source}/claw.glsl" "${claw_source}/rest.frag"
@@ -575,5 +576,5 @@ if(BUILD_TESTING)
     target_link_libraries(shader-runtime-bench PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(shader-runtime-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(shader-runtime-bench PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/sdk/examples/shaders")
 endif()

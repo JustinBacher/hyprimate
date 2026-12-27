@@ -66,9 +66,9 @@ file(COPY "${root}/sdk/build-package.py" DESTINATION "${DEST}/bin")
 file(COPY "${root}/sdk/runtime/wasm-cxx-no-io.cpp" DESTINATION "${DEST}/runtime")
 file(COPY "${root}/sdk/README.md" "${root}/docs/shaders.md" "${root}/docs/compute.md"
     "${root}/docs/wasm-effects.md" "${root}/docs/screen-layers.md" DESTINATION "${DEST}/docs")
-file(COPY "${root}/sdk/examples/" DESTINATION "${DEST}/examples/shaders")
-file(COPY "${root}/examples/shaders/window-compute" "${root}/effects/compute-stencil"
-    "${root}/effects/compute-particles" DESTINATION "${DEST}/examples/shaders")
+file(COPY "${root}/sdk/examples/shaders/worker" "${root}/sdk/examples/shaders/window-compute"
+    "${root}/sdk/examples/shaders/compute-stencil" "${root}/sdk/examples/shaders/compute-particles"
+    DESTINATION "${DEST}/examples/shaders")
 file(COPY "${root}/LICENSE" "${root}/THIRD_PARTY_NOTICES.md" DESTINATION "${DEST}/licenses")
 file(COPY_FILE "${WASMTIME_LICENSE}" "${DEST}/licenses/wasmtime-LICENSE" ONLY_IF_DIFFERENT)
 # Known build-dir glslang license artifact from PackageSdk.cmake.

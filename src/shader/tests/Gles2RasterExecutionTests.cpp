@@ -1,6 +1,6 @@
 // Runtime execution tests for the GLES 2.0 direct raster path (P3 Phase
 // C2/C3). The fragment shader under test is the real representative Fade
-// effect (effects/fade): raster_sources emits its authored ESSL 300 es pair,
+// effect (sdk/examples/shaders/fade): raster_sources emits its authored ESSL 300 es pair,
 // the production sidecar loader (Gles2SidecarLoader::translate_sources, ABI
 // v2) translates it to the ESSL 1.00 pair the executor consumes, and the
 // host-facing draw boundary is the runtime's Frame / Source / Target / Values
@@ -2687,15 +2687,15 @@ void main() { color = v_color; }
         return frames;
     }
 
-    // Renders the real authored examples/shaders/window-compute/reveal.frag
+    // Renders the real authored sdk/examples/shaders/window-compute/reveal.frag
     // (driven by advance.glsl on GLES 3.0, and by an uploaded packed uvec2 field
     // with the identical integer progression on GLES 2.0) for PARITY_TICKS ticks.
     std::vector<std::uint8_t> render_packed_reveal_frames(
-        const std::filesystem::path &repo_root, bool es2, EGLContext egl_context) {
+        const std::filesystem::path &examples_root, bool es2, EGLContext egl_context) {
         constexpr unsigned grid = 64;
         constexpr int front = 400;
         constexpr int seedOffset = 7;
-        const auto exampleDir = repo_root / "examples" / "shaders" / "window-compute";
+        const auto exampleDir = examples_root / "window-compute";
         const auto readText = [](const std::filesystem::path &path) {
             std::ifstream in(path);
             check(static_cast<bool>(in), "cannot open authored shader " + path.string());
@@ -2953,8 +2953,7 @@ void main() { color = v_color; }
             reference.insert(reference.end(), frames.begin(), frames.end());
         }
         {
-            const auto revealFrames =
-                render_packed_reveal_frames(effects.parent_path(), false, context.context);
+            const auto revealFrames = render_packed_reveal_frames(effects, false, context.context);
             reference.insert(reference.end(), revealFrames.begin(), revealFrames.end());
         }
         std::ofstream file(output, std::ios::binary);
@@ -3007,8 +3006,7 @@ void main() { color = v_color; }
         // Authored window-compute/reveal.frag reading a packed uvec2 field
         // on the GLES 2.0 path must match the GLES 3.0 compute+raster reference.
         {
-            const auto revealFrames =
-                render_packed_reveal_frames(effects.parent_path(), true, context.context);
+            const auto revealFrames = render_packed_reveal_frames(effects, true, context.context);
             int worst = 0;
             for (std::size_t i = 0; i < revealFrames.size(); ++i)
                 worst =

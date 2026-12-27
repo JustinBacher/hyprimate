@@ -3,7 +3,7 @@
 
 Usage: offline-validation.py VALIDATOR_BINARY CHECKOUT_ROOT [PACKAGE=BUILT_DIR...]
 
-Validates every package manifest under effects, examples/shaders, and
+Validates every package manifest under effects, sdk/examples/shaders, and
 src/shader/tests/fixtures, plus
 every built package passed by the build. Packages with a WASM module are
 validated from their built copies; a package that has none fails by name.
@@ -38,7 +38,7 @@ from pathlib import Path
 INVALID_EGL_PLATFORM = "hyprimate-invalid-offline-platform"
 
 SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
-PACKAGE_ROOTS = ("effects", "examples/shaders", "src/shader/tests/fixtures")
+PACKAGE_ROOTS = ("effects", "sdk/examples/shaders", "src/shader/tests/fixtures")
 # Shader files that no built package uses, with the reason. They are reported by
 # name on every run; an entry fails once its file is gone.
 UNUSED_SHADERS = {
@@ -55,10 +55,10 @@ BLUEPRINT_VERTEX_ID_SOURCES = (
     "src/shader/tests/fixtures/compute/compose.vert",
 )
 BLUEPRINT_UINT_SOURCES = (
-    "effects/compute-particles/seed.glsl",
+    "sdk/examples/shaders/compute-particles/seed.glsl",
     "effects/smoke/smoke/phase-marker.glsl",
-    "examples/shaders/claw/claw.glsl",
-    "examples/shaders/window-compute/advance.glsl",
+    "sdk/examples/shaders/claw/claw.glsl",
+    "sdk/examples/shaders/window-compute/advance.glsl",
 )
 
 
@@ -413,7 +413,7 @@ def main(argv):
 
         # Portable-kernel packages: kernels plus the raster passes that
         # present their fields, through every compute route.
-        for package in ("effects/compute-stencil", "effects/compute-particles"):
+        for package in ("sdk/examples/shaders/compute-stencil", "sdk/examples/shaders/compute-particles"):
             for route in ("auto", "native", "slibs"):
                 expect_pass(
                     validator,
@@ -429,7 +429,7 @@ def main(argv):
             # so the native route must reject it naming the step pass.
             manifest = mutated_manifest(
                 root,
-                "effects/compute-stencil",
+                "sdk/examples/shaders/compute-stencil",
                 tmp / "kernel-type",
                 [
                     (
@@ -461,7 +461,7 @@ def main(argv):
             # Invalid shader type in a raster fragment stage.
             manifest = mutated_manifest(
                 root,
-                "effects/compute-particles",
+                "sdk/examples/shaders/compute-particles",
                 tmp / "raster-type",
                 [
                     (
@@ -481,7 +481,7 @@ def main(argv):
             # shaders are individually valid but the link fails.
             manifest = mutated_manifest(
                 root,
-                "effects/compute-particles",
+                "sdk/examples/shaders/compute-particles",
                 tmp / "stage-interface",
                 [
                     ("particles.frag", "in float glitter;", "in vec3 glitter;"),
@@ -503,7 +503,7 @@ def main(argv):
             # no vertex stage writes.
             manifest, pass_name = mutated_manifest_varying(
                 root,
-                "effects/particles",
+                "sdk/examples/shaders/particles",
                 tmp / "feedback-missing",
                 "notAVertexOutput",
             )
@@ -551,7 +551,7 @@ def main(argv):
             ],
         )
         particles, _ = capabilities_report(
-            validator, root / "effects/particles/effect.json"
+            validator, root / "sdk/examples/shaders/particles/effect.json"
         )
         expect_capabilities(
             "particles capabilities",
@@ -568,7 +568,7 @@ def main(argv):
             ],
         )
         compute, _ = capabilities_report(
-            validator, root / "effects/compute-particles/effect.json", "auto"
+            validator, root / "sdk/examples/shaders/compute-particles/effect.json", "auto"
         )
         expect_capabilities(
             "compute-particles capabilities",
@@ -596,10 +596,10 @@ def main(argv):
         )
 
         # Phase A: SPIR-V emission across the supported stages.
-        spirv_expectation(validator, root / "effects/fade/effect.json", None, "fade [--spirv]", kernel=False)
-        spirv_expectation(validator, root / "effects/particles/effect.json", None, "particles [--spirv]", kernel=False)
-        spirv_expectation(validator, root / "effects/compute-stencil/effect.json", None, "compute-stencil [--spirv]", kernel=True)
-        spirv_expectation(validator, root / "effects/compute-particles/effect.json", None, "compute-particles [--spirv]", kernel=True)
+        spirv_expectation(validator, root / "sdk/examples/shaders/fade/effect.json", None, "fade [--spirv]", kernel=False)
+        spirv_expectation(validator, root / "sdk/examples/shaders/particles/effect.json", None, "particles [--spirv]", kernel=False)
+        spirv_expectation(validator, root / "sdk/examples/shaders/compute-stencil/effect.json", None, "compute-stencil [--spirv]", kernel=True)
+        spirv_expectation(validator, root / "sdk/examples/shaders/compute-particles/effect.json", None, "compute-particles [--spirv]", kernel=True)
         spirv_expectation(validator, root / "effects/rotation/rotation/effect.json", None, "rotation [--spirv]", kernel=False)
     except Failure as failure:
         print(f"FAIL: {failure}", file=sys.stderr)
