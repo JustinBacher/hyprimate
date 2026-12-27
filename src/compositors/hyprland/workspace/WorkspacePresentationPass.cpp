@@ -14,6 +14,7 @@
 
 #include "compositors/hyprland/workspace/WorkspaceCaptureViews.hpp"
 #include "compositors/hyprland/workspace/WorkspacePresentationPass.hpp"
+#include "gl/Storage.hpp"
 
 using workspace_animation_detail::Clock;
 using workspace_animation_detail::debug_pass_enabled;
@@ -567,7 +568,9 @@ namespace {
                     owner.m_effect_config.policy.item_scene);
             };
             const auto views = lease();
-            if (!views) return false;
+            // Cached frames can follow unrelated compositor draws without a
+            // fresh capture. Establish the baseline before our first GL work.
+            if (!views || !hyprimate::gl::clear_preexisting_gl_errors()) return false;
             const hyprimate::workspace::ProfileCpuScope cpu{
                 EFFECT_PROFILE, hyprimate::perf::Phase::Draw};
             const hyprimate::workspace::ProfileAttribution attribution{EFFECT_PROFILE};
@@ -694,6 +697,7 @@ namespace {
                 src->m_texID == dst->m_texID) {
                 return false;
             }
+            if (!hyprimate::gl::clear_preexisting_gl_errors()) return false;
             const hyprimate::workspace::ProfileCpuScope cpu{
                 EFFECT_PROFILE, hyprimate::perf::Phase::Draw};
             const hyprimate::workspace::ProfileAttribution attribution{EFFECT_PROFILE};

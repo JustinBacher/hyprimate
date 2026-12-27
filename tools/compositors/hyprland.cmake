@@ -267,6 +267,7 @@ if(BUILD_TESTING)
     target_link_libraries(workspace-swipe-probe PRIVATE PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA)
     add_library(workspace-revocation-probe SHARED tests/nested/WorkspaceRevocationProbe.cpp)
     set_target_properties(workspace-revocation-probe PROPERTIES PREFIX "")
+    target_include_directories(workspace-revocation-probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(workspace-revocation-probe PRIVATE PkgConfig::HYPRLAND
         PkgConfig::HYPRLAND_LUA PkgConfig::TEST_EGL)
     add_library(post-windows-target-probe SHARED EXCLUDE_FROM_ALL tests/nested/PostWindowsTargetProbe.cpp)

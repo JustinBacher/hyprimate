@@ -11,6 +11,7 @@
 
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/Support.hpp"
+#include "gl/Storage.hpp"
 #include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
 
@@ -149,6 +150,10 @@ namespace hyprimate::shader {
         auto program = std::make_shared<WindowProgram>();
         if (!program->owner->ensure_current()) {
             error = "no usable compositor GLES context";
+            return {};
+        }
+        if (event == Event::Workspace && !gl::clear_preexisting_gl_errors()) {
+            error = "cannot establish a clean GLES context for workspace shader preparation";
             return {};
         }
         const bool computePackage = has_compute_pass(package);

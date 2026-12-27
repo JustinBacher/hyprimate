@@ -499,6 +499,31 @@ namespace {
 
         for (const int direction : {1, -1}) {
             const bool reversed = direction < 0;
+            if (overlay_world && window_fade && material_overrides.empty()) {
+                // The interior of the opaque blue window in make_capture is
+                // still nearly solid here. Check every pixel, not an average:
+                // a single triangle can lose the depth test as the chart flattens.
+                for (float phase : {.005F, .01F, .015F, .985F, .99F, .995F}) {
+                    if (!render_package(phase, direction, 1.F, 1.F, reversed, true)) {
+                        std::fprintf(stderr, "Planet near-endpoint render failed: %s\n", error.c_str());
+                        return false;
+                    }
+                    const auto pixels = fixture.read();
+                    const int shift = (phase > .5F) != reversed ? 22 : 0;
+                    for (int y = 30; y < 47; ++y) {
+                        for (int x = 28 + shift; x < 96 + shift; ++x) {
+                            if (pixels[(y * WIDTH + x) * 4 + 2] >= 195) continue;
+                            std::fprintf(stderr,
+                                "Planet lost window coverage direction=%d phase=%g at (%d,%d)\n",
+                                direction,
+                                phase,
+                                x,
+                                y);
+                            return false;
+                        }
+                    }
+                }
+            }
             for (const auto mixes : mix_list) {
                 std::vector<Pixels> ascending(phases.size());
                 for (const bool descending : {false, true}) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove late workspace capture revocation in the existing private nested session.
+"""Exercise late capture revocation or stale GL errors in a private nested session.
 
 The test loads a test-only render-stage probe into the private compositor started
 by compute_evidence.Session. It requires the matching Hyprland ABI, the nested
@@ -90,7 +90,33 @@ def finalized_trace(log):
             'revoked_top_sample_point': TOP_SAMPLE, 'revoked_top_sample_rgb': pixels[-1]}
 
 
-def verify(session, probe, manifest):
+def verify_stale_gl(session):
+    # Dispatch in the same Lua invocation, before another frame can consume
+    # the error. Wait for each authored endpoint, not just a workspace change.
+    live_log = session.out / 'stale-gl-live.log'
+    follower = stack.start_follow(session, live_log)
+    evidence.until(live_log.exists, follower)
+    session.hc('hyprimate:profile', 'start')
+    turns = []
+    for workspace in (2, 1, 2):
+        start = len(stack.presented(live_log))
+        session.hc('eval', 'assert(hl.plugin.workspace_revocation_test.poison()); '
+                   f'assert(hl.dispatch(hl.dsp.focus({{workspace={workspace}}})).ok)')
+
+        def completed():
+            frames = stack.presented(live_log)[start:]
+            return frames if frames and frames[-1]['progress'] == 1 else None
+
+        frames = evidence.until(completed, session.hypr)
+        require(json.loads(session.hc('-j', 'activeworkspace'))['id'] == workspace and
+                frames[0]['progress'] == 0 and any(0 < f['progress'] < 1 for f in frames),
+                ('missing complete workspace animation after stale GL error', workspace, frames))
+        turns.append({'workspace': workspace, 'frames': len(frames)})
+    report = profile(session, 'stop')
+    return {'switches': turns, 'total_shader_drawn_frames': stack.shader_frames(report)}
+
+
+def verify(session, probe, manifest, *, stale_gl=False):
     probe_loaded = False
     try:
         session.hc('plugin', 'load', str(probe))
@@ -130,6 +156,8 @@ def verify(session, probe, manifest):
         session.move(source, 80, 140)
 
         stack.configure_stack(session, manifest, True)
+        if stale_gl:
+            return verify_stale_gl(session)
         session.hc('hyprimate:profile', 'start')
         switch(session, 2)
 
@@ -191,6 +219,8 @@ def main():
     backend.add_argument('--gpu-private-libs', type=lambda path: Path(path).resolve(strict=True),
                          help='use the isolated NVIDIA headless fixture with a fixed output size')
     parser.add_argument('--package', type=lambda path: Path(path).resolve(strict=True), default=PACKAGE)
+    parser.add_argument('--stale-gl', action='store_true',
+                        help='test repeated switches after unrelated GLES errors instead of revocation')
     args = parser.parse_args()
     output = args.output.resolve()
     if not args.package.is_file():
@@ -200,7 +230,7 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
 
     def run(session):
-        return verify(session, args.probe, args.package)
+        return verify(session, args.probe, args.package, stale_gl=args.stale_gl)
 
     if args.gpu_private_libs:
         import smoke_gpu_session as gpu
@@ -211,11 +241,17 @@ def main():
         if not node.is_char_device():
             parser.error('render-node must be a DRM character device')
         result = evidence.session_run(output, args.plugin, node, 'native', run, compute=False)
-    result.update(finalized_trace(output / 'private-hyprland.log'))
+    log = output / 'private-hyprland.log'
+    if args.stale_gl:
+        failures = [line for line in log.read_text(errors='replace').splitlines()
+                    if 'workspace fallback' in line or 'workspace shader declined' in line]
+        require(not failures, ('workspace rendering failed after stale GL error', failures))
+    else:
+        result.update(finalized_trace(log))
     result['plugin_sha256'] = evidence.construction.digest(args.plugin)
     result['probe_sha256'] = evidence.construction.digest(args.probe)
     evidence.save(output / 'observations.json', result)
-    print(f'Late workspace revocation evidence written to {output}', flush=True)
+    print(f'Workspace evidence written to {output}', flush=True)
 
 
 if __name__ == '__main__':

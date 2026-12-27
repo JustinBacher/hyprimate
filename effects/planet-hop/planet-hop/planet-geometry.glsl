@@ -110,6 +110,9 @@ PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D
  vec3 world=vec3(centerX+pos.x,pos.y,pos.z);
  result.shell=vec3(centerX,co,si);
  vec4 clip=mat4(c0,c1,c2,c3)*vec4(world,1.0);
+ // Match the wide layout: recess only the opaque world by up to four D24
+ // steps as physical layer separation vanishes. Leave screen positions intact.
+ if(layer<0)clip.z+=clip.w*(8.0/16777216.0)*(1.0-bend);
  clip.y=-clip.y;
  result.clip=clip;result.uv=guv;result.world=world;result.normal=normal;result.localNormal=localNormal;result.hemisphere=hemi;result.envelope=bend;
  return result;

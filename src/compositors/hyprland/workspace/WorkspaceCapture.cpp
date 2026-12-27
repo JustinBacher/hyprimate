@@ -9,6 +9,7 @@
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCapture.hpp"
 #include "gl/FramebufferAllocationState.hpp"
+#include "gl/Storage.hpp"
 #include "workspace/WorkspaceCapturePlan.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
 
@@ -50,6 +51,10 @@ namespace hyprimate::workspace {
             (resources->isolated() && !gl::native_current(resources->blurFramebuffer()))) {
             return false;
         }
+        // The compositor shares this context with other plugins. Start clean
+        // before begin, not at each plane copy: errors from this capture must
+        // still fail the verified copies.
+        if (!gl::clear_preexisting_gl_errors()) return false;
         // begin/end execute native GL work; draw() itself may only enqueue it.
         // Keep the query inside the compositor context and across pass execution.
         const ProfileGpuScope gpu;

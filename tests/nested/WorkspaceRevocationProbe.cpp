@@ -13,10 +13,13 @@
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/Context.hpp>
+#include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
 #include <lua.hpp>
+
+#include "gl/EglContext.hpp"
 
 namespace {
     constexpr const char *TARGET_TITLE = "PaperEvidence-workspace-revocation";
@@ -221,6 +224,31 @@ namespace {
         return 1;
     }
 
+    bool queue_stale_error() {
+        const auto &backend = Render::GL::g_pHyprOpenGL;
+        if (!backend) return false;
+        const hyprimate::gl::ScopedEglContext context{
+            {backend->m_eglDisplay, backend->m_eglContext}};
+        if (!context || glGetError() != GL_NO_ERROR) return false;
+
+        // BufferData without a bound buffer must raise INVALID_OPERATION.
+        // Verify the injection once, then leave the same error pending.
+        GLint previous = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBufferData(GL_ARRAY_BUFFER, 1, nullptr, GL_STATIC_DRAW);
+        const bool injected = glGetError() == GL_INVALID_OPERATION;
+        if (injected) glBufferData(GL_ARRAY_BUFFER, 1, nullptr, GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previous));
+        return injected;
+    }
+
+    int poison(lua_State *l) {
+        if (!queue_stale_error()) return luaL_error(l, "failed to queue stale GL error");
+        lua_pushboolean(l, true);
+        return 1;
+    }
+
     void on_render_stage(const Event::SRenderStageEvent &event) {
         const auto monitor = state.monitor.lock();
         if (event.stage == RENDER_BEGIN && event.context && event.monitor == monitor &&
@@ -273,6 +301,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     }
     if (!HyprlandAPI::addLuaFunction(handle, "workspace_revocation_test", "arm", &arm)) {
         throw std::runtime_error("Failed to register workspace revocation probe Lua function");
+    }
+    if (!HyprlandAPI::addLuaFunction(handle, "workspace_revocation_test", "poison", &poison)) {
+        throw std::runtime_error("Failed to register stale GL poison Lua function");
     }
     state.stage = Event::bus()->m_events.render.stage.listen(on_render_stage);
     return {"workspace-revocation-probe",
