@@ -5,15 +5,15 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(rotation-geometry-tests src/workspace/rotation/tests/RotationGeometryTests.cpp)
+    add_executable(rotation-geometry-tests effects/rotation/tests/RotationGeometryTests.cpp)
     target_link_libraries(rotation-geometry-tests PRIVATE rotation-oracle)
     target_include_directories(rotation-geometry-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME rotation-geometry-tests COMMAND rotation-geometry-tests)
 
-    add_executable(rotation-package-tests src/workspace/rotation/tests/RotationPackageTests.cpp)
+    add_executable(rotation-package-tests effects/rotation/tests/RotationPackageTests.cpp)
     target_compile_definitions(rotation-package-tests PRIVATE
-        HYPRIMATE_ROTATION_PACKAGE="${CMAKE_CURRENT_SOURCE_DIR}/effects/rotation/effect.json"
-        HYPRIMATE_ROTATION_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/rotation/tests/golden")
+        HYPRIMATE_ROTATION_PACKAGE="${CMAKE_CURRENT_SOURCE_DIR}/effects/rotation/rotation/effect.json"
+        HYPRIMATE_ROTATION_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/rotation/tests/golden")
     target_include_directories(rotation-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(rotation-package-tests PRIVATE rotation-oracle shader-gles PkgConfig::TEST_EGL PNG::PNG)
     add_test(NAME rotation-package-tests COMMAND rotation-package-tests)

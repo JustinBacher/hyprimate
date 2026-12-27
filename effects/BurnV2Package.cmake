@@ -1,6 +1,6 @@
 hyprimate_wasm_package_is_staged(burn-v2 burn_v2_is_staged)
 if(NOT burn_v2_is_staged)
-    set(burn_v2_source "${CMAKE_CURRENT_LIST_DIR}/burn-v2")
+    set(burn_v2_source "${CMAKE_CURRENT_LIST_DIR}/burn/burn-v2")
     set(burn_v2_output "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/burn-v2")
     set(burn_v2_assembler "${burn_v2_source}/assemble_shaders.py")
 

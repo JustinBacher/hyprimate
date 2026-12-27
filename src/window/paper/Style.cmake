@@ -12,18 +12,18 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(paper-crumple-tests src/window/paper/tests/PaperCrumpleTests.cpp)
+    add_executable(paper-crumple-tests effects/paper/tests/PaperCrumpleTests.cpp)
     target_link_libraries(paper-crumple-tests PRIVATE paper-oracle)
     target_include_directories(paper-crumple-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-crumple-tests COMMAND paper-crumple-tests)
 
-    add_executable(paper-packing-tests src/window/paper/tests/PaperPackingTests.cpp)
+    add_executable(paper-packing-tests effects/paper/tests/PaperPackingTests.cpp)
     target_link_libraries(paper-packing-tests PRIVATE paper-oracle)
     target_include_directories(paper-packing-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-packing-tests COMMAND paper-packing-tests)
 
     if(TARGET paper-crumple-package OR EXISTS "${paper_open_package}/effect.json")
-        add_executable(paper-package-worker-tests src/window/paper/tests/PaperPackageWorkerTests.cpp)
+        add_executable(paper-package-worker-tests effects/paper/tests/PaperPackageWorkerTests.cpp)
         target_link_libraries(paper-package-worker-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
         target_include_directories(paper-package-worker-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         if(TARGET paper-crumple-package)
@@ -37,22 +37,24 @@ if(BUILD_TESTING)
 
     foreach(kind IN ITEMS Topology Contact Interaction)
         string(TOLOWER "${kind}" target)
-        add_executable(paper-${target}-tests src/window/paper/tests/Paper${kind}Tests.cpp)
+        add_executable(paper-${target}-tests effects/paper/tests/Paper${kind}Tests.cpp)
         target_link_libraries(paper-${target}-tests PRIVATE paper-oracle)
         target_include_directories(paper-${target}-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         add_test(NAME paper-${target}-tests COMMAND paper-${target}-tests)
     endforeach()
 
     add_executable(paper-contact-meter-tests
-        src/window/paper/tests/PaperContactMeterTests.cpp
+        effects/paper/tests/PaperContactMeterTests.cpp
         src/window/paper/PaperContact.cpp)
     target_compile_definitions(paper-contact-meter-tests PRIVATE HYPRIMATE_PAPER_CONTACT_METER=1)
     target_link_libraries(paper-contact-meter-tests PRIVATE paper-oracle)
-    target_include_directories(paper-contact-meter-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_include_directories(paper-contact-meter-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/effects/paper/tests)
     add_test(NAME paper-contact-meter-tests COMMAND paper-contact-meter-tests)
 
     add_executable(paper-render-mesh-failure-tests
-        src/window/paper/tests/PaperRenderMeshFailureTests.cpp
+        effects/paper/tests/PaperRenderMeshFailureTests.cpp
         src/window/paper/PaperRenderMesh.cpp)
     target_link_libraries(paper-render-mesh-failure-tests PRIVATE hyprimate-core)
     target_include_directories(paper-render-mesh-failure-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -65,7 +67,7 @@ if(BUILD_TESTING)
         hyprimate_add_wasm_module("${paper_crumple_wasi}"
             SDK "${WASI_SDK_PATH}"
             SOURCES
-                src/window/paper/tests/PaperCrumpleWasiGuest.cpp
+                effects/paper/tests/PaperCrumpleWasiGuest.cpp
                 src/window/paper/PaperCrumple.cpp
                 src/window/paper/PaperTopology.cpp
                 src/window/paper/PaperContact.cpp
@@ -78,7 +80,7 @@ if(BUILD_TESTING)
         # This oracle replay uses ImportProfile::PaperOpenFiberProbe, which exists only in the
         # BUILD_TESTING probe runtime, so it links that archive only and never shader-wasm
         # (or shader-gles, which would pull shader-wasm in).
-        add_executable(paper-crumple-wasi-replay src/window/paper/tests/PaperCrumpleWasiReplay.cpp)
+        add_executable(paper-crumple-wasi-replay effects/paper/tests/PaperCrumpleWasiReplay.cpp)
         add_dependencies(paper-crumple-wasi-replay paper-crumple-wasi-guest)
         target_link_libraries(paper-crumple-wasi-replay PRIVATE
             shader-wasm-paper-probe paper-oracle)
@@ -95,20 +97,20 @@ if(BUILD_TESTING)
             add_custom_target(paper-open-package-guest DEPENDS "${paper_open_package}/effect.json")
         endif()
         add_executable(paper-open-package-replay
-            src/window/paper/tests/PaperOpenPackageReplay.cpp
+            effects/paper/tests/PaperOpenPackageReplay.cpp
             src/window/paper/PaperRenderMesh.cpp)
         add_dependencies(paper-open-package-replay paper-open-package-guest)
         target_link_libraries(paper-open-package-replay PRIVATE
             shader-gles shader-wasm paper-oracle PkgConfig::TEST_EGL)
         target_include_directories(paper-open-package-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_executable(paper-close-pacing-replay src/window/paper/tests/PaperClosePacingReplay.cpp)
+        add_executable(paper-close-pacing-replay effects/paper/tests/PaperClosePacingReplay.cpp)
         add_dependencies(paper-close-pacing-replay paper-open-package-guest)
         target_link_libraries(paper-close-pacing-replay PRIVATE
             shader-gles shader-wasm hyprimate-core PkgConfig::TEST_EGL)
         target_include_directories(paper-close-pacing-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_executable(paper-close-cost src/window/paper/tests/PaperCloseCost.cpp
+        add_executable(paper-close-cost effects/paper/tests/PaperCloseCost.cpp
             src/window/paper/PaperRenderMesh.cpp)
         add_dependencies(paper-close-cost paper-open-package-guest)
         target_link_libraries(paper-close-cost PRIVATE
@@ -157,7 +159,7 @@ if(BUILD_TESTING)
             LP_NUM_THREADS=2)
     endif()
     add_executable(shader-paper-resize-package-replay
-        src/window/paper/tests/PaperResizePackageReplay.cpp)
+        effects/paper/tests/PaperResizePackageReplay.cpp)
     target_link_libraries(shader-paper-resize-package-replay PRIVATE
         shader-gles paper-oracle PkgConfig::TEST_EGL)
     target_include_directories(shader-paper-resize-package-replay PRIVATE
@@ -182,9 +184,9 @@ if(BUILD_TESTING)
     else()
         set(paper_worker_package "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/paper-worker")
     endif()
-    add_executable(paper-package-tests src/window/paper/tests/PaperPackageTests.cpp)
+    add_executable(paper-package-tests effects/paper/tests/PaperPackageTests.cpp)
     target_compile_definitions(paper-package-tests PRIVATE
-        PAPER_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/paper/tests/golden")
+        PAPER_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/paper/tests/golden")
     target_include_directories(paper-package-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     target_include_directories(paper-package-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
     target_link_libraries(paper-package-tests PRIVATE

@@ -91,8 +91,8 @@ namespace {
     void planet_hop_captures() {
         for (const std::string name :
             {"effect", "effect-live-layers", "effect-wide", "effect-wide-live-layers"}) {
-            const auto package =
-                shader::load_package(HYPRIMATE_SHADER_EXAMPLES "/planet-hop/" + name + ".json");
+            const auto package = shader::load_package(
+                HYPRIMATE_SHADER_EXAMPLES "/planet-hop/planet-hop/" + name + ".json");
             check(package && package->supports(shader::Event::Workspace) &&
                       package->workspace_capture.profile ==
                           shader::WorkspaceCaptureProfile::SceneStack,

@@ -1,4 +1,5 @@
 set(construction_dir ${CMAKE_CURRENT_LIST_DIR})
+set(construction_tests_dir ${CMAKE_CURRENT_SOURCE_DIR}/effects/construction/tests)
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(construction-oracle STATIC
@@ -23,21 +24,21 @@ endif()
 
 if(BUILD_TESTING)
     function(add_construction_test target test_source)
-        add_executable(${target} ${construction_dir}/${test_source} ${ARGN})
+        add_executable(${target} ${construction_tests_dir}/${test_source} ${ARGN})
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(${target} PRIVATE construction-oracle)
         add_test(NAME ${target} COMMAND ${target})
     endfunction()
-    add_construction_test(construction-site-tests tests/ConstructionSiteTests.cpp)
-    add_construction_test(construction-motion-art-tests tests/ConstructionMotionArtTests.cpp)
-    add_construction_test(construction-transport-art-tests tests/ConstructionTransportArtTests.cpp)
-    add_construction_test(construction-motion-site-tests tests/ConstructionMotionSiteTests.cpp)
-    add_construction_test(construction-intact-transport-tests studies/tests/IntactTransportTests.cpp)
-    add_construction_test(construction-edge-stretch-tests studies/tests/EdgeStretchTests.cpp)
-    add_construction_test(construction-piece-relocation-tests studies/tests/PieceRelocationTests.cpp)
-    add_construction_test(construction-regional-close-tests studies/tests/RegionalCloseTests.cpp)
-    add_construction_test(construction-publication-tests tests/ConstructionPublicationTests.cpp)
-    add_construction_test(construction-close-site-tests tests/ConstructionCloseSiteTests.cpp)
+    add_construction_test(construction-site-tests ConstructionSiteTests.cpp)
+    add_construction_test(construction-motion-art-tests ConstructionMotionArtTests.cpp)
+    add_construction_test(construction-transport-art-tests ConstructionTransportArtTests.cpp)
+    add_construction_test(construction-motion-site-tests ConstructionMotionSiteTests.cpp)
+    add_construction_test(construction-intact-transport-tests IntactTransportTests.cpp)
+    add_construction_test(construction-edge-stretch-tests EdgeStretchTests.cpp)
+    add_construction_test(construction-piece-relocation-tests PieceRelocationTests.cpp)
+    add_construction_test(construction-regional-close-tests RegionalCloseTests.cpp)
+    add_construction_test(construction-publication-tests ConstructionPublicationTests.cpp)
+    add_construction_test(construction-close-site-tests ConstructionCloseSiteTests.cpp)
 
     hyprimate_wasm_package_is_staged(construction construction_test_staged)
     set(construction_test_manifest "")
@@ -51,7 +52,7 @@ if(BUILD_TESTING)
 
     if(construction_test_manifest)
         add_executable(construction-package-tests
-            ${construction_dir}/tests/ConstructionPackageTests.cpp)
+            ${construction_tests_dir}/ConstructionPackageTests.cpp)
         if(TARGET construction-package)
             add_dependencies(construction-package-tests construction-package)
         endif()
@@ -60,7 +61,7 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests
             ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
         target_compile_definitions(construction-package-tests PRIVATE
-            CONSTRUCTION_GOLDEN_DIR="${construction_dir}/tests/golden")
+            CONSTRUCTION_GOLDEN_DIR="${construction_tests_dir}/golden")
         target_link_libraries(construction-package-tests PRIVATE
             shader-gles construction-oracle PkgConfig::TEST_EGL PNG::PNG)
         add_test(NAME construction-package-tests

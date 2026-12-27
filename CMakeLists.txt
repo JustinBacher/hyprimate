@@ -137,6 +137,8 @@ if(CLANG_FORMAT_EXECUTABLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/effects/*/tests/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/effects/*/tests/*.hpp"
     )
     add_custom_target(format
         COMMAND ${CLANG_FORMAT_EXECUTABLE} -i ${FORMAT_FILES}

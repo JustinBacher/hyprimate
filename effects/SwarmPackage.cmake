@@ -18,7 +18,7 @@ if(NOT TARGET Python3::Interpreter)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
 
-set(swarm_guest_dir "${CMAKE_CURRENT_LIST_DIR}/swarm")
+set(swarm_guest_dir "${CMAKE_CURRENT_LIST_DIR}/swarm/swarm")
 set(swarm_output_root "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders")
 set(swarm_guest_output "${swarm_output_root}/swarm")
 set(swarm_atlas_png "${swarm_guest_output}/atlas.png")

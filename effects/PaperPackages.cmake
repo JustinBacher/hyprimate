@@ -1,6 +1,6 @@
-set(paper_worker_source effects/paper-worker)
-set(paper_resize_source effects/paper-resize)
-set(paper_crumple_source effects/paper-crumple)
+set(paper_worker_source effects/paper/paper-worker)
+set(paper_resize_source effects/paper/paper-resize)
+set(paper_crumple_source effects/paper/paper-crumple)
 set(paper_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
 
 hyprimate_wasm_package_is_staged(paper-worker paper_worker_staged)

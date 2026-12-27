@@ -55,11 +55,15 @@ def main():
             raise ValueError("expected an array of compilation commands")
         project = Path(__file__).resolve().parent.parent
         roots = (project / "src", project / "tests")
+        effects_root = project / "effects"
         files = set()
         for command in commands:
             directory = Path(command["directory"])
             source = (directory / command["file"]).resolve()
-            if any(source.is_relative_to(root) for root in roots):
+            if any(source.is_relative_to(root) for root in roots) or (
+                source.is_relative_to(effects_root)
+                and "tests" in source.relative_to(effects_root).parts
+            ):
                 files.add(source)
     except (OSError, ValueError, TypeError, KeyError) as error:
         print(f"Cannot load compilation database {database}: {error}", file=sys.stderr)

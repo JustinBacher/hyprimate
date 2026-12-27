@@ -1,6 +1,6 @@
 hyprimate_wasm_package_is_staged(burn burn_is_staged)
 if(NOT burn_is_staged)
-    set(burn_source "${CMAKE_CURRENT_LIST_DIR}/burn")
+    set(burn_source "${CMAKE_CURRENT_LIST_DIR}/burn/burn")
     set(burn_output "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/burn")
     set(burn_mesh_generator "${burn_source}/generate_meshes.py")
     set(burn_meshes

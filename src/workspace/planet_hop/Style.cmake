@@ -8,7 +8,7 @@ target_link_libraries(planet-package PRIVATE planet-depth shader-package hyprima
 
 if(BUILD_TESTING)
     add_executable(planet-depth-io-tests
-        src/workspace/planet_hop/tests/PlanetDepthIoTests.cpp)
+        effects/planet-hop/tests/PlanetDepthIoTests.cpp)
     target_include_directories(planet-depth-io-tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(planet-depth-io-tests PRIVATE planet-depth)
@@ -17,13 +17,13 @@ if(BUILD_TESTING)
     add_test(NAME planet-depth-io-tests COMMAND planet-depth-io-tests)
     set_tests_properties(planet-depth-io-tests PROPERTIES TIMEOUT 10)
 
-    add_executable(planet-package-tests src/workspace/planet_hop/tests/PlanetPackageTests.cpp)
+    add_executable(planet-package-tests effects/planet-hop/tests/PlanetPackageTests.cpp)
     target_include_directories(planet-package-tests PRIVATE ${CONFIG_SNAPSHOT_DIR} tests)
     target_compile_definitions(planet-package-tests PRIVATE
-        PLANET_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/planet_hop/tests/golden")
+        PLANET_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/planet-hop/tests/golden")
     target_link_libraries(planet-package-tests PRIVATE
         planet-package shader-gles hyprimate-core PkgConfig::TEST_EGL PNG::PNG)
-    set(PLANET_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/effects/planet-hop/effect.json")
+    set(PLANET_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/effects/planet-hop/planet-hop/effect.json")
     add_test(NAME planet-package-tests COMMAND planet-package-tests "${PLANET_PACKAGE}")
     add_test(NAME planet-package-settings-tests COMMAND planet-package-tests "${PLANET_PACKAGE}" --settings)
     set_tests_properties(planet-package-settings-tests PROPERTIES TIMEOUT 10)

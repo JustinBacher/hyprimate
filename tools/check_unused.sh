@@ -65,4 +65,5 @@ exec cppcheck --project="$build_dir/compile_commands.json" \
     --cppcheck-build-dir="$build_dir/cppcheck-unused" \
     --enable=unusedFunction,missingInclude,information \
     --file-filter="$repo_root/src/*" \
-    --file-filter="$repo_root/tests/*"
+    --file-filter="$repo_root/tests/*" \
+    --file-filter="$repo_root/effects/*/tests/*"

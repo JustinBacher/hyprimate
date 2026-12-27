@@ -16,7 +16,7 @@ import workspace_stack_evidence as stack
 import smoke_gpu_session
 
 DURATION_MS = 2000
-PACKAGE = Path(__file__).resolve().parents[2] / 'effects/planet-hop/effect.json'
+PACKAGE = Path(__file__).resolve().parents[2] / 'effects/planet-hop/planet-hop/effect.json'
 
 
 def require(condition, detail):

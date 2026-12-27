@@ -17,7 +17,7 @@ import smoke_gpu_session
 from planet_focused_evidence import scene_topology, effective_config, common_config, validate_config, resolve_plugin
 
 DURATION_MS = 2000
-PACKAGE = Path(__file__).resolve().parents[2] / 'effects/planet-hop/effect-wide.json'
+PACKAGE = Path(__file__).resolve().parents[2] / 'effects/planet-hop/planet-hop/effect-wide.json'
 
 
 def require(condition, detail):

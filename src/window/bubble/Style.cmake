@@ -19,44 +19,44 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(bubble-tests src/window/bubble/tests/BubbleTests.cpp)
+    add_executable(bubble-tests effects/bubble/tests/BubbleTests.cpp)
     target_link_libraries(bubble-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-tests COMMAND bubble-tests)
 
-    add_executable(bubble-foam-tests src/window/bubble/tests/BubbleFoamTests.cpp)
+    add_executable(bubble-foam-tests effects/bubble/tests/BubbleFoamTests.cpp)
     target_link_libraries(bubble-foam-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-foam-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-foam-tests COMMAND bubble-foam-tests)
 
-    add_executable(bubble-formation-tests src/window/bubble/tests/BubbleFormationTests.cpp)
+    add_executable(bubble-formation-tests effects/bubble/tests/BubbleFormationTests.cpp)
     target_link_libraries(bubble-formation-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-formation-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-formation-tests COMMAND bubble-formation-tests)
 
-    add_executable(bubble-rupture-tests src/window/bubble/tests/BubbleRuptureTests.cpp)
+    add_executable(bubble-rupture-tests effects/bubble/tests/BubbleRuptureTests.cpp)
     target_link_libraries(bubble-rupture-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-rupture-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-rupture-tests COMMAND bubble-rupture-tests)
 
-    add_executable(bubble-optics-tests src/window/bubble/tests/BubbleOpticsTests.cpp)
+    add_executable(bubble-optics-tests effects/bubble/tests/BubbleOpticsTests.cpp)
     target_link_libraries(bubble-optics-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-optics-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-optics-tests COMMAND bubble-optics-tests)
 
-    add_executable(bubble-motion-tests src/window/bubble/tests/BubbleMotionTests.cpp)
+    add_executable(bubble-motion-tests effects/bubble/tests/BubbleMotionTests.cpp)
     target_link_libraries(bubble-motion-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-motion-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-motion-tests COMMAND bubble-motion-tests)
     set(bubble_test_parameter_dir "${CMAKE_CURRENT_BINARY_DIR}/bubble-producer-test-parameters")
     set(bubble_test_parameter_header "${bubble_test_parameter_dir}/parameter_indices.hpp")
-    hyprimate_generate_parameter_indices("${bubble_test_parameter_header}" effects/bubble/effect.json)
+    hyprimate_generate_parameter_indices("${bubble_test_parameter_header}" effects/bubble/bubble/effect.json)
     # Standalone generation target so analysis (prepare_clang_db -> generate-all)
     # produces the header without building bubble-producer-tests.
     add_custom_target(generate-bubble-parameter-indices DEPENDS "${bubble_test_parameter_header}")
     add_executable(bubble-producer-tests
         "${bubble_test_parameter_header}"
-        src/window/bubble/tests/BubbleProducerTests.cpp
+        effects/bubble/tests/BubbleProducerTests.cpp
         src/window/bubble/BubblePackage.cpp)
     target_include_directories(bubble-producer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include "${bubble_test_parameter_dir}")
     target_link_libraries(bubble-producer-tests PRIVATE bubble-oracle)
@@ -77,32 +77,32 @@ if(BUILD_TESTING)
         set(bubble_screen_exclusion EXCLUDE_FROM_ALL)
     endif()
     add_executable(shader-bubble-lifecycle-replay
-        src/window/bubble/tests/BubbleLifecycleReplay.cpp
+        effects/bubble/tests/BubbleLifecycleReplay.cpp
         src/window/bubble/BubblePackage.cpp)
     target_compile_definitions(shader-bubble-lifecycle-replay PRIVATE
-        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/tests/golden")
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/bubble/tests/golden")
     target_include_directories(shader-bubble-lifecycle-replay PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(shader-bubble-lifecycle-replay PRIVATE
         shader-gles bubble-oracle PkgConfig::TEST_EGL PNG::PNG)
     add_executable(bubble-wake-parity-tests
-        src/window/bubble/tests/BubbleWakeParity.cpp
+        effects/bubble/tests/BubbleWakeParity.cpp
         src/window/bubble/BubbleScreen.cpp)
     target_compile_definitions(bubble-wake-parity-tests PRIVATE
-        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/tests/golden")
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/bubble/tests/golden")
     target_include_directories(bubble-wake-parity-tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(bubble-wake-parity-tests PRIVATE
         shader-gles bubble-oracle PkgConfig::TEST_EGL PNG::PNG)
     add_executable(shader-bubble-screen-replay ${bubble_screen_exclusion}
-        src/window/bubble/tests/BubbleScreenReplay.cpp
+        effects/bubble/tests/BubbleScreenReplay.cpp
         src/window/bubble/BubbleScreen.cpp)
     target_include_directories(shader-bubble-screen-replay PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
     target_link_libraries(shader-bubble-screen-replay PRIVATE
         shader-wasm bubble-oracle)
     add_executable(shader-bubble-fuel-probe EXCLUDE_FROM_ALL
-        src/window/bubble/tests/BubbleFuelProbe.cpp)
+        effects/bubble/tests/BubbleFuelProbe.cpp)
     target_link_libraries(shader-bubble-fuel-probe PRIVATE shader-wasm)
     # Runtime tests work with either the staged package or the generated package.
     if(NOT bubble_generated OR (EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++" AND EXISTS "$ENV{WASI_SDK_PATH}/share/wasi-sysroot"))

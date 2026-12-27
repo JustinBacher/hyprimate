@@ -13,7 +13,11 @@ from . import catalog, diagnostics
 from .common import (BUILD_ROOT, GENERATORS, ROOT, Report, ToolError, build, configure,
                      run, tail, test_prep_targets, tool_path, tool_version)
 
-FORMAT_GLOBS = ("src/**/*.cpp", "src/**/*.hpp", "tests/**/*.cpp", "tests/**/*.hpp")  # mirrors the `format` target
+FORMAT_GLOBS = (
+    "src/**/*.cpp", "src/**/*.hpp",
+    "tests/**/*.cpp", "tests/**/*.hpp",
+    "effects/*/tests/**/*.cpp", "effects/*/tests/**/*.hpp",
+)  # mirrors the `format` target
 
 
 def format_files() -> list[Path]:
@@ -242,6 +246,7 @@ def run_iwyu(args) -> Report:
         report.add("include-what-you-use", "tool_failed", summary=str(error))
         return report
     sources = [str(p) for base in ("src", "tests") for p in sorted((ROOT / base).rglob("*.cpp"))]
+    sources += [str(p) for p in sorted(ROOT.glob("effects/*/tests/**/*.cpp"))]
     log = BUILD_ROOT / "reports" / "iwyu.txt"
     # Recommendations only: nothing is applied. Hyprland's headers are an external dependency whose include layout
     # is not ours to rewrite, so keep every include that resolves under hyprland/.

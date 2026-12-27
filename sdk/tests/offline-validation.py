@@ -42,21 +42,21 @@ PACKAGE_ROOTS = ("effects", "examples/shaders", "src/shader/tests/fixtures")
 # Shader files that no built package uses, with the reason. They are reported by
 # name on every run; an entry fails once its file is gone.
 UNUSED_SHADERS = {
-    "effects/smoke/phase-marker.glsl": "only built with HYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER",
+    "effects/smoke/smoke/phase-marker.glsl": "only built with HYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER",
 }
 # The blueprint's ten integer/bitwise sources: six gl_VertexID manifests
 # and four uint/uvec kernels or helpers.
 BLUEPRINT_VERTEX_ID_SOURCES = (
-    "effects/rotation/rotation.vert",
-    "effects/cloth-gpu/cloth.vert",
-    "effects/bubble/microbubble.vert",
-    "effects/bubble/particle.vert",
-    "effects/burn/visual.vert",
+    "effects/rotation/rotation/rotation.vert",
+    "effects/cloth/cloth-gpu/cloth.vert",
+    "effects/bubble/bubble/microbubble.vert",
+    "effects/bubble/bubble/particle.vert",
+    "effects/burn/burn/visual.vert",
     "src/shader/tests/fixtures/compute/compose.vert",
 )
 BLUEPRINT_UINT_SOURCES = (
     "effects/compute-particles/seed.glsl",
-    "effects/smoke/phase-marker.glsl",
+    "effects/smoke/smoke/phase-marker.glsl",
     "examples/shaders/claw/claw.glsl",
     "examples/shaders/window-compute/advance.glsl",
 )
@@ -521,10 +521,10 @@ def main(argv):
 
         # Phase A: capability report findings must match the known sources.
         rotation, first = capabilities_report(
-            validator, root / "effects/rotation/effect.json"
+            validator, root / "effects/rotation/rotation/effect.json"
         )
         _, second = capabilities_report(
-            validator, root / "effects/rotation/effect.json"
+            validator, root / "effects/rotation/rotation/effect.json"
         )
         if first != second:
             raise Failure("capability report is not deterministic for effects/rotation")
@@ -600,7 +600,7 @@ def main(argv):
         spirv_expectation(validator, root / "effects/particles/effect.json", None, "particles [--spirv]", kernel=False)
         spirv_expectation(validator, root / "effects/compute-stencil/effect.json", None, "compute-stencil [--spirv]", kernel=True)
         spirv_expectation(validator, root / "effects/compute-particles/effect.json", None, "compute-particles [--spirv]", kernel=True)
-        spirv_expectation(validator, root / "effects/rotation/effect.json", None, "rotation [--spirv]", kernel=False)
+        spirv_expectation(validator, root / "effects/rotation/rotation/effect.json", None, "rotation [--spirv]", kernel=False)
     except Failure as failure:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1

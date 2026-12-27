@@ -34,18 +34,18 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(swarm-tests src/window/swarm/tests/SwarmTests.cpp)
+    add_executable(swarm-tests effects/swarm/tests/SwarmTests.cpp)
     target_link_libraries(swarm-tests PRIVATE swarm-oracle swarm-sprite-assets)
     target_include_directories(swarm-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME swarm-tests COMMAND swarm-tests)
 
-    add_executable(swarm-acceptance-stats-tests src/window/swarm/tests/SwarmAcceptanceStatsTests.cpp)
+    add_executable(swarm-acceptance-stats-tests effects/swarm/tests/SwarmAcceptanceStatsTests.cpp)
     add_test(NAME swarm-acceptance-stats-tests COMMAND swarm-acceptance-stats-tests)
-    add_executable(swarm-offscreen-device-tests src/window/swarm/tests/SwarmOffscreenDeviceTests.cpp)
+    add_executable(swarm-offscreen-device-tests effects/swarm/tests/SwarmOffscreenDeviceTests.cpp)
     target_include_directories(swarm-offscreen-device-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME swarm-offscreen-device-tests COMMAND swarm-offscreen-device-tests)
 
-    add_executable(swarm-sprite-assets-tests src/window/swarm/tests/SwarmSpriteAssetsTests.cpp)
+    add_executable(swarm-sprite-assets-tests effects/swarm/tests/SwarmSpriteAssetsTests.cpp)
     target_link_libraries(swarm-sprite-assets-tests PRIVATE swarm-sprite-assets)
     target_include_directories(swarm-sprite-assets-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(swarm-sprite-assets-tests PRIVATE SWARM_TEST_SPRITE_DIR="${swarm_sprite_source_dir}")
@@ -59,10 +59,10 @@ if(BUILD_TESTING)
             hyprimate_add_wasm_module("${guest}"
                 SDK "${HYPRIMATE_SWARM_PROBE_WASI_SDK}"
                 SOURCES
-                    src/window/swarm/tests/SwarmProbeGuest.cpp
+                    effects/swarm/tests/SwarmProbeGuest.cpp
                     src/window/swarm/Swarm.cpp
                     src/window/swarm/SwarmStep.cpp
-                    effects/swarm/math.cpp
+                    effects/swarm/swarm/math.cpp
                     ${HYPRIMATE_MUSL_MATH_SOURCES}
                 COMPILE_OPTIONS -msimd128 -fno-access-control "-DHYPRIMATE_SWARM_MATH_MODE=${mode}" -ffp-contract=off
                 C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
@@ -70,26 +70,26 @@ if(BUILD_TESTING)
             list(APPEND swarm_probe_guests "${guest}")
         endforeach()
         add_custom_target(swarm-cpu-probe-guests DEPENDS ${swarm_probe_guests})
-        add_executable(swarm-cpu-parity src/window/swarm/tests/SwarmCpuParity.cpp)
+        add_executable(swarm-cpu-parity effects/swarm/tests/SwarmCpuParity.cpp)
         add_dependencies(swarm-cpu-parity swarm-cpu-probe-guests)
         target_link_libraries(swarm-cpu-parity PRIVATE shader-wasm swarm-oracle)
         target_include_directories(swarm-cpu-parity PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
-        add_executable(swarm-cpu-bench EXCLUDE_FROM_ALL src/window/swarm/tests/SwarmCpuBench.cpp)
+        add_executable(swarm-cpu-bench EXCLUDE_FROM_ALL effects/swarm/tests/SwarmCpuBench.cpp)
         add_dependencies(swarm-cpu-bench swarm-cpu-probe-guests)
         target_link_libraries(swarm-cpu-bench PRIVATE shader-wasm swarm-oracle)
         target_include_directories(swarm-cpu-bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
         add_test(NAME swarm-cpu-parity COMMAND swarm-cpu-parity ${swarm_probe_guests})
     endif()
     add_executable(shader-swarm-package-replay
-        src/window/swarm/tests/SwarmPackageReplay.cpp
-        src/window/swarm/tests/SwarmAcceptanceFixture.cpp)
+        effects/swarm/tests/SwarmPackageReplay.cpp
+        effects/swarm/tests/SwarmAcceptanceFixture.cpp)
     target_link_libraries(shader-swarm-package-replay PRIVATE
         shader-gles swarm-oracle swarm-sprite-assets PkgConfig::TEST_EGL PNG::PNG nlohmann_json::nlohmann_json)
     target_link_options(shader-swarm-package-replay PRIVATE
         "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArraysInstanced")
     target_compile_definitions(shader-swarm-package-replay PRIVATE
         SWARM_TEST_SPRITE_DIR="${swarm_sprite_source_dir}"
-        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/tests/golden")
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/swarm/tests/golden")
     target_include_directories(shader-swarm-package-replay PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     if(TARGET swarm-package)
@@ -108,8 +108,8 @@ if(BUILD_TESTING)
         hyprimate_configure_es30_test(shader-swarm-package-es30-replay)
     endif()
     add_executable(swarm-raster-profile EXCLUDE_FROM_ALL
-        src/window/swarm/tests/SwarmRasterProfile.cpp
-        src/window/swarm/tests/SwarmAcceptanceFixture.cpp)
+        effects/swarm/tests/SwarmRasterProfile.cpp
+        effects/swarm/tests/SwarmAcceptanceFixture.cpp)
     target_link_libraries(swarm-raster-profile PRIVATE
         shader-gles swarm-oracle PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_include_directories(swarm-raster-profile PRIVATE

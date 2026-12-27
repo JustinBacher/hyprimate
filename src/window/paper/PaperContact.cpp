@@ -10,7 +10,7 @@
 #include "window/paper/PaperTopology.hpp"
 
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
-#include "window/paper/tests/PaperContactMeter.hpp"
+#include "PaperContactMeter.hpp"
 // Observation is passive/non-interfering; the limiter honors an explicitly
 // configured diagnostic ceiling at the cutpoint. The synthetic guest arms
 // it deliberately and never resumes the slice.

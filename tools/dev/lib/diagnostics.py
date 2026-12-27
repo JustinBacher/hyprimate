@@ -180,8 +180,9 @@ NOLINT_RX = re.compile(r"NOLINT(?:NEXTLINE|BEGIN)?(?:\(([^)]*)\))?(.*)")
 def nolint_inventory() -> dict:
     """Approved-exception inventory: every NOLINT in src/tests and whether it carries a justification."""
     total, unjustified = 0, []
-    for base in ("src", "tests"):
-        for path in sorted((ROOT / base).rglob("*")):
+    scan_roots = [ROOT / "src", ROOT / "tests", *sorted(ROOT.glob("effects/*/tests"))]
+    for root in scan_roots:
+        for path in sorted(root.rglob("*")):
             if path.suffix not in {".cpp", ".hpp"}:
                 continue
             for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):

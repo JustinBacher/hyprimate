@@ -2,7 +2,7 @@ if(BUILD_TESTING)
     add_library(smoke-test-model STATIC src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp)
     target_link_libraries(smoke-test-model PUBLIC hyprimate-core)
 
-    add_executable(smoke-tests src/window/smoke/tests/SmokeTests.cpp)
+    add_executable(smoke-tests effects/smoke/tests/SmokeTests.cpp)
     target_link_libraries(smoke-tests PRIVATE smoke-test-model)
     target_include_directories(smoke-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME smoke-tests COMMAND smoke-tests)
@@ -16,9 +16,9 @@ if(BUILD_TESTING)
     endif()
 
     add_executable(smoke-package-tests
-        src/window/smoke/tests/SmokePackageTests.cpp)
+        effects/smoke/tests/SmokePackageTests.cpp)
     target_compile_definitions(smoke-package-tests PRIVATE
-        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/smoke/tests/golden")
+        HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/smoke/tests/golden")
     target_include_directories(smoke-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(smoke-package-tests PRIVATE
         smoke-test-model shader-gles PkgConfig::TEST_EGL PNG::PNG)

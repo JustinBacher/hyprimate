@@ -1,6 +1,6 @@
 hyprimate_wasm_package_is_staged(construction construction_staged)
 if(NOT construction_staged)
-    set(construction_dir "${CMAKE_CURRENT_LIST_DIR}/construction")
+    set(construction_dir "${CMAKE_CURRENT_LIST_DIR}/construction/construction")
     set(construction_models "${CMAKE_CURRENT_SOURCE_DIR}/src/window/construction")
     set(construction_output "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/construction")
     set(construction_atlas "${construction_output}/atlas.png")

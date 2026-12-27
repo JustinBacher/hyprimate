@@ -16,7 +16,7 @@ if(NOT smoke_staged)
         message(FATAL_ERROR "HYPRIMATE_SMOKE_PRESSURE_ITERATIONS must be an integer between 1 and 22")
     endif()
 
-    set(smoke_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/smoke")
+    set(smoke_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/smoke/smoke")
     set(smoke_output_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/smoke")
     set(smoke_build_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/smoke-build")
     set(smoke_mode "${smoke_build_dir}/build-mode")
@@ -64,12 +64,12 @@ if(NOT smoke_staged)
         PARAMETER_DEFINES ${smoke_parameter_defines}
         PARAMETER_ALIAS_GROUPS ${smoke_parameter_alias_groups}
         PARAMETER_EXTRA_DEPENDS "${smoke_mode}"
-        SOURCES effects/smoke/simulation.cpp src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp
+        SOURCES effects/smoke/smoke/simulation.cpp src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp
         ASSETS "${smoke_source_dir}/velocity.frag" "${smoke_source_dir}/divergence.frag"
             "${smoke_source_dir}/pressure.frag" "${smoke_source_dir}/project.frag"
             "${smoke_source_dir}/advect.frag" "${smoke_source_dir}/dye.frag"
         GENERATED_ASSETS ${smoke_generated_assets} GENERATED_ASSET_TARGETS smoke-stage
         LINK_OPTIONS ${smoke_link_options}
-        VARIANT_SOURCE effects/smoke/simulation.cpp VARIANT_OPTIONS ${smoke_entry_options}
+        VARIANT_SOURCE effects/smoke/smoke/simulation.cpp VARIANT_OPTIONS ${smoke_entry_options}
         INCLUDE_DIRS "${smoke_build_dir}" DEPENDS smoke-stage)
 endif()

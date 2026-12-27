@@ -17,13 +17,25 @@ set(bundled_shader_packages
     compute-particles compute-stencil cube depth diffusion environment-emitter
     fade lava motion particles planet-hop private-blend reactive-burn
     reactive-water refraction rotation wallpaper workspace workspace-stack)
+set(nested_bundled_shader_packages cube lava planet-hop rotation)
 foreach(package IN LISTS bundled_shader_packages)
     hyprimate_installed_package_dir("${package}" installed_dir)
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/"
+    if(package IN_LIST nested_bundled_shader_packages)
+        set(package_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/${package}")
+    else()
+        set(package_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}")
+    endif()
+    install(DIRECTORY "${package_source_dir}/"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${installed_dir}"
         COMPONENT shader-packages
         FILES_MATCHING PATTERN "*.json" PATTERN "*.frag" PATTERN "*.vert"
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
+    if(package IN_LIST nested_bundled_shader_packages AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/config.json")
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/config.json"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${installed_dir}"
+            COMPONENT shader-packages)
+    endif()
 endforeach()
 # These effects are made of several packages; the directory itself holds their options.
 foreach(effect cloth paper)

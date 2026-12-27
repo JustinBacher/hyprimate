@@ -239,7 +239,7 @@ def boot(self, mode, probe, gdb, *, drm=False):
                          'inside_out={cube_tilt=-20,zoom=0.45}}}')
             if mode.startswith('cube-package-'):
                 package = (Path(__file__).resolve().parents[2]
-                           / 'effects/cube/effect.json')
+                           / 'effects/cube/cube/effect.json')
                 if not package.is_file():
                     package = Path('/mnt/artifacts/cube/effect.json')
                 require(package.is_file(), f'Cube package missing: {package}')

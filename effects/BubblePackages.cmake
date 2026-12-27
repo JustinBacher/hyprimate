@@ -1,4 +1,4 @@
-set(bubble_recipe "${CMAKE_CURRENT_LIST_DIR}/bubble")
+set(bubble_recipe "${CMAKE_CURRENT_LIST_DIR}/bubble/bubble")
 set(bubble_model "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble")
 set(bubble_glsl "${bubble_recipe}/glsl")
 set(bubble_outputs "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
