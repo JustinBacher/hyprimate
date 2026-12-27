@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "ClothReplayFixture.inc"
+#include "SyncClothOracle.hpp"
 #include "SyntheticWindowRecording.hpp"
 #include "window/cloth/ClothTransitionStep.hpp"
 #include "window/shared/PackageEdgeFrame.hpp"
@@ -87,11 +88,11 @@ namespace {
     }
 
     struct TickReference {
-        ClothFlutter native;
+        SyncClothOracle native;
         Box capture{};
     };
     struct TrackResult {
-        ClothFlutter native;
+        SyncClothOracle native;
         Box capture{};
         std::vector<std::uint8_t> pixels;
         std::uint64_t accepted_serial = 0;
@@ -208,7 +209,7 @@ namespace {
         s::Event event,
         std::uint64_t tick,
         std::uint64_t pose_tick,
-        const ClothFlutter &native_state,
+        const SyncClothOracle &native_state,
         bool allow_previsible = false) {
         std::size_t intersection = 0, union_pixels = 0, native_pixels = 0, package_pixels = 0;
         std::array<std::uint64_t, 4> native_sum{}, package_sum{};
@@ -422,7 +423,7 @@ namespace {
         hyprimate::wasm::WindowWorkerPool &pool,
         const Targets &targets,
         NativeSheetRenderer &renderer,
-        ClothFlutter &native,
+        SyncClothOracle &native,
         s::Event event,
         Box start,
         std::uint64_t &tick,
@@ -756,7 +757,7 @@ namespace {
         hyprimate::wasm::WindowWorkerPool &pool,
         Targets &targets,
         NativeSheetRenderer &renderer,
-        ClothFlutter &native,
+        SyncClothOracle &native,
         s::Event predecessor,
         const Box &capture,
         const std::vector<std::uint8_t> &predecessor_pixels,
@@ -1032,8 +1033,7 @@ namespace {
             faded_override.emplace(targets, faded_source->texture);
         }
         NativeSheetRenderer renderer;
-        const ClothPhysics physics;
-        ClothFlutter native;
+        SyncClothOracle native;
         const ClothParams params{
             .duration = 1.4, .flutter = .5, .shading = static_cast<double>(.7F)};
         std::uint64_t tick = 0;

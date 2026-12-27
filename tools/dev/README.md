@@ -118,27 +118,22 @@ new violations fail while existing ones are listed.
 
 `bench run` builds `hyprimate-bench` (links `hyprimate-core` unchanged; the counting `operator new` exists only in that
 executable) and times complete scripted workloads: `geometry.edge_resolve`, `edge.open_close`, `liquid.move_settle`,
-`paper.close`, `bubble.open/close/move_settle`, `smoke.open/close/move_settle`, `cloth.record_open/playback/unshaded_mesh`,
+`paper.close`, `bubble.open/close/move_settle`, `smoke.open/close/move_settle`, `cloth.solve_open/move_step/unshaded_mesh`,
 `swarm.open/move_settle`. Inputs are fixed seeds and fixed 60/144 Hz steps; each scenario returns a checksum, so a
 nondeterministic scenario fails the run and a baseline/candidate **output** difference is reported as `behavior-changed`
 rather than as a speed result. Reported: median/p90/p99/max per frame, allocation count and bytes per run, all samples
 in the JSON, plus machine metadata (CPU, governor, load) and noise warnings.
 
 What they are not: these are CPU-side model costs of the Hyprland-independent code, in a tight loop with warm caches.
-They are not frame times, not compositor performance, and say nothing about GPU work. `cloth.record_open` measures a
-worker-thread simulation as wall time and is always reported `inconclusive` in comparisons. Allocation counts cover C++
+They are not frame times, not compositor performance, and say nothing about GPU work. Allocation counts cover C++
 `operator new` only (use heaptrack for direct `malloc` callers).
-`cloth.unshaded_mesh` isolates construction of the unlit vertex buffer from a fixed projected sheet. It does not include recording, depth sorting or GPU submission.
+`cloth.unshaded_mesh` isolates construction of the unlit vertex buffer from a fixed projected sheet. It does not include depth sorting or GPU submission.
 
 Comparing: `bench run --name before`, change code, `bench run --name after`, then
 `bench compare build/dev/bench/before.json build/dev/bench/after.json`. Verdicts per scenario: `improvement` /
 `regression` need a median change ≥ 3% (`--threshold`), Mann-Whitney p < 0.01 and sample noise (coefficient of variation) ≤ 10% (`--noise-cv`); a large but unsupported shift is
 `inconclusive`; otherwise `no-measurable-change`. Use a quiet machine (governor `performance`, low load); `dev.py` warns
 when it is not. Interleave rather than run sequentially if you suspect drift: `compare-codegen --run-bench` does.
-
-The [cloth replay](../../effects/cloth/tests/ClothReplay.md) compares displayed motion,
-contact response and handoff continuity against frozen reference traces. It is separate
-from both the model throughput benchmark and the live compositor profiler.
 
 ## Live per-style profiling
 

@@ -66,36 +66,13 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
         PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden;-ffp-contract=off")
     # The solver consumes IEEE square-root results, not libm errno. Keep contraction disabled.
     set_property(SOURCE src/window/cloth/ClothSolver.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-math-errno)
-
-    set(cloth_threaded_sources
-        src/window/cloth/ClothFlutter.cpp
-        src/window/cloth/ClothWorkers.cpp
-        src/window/cloth/ClothRecording.cpp
-        src/window/cloth/ClothPlayback.cpp
-        src/window/cloth/ClothSimulation.cpp
-    )
-    add_library(cloth-threaded STATIC ${cloth_threaded_sources})
-    target_link_libraries(cloth-threaded PUBLIC cloth-oracle PRIVATE Threads::Threads)
-    set_source_files_properties(${cloth_threaded_sources}
-        PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden;-ffp-contract=off")
 endif()
 
 if(BUILD_TESTING)
-    add_executable(cloth-flutter-tests effects/cloth/tests/ClothFlutterTests.cpp)
-    target_link_libraries(cloth-flutter-tests PRIVATE cloth-threaded Threads::Threads)
-    target_include_directories(cloth-flutter-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME cloth-flutter-tests COMMAND cloth-flutter-tests)
-
-    add_executable(cloth-lease-failure-tests effects/cloth/tests/ClothLeaseFailureTests.cpp)
-    target_link_libraries(cloth-lease-failure-tests PRIVATE cloth-threaded Threads::Threads ${CMAKE_DL_LIBS})
-    target_link_options(cloth-lease-failure-tests PRIVATE "-Wl,--wrap=pthread_mutex_lock")
-    add_test(NAME cloth-lease-failure-tests COMMAND cloth-lease-failure-tests)
-
-    add_executable(cloth-style-tests effects/cloth/tests/ClothStyleTests.cpp)
-    target_include_directories(cloth-style-tests PRIVATE
-        ${CONFIG_SNAPSHOT_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(cloth-style-tests PRIVATE cloth-threaded Threads::Threads ${CMAKE_DL_LIBS})
-    add_test(NAME cloth-style-tests COMMAND cloth-style-tests)
+    add_executable(cloth-step-tests effects/cloth/tests/ClothStepTests.cpp)
+    target_link_libraries(cloth-step-tests PRIVATE cloth-oracle)
+    target_include_directories(cloth-step-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME cloth-step-tests COMMAND cloth-step-tests)
 
     add_executable(cloth-solver-tests effects/cloth/tests/ClothSolverTests.cpp)
     target_link_libraries(cloth-solver-tests PRIVATE cloth-oracle)
@@ -106,9 +83,6 @@ if(BUILD_TESTING)
     target_link_libraries(cloth-handoff-tests PRIVATE hyprimate-core)
     target_include_directories(cloth-handoff-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME cloth-handoff-tests COMMAND cloth-handoff-tests)
-
-    add_executable(cloth-replay EXCLUDE_FROM_ALL effects/cloth/tests/ClothReplay.cpp)
-    target_link_libraries(cloth-replay PRIVATE cloth-threaded)
 
     if(TARGET cloth-gpu-package)
         add_executable(shader-cloth-gpu-replay effects/cloth/tests/ClothGpuReplay.cpp)
@@ -122,7 +96,7 @@ if(BUILD_TESTING)
     add_executable(shader-cloth-transition-replay EXCLUDE_FROM_ALL
         effects/cloth/tests/ClothTransitionPackageReplay.cpp)
     target_link_libraries(shader-cloth-transition-replay PRIVATE
-        shader-gles cloth-threaded PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        shader-gles cloth-oracle PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_link_options(shader-cloth-transition-replay PRIVATE "LINKER:--wrap=glBufferSubData")
     target_include_directories(shader-cloth-transition-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_executable(shader-cloth-transition-fuel EXCLUDE_FROM_ALL
@@ -136,13 +110,13 @@ if(BUILD_TESTING)
     add_executable(shader-cloth-resize-replay
         effects/cloth/tests/ClothResizeReplay.cpp)
     target_link_libraries(shader-cloth-resize-replay PRIVATE
-        shader-gles cloth-threaded PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        shader-gles cloth-oracle PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_link_options(shader-cloth-resize-replay PRIVATE "LINKER:--wrap=glBufferSubData")
     target_include_directories(shader-cloth-resize-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_executable(shader-cloth-fault-tests
         effects/cloth/tests/ClothFaultTests.cpp)
     target_link_libraries(shader-cloth-fault-tests PRIVATE
-        shader-gles cloth-threaded PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        shader-gles cloth-oracle PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_link_options(shader-cloth-fault-tests PRIVATE "LINKER:--wrap=glBufferSubData")
     target_include_directories(shader-cloth-fault-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/cloth-resize")

@@ -6,7 +6,7 @@
     "commit": "32987b289c9459e8df02c52f6165ca1741823f2e",
     "dirty": true
   },
-  "total": 121,
+  "total": 118,
   "counts": {
     "effects/bubble/tests/BubbleFoamTests.cpp|throwInEntryPoint|error|Unhandled exception thrown in function that is an entry point.": 1,
     "effects/bubble/tests/BubbleFormationTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
@@ -14,9 +14,7 @@
     "effects/bubble/tests/BubbleOpticsTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "effects/bubble/tests/BubbleRuptureTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "effects/bubble/tests/BubbleTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-    "effects/cloth/tests/ClothFlutterTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-    "effects/cloth/tests/ClothLeaseFailureTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-    "effects/cloth/tests/ClothReplay.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
+    "effects/cloth/tests/ClothStepTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "effects/cloth/tests/ClothSolverTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "effects/construction/tests/ConstructionCloseSiteTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "effects/construction/tests/ConstructionMotionArtTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
@@ -89,7 +87,6 @@
     "src/window/burn/BurnDynamics.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "src/window/burn/BurnGround.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "src/window/burn/BurnGroundMovement.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-    "src/window/cloth/ClothFlutter.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "src/window/cloth/ClothSolver.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "src/window/construction/ConstructionCloseSite.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
     "src/window/construction/ConstructionCrew.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,

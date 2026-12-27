@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "ClothReplayFixture.inc"
+#include "SyncClothOracle.hpp"
 
 namespace {
     // Allow a small number of edge-owned samples for raster fixed-point variation.
@@ -106,8 +107,7 @@ namespace {
         const Targets targets;
         NativeSheetRenderer native_renderer;
         const auto pool = s::make_window_worker_pool();
-        const ClothPhysics physics;
-        ClothFlutter native;
+        SyncClothOracle native;
         Box capture = REST;
         constexpr unsigned ticks = 24;
         std::vector<std::array<SheetFrame, 2>> reference(ticks + 1);

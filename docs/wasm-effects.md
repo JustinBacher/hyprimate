@@ -701,14 +701,6 @@ trap, invalid output, deadline or fuel exhaustion retires only that run. The
 wall deadline is checked between polls, not inside a running quantum; a
 single quantum is bounded by its fuel, not by wall time.
 
-**Native pool (not WASM; to be retired with its style).**
-Cloth's registry (`src/window/cloth/ClothWorkers.cpp`) starts one `std::thread`
-per run; admission is capped at `clamp(hardware_concurrency / 3, 1, 4)` runs
-still simulating (`has_capacity`), and a released run that is winding down does
-not count against its replacement. Paper has no native worker pool; it runs
-only as a WASM package. Moving Cloth to its WASM package puts it under the lane
-cap above.
-
 ## Continuation declarations
 
 A manifest v2 lifecycle package may declare a `continuations` array. Each

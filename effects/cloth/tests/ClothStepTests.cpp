@@ -13,11 +13,8 @@
 #include <vector>
 
 #include "Check.hpp"
+#include "SyncClothOracle.hpp"
 #include "shared/Core.hpp"
-#include "window/cloth/ClothFlutter.hpp"
-#include "window/cloth/ClothPlayback.hpp"
-#include "window/cloth/ClothPrivate.hpp"
-#include "window/cloth/ClothSimulation.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace {
@@ -33,7 +30,7 @@ namespace {
     struct Pose {
         SheetGrid p{}, v{};
     };
-    Pose pose(const ClothFlutter &cloth) {
+    Pose pose(const SyncClothOracle &cloth) {
         Pose result;
         cloth.sample_vertices(result.p, result.v);
         const auto finite = [](const Vec3 &vertex) {
@@ -57,21 +54,21 @@ namespace {
         }
         return max_delta;
     }
-    void advance(ClothFlutter &cloth, double seconds, double step = 1.0 / 144) {
+    void advance(SyncClothOracle &cloth, double seconds, double step = 1.0 / 144) {
         while (seconds > 1e-12 && cloth.active()) {
             const double stepSeconds = std::min(step, seconds);
             cloth.advance(stepSeconds);
             seconds -= stepSeconds;
         }
     }
-    ClothFlutter open(ClothParams options = params(), std::uint64_t seed = 7) {
-        ClothFlutter cloth;
+    SyncClothOracle open(ClothParams options = params(), std::uint64_t seed = 7) {
+        SyncClothOracle cloth;
         cloth.begin(Transition::Open, options, seed, WINDOW, {});
         CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         return cloth;
     }
-    ClothFlutter close(Edge edge, ClothParams options = params()) {
-        ClothFlutter cloth;
+    SyncClothOracle close(Edge edge, ClothParams options = params()) {
+        SyncClothOracle cloth;
         cloth.begin(Transition::Close,
             options,
             3,
@@ -80,11 +77,6 @@ namespace {
             ClothCloseGeometry{.edge = edge, .screen = SCREEN});
         CHECK(cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
         return cloth;
-    }
-    void needs_physics() {
-        ClothFlutter cloth;
-        cloth.begin(Transition::Open, params(), 1, WINDOW, {});
-        CHECK(!cloth.active());
     }
     void opening_settles_flat() {
         auto material = params();
@@ -126,8 +118,8 @@ namespace {
         }
         return false;
     }
-    ClothFlutter open_edge(Edge edge, ClothParams options = params(), std::uint64_t seed = 7) {
-        ClothFlutter cloth;
+    SyncClothOracle open_edge(Edge edge, ClothParams options = params(), std::uint64_t seed = 7) {
+        SyncClothOracle cloth;
         cloth.begin(Transition::Open,
             options,
             seed,
@@ -191,7 +183,7 @@ namespace {
             .y = WINDOW.y,
             .w = WINDOW.w,
             .h = WINDOW.h};
-        ClothFlutter left_cloth;
+        SyncClothOracle left_cloth;
         left_cloth.begin(Transition::Open,
             material,
             11,
@@ -199,7 +191,7 @@ namespace {
             {},
             ClothCloseGeometry{.edge = Edge::Left, .screen = SCREEN});
         CHECK(left_cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS));
-        ClothFlutter right_cloth;
+        SyncClothOracle right_cloth;
         right_cloth.begin(Transition::Open,
             material,
             11,
@@ -327,8 +319,8 @@ namespace {
         material.duration = .9;
         for (const auto edgeValue : {Edge::Bottom, Edge::Right}) {
             const Box obstacle = edgeValue == Edge::Bottom ? below : right;
-            ClothFlutter clear;
-            ClothFlutter blocked;
+            SyncClothOracle clear;
+            SyncClothOracle blocked;
             clear.begin(Transition::Close,
                 material,
                 1,
@@ -445,7 +437,7 @@ namespace {
     void invalid() {
         auto material = params();
         material.duration = std::numeric_limits<double>::quiet_NaN();
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         cloth.begin(Transition::Open, material, 1, WINDOW, {});
         CHECK(!cloth.active());
         cloth.begin(Transition::Open, params(), 1, Box{.x = 0, .y = 0, .w = 0, .h = 500}, {});
@@ -487,8 +479,8 @@ namespace {
             for (const double durationValue : invalidDurations) {
                 auto material = params();
                 material.duration = durationValue;
-                CHECK(!ClothFlutter::can_begin(kind, material, WINDOW));
-                ClothFlutter cloth;
+                CHECK(!SyncClothOracle::can_begin(kind, material, WINDOW));
+                SyncClothOracle cloth;
                 cloth.begin(kind, material, 1, WINDOW, {});
                 CHECK(!cloth.active());
                 CHECK(!cloth.closed());
@@ -497,158 +489,12 @@ namespace {
                 {std::numeric_limits<double>::min(), std::numeric_limits<double>::max()}) {
                 auto material = params();
                 material.duration = durationValue;
-                CHECK(ClothFlutter::can_begin(kind, material, WINDOW));
+                CHECK(SyncClothOracle::can_begin(kind, material, WINDOW));
             }
         }
     }
-    // Each run owns a thread: admission is capped by the same clamp as the WASM WindowWorkerPool
-    // and recovers when runs finish.
-    void worker_thread_cap() {
-        const auto limit = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
-        ClothPhysics::pause_workers_for_testing(true);
-        std::vector<ClothFlutter> admitted(limit);
-        for (auto &cloth : admitted) {
-            cloth.begin(Transition::Open, params(), 1, WINDOW, {});
-            CHECK(cloth.active());
-        }
-        ClothFlutter refused;
-        refused.begin(Transition::Open, params(), 1, WINDOW, {});
-        CHECK(!refused.active());
-        ClothFlutter refused_movement;
-        refused_movement.begin_movement({}, 1, WINDOW);
-        CHECK(!refused_movement.moving());
-        ClothPhysics::pause_workers_for_testing(false);
-        admitted.clear();
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        bool recovered = false;
-        while (!recovered && std::chrono::steady_clock::now() < deadline) {
-            ClothFlutter retry;
-            retry.begin(Transition::Open, params(), 1, WINDOW, {});
-            recovered = retry.active();
-            if (!recovered) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        CHECK(recovered);
-    }
-    void starvation() {
-        ClothPhysics::pause_workers_for_testing(true);
-        ClothFlutter opening;
-        opening.begin(Transition::Open, params(), 1, WINDOW, {});
-        advance(opening, 0.55);
-        CHECK(!opening.active() && opening.opacity() == 1);
-        ClothFlutter closing;
-        closing.begin(Transition::Close,
-            params(),
-            1,
-            WINDOW,
-            {},
-            ClothCloseGeometry{.edge = Edge::Bottom, .screen = SCREEN});
-        advance(closing, 0.55);
-        CHECK(closing.closed() && closing.opacity() == 0);
-        ClothPhysics::pause_workers_for_testing(false);
-        // Exhaust a partial recording by pausing publication after the worker has started.
-        ClothPhysics::pause_workers_for_testing(true, 2);
-        ClothFlutter partial;
-        partial.begin(Transition::Open, params(), 7, WINDOW, {});
-        CHECK(partial.wait_for_snapshots(2));
-        advance(partial, 1);
-        CHECK(!partial.active());
-        ClothPhysics::pause_workers_for_testing(false);
-    }
-    // A recoverable publication gap must retain the same recording and resume it.
-    void publication_recovery() {
-        constexpr double stepSeconds = 1.0 / 120;
-        for (const auto kind : {Transition::Open, Transition::Close}) {
-            ClothPhysics::pause_workers_for_testing(true, 4);
-            ClothFlutter cloth;
-            cloth.begin(kind,
-                params(),
-                7,
-                WINDOW,
-                {},
-                kind == Transition::Close ? std::optional<ClothCloseGeometry>{ClothCloseGeometry{
-                                                .edge = Edge::Bottom,
-                                                .screen = SCREEN,
-                                            }}
-                                          : std::optional<ClothCloseGeometry>{});
-            CHECK(cloth.wait_for_snapshots(4));
-            const ClothFlutter witness = cloth;
-            advance(cloth, .1, stepSeconds);
-            const auto held = pose(cloth);
-            const double alpha = cloth.opacity();
-            advance(cloth, .1, stepSeconds);
-            CHECK(cloth.active());
-            CHECK(delta(pose(cloth).p, held.p) < 1e-9);
-            CHECK(std::abs(cloth.opacity() - alpha) < 1e-9);
-            ClothPhysics::pause_workers_for_testing(false);
-            CHECK(witness.wait_for_recording(RECORDING_DEADLINE_SECONDS));
-            const auto before = pose(cloth);
-            advance(cloth, .1, stepSeconds);
-            CHECK(delta(pose(cloth).p, before.p) > 1e-9);
-            advance(cloth, 2, stepSeconds);
-            CHECK(kind == Transition::Open ? !cloth.active() && !cloth.closed() : cloth.closed());
-        }
-    }
-
-    void movement_publication_recovery() {
-        // A gap shorter than the stall bound must recover even when the compositor posts targets
-        // faster than the solver can process them.
-        for (const int refreshRate : {120, 360, 1000}) {
-            const double stepSeconds = 1.0 / refreshRate;
-            ClothFlutter cloth;
-            cloth.begin_movement({}, 7, WINDOW);
-            CHECK(cloth.wait_for_snapshots(2));
-            const ClothFlutter witness = cloth;
-            ClothPhysics::pause_workers_for_testing(true, 2);
-            Box box = WINDOW;
-            for (int i = 0; i < refreshRate / 5; ++i) {
-                box.x += 1;
-                cloth.update_movement(box, stepSeconds);
-                cloth.advance(stepSeconds);
-            }
-            CHECK(cloth.moving());
-            ClothPhysics::pause_workers_for_testing(false);
-            CHECK(cloth.wait_for_snapshots(26, 2));
-            cloth.advance(0);
-            CHECK(cloth.moving());
-            CHECK(delta(pose(cloth).p, pose(witness).p) > 1e-7);
-        }
-    }
-
-    void fallback_only_releases_its_own_playback() {
-        ClothPhysics::pause_workers_for_testing(true);
-        ClothFlutter opening;
-        opening.begin(Transition::Open, params(), 7, WINDOW, {});
-        auto retained = opening;
-        advance(retained, STALL_SECONDS + .05);
-        const auto displayed = pose(retained);
-        const double alpha = retained.opacity();
-        CHECK(alpha == 1);
-        ClothPhysics::pause_workers_for_testing(false);
-        // The shared recording completes: a finished run stops consuming its worker slot, so the
-        // inherited close starts at any admission cap.
-        CHECK(opening.wait_for_recording(RECORDING_DEADLINE_SECONDS));
-        retained.begin(Transition::Close, params(), 8, WINDOW, {});
-        CHECK(delta(displayed.p, pose(retained).p) < 1e-9);
-        CHECK(delta(displayed.v, pose(retained).v) < 1e-9);
-        CHECK(retained.opacity() == alpha);
-        // Releasing the fallback playback must not disturb the shared recording.
-        retained.reset();
-        CHECK(opening.wait_for_recording(RECORDING_DEADLINE_SECONDS));
-
-        ClothFlutter moving;
-        moving.begin_movement({}, 7, WINDOW);
-        CHECK(moving.wait_for_snapshots(2));
-        auto observer = moving;
-        observer.advance(0);  // A movement copy has no input stream and switches to fallback.
-        auto box = WINDOW;
-        box.x += 20;
-        moving.update_movement(box, 1.0 / 60);
-        moving.advance(1.0 / 60);
-        CHECK(moving.wait_for_snapshots(4));
-    }
-
     void cloth_shine() {
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         auto material = params();
         material.shine = std::numeric_limits<double>::quiet_NaN();
         cloth.begin(Transition::Open, material, 1, WINDOW, {});
@@ -687,19 +533,7 @@ namespace {
         CHECK(highlight);
     }
 
-    void cancel_and_unload() {
-        ClothPhysics::pause_workers_for_testing(true);
-        const auto start = std::chrono::steady_clock::now();
-        for (int i = 0; i < 50; ++i) {
-            ClothFlutter cloth;
-            cloth.begin(Transition::Open, params(), i, WINDOW, {});
-            cloth.reset();
-        }
-        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
-        ClothPhysics::pause_workers_for_testing(false);
-    }
-
-    void movement_step(ClothFlutter &cloth, const Box &box, double seconds, double &time) {
+    void movement_step(SyncClothOracle &cloth, const Box &box, double seconds, double &time) {
         cloth.update_movement(box, seconds);
         cloth.advance(seconds);
         time += seconds;
@@ -709,7 +543,7 @@ namespace {
         }
     }
     void be12_close_inherited_extreme_duration() {
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         cloth.begin_movement({}, 1, WINDOW);
         const bool movementReady = cloth.wait_for_snapshots(2);
         CHECK(movementReady);
@@ -727,7 +561,7 @@ namespace {
 
         auto material = params();
         material.duration = std::numeric_limits<double>::max();
-        CHECK(ClothFlutter::can_begin(Transition::Close, material, moved));
+        CHECK(SyncClothOracle::can_begin(Transition::Close, material, moved));
         cloth.begin(Transition::Close, material, 2, moved, {});
         CHECK(cloth.active());
         const bool closeReady = cloth.wait_for_recording(RECORDING_DEADLINE_SECONDS);
@@ -737,62 +571,9 @@ namespace {
         CHECK(delta(before.p, after.p) < 2e-6);
     }
 
-    // Seed an unread slot at the unsigned counter boundary, then exercise the actual publisher.
-    // The non-power-of-two ring must not alias that slot when HEAD wraps to zero.
-    void movement_output_counter_rollover() {
-        using Run = ClothFlutter::Run;
-        auto run = std::make_unique<Run>();
-        run->window = WINDOW;
-        run->start = cloth_detail::rest_grid();
-        constexpr unsigned head = std::numeric_limits<unsigned>::max();
-        const unsigned tail = head - head % Run::OUTPUT_CAPACITY;
-        run->output_head.store(head);
-        run->output_tail.store(tail);
-        run->output_write_index = head % Run::OUTPUT_CAPACITY;
-        run->output_read_index = tail % Run::OUTPUT_CAPACITY;
-        run->snapshots.at(tail % Run::OUTPUT_CAPACITY).time = 42;
-        std::thread worker([&] { cloth_detail::simulate_movement(*run, 0); });
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (run->recorded.load(std::memory_order_acquire) < 2 &&
-               std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::yield();
-        }
-        run->stop.request_stop();
-        worker.join();
-        CHECK(run->recorded.load() == 2);
-        CHECK(run->snapshots.at(tail % Run::OUTPUT_CAPACITY).time == 42);
-
-        // The consumer must also walk physical slots across logical counter
-        // rollover, retaining the final two snapshots in order.
-        auto consumer = std::make_unique<Run>();
-        auto playback = std::make_unique<ClothFlutter::MovementPlayback>();
-        consumer->output_tail.store(head);
-        consumer->output_head.store(1);
-        consumer->output_read_index = Run::OUTPUT_CAPACITY - 2;
-        consumer->output_write_index = 0;
-        consumer->snapshots[Run::OUTPUT_CAPACITY - 2].time = 1;
-        consumer->snapshots[Run::OUTPUT_CAPACITY - 1].time = 2;
-        CHECK(cloth_detail::consume_movement(*consumer, *playback, 3));
-        CHECK(playback->a().time == 1);
-        CHECK(playback->b().time == 2);
-        CHECK(consumer->output_tail.load() == 1);
-        CHECK(consumer->output_read_index == 0);
-    }
-
-    // Live runs never complete a recording. Once their first snapshots are published, this wait
-    // must reject immediately instead of sleeping for its timeout.
-    void live_recording_wait_rejects_movement() {
-        ClothFlutter cloth;
-        cloth.begin_movement({}, 7, WINDOW);
-        CHECK(cloth.wait_for_snapshots(2));
-        const auto start = std::chrono::steady_clock::now();
-        CHECK(!cloth.wait_for_recording(.3));
-        CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(150));
-    }
-
     // Removing sleeve springiness must switch the pinned rod back to the direct rest target.
     void movement_springiness_returns_to_zero() {
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         ClothMovementParams material{.variation = 0, .springiness = 1};
         cloth.begin_movement(material, 7, WINDOW);
         CHECK(cloth.wait_for_snapshots(2));
@@ -817,7 +598,7 @@ namespace {
 
     // A vertical exit has no authored x travel, so only inherited drag velocity can move this rod.
     void vertical_close_inherits_horizontal_drag() {
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         cloth.begin_movement({.variation = 0}, 7, WINDOW);
         CHECK(cloth.wait_for_snapshots(2));
         Box box = WINDOW;
@@ -845,7 +626,7 @@ namespace {
     void pocket_header_stays_horizontal() {
         auto cloth = open();
         advance(cloth, 1.2);
-        const auto horizontal = [](const ClothFlutter &sheet) {
+        const auto horizontal = [](const SyncClothOracle &sheet) {
             SheetFrame frame;
             sheet.frame({.x = WINDOW.w, .y = WINDOW.h}, frame);
             double low = frame.position.front().y;
@@ -910,14 +691,6 @@ namespace {
                     movement_step(cloth, box, stepSeconds, time);
                     verify();
                 }
-                ClothPhysics::pause_workers_for_testing(true);
-                for (int k = 0; k < 72; ++k) {
-                    box.x -= direction * 12;
-                    cloth.update_movement(box, stepSeconds);
-                    cloth.advance(stepSeconds);
-                    verify();
-                }
-                ClothPhysics::pause_workers_for_testing(false);
                 CHECK(overhang <= 1e-3);
                 CHECK(ordered);
                 CHECK(level);
@@ -964,7 +737,7 @@ namespace {
             if (springinessValue > 0) {
                 material.springiness = springinessValue;
             }
-            ClothFlutter cloth;
+            SyncClothOracle cloth;
             cloth.begin_movement(material, 7, WINDOW);
             CHECK(cloth.wait_for_snapshots(2));
             Box box = WINDOW;
@@ -988,7 +761,7 @@ namespace {
         CHECK(std::get<0>(peaks) < .001);
         CHECK(std::get<1>(peaks) > .25);
         CHECK(std::get<2>(peaks) > std::get<1>(peaks) * 1.5);
-        ClothFlutter invalid;
+        SyncClothOracle invalid;
         invalid.begin_movement(
             {.springiness = std::numeric_limits<double>::quiet_NaN()}, 7, WINDOW);
         CHECK(!invalid.active());
@@ -999,7 +772,7 @@ namespace {
             ClothMovementParams material;
             material.variation = 0;
             material.springiness = 1;
-            ClothFlutter cloth;
+            SyncClothOracle cloth;
             cloth.begin_movement(material, 7, WINDOW);
             CHECK(cloth.wait_for_snapshots(2));
             Box box = WINDOW;
@@ -1027,7 +800,7 @@ namespace {
     // The lengthwise spring must restore the pocket even while the window keeps travelling.
     void pocket_spring_restores_during_travel() {
         for (const double direction : {-1., 1.}) {
-            ClothFlutter cloth;
+            SyncClothOracle cloth;
             ClothMovementParams material;
             material.variation = 0;
             material.springiness = 1;
@@ -1061,7 +834,7 @@ namespace {
             ClothMovementParams material;
             material.variation = 0;
             material.springiness = 1;
-            ClothFlutter cloth;
+            SyncClothOracle cloth;
             cloth.begin_movement(material, 7, WINDOW);
             CHECK(cloth.wait_for_snapshots(2));
             Box box = WINDOW;
@@ -1131,7 +904,7 @@ namespace {
                  Vec2{.x = 0, .y = 1},
                  Vec2{.x = 0, .y = -1},
              }) {
-            ClothFlutter cloth;
+            SyncClothOracle cloth;
             ClothMovementParams material;
             material.variation = 0;
             cloth.begin_movement(material, 7, WINDOW);
@@ -1199,7 +972,7 @@ namespace {
         params.flutter = 0;
         params.variation = 0;
         params.springiness = 1;
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         cloth.begin_movement(params, 1, WINDOW);
         CHECK(cloth.moving() && cloth.wait_for_snapshots(2));
         Box box = WINDOW;
@@ -1217,7 +990,7 @@ namespace {
         moved = pose(cloth);
         // A retained copy freezes the displayed pose; closing consumes it without sharing mutable
         // playback state.
-        ClothFlutter closing = cloth;
+        SyncClothOracle closing = cloth;
         const double alpha = cloth.opacity();
         const Box closeWindow = box;
         // The producer runs to expiry first: its fallback releases the worker slot, so the
@@ -1274,16 +1047,6 @@ namespace {
         double time = 0;
         movement_step(cloth, box, 1.0 / 120, time);
         CHECK(cloth.moving());
-        // Bounded starvation flattens, and a new move during that flattening continues from its
-        // visible pose.
-        ClothPhysics::pause_workers_for_testing(true, 2);
-        advance(cloth, .12);
-        const auto fallback = pose(cloth);
-        box.y += 20;
-        cloth.update_movement(box, .01);
-        CHECK(cloth.moving());
-        CHECK(delta(pose(cloth).p, fallback.p) < 1e-6);
-        ClothPhysics::pause_workers_for_testing(false);
         cloth.reset();
     }
 
@@ -1295,7 +1058,7 @@ namespace {
     Pose movement_trajectory(TrajectoryInput input) {
         ClothMovementParams params;
         params.variation = 0;
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         cloth.begin_movement(params, input.seed, WINDOW);
         CHECK(cloth.wait_for_snapshots(2));
         double time = 0;
@@ -1322,7 +1085,7 @@ namespace {
         const auto same = movement_trajectory({.cadence = 1.0 / 120, .seed = 900});
         CHECK(delta(reference.p, same.p) == 0);
         CHECK(delta(reference.p, movement_trajectory({1.0 / 120, 100, true}).p) < .015);
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         auto params = ClothMovementParams{};
         params.strength = 0;
         cloth.begin_movement(params, 1, WINDOW);
@@ -1333,12 +1096,6 @@ namespace {
         cloth.begin_movement({}, 1, WINDOW);
         cloth.update_movement(Box{.x = 0, .y = 0, .w = -1, .h = 200}, .01);
         CHECK(!cloth.active());
-        ClothPhysics::pause_workers_for_testing(true, 2);
-        cloth.begin_movement({}, 1, WINDOW);
-        CHECK(cloth.wait_for_snapshots(2));
-        advance(cloth, .5);
-        CHECK(!cloth.active());
-        ClothPhysics::pause_workers_for_testing(false);
         const auto start = std::chrono::steady_clock::now();
         for (int i = 0; i < 20; ++i) {
             cloth.begin_movement({}, i, WINDOW);
@@ -1346,57 +1103,10 @@ namespace {
         }
         CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
     }
-    // Each frame posts a target the worker has not answered yet. The displayed sheet must already
-    // be fully simulated, so it cannot depend on whether the worker happened to answer before the
-    // frame was drawn.
-    void movement_independent_of_worker_timing() {
-        ClothMovementParams params;
-        params.variation = 0;
-        constexpr int frames = 30;
-        constexpr double frame = 1.0 / 60;
-        std::vector<SheetGrid> answered;
-        {
-            ClothFlutter animation;
-            animation.begin_movement(params, 3, WINDOW);
-            CHECK(animation.wait_for_snapshots(2));
-            Box box = WINDOW;
-            for (int k = 1; k <= frames; ++k) {
-                box.x += 5;
-                animation.update_movement(box, frame);
-                animation.advance(frame);
-                CHECK(animation.wait_for_snapshots(2 + (2 * k)));
-                animation.advance(0);
-                answered.push_back(pose(animation).p);
-            }
-        }
-        // A ready answer to the first drag must be visible by the second frame.
-        // Otherwise a longer playback queue could pass the timing comparison below
-        // simply by showing the flat sheet for several frames.
-        constexpr auto hemCenter = static_cast<std::size_t>(SHEET_CELLS * GRID + GRID / 2);
-        CHECK(answered[1][hemCenter].x * WINDOW.w < -1.0);
-        ClothFlutter cloth;
-        cloth.begin_movement(params, 3, WINDOW);
-        CHECK(cloth.wait_for_snapshots(2));
-        Box box = WINDOW;
-        double worst = 0;
-        auto reference = answered.begin();
-        for (int k = 1; k <= frames; ++k) {
-            // Let the worker answer every earlier target, then hold it before the one this frame
-            // posts.
-            ClothPhysics::pause_workers_for_testing(true, 2 + (2 * (k - 1)));
-            CHECK(cloth.wait_for_snapshots(2 + (2 * (k - 1))));
-            box.x += 5;
-            cloth.update_movement(box, frame);
-            cloth.advance(frame);
-            worst = std::max(worst, delta(*reference++, pose(cloth).p));
-        }
-        ClothPhysics::pause_workers_for_testing(false);
-        CHECK(worst < 1e-9);
-    }
 
     void movement_gravity_control() {
         const auto hemAfterDrag = [](double gravity) {
-            ClothFlutter animation;
+            SyncClothOracle animation;
             animation.begin_movement({.variation = 0, .gravity = gravity}, 7, WINDOW);
             CHECK(animation.wait_for_snapshots(2));
             Box box = WINDOW;
@@ -1421,7 +1131,7 @@ namespace {
         CHECK(hemAfterDrag(4) == heavy);
         for (const double invalid :
             {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
-            ClothFlutter cloth;
+            SyncClothOracle cloth;
             cloth.begin_movement({.gravity = invalid}, 7, WINDOW);
             CHECK(!cloth.active());
         }
@@ -1430,7 +1140,7 @@ namespace {
     // A quick downward pull leaves the free hem behind instead of dragging a rigid panel.
     void downward_drag_lifts_hem() {
         for (const double refreshHz : {60., 120., 240.}) {
-            ClothFlutter cloth;
+            SyncClothOracle cloth;
             cloth.begin_movement({}, 7, WINDOW);
             CHECK(cloth.wait_for_snapshots(2));
             Box box = WINDOW;
@@ -1452,7 +1162,7 @@ namespace {
     }
 
     void movement_bounds_and_restart() {
-        ClothFlutter cloth;
+        SyncClothOracle cloth;
         cloth.begin_movement({}, 1, WINDOW);
         CHECK(cloth.wait_for_snapshots(2));
         double time = 0;
@@ -1481,7 +1191,7 @@ namespace {
         // prefix on a reference cloth, restart it with an explicit fresh begin_movement(seed),
         // and require the update_movement restart (which can only reuse the retained seed) to
         // match. Under the old fixed-base-seed restart the phases, hence pleated poses, diverge.
-        const auto prefix = [](ClothFlutter &cloth) {
+        const auto prefix = [](SyncClothOracle &cloth) {
             Box box = WINDOW;
             box.x += 300;
             cloth.begin_movement({}, 4242, WINDOW);
@@ -1494,7 +1204,7 @@ namespace {
             cloth.advance(.12);  // settling fallback, as in movement_bounds_and_restart
             return box;
         };
-        ClothFlutter restarted;
+        SyncClothOracle restarted;
         Box box = prefix(restarted);
         CHECK(restarted.moving());
         CHECK(!restarted.wait_for_snapshots(2, 0));  // fallback released the run lease
@@ -1511,7 +1221,7 @@ namespace {
         const auto restartedValue = pose(restarted);
         restarted.reset();  // free the worker slot before the reference replay
 
-        ClothFlutter reference;
+        SyncClothOracle reference;
         Box reference_box = prefix(reference);
         CHECK(reference.moving());
         reference.begin_movement({}, 4242, reference_box);
@@ -1527,42 +1237,9 @@ namespace {
         CHECK(!(delta(restartedValue.v, referenceValue.v) > 1e-3));
     }
 
-    void movement_rod_before_publication() {
-        ClothFlutter cloth;
-        cloth.begin_movement({}, 1, WINDOW);
-        CHECK(cloth.wait_for_snapshots(2));
-        ClothPhysics::pause_workers_for_testing(true, 2);
-        Box box = WINDOW;
-        box.x += 20;
-        cloth.update_movement(box, 1.0 / 60);
-        cloth.advance(1.0 / 60);
-        const auto onset = pose(cloth);
-        CHECK(std::abs(std::get<SHEET_CELLS>(onset.p).x - .5) < 1e-7);
-        CHECK(std::abs(std::get<SHEET_CELLS>(onset.v).x - 1.2) < 1e-6);
-        ClothPhysics::pause_workers_for_testing(false);
-        cloth.reset();
-
-        cloth.begin_movement({}, 1, WINDOW);
-        CHECK(cloth.wait_for_snapshots(2));
-        box = WINDOW;
-        double time = 0;
-        for (int i = 0; i < 4; ++i) {
-            box.x += 10;
-            movement_step(cloth, box, 1.0 / 120, time);
-        }
-        ClothPhysics::pause_workers_for_testing(true, 6);
-        cloth.update_movement(box, 1.0 / 60);
-        // Already-published samples may still advance the sliding pocket; hold only once those are
-        // consumed.
-        advance(cloth, .1);
-        const auto held = pose(cloth);
-        advance(cloth, .02);
-        CHECK(delta(pose(cloth).p, held.p) < 1e-9);
-        ClothPhysics::pause_workers_for_testing(false);
-    }
     void movement_retuning() {
-        ClothFlutter control;
-        ClothFlutter retuned;
+        SyncClothOracle control;
+        SyncClothOracle retuned;
         ClothMovementParams params{.gravity = 0};
         // One live worker per admission cap: the untouched control runs its whole timeline and
         // releases its slot before the retuned cloth replays the same seed and targets.
@@ -1602,7 +1279,6 @@ namespace {
 }  // namespace
 int main(int argc, char *const *argv) {
     if (argc == 2 && std::string_view{argv[1]} == "--be12-close-inherited") {
-        const ClothPhysics physics;
         be12_close_inherited_extreme_duration();
         if (g_failures != 0) {
             (void)std::fprintf(stderr, "%d BE12 inherited close checks failed\n", g_failures);
@@ -1612,7 +1288,6 @@ int main(int argc, char *const *argv) {
         return 0;
     }
     if (argc == 2 && std::string_view{argv[1]} == "--be12-duration") {
-        const ClothPhysics physics;
         be12_duration_admission();
         if (g_failures != 0) {
             (void)std::fprintf(stderr, "%d BE12 cloth duration checks failed\n", g_failures);
@@ -1621,69 +1296,47 @@ int main(int argc, char *const *argv) {
         std::puts("BE12 cloth duration checks passed");
         return 0;
     }
-    needs_physics();
-    {
-        const ClothPhysics physics;
-        opening_settles_flat();
-        for (const auto edge : {Edge::Top, Edge::Right, Edge::Bottom, Edge::Left}) {
-            open_enters_off_screen_and_settles_rest(edge);
-            close_exits_fully_from_hooked_top_row(edge);
-        }
-        open_left_mirrors_right();
-        close_bottom_grip_leads();
-        soft_landing();
-        exits();
-        exit_corridor();
-        handoff();
-        extreme_duration_handoff();
-        cadence();
-        deterministic();
-        invalid();
-        be12_duration_admission();
-        be12_close_inherited_extreme_duration();
-        worker_thread_cap();
-        starvation();
-        publication_recovery();
-        movement_publication_recovery();
-        fallback_only_releases_its_own_playback();
-        cloth_shine();
-        cancel_and_unload();
-        pocket_header_stays_horizontal();
-        pocket_slides_inward();
-        pocket_stays_within_window_bounds();
-        pocket_spring_is_stiffer_behind_travel();
-        pocket_springiness_control();
-        pocket_spring_reversal_and_resize();
-        pocket_spring_restores_during_travel();
-        curtain_rod_movement();
-        curtain_rod_close();
-        movement();
-        movement_handoff();
-        movement_from_mid_open_is_continuous();
-        movement_cadence_and_invalid();
-        movement_independent_of_worker_timing();
-        movement_bounds_and_restart();
-        movement_restart_replays_seed();
-        movement_rod_before_publication();
-        downward_drag_lifts_hem();
-        movement_gravity_control();
-        movement_retuning();
-        movement_output_counter_rollover();
-        live_recording_wait_rejects_movement();
-        movement_springiness_returns_to_zero();
-        vertical_close_inherits_horizontal_drag();
+    opening_settles_flat();
+    for (const auto edge : {Edge::Top, Edge::Right, Edge::Bottom, Edge::Left}) {
+        open_enters_off_screen_and_settles_rest(edge);
+        close_exits_fully_from_hooked_top_row(edge);
     }
-    // Shutdown must join a currently paused worker even with a model reference retained.
-    ClothFlutter survivor;
-    {
-        const ClothPhysics physics;
-        ClothPhysics::pause_workers_for_testing(true);
-        survivor.begin(Transition::Open, params(), 1, WINDOW, {});
-    }
-    survivor.reset();
+    open_left_mirrors_right();
+    close_bottom_grip_leads();
+    soft_landing();
+    exits();
+    exit_corridor();
+    handoff();
+    extreme_duration_handoff();
+    cadence();
+    deterministic();
+    invalid();
+    be12_duration_admission();
+    be12_close_inherited_extreme_duration();
+    cloth_shine();
+    pocket_header_stays_horizontal();
+    pocket_slides_inward();
+    pocket_stays_within_window_bounds();
+    pocket_spring_is_stiffer_behind_travel();
+    pocket_springiness_control();
+    pocket_spring_reversal_and_resize();
+    pocket_spring_restores_during_travel();
+    curtain_rod_movement();
+    curtain_rod_close();
+    movement();
+    movement_handoff();
+    movement_from_mid_open_is_continuous();
+    movement_cadence_and_invalid();
+    movement_bounds_and_restart();
+    movement_restart_replays_seed();
+    downward_drag_lifts_hem();
+    movement_gravity_control();
+    movement_retuning();
+    movement_springiness_returns_to_zero();
+    vertical_close_inherits_horizontal_drag();
     if (g_failures != 0) {
         (void)std::fprintf(stderr, "%d cloth checks failed\n", g_failures);
         return 1;
     }
-    std::puts("cloth flutter tests passed");
+    std::puts("cloth step tests passed");
 }
