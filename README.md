@@ -8,16 +8,19 @@ Tactile, GPU-rendered physics and expressive window & workspace animations for [
 <br>
 
 <!-- prettier-ignore-start -->
-
-[![Hyprland 0.57](https://img.shields.io/badge/Hyprland-0.57-58E1FF?logo=hyprland&logoColor=white&style=for-the-badge)](https://hyprland.org/)
-[![Wiki Docs](https://img.shields.io/badge/Docs-Wiki-8A5CF5?logo=gitbook&logoColor=white&style=for-the-badge)](https://github.com/JustinBacher/hyprimate/wiki)
-[![Checks](https://img.shields.io/github/actions/workflow/status/JustinBacher/hyprimate/dev-check.yml?branch=main&label=checks&style=for-the-badge)](https://github.com/JustinBacher/hyprimate/actions/workflows/dev-check.yml)
-[![Stars](https://img.shields.io/github/stars/JustinBacher/hyprimate?style=for-the-badge&color=f5c2e7)](https://github.com/JustinBacher/hyprimate/stargazers)
+<!-- markdownlint-disable MD013 -->
+<p>
+<a href="https://hyprland.org/"><img src="https://img.shields.io/badge/Hyprland-0.57-58E1FF?logo=hyprland&logoColor=white&style=for-the-badge" alt="Hyprland 0.57"></a>
+<a href="https://github.com/JustinBacher/hyprimate/wiki"><img src="https://img.shields.io/badge/Docs-Wiki-8A5CF5?logo=gitbook&logoColor=white&style=for-the-badge" alt="Wiki Docs"></a>
+<a href="https://github.com/JustinBacher/hyprimate/actions/workflows/dev-check.yml"><img src="https://img.shields.io/github/actions/workflow/status/JustinBacher/hyprimate/dev-check.yml?branch=main&label=checks&logo=githubactions&logoColor=white&style=for-the-badge" alt="Checks"></a>
+<a href="https://github.com/JustinBacher/hyprimate/stargazers"><img src="https://img.shields.io/github/stars/JustinBacher/hyprimate?color=f5c2e7&logo=github&logoColor=white&style=for-the-badge" alt="Stars"></a>
+<br>
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-3-orange.svg?style=flat-square)](#contributors-)
+<a href="#-contributors"><img src="https://img.shields.io/badge/Contributors-3-f97316?logo=githubsponsors&logoColor=white&style=for-the-badge" alt="All Contributors"></a>
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
-[![License: Apache 2.0](https://img.shields.io/badge/Apache%202.0-D22128?style=for-the-badge)](LICENSE)
-
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-D22128?logo=apache&logoColor=white&style=for-the-badge" alt="License: Apache 2.0"></a>
+</p>
+<!-- markdownlint-enable MD013 -->
 <!-- prettier-ignore-end -->
 
 <br>
@@ -47,8 +50,7 @@ Tactile, GPU-rendered physics and expressive window & workspace animations for [
 
 ## 🪟 Window Animations
 
-Pick a style and your windows bring it to life when they **open**, **move**, and **close**—each phase individually
-toggleable. Click any animation for its Wiki guide and options.
+Pick a style and hyprimate brings your windows to life when they **open**, **move**, and **close**!
 
 <!-- markdownlint-disable MD013 -->
 
@@ -86,7 +88,9 @@ toggleable. Click any animation for its Wiki guide and options.
 
 ## 🌌 Workspace Transitions
 
-Optional and off by default—switch them on whenever you want your whole desktop to move with you.
+Workspace transitions also work
+
+Transform the way you navigate your desktop with immersive, animated workspace transitions!
 
 <!-- markdownlint-disable MD013 -->
 
