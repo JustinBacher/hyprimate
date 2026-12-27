@@ -81,26 +81,26 @@ Glide tuning changes, and a combined Glide override. It checks the seed
 mesh is restored exactly at settle, as well as positions, normals,
 material and conservative bounds while active.
 
-## Matched native material replay
+## Package golden and behavioral tests
 
 ```sh
-cmake --build build --target shader-paper-package-material-replay
-EGL_PLATFORM=surfaceless build/shader-paper-package-material-replay \
-  build/generated-shaders/paper-worker/effect.json /tmp/paper-material-pairs
+cmake --build build --target paper-package-tests
+EGL_PLATFORM=surfaceless build/paper-package-tests \
+  build/generated-shaders/paper-worker/effect.json \
+  build/generated-shaders/paper-resize/effect.json \
+  build/generated-shaders/paper-crumple/effect.json
 ```
 
 For actual Mesa GLES 3.0, select the Mesa EGL vendor, set
 `MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=true`, and pass
-`--require-es30`. Use a new output directory for each run.
+`--require-es30` (or run `ctest --test-dir build -R '^paper-package-'`).
 
-The replay compares the native material and package against the same
-worker receipt and a printed source with alpha holes. It runs default
-Flutter, default Glide, and a translated Glide trace with all four tunings
-overridden, comparing travel, reversal, and release. BEGIN and the first
-ADVANCE share a host frame tick, so the replay skips that ambiguous receipt;
-the numerical runner compares BEGIN separately. The replay checks the exact
-settled native mesh and release of the committed worker pose. A separate
-two-panel geometry control exercises self-shadow in both renderers.
+The suite validates reviewed golden PNGs and behavioral invariants across
+`paper-worker` (default Flutter, custom Glide, folded self-shadow, and rounded
+shape matte), `paper-resize` (1.0x default and 1.5x custom), and `paper-crumple`
+(Open crumpled/unfolding and Close crumpling/fade). It also checks settled mesh
+release, Replay byte-identity without re-upload, and quantitative self-shadow
+darkening.
 
 ## Private compositor witness
 

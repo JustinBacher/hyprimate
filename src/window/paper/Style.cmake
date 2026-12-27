@@ -51,15 +51,6 @@ if(BUILD_TESTING)
     target_include_directories(paper-contact-meter-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-contact-meter-tests COMMAND paper-contact-meter-tests)
 
-    add_executable(paper-material-tests src/window/paper/tests/PaperMaterialTests.cpp
-        src/window/paper/PaperMaterial.cpp
-        src/window/paper/PaperRenderMesh.cpp)
-    target_link_libraries(paper-material-tests PRIVATE paper-oracle PkgConfig::TEST_EGL gl-allocation-fault)
-    target_include_directories(paper-material-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/dev/bench)
-    add_test(NAME paper-material-tests COMMAND paper-material-tests)
-    set_tests_properties(paper-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-
     add_executable(paper-render-mesh-failure-tests
         src/window/paper/tests/PaperRenderMeshFailureTests.cpp
         src/window/paper/PaperRenderMesh.cpp)
@@ -105,7 +96,7 @@ if(BUILD_TESTING)
         endif()
         add_executable(paper-open-package-replay
             src/window/paper/tests/PaperOpenPackageReplay.cpp
-            src/window/paper/PaperMaterial.cpp src/window/paper/PaperRenderMesh.cpp)
+            src/window/paper/PaperRenderMesh.cpp)
         add_dependencies(paper-open-package-replay paper-open-package-guest)
         target_link_libraries(paper-open-package-replay PRIVATE
             shader-gles shader-wasm paper-oracle PkgConfig::TEST_EGL)
@@ -165,10 +156,8 @@ if(BUILD_TESTING)
             paper-open-best-effort-close-es30-replay APPEND PROPERTY ENVIRONMENT
             LP_NUM_THREADS=2)
     endif()
-    add_executable(shader-paper-resize-package-replay EXCLUDE_FROM_ALL
-        src/window/paper/tests/PaperResizePackageReplay.cpp
-        src/window/paper/PaperMaterial.cpp
-        src/window/paper/PaperRenderMesh.cpp)
+    add_executable(shader-paper-resize-package-replay
+        src/window/paper/tests/PaperResizePackageReplay.cpp)
     target_link_libraries(shader-paper-resize-package-replay PRIVATE
         shader-gles paper-oracle PkgConfig::TEST_EGL)
     target_include_directories(shader-paper-resize-package-replay PRIVATE
@@ -187,4 +176,36 @@ if(BUILD_TESTING)
     set_tests_properties(shader-paper-resize-package-replay PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     hyprimate_configure_es30_test(shader-paper-resize-package-es30-replay)
+
+    if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/paper-worker")
+        set(paper_worker_package "${HYPRIMATE_STAGED_SHADER_DIR}/paper-worker")
+    else()
+        set(paper_worker_package "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/paper-worker")
+    endif()
+    add_executable(paper-package-tests src/window/paper/tests/PaperPackageTests.cpp)
+    target_compile_definitions(paper-package-tests PRIVATE
+        PAPER_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/window/paper/tests/golden")
+    target_include_directories(paper-package-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_include_directories(paper-package-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
+    target_link_libraries(paper-package-tests PRIVATE
+        shader-gles paper-oracle PkgConfig::TEST_EGL PNG::PNG)
+    foreach(pkg paper-worker-package paper-resize-package paper-crumple-package)
+        if(TARGET ${pkg})
+            add_dependencies(paper-package-tests ${pkg})
+        endif()
+    endforeach()
+    add_test(NAME paper-package-tests
+        COMMAND paper-package-tests
+            "${paper_worker_package}/effect.json"
+            "${paper_resize_package}/effect.json"
+            "${paper_open_package}/effect.json")
+    add_test(NAME paper-package-es30-tests
+        COMMAND paper-package-tests
+            "${paper_worker_package}/effect.json"
+            "${paper_resize_package}/effect.json"
+            "${paper_open_package}/effect.json"
+            --require-es30)
+    set_tests_properties(paper-package-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    hyprimate_configure_es30_test(paper-package-es30-tests)
 endif()

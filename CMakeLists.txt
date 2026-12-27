@@ -170,13 +170,6 @@ if(BUILD_TESTING)
         hyprimate_configure_software_egl_test(3.0 ${ARGN})
     endfunction()
 
-    # Inject one failed storage request into offscreen GL test executables, not
-    # the plugin or its driver.
-    add_library(gl-allocation-fault STATIC tests/GlAllocationFault.cpp)
-    target_link_libraries(gl-allocation-fault PRIVATE PkgConfig::TEST_EGL)
-    foreach(call glTexStorage2D glTexStorage3D glRenderbufferStorage glBufferData)
-        target_link_options(gl-allocation-fault INTERFACE "LINKER:--wrap=${call}")
-    endforeach()
 endif()
 
 include(CTest)

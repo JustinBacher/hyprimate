@@ -183,20 +183,18 @@ channel error per tile must average at most 12/255; its 95th percentile
 must be at most 48/255. This catches broad recoloring without requiring
 individual crease highlights to land on the same pixels.
 
-`paper-open-package-replay effect.json --close-visual-evidence <existing-dir>`
-also writes native-left/candidate-right PPM pairs for each native-fade sample
-and prints raw RGBA difference statistics. Those raw figures are diagnostic,
-not a pass criterion; the same phase-aware visual oracle still gates the run.
-In the paired Low/Medium fresh/bent captures on NVIDIA GLES 3.2 and Mesa GLES
-3.0, visual inspection found the same recognizable printed folds, with small
-silhouette/contact divergence only during the existing fade. The captured
-results do not establish every seed, size, parameter, High quality, blurred
-path, or loaded-machine cadence.
+Visual raster regression coverage for Open (crumpled/unfolding) and Close
+(crumpling/fade) lives in `paper-package-tests` (`paper-package-es30-tests` on
+Mesa llvmpipe GLES 3.0) with reviewed golden PNGs under
+`src/window/paper/tests/golden/`. `paper-open-package-replay` retains the
+numerical packet/oracle validation, presentation confirmation, Replay
+byte-identity, reversal continuity, and raster sanity checks without the
+retired `CPaperMaterial` native GL oracle.
 
 `paper-open-package-replay effect.json --concurrent-close` drives two Low-quality
 interrupted Close instances in the same two-lane worker pool. Their synthetic
-handoffs carry different serials, and different printed sources let the native
-raster checks catch a cross-owner mix-up. The replay requires overlap, a
+handoffs carry different serials, and distinct printed sources let the test
+verify cross-owner isolation. The replay requires overlap, a
 survivor draw after the first owner retires, exact erasure for both owners,
 and post-retirement draw denial. The measured per-quantum fuel in the
 matching reference runs peaked at 71,855,614 out of 128,000,000. The offscreen

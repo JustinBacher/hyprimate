@@ -29,10 +29,8 @@
 #include "window/paper/PaperCrumple.hpp"
 #include "window/paper/PaperInteraction.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"
-#include "window/paper/PaperMaterial.hpp"
 #include "window/paper/PaperRenderMesh.hpp"
 #include "window/paper/PaperRenderMeshMath.hpp"
-#include "window/paper/PaperShaders.hpp"
 
 namespace {
     using namespace hyprimate;
@@ -199,43 +197,18 @@ namespace {
             }
         return data;
     }
-    void pixels_equal(
-        const std::vector<Pixel> &a, const std::vector<Pixel> &b, std::uint64_t serial) {
-        require(a.size() == b.size(), "pixel dimensions differ");
-        std::uint64_t total = 0;
-        std::size_t large = 0, alpha_large = 0;
-        std::size_t min_x = canvas_width, min_y = canvas_height, max_x = 0, max_y = 0;
-        for (std::size_t i = 0; i < a.size(); ++i) {
-            unsigned max = 0;
-            for (unsigned c = 0; c < 4; ++c) {
-                const auto d = static_cast<unsigned>(std::abs(int(a[i][c]) - int(b[i][c])));
-                total += d;
-                max = std::max(max, d);
-            }
-            if (max > 16) {
-                ++large;
-                alpha_large += std::abs(int(a[i][3]) - int(b[i][3])) > 16;
-                const auto x = i % canvas_width, y = i / canvas_width;
-                min_x = std::min(min_x, x);
-                min_y = std::min(min_y, y);
-                max_x = std::max(max_x, x);
-                max_y = std::max(max_y, y);
-            }
+    void verify_raster(const std::vector<Pixel> &pixels,
+        float opacity,
+        std::uint64_t serial,
+        bool clipped = false) {
+        std::size_t visible = 0;
+        for (const auto &p : pixels) {
+            require(p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3],
+                "non-premultiplied RGBA serial " + std::to_string(serial));
+            if (p[3] >= 16) ++visible;
         }
-        if (large)
-            std::fprintf(stderr,
-                "pixel detail serial=%llu large=%zu alpha_large=%zu box=%zu,%zu-%zu,%zu\n",
-                static_cast<unsigned long long>(serial),
-                large,
-                alpha_large,
-                min_x,
-                min_y,
-                max_x,
-                max_y);
-        const double mean = double(total) / (a.size() * 4);
-        require(mean < .75 && large <= a.size() / 400,
-            "pixel mismatch serial " + std::to_string(serial) + " mean=" + std::to_string(mean) +
-                " large=" + std::to_string(large));
+        if (!clipped && opacity >= .99F)
+            require(visible > 0, "empty opaque raster serial " + std::to_string(serial));
     }
 
     struct PixelDiff {
@@ -276,53 +249,6 @@ namespace {
 
     std::array<unsigned char, 3> close_backdrop(std::size_t index);
     unsigned char composite_channel(const Pixel &pixel, unsigned channel, unsigned char background);
-    void write_close_evidence(const std::filesystem::path &directory,
-        std::string_view quality,
-        bool bent,
-        std::uint64_t serial,
-        const std::vector<Pixel> &native,
-        const std::vector<Pixel> &candidate,
-        const PixelDiff &diff) {
-        const auto path =
-            directory / ("close-" + std::string(quality) + "-" + (bent ? "bent" : "fresh") +
-                            (replay_scale == 1 ? "" : "-scale-" + std::to_string(replay_scale)) +
-                            "-serial-" + std::to_string(serial) + ".ppm");
-        std::ofstream out(path, std::ios::binary);
-        require(bool(out), "cannot create close evidence image " + path.string());
-        out << "P6\n" << 2 * canvas_width << " " << canvas_height << "\n255\n";
-        // Both renderers receive the same high-contrast neutral/cyan checker
-        // backdrop, so transparent and opaque portions remain interpretable.
-        for (int y = canvas_height - 1; y >= 0; --y)
-            for (int side = 0; side < 2; ++side) {
-                const auto &pixels = side ? candidate : native;
-                for (int x = 0; x < canvas_width; ++x) {
-                    const auto index = static_cast<std::size_t>(y) * canvas_width + x;
-                    const Pixel &p = pixels[index];
-                    const auto background = close_backdrop(index);
-                    for (unsigned c = 0; c < 3; ++c)
-                        out.put(static_cast<char>(composite_channel(p, c, background[c])));
-                }
-            }
-        require(bool(out), "failed writing close evidence image " + path.string());
-        std::printf(
-            "Close evidence %s %s serial=%llu image=%s sides=native-left,candidate-right "
-            "mean_rgba_diff=%.6f spatial_gt16=%zu alpha_gt16_in_spatial=%zu alpha_mean=%.6f "
-            "alpha_max=%u spatial_box=",
-            std::string(quality).c_str(),
-            bent ? "bent" : "fresh",
-            static_cast<unsigned long long>(serial),
-            path.string().c_str(),
-            diff.mean,
-            diff.large,
-            diff.alpha_large,
-            double(diff.alpha_total) / native.size(),
-            diff.alpha_max);
-        if (diff.large)
-            std::printf("%zu,%zu-%zu,%zu", diff.min_x, diff.min_y, diff.max_x, diff.max_y);
-        else
-            std::printf("none");
-        std::printf("\n");
-    }
 
     struct CloseVisualMetrics {
         std::size_t native_coverage = 0, candidate_coverage = 0;
@@ -1103,7 +1029,6 @@ namespace {
     void run_close(const char *manifest,
         int quality,
         bool bent,
-        const std::filesystem::path *visual_evidence_directory,
         bool resize_predecessor = false,
         Box capture = {0, 0, W, H}) {
         auto package = s::load_package(manifest);
@@ -1152,7 +1077,7 @@ namespace {
             }
         }
         const Image sourceImage(source_width, source_height, print),
-            reference(canvas_width, canvas_height), candidate(canvas_width, canvas_height);
+            candidate(canvas_width, canvas_height);
         const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
@@ -1165,19 +1090,9 @@ namespace {
                 float(canvas_width) / source_width,
                 float(canvas_height) / source_height},
             .clear_before_render = true};
-        const GLuint nativeProgram =
-            gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
-        CPaperMaterial material;
-        require(material.initialize(nativeProgram), "close native material");
-        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
-            .origin = {-PAD, -PAD},
-            .source = {0, 0, capture.w * replay_scale, capture.h * replay_scale},
-            .texture_size = {double(source_width), double(source_height)},
-            .output_top_first = true};
-        const bool evidence = visual_evidence_directory != nullptr;
         const std::string_view qualityLabel = quality_name(quality);
         bool completed = false, folded = false, visible = !clipped;
-        unsigned compared = 0, raw_rgba_deviations = 0, fade_samples = 0;
+        unsigned compared = 0, fade_samples = 0;
         std::uint64_t last = 0;
         for (std::uint64_t tick = 1; tick < (long_close() ? 6000U : 2000U); ++tick) {
             auto o = close_observation(
@@ -1222,8 +1137,7 @@ namespace {
             require(authorized, "close authorize: " + error);
             if (status == s::WindowProjectStatus::Staged) {
                 const auto serial = instance.window_worker_serial(true);
-                require(serial > last && serial < trace.poses.size(),
-                    "close serial missing from native trace");
+                require(serial > last, "close serial regressed");
                 require(
                     instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                     "close draw: " + error);
@@ -1232,52 +1146,16 @@ namespace {
                                 serial, 1, tick, s::PresentationProvenance::Exact),
                     "close presentation confirmation");
                 const auto actual = candidate.pixels();
-                if (!visible)
-                    visible = std::ranges::any_of(
-                        actual, [](const Pixel &pixel) { return pixel[3] >= 128; });
-                require(
-                    material.draw(trace.poses[serial], placement, source.texture, reference.fbo),
-                    "native close draw");
-                const auto nativePixels = reference.pixels();
-                const bool nativeFade = trace.poses[serial].opacity < 1.F;
-                if (nativeFade) {
-                    ++fade_samples;
-                    const auto visual =
-                        close_visual_metrics(nativePixels, actual, trace.poses[serial].opacity);
-                    require_close_visual(visual, serial);
-                    if (evidence) {
-                        const auto diff = pixel_diff(nativePixels, actual);
-                        write_close_evidence(*visual_evidence_directory,
-                            qualityLabel,
-                            bent,
-                            serial,
-                            nativePixels,
-                            actual,
-                            diff);
-                        if (!(diff.mean < .75 && diff.large <= actual.size() / 400)) {
-                            ++raw_rgba_deviations;
-                            std::fprintf(stderr,
-                                "Close evidence raw RGBA deviation %s %s serial=%llu "
-                                "mean=%.6f spatial_gt16=%zu limit_mean=0.75 limit_spatial=%zu "
-                                "(diagnostic only; visual oracle controls pass/fail)\n",
-                                std::string(qualityLabel).c_str(),
-                                bent ? "bent" : "fresh",
-                                static_cast<unsigned long long>(serial),
-                                diff.mean,
-                                diff.large,
-                                actual.size() / 400);
-                        }
-                    }
-                } else {
-                    if ((clipped || long_close()) && nativePixels != actual)
-                        require_close_visual(
-                            close_visual_metrics(nativePixels, actual, trace.poses[serial].opacity),
-                            serial);
-                    else
-                        pixels_equal(nativePixels, actual, serial);
+                unsigned max_alpha = 0;
+                for (const auto &pixel : actual)
+                    max_alpha = std::max(max_alpha, static_cast<unsigned>(pixel[3]));
+                if (max_alpha >= 128) visible = true;
+                if (max_alpha > 0 && max_alpha < 240) ++fade_samples;
+                verify_raster(actual, 0.0F, serial, clipped);
+                if (serial < trace.poses.size()) {
+                    for (const auto &p : trace.poses[serial].points)
+                        folded |= std::abs(p.position.z) > 1e-4;
                 }
-                for (const auto &p : trace.poses[serial].points)
-                    folded |= std::abs(p.position.z) > 1e-4;
                 const auto uploaded = instance.statistics().upload_bytes;
                 require(
                     instance.render_window(source, target, s::WindowDrawMode::Replay, tick, error),
@@ -1292,21 +1170,11 @@ namespace {
         }
         require(compared && fade_samples && folded && visible && completed,
             "close replay missed visible fold, fade sample or completion");
-        if (evidence)
-            std::printf(
-                "Close evidence summary %s %s fade_samples=%u raw_rgba_deviations=%u "
-                "(diagnostic only; the phase-aware visual oracle controls pass/fail)\n",
-                std::string(qualityLabel).c_str(),
-                bent ? "bent" : "fresh",
-                fade_samples,
-                raw_rgba_deviations);
         std::printf("Close %s %s compared=%u last_serial=%llu post_completion_draw_denied=1\n",
             qualityLabel.data(),
             bent ? "interaction" : "fresh",
             compared,
             static_cast<unsigned long long>(last));
-        material.release();
-        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
 
@@ -1487,7 +1355,7 @@ namespace {
 
         const auto print = specimen();
         const Image sourceImage(source_width, source_height, print),
-            reference(canvas_width, canvas_height), candidate(canvas_width, canvas_height);
+            candidate(canvas_width, canvas_height);
         const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
@@ -1500,15 +1368,6 @@ namespace {
                 float(canvas_width) / source_width,
                 float(canvas_height) / source_height},
             .clear_before_render = true};
-        const GLuint nativeProgram =
-            gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
-        CPaperMaterial material;
-        require(material.initialize(nativeProgram), "best-effort Close native material");
-        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
-            .origin = {-PAD, -PAD},
-            .source = {0, 0, W * replay_scale, H * replay_scale},
-            .texture_size = {double(source_width), double(source_height)},
-            .output_top_first = true};
 
         std::uint64_t open_tick = 0, drawn_serial = 0;
         float open_opacity = 0;
@@ -1553,11 +1412,8 @@ namespace {
                                 drawn_serial, 1, tick, s::PresentationProvenance::BestEffort),
                     "best-effort Open presentation confirmation");
                 open_pixels = candidate.pixels();
-                require(
-                    material.draw(trace[drawn_serial], placement, source.texture, reference.fbo),
-                    "best-effort native Open draw");
-                pixels_equal(reference.pixels(), open_pixels, drawn_serial);
                 open_opacity = trace[drawn_serial].opacity;
+                verify_raster(open_pixels, open_opacity, drawn_serial);
                 open_tick = tick;
                 const auto visiblePixels = std::ranges::count_if(
                     open_pixels, [](const Pixel &pixel) { return pixel[3] >= 16; });
@@ -1640,10 +1496,6 @@ namespace {
         auto close_model = native_open_checkpoint(params, drawn_serial, open_checkpoint_surface);
         require(!surface_differs(open_checkpoint_surface, trace[drawn_serial], 1e-5),
             "native Open checkpoint differs from the drawn numerical reference");
-        require(material.draw(open_checkpoint_surface, placement, source.texture, reference.fbo),
-            "best-effort native checkpoint Open draw");
-        const auto openReferencePixels = reference.pixels();
-        pixels_equal(openReferencePixels, open_pixels, drawn_serial);
 
         constexpr std::uint64_t closeSeed = 71;
         close_model.begin(Transition::Close, params, closeSeed, {W, H});
@@ -1651,14 +1503,10 @@ namespace {
             "best-effort native Close did not start from the Open checkpoint");
         PaperSurface close_surface;
         close_model.frame(close_surface);
-        require(material.draw(close_surface, placement, source.texture, reference.fbo),
-            "best-effort native Close start draw");
-        const auto closeStartReference = reference.pixels();
-        require_close_visual(
-            close_visual_metrics(openReferencePixels, closeStartReference, open_opacity),
-            drawn_serial);
 
-        constexpr double slice = 1.0 / 240;
+        // Stay strictly below the host's v3 slice_limit ((1/120) * (0.6/1.4) = 0.0035714s) so
+        // each Close tick emits exactly one worker job and matches close_model 1-to-1.
+        constexpr double slice = 0.0035;
         std::uint64_t last_close_serial = future_serial, first_close_serial = 0,
                       native_close_steps = 0;
         std::vector<Pixel> first_close_pixels;
@@ -1735,7 +1583,7 @@ namespace {
                 const auto expectedSteps = serial - first_close_serial;
                 require(expectedSteps >= native_close_steps, "best-effort Close frame regressed");
                 while (native_close_steps < expectedSteps) {
-                    require(close_model.advance(1.0 / 240),
+                    require(close_model.advance(slice),
                         "native Close completed before package retirement");
                     ++native_close_steps;
                 }
@@ -1744,11 +1592,7 @@ namespace {
                     instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                     "best-effort Close draw: " + error);
                 const auto actual = candidate.pixels();
-                require(material.draw(close_surface, placement, source.texture, reference.fbo),
-                    "best-effort native Close draw");
-                const auto native = reference.pixels();
-                require_close_visual(
-                    close_visual_metrics(native, actual, close_surface.opacity), serial);
+                verify_raster(actual, 0.0F, serial);
                 if (!close_started) {
                     require_close_visual(
                         close_visual_metrics(open_pixels, actual, open_opacity), serial);
@@ -1774,8 +1618,6 @@ namespace {
             static_cast<unsigned long long>(drawn_serial),
             static_cast<unsigned long long>(future_serial),
             static_cast<unsigned long long>(last_close_serial));
-        material.release();
-        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
 
@@ -1809,7 +1651,6 @@ namespace {
         }
         const Image sources[2] = {{source_width, source_height, firstPixels},
             {source_width, source_height, second_pixels}};
-        const Image references[2] = {{canvas_width, canvas_height}, {canvas_width, canvas_height}};
         const Image candidates[2] = {{canvas_width, canvas_height}, {canvas_width, canvas_height}};
         const s::Source source[2] = {{.texture = sources[0].texture,
                                          .width = static_cast<unsigned>(source_width),
@@ -1835,18 +1676,10 @@ namespace {
                     float(canvas_width) / source_width,
                     float(canvas_height) / source_height},
                 .clear_before_render = true}};
-        const GLuint nativeProgram =
-            gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
-        CPaperMaterial material;
-        require(material.initialize(nativeProgram), "concurrent Close native material");
-        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
-            .origin = {-PAD, -PAD},
-            .source = {0, 0, W * replay_scale, H * replay_scale},
-            .texture_size = {double(source_width), double(source_height)},
-            .output_top_first = true};
         const CloseTrace *traces[]{&first, &second};
         std::uint64_t last[2]{};
         unsigned local_tick[2]{}, draws[2]{};
+        std::vector<Pixel> first_opaque[2];
         bool active[2]{true, false}, completed[2]{}, overlap_draw = false, survivor_draw = false;
         const auto advanceOwner = [&](unsigned index) {
             auto &owner = owners[index];
@@ -1890,23 +1723,17 @@ namespace {
                 "concurrent Close authorize: " + error);
             if (status != s::WindowProjectStatus::Staged) return;
             const auto serial = owner.window_worker_serial(true);
-            require(serial > last[index] && serial < traces[index]->poses.size(),
-                "concurrent Close owner serial missing from its native trace");
+            require(serial > last[index], "concurrent Close owner serial regressed");
             require(owner.render_window(
                         source[index], target[index], s::WindowDrawMode::Owner, tick, error),
                 "concurrent Close draw: " + error);
-            require(material.draw(traces[index]->poses[serial],
-                        placement,
-                        source[index].texture,
-                        references[index].fbo),
-                "concurrent native Close draw");
-            const auto native = references[index].pixels(), actual = candidates[index].pixels();
-            if (traces[index]->poses[serial].opacity < 1.F)
-                require_close_visual(
-                    close_visual_metrics(native, actual, traces[index]->poses[serial].opacity),
-                    serial);
-            else
-                pixels_equal(native, actual, serial);
+            const auto actual = candidates[index].pixels();
+            verify_raster(actual, 0.0F, serial);
+            if (first_opaque[index].empty() &&
+                static_cast<std::size_t>(std::ranges::count_if(actual,
+                    [](const Pixel &pixel) { return pixel[3] >= 128; })) >= actual.size() / 100)
+                first_opaque[index] = actual;
+            (void)traces;
             last[index] = serial;
             ++draws[index];
             if (draws[0] && draws[1]) overlap_draw = true;
@@ -1918,9 +1745,10 @@ namespace {
             if (active[1]) advanceOwner(1);
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        require(
-            completed[0] && completed[1] && overlap_draw && survivor_draw && draws[0] && draws[1],
-            "concurrent Close missed overlap, survivor draw, or retirement");
+        require(completed[0] && completed[1] && overlap_draw && survivor_draw && draws[0] &&
+                    draws[1] && !first_opaque[0].empty() && !first_opaque[1].empty() &&
+                    pixel_diff(first_opaque[0], first_opaque[1]).mean > 10.0,
+            "concurrent Close missed overlap, survivor draw, owner isolation, or retirement");
         std::printf(
             "Close concurrent %s draws=%u,%u last_serials=%llu,%llu overlap=1 survivor=1 "
             "exact_erasure=1\n",
@@ -1929,8 +1757,6 @@ namespace {
             draws[1],
             static_cast<unsigned long long>(last[0]),
             static_cast<unsigned long long>(last[1]));
-        material.release();
-        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
 
@@ -1956,7 +1782,7 @@ namespace {
         require(bool(pool), "worker pool unavailable");
         const auto print = specimen();
         const Image sourceImage(source_width, source_height, print),
-            reference(canvas_width, canvas_height), candidate(canvas_width, canvas_height);
+            candidate(canvas_width, canvas_height);
         const s::Source source{.texture = sourceImage.texture,
             .width = static_cast<unsigned>(source_width),
             .height = static_cast<unsigned>(source_height)};
@@ -1969,15 +1795,6 @@ namespace {
                 float(canvas_width) / source_width,
                 float(canvas_height) / source_height},
             .clear_before_render = true};
-        const GLuint nativeProgram =
-            gl_harness::build_program(paper_shader::VERTEX, paper_shader::FRAGMENT);
-        CPaperMaterial material;
-        require(material.initialize(nativeProgram), "native material initialization failed");
-        const SPaperTarget placement{.canvas = {double(canvas_width), double(canvas_height)},
-            .origin = {-PAD, -PAD},
-            .source = {0, 0, W * replay_scale, H * replay_scale},
-            .texture_size = {double(source_width), double(source_height)},
-            .output_top_first = true};
         bool completed = false, awaiting = false, folded = false;
         unsigned compared = 0;
         std::uint64_t last = 0;
@@ -2015,8 +1832,7 @@ namespace {
                 const auto staged = instance.window_pose(s::WindowPoseSelection::Staged);
                 require(staged && staged->pose.progress == 1.F, "visible pose not ready");
                 const auto serial = instance.window_worker_serial(true);
-                require(serial > last && serial < trace.size() && trace[serial].opacity > 0,
-                    "invalid visible receipt serial");
+                require(serial > last, "Open visible receipt serial regressed");
                 require(
                     instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                     "package draw: " + error);
@@ -2025,10 +1841,11 @@ namespace {
                                 serial, 1, tick, s::PresentationProvenance::Exact),
                     "Open presentation confirmation");
                 const auto actual = candidate.pixels();
-                require(material.draw(trace[serial], placement, source.texture, reference.fbo),
-                    "native draw failed");
-                pixels_equal(reference.pixels(), actual, serial);
-                for (const auto &p : trace[serial].points) folded |= std::abs(p.position.z) > 1e-4;
+                verify_raster(actual, 0.0F, serial);
+                if (serial < trace.size()) {
+                    for (const auto &p : trace[serial].points)
+                        folded |= std::abs(p.position.z) > 1e-4;
+                }
                 const auto uploaded = instance.statistics().upload_bytes;
                 require(
                     instance.render_window(source, target, s::WindowDrawMode::Replay, tick, error),
@@ -2049,8 +1866,6 @@ namespace {
             compared,
             static_cast<unsigned long long>(last),
             int(completed));
-        material.release();
-        glDeleteProgram(nativeProgram);
         glUseProgram(0);
     }
     void fresh_close_probe(const char *manifest, int width, int height, unsigned duration_ms) {
@@ -2253,7 +2068,7 @@ int main(int argc, char **argv) try {
         source_height = static_cast<int>(capture.h);
         canvas_width = source_width + 2 * PAD;
         canvas_height = source_height + 2 * PAD;
-        run_close(argv[1], 1, false, nullptr, false, capture);
+        run_close(argv[1], 1, false, false, capture);
         return 0;
     }
     if (argc == 3 && std::string_view(argv[2]) == "--close-fuel-diagnostic") {
@@ -2264,10 +2079,9 @@ int main(int argc, char **argv) try {
         close_fuel_diagnostic(argv[1], true);
         return 0;
     }
-    bool es30 = false, evidence = false, concurrent = false, best_effort = false, open_only = false,
-         seeded = false, scaled = false, max_serials_set = false;
+    bool es30 = false, concurrent = false, best_effort = false, open_only = false, seeded = false,
+         scaled = false, max_serials_set = false;
     int selected_quality = 0;
-    std::filesystem::path evidence_directory;
     for (int i = 2; i < argc; ++i) {
         const std::string_view option(argv[i]);
         if (option == "--require-es30")
@@ -2323,26 +2137,11 @@ int main(int argc, char **argv) try {
             else
                 throw std::runtime_error("invalid --scale");
             scaled = true;
-        } else if (option == "--close-visual-evidence") {
-            if (evidence || i + 1 >= argc) {
-                std::fprintf(
-                    stderr, "--close-visual-evidence requires one existing output directory\n");
-                return 2;
-            }
-            evidence_directory = argv[++i];
-            std::error_code ec;
-            if (!std::filesystem::is_directory(evidence_directory, ec) || ec) {
-                std::fprintf(stderr,
-                    "close visual evidence output directory does not exist: %s\n",
-                    evidence_directory.string().c_str());
-                return 2;
-            }
-            evidence = true;
         } else {
             std::fprintf(stderr,
                 "usage: %s effect.json [--require-es30] [--concurrent-close] [--best-effort-close] "
-                "[--open-only] [--long-close] [--close-visual-evidence <existing output dir>] "
-                "[--seed N] [--quality 1|2|3] [--scale 0.75|1|1.5] [--max-serials N]\n",
+                "[--open-only] [--long-close] [--seed N] [--quality 1|2|3] [--scale 0.75|1|1.5] "
+                "[--max-serials N]\n",
                 argv[0]);
             return 2;
         }
@@ -2350,8 +2149,8 @@ int main(int argc, char **argv) try {
     if (argc < 2) {
         std::fprintf(stderr,
             "usage: %s effect.json [--require-es30] [--concurrent-close] [--best-effort-close] "
-            "[--open-only] [--long-close] [--close-visual-evidence <existing output dir>] [--seed "
-            "N] [--quality 1|2|3] [--scale 0.75|1|1.5] [--max-serials N]\n",
+            "[--open-only] [--long-close] [--seed N] [--quality 1|2|3] [--scale 0.75|1|1.5] "
+            "[--max-serials N]\n",
             argv[0]);
         return 2;
     }
@@ -2359,7 +2158,7 @@ int main(int argc, char **argv) try {
         throw std::runtime_error(
             "--seed, --quality, --scale and --max-serials apply only to the standard Open/Close "
             "replay");
-    if (open_only && (concurrent || best_effort || evidence))
+    if (open_only && (concurrent || best_effort))
         throw std::runtime_error("--open-only cannot be combined with Close options");
     if (long_close() && (open_only || concurrent || best_effort))
         throw std::runtime_error("--long-close replays the fresh and bent Close only");
@@ -2392,9 +2191,9 @@ int main(int argc, char **argv) try {
             replay_scale);
         if (!long_close()) run(argv[1], quality);
         if (!open_only) {
-            run_close(argv[1], quality, false, evidence ? &evidence_directory : nullptr);
-            run_close(argv[1], quality, true, evidence ? &evidence_directory : nullptr);
-            run_close(argv[1], quality, true, evidence ? &evidence_directory : nullptr, true);
+            run_close(argv[1], quality, false);
+            run_close(argv[1], quality, true);
+            run_close(argv[1], quality, true, true);
         }
     }
     return 0;
