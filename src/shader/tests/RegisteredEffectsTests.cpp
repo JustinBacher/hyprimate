@@ -208,9 +208,6 @@ namespace {
         } else if (style == WorkspaceStyle::Cube) {
             near(host.cube.duration, expected.cube.duration, "cube.duration");
             same(host.cube.curve, expected.cube.curve, "cube.curve");
-        } else if (style == WorkspaceStyle::Page) {
-            near(host.page.duration, expected.page.duration, "page.duration");
-            same(host.page.curve, expected.page.curve, "page.curve");
         } else if (style == WorkspaceStyle::PlanetHop) {
             near(hop.duration, old.duration, "planet.duration");
             same(hop.curve, old.curve, "planet.curve");
@@ -349,7 +346,6 @@ int main(int argc, char *const *argv) {
         for (const auto &[name, style] : {std::pair{"rotation", WorkspaceStyle::Rotation},
                  std::pair{"planet_hop", WorkspaceStyle::PlanetHop},
                  std::pair{"cube", WorkspaceStyle::Cube},
-                 std::pair{"page", WorkspaceStyle::Page},
                  std::pair{"lava", WorkspaceStyle::Lava}})
             checked += every_change(
                 name, "plugin:hyprimate:workspace:", roots, [&](const std::string &label) {

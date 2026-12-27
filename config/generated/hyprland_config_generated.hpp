@@ -220,18 +220,6 @@ struct SConfigValues {
     CConfigValue<Config::FLOAT> m_workspaceCubeInsideOutCubeTiltSet;
     SP<Config::Values::CFloatValue> m_workspaceCubeInsideOutZoom;
     CConfigValue<Config::FLOAT> m_workspaceCubeInsideOutZoomSet;
-    SP<Config::Values::CStringValue> m_workspacePageVariant;
-    CConfigValue<Config::STRING> m_workspacePageVariantSet;
-    SP<Config::Values::CFloatValue> m_workspacePageDuration;
-    CConfigValue<Config::FLOAT> m_workspacePageDurationSet;
-    SP<Config::Values::CStringValue> m_workspacePageCurve;
-    CConfigValue<Config::STRING> m_workspacePageCurveSet;
-    SP<Config::Values::CFloatValue> m_workspacePageCurl;
-    CConfigValue<Config::FLOAT> m_workspacePageCurlSet;
-    SP<Config::Values::CFloatValue> m_workspacePageShadow;
-    CConfigValue<Config::FLOAT> m_workspacePageShadowSet;
-    SP<Config::Values::CFloatValue> m_workspacePageTilt;
-    CConfigValue<Config::FLOAT> m_workspacePageTiltSet;
     SP<Config::Values::CStringValue> m_workspaceLavaVariant;
     CConfigValue<Config::STRING> m_workspaceLavaVariantSet;
     SP<Config::Values::CStringValue> m_workspaceLavaWindowBehavior;

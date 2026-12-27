@@ -155,7 +155,7 @@ inline ClothSide parse_cloth_side(const std::string& text) noexcept {
 }
 
 inline WorkspaceStyle parse_workspace_style(const std::string& text) noexcept {
-    constexpr std::array<std::pair<std::string_view, WorkspaceStyle>, 6> CHOICES{{{"rotation", WorkspaceStyle::Rotation}, {"planet_hop", WorkspaceStyle::PlanetHop}, {"cube", WorkspaceStyle::Cube}, {"page", WorkspaceStyle::Page}, {"lava", WorkspaceStyle::Lava}, {"none", WorkspaceStyle::None}}};
+    constexpr std::array<std::pair<std::string_view, WorkspaceStyle>, 5> CHOICES{{{"rotation", WorkspaceStyle::Rotation}, {"planet_hop", WorkspaceStyle::PlanetHop}, {"cube", WorkspaceStyle::Cube}, {"lava", WorkspaceStyle::Lava}, {"none", WorkspaceStyle::None}}};
     return parse_choice(text, CHOICES, WorkspaceStyle::None);
 }
 
@@ -182,11 +182,6 @@ inline PlanetHopPlanetLayout parse_planet_hop_planet_layout(const std::string& t
 inline CubeVariant parse_cube_variant(const std::string& text) noexcept {
     constexpr std::array<std::pair<std::string_view, CubeVariant>, 2> CHOICES{{{"solid", CubeVariant::Solid}, {"inside_out", CubeVariant::InsideOut}}};
     return parse_choice(text, CHOICES, CubeVariant::Solid);
-}
-
-inline PageVariant parse_page_variant(const std::string& text) noexcept {
-    constexpr std::array<std::pair<std::string_view, PageVariant>, 2> CHOICES{{{"curl", PageVariant::Curl}, {"flip", PageVariant::Flip}}};
-    return parse_choice(text, CHOICES, PageVariant::Curl);
 }
 
 inline LavaVariant parse_lava_variant(const std::string& text) noexcept {
@@ -337,12 +332,6 @@ inline SConfig resolveConfig(const Values& values) {
     config.workspace.cube.solid.zoom = detail::clamp_float(detail::read_value(values.m_workspaceCubeSolidZoom), 0.0F, 1.0F);
     config.workspace.cube.insideOut.cubeTilt = detail::clamp_float(detail::read_value(values.m_workspaceCubeInsideOutCubeTilt), -20.0F, 20.0F);
     config.workspace.cube.insideOut.zoom = detail::clamp_float(detail::read_value(values.m_workspaceCubeInsideOutZoom), 0.0F, 1.0F);
-    config.workspace.page.variant = detail::parse_page_variant(detail::read_value(values.m_workspacePageVariant));
-    config.workspace.page.duration = detail::clamp_float(detail::read_value(values.m_workspacePageDuration), 0.0F);
-    config.workspace.page.curve = detail::read_value(values.m_workspacePageCurve);
-    config.workspace.page.curl = detail::clamp_float(detail::read_value(values.m_workspacePageCurl), 0.0F, 1.0F);
-    config.workspace.page.shadow = detail::clamp_float(detail::read_value(values.m_workspacePageShadow), 0.0F, 1.0F);
-    config.workspace.page.tilt = detail::clamp_float(detail::read_value(values.m_workspacePageTilt), 0.0F, 1.0F);
     config.workspace.lava.variant = detail::parse_lava_variant(detail::read_value(values.m_workspaceLavaVariant));
     config.workspace.lava.windowBehavior = detail::parse_lava_window_behavior(detail::read_value(values.m_workspaceLavaWindowBehavior));
     config.workspace.lava.viscosity = detail::clamp_float(detail::read_value(values.m_workspaceLavaViscosity), 0.0F, 1.0F);

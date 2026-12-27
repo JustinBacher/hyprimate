@@ -12,7 +12,6 @@
 #include "workspace/WorkspaceTurn.hpp"
 #include "workspace/cube/CubeStyle.hpp"
 #include "workspace/lava/LavaStyle.hpp"
-#include "workspace/page/PageStyle.hpp"
 #include "workspace/planet_hop/PlanetHopStyle.hpp"
 #include "workspace/rotation/RotationStyle.hpp"
 
@@ -232,9 +231,6 @@ namespace hyprimate::workspace {
     };
 
     template <class NativeTiming, class NamedCurves>
-    using WorkspaceStyles = animation::StyleList<RotationStyle,
-        PlanetHopStyle<NamedCurves>,
-        CubeStyle,
-        PageStyle,
-        LavaStyle<NativeTiming>>;
+    using WorkspaceStyles = animation::
+        StyleList<RotationStyle, PlanetHopStyle<NamedCurves>, CubeStyle, LavaStyle<NativeTiming>>;
 }  // namespace hyprimate::workspace

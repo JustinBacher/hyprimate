@@ -16,9 +16,9 @@ add_custom_target(hyprimate-packages ALL)
 # built below unless an explicitly staged copy supplies them.
 set(bundled_shader_packages
     compute-particles compute-stencil cube depth diffusion environment-emitter
-    fade lava motion page particles planet-hop private-blend reactive-burn
+    fade lava motion particles planet-hop private-blend reactive-burn
     reactive-water refraction rotation wallpaper workspace workspace-stack)
-set(nested_bundled_shader_packages cube lava page planet-hop rotation)
+set(nested_bundled_shader_packages cube lava planet-hop rotation)
 foreach(package IN LISTS bundled_shader_packages)
     hyprimate_installed_package_dir("${package}" installed_dir)
     if(package IN_LIST nested_bundled_shader_packages)
