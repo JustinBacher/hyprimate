@@ -361,6 +361,13 @@ if(BUILD_TESTING)
     target_include_directories(presentation-tracker-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME presentation-tracker-tests COMMAND presentation-tracker-tests)
 
+    add_executable(gles2-shader-cache-tests
+        src/shader/tests/Gles2ShaderCacheTests.cpp src/shader/Gles2ShaderCache.cpp)
+    target_include_directories(gles2-shader-cache-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(gles2-shader-cache-tests PRIVATE picosha2)
+    add_test(NAME gles2-shader-cache-tests COMMAND gles2-shader-cache-tests)
+
     add_executable(effect-catalog-tests src/shader/tests/EffectCatalogTests.cpp)
     target_link_libraries(effect-catalog-tests PRIVATE shader-package nlohmann_json::nlohmann_json)
     add_test(NAME effect-catalog-tests COMMAND effect-catalog-tests)

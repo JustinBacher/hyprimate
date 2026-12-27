@@ -213,10 +213,12 @@ endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/sdk/PackageSdk.cmake)
 
 if(BUILD_TESTING)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/GlTests.cmake)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/GeneralTests.cmake)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/WorkspaceTests.cmake)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/WindowTests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/gl/tests/Tests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/perf/tests/Tests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/compositors/hyprland/tests/Tests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/tests/Tests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/window/tests/Tests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/tests/Tests.cmake)
 endif()
 
 # Compositor backends: only enabled compositors are configured and compiled.
