@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "Check.hpp"
-#include "window/smoke/Smoke.hpp"
-#include "window/smoke/SmokeDetail.hpp"
+#include "smoke/model/Smoke.hpp"
+#include "smoke/model/SmokeDetail.hpp"
 
 namespace {
     using namespace hyprimate;

@@ -10,11 +10,11 @@
 #include <string>
 #include <vector>
 
+#include "paper/model/PaperCrumple.hpp"
+#include "paper/model/PaperRenderMesh.hpp"
+#include "paper/model/PaperTopology.hpp"
 #include "shader/Package.hpp"
 #include "wasm/WasmRuntime.hpp"
-#include "window/paper/PaperCrumple.hpp"
-#include "window/paper/PaperRenderMesh.hpp"
-#include "window/paper/PaperTopology.hpp"
 
 namespace s = hyprimate::shader;
 namespace w = hyprimate::wasm;

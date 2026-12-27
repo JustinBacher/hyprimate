@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "Check.hpp"
-#include "window/construction/studies/PieceRelocation.hpp"
+#include "construction/model/studies/PieceRelocation.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::construction::studies;

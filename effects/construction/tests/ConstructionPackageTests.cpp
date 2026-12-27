@@ -17,14 +17,14 @@
 
 #include "GlHarness.hpp"
 #include "GoldenImage.hpp"
+#include "construction/model/ConstructionCloseSite.hpp"
+#include "construction/model/ConstructionMotionSite.hpp"
+#include "construction/model/ConstructionPublication.hpp"
+#include "construction/model/ConstructionSite.hpp"
 #include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "window/WindowAnimationFacts.hpp"
-#include "window/construction/ConstructionCloseSite.hpp"
-#include "window/construction/ConstructionMotionSite.hpp"
-#include "window/construction/ConstructionPublication.hpp"
-#include "window/construction/ConstructionSite.hpp"
 
 namespace {
     namespace s = hyprimate::shader;

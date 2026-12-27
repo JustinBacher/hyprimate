@@ -6,9 +6,9 @@
 #include <span>
 
 #include "Check.hpp"
+#include "bubble/model/Bubble.hpp"
+#include "bubble/model/BubbleFormation.hpp"
 #include "shared/Core.hpp"
-#include "window/bubble/Bubble.hpp"
-#include "window/bubble/BubbleFormation.hpp"
 
 namespace {
     using namespace hyprimate;

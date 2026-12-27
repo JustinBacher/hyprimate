@@ -8,7 +8,7 @@
 
 #include "hyprimate_window_v1.h"
 #include "parameter_indices.hpp"
-#include "window/liquid/LiquidLifecycle.hpp"
+#include "liquid/model/LiquidLifecycle.hpp"
 
 using namespace hyprimate;
 

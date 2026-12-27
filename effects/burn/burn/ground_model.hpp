@@ -5,7 +5,7 @@
 #include <cstdint>
 #include "ground_record.hpp"
 #include "hyprimate_window_v1.h"
-#include "window/burn/BurnGround.hpp"
+#include "burn/model/BurnGround.hpp"
 
 // One instance per host-authorized output partition. Records are delivered only
 // after host approval, in broker order. This object never authorizes a record.

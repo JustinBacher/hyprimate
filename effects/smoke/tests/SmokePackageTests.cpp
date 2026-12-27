@@ -25,8 +25,8 @@
 #include "GoldenImage.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
+#include "smoke/model/Smoke.hpp"
 #include "window/shared/EdgeFrame.hpp"
-#include "window/smoke/Smoke.hpp"
 
 #ifndef HYPRIMATE_GOLDEN_DIR
 #error "Smoke package tests require HYPRIMATE_GOLDEN_DIR"

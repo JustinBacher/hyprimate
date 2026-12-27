@@ -17,10 +17,10 @@
 #include "hyprimate_window_v1.h"
 #include "hyprimate_window_worker_v3.h"
 #include "parameter_indices.hpp"
-#include "window/cloth/ClothCommon.hpp"
-#include "window/cloth/ClothHandoff.hpp"
-#include "window/cloth/ClothMovementStep.hpp"
-#include "window/cloth/ClothPocket.hpp"
+#include "cloth/model/ClothCommon.hpp"
+#include "cloth/model/ClothHandoff.hpp"
+#include "cloth/model/ClothMovementStep.hpp"
+#include "cloth/model/ClothPocket.hpp"
 
 namespace {
     using namespace hyprimate;

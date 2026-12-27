@@ -16,6 +16,7 @@ from .common import (BUILD_ROOT, GENERATORS, ROOT, Report, ToolError, build, con
 FORMAT_GLOBS = (
     "src/**/*.cpp", "src/**/*.hpp",
     "tests/**/*.cpp", "tests/**/*.hpp",
+    "effects/*/model/**/*.cpp", "effects/*/model/**/*.hpp",
     "effects/*/tests/**/*.cpp", "effects/*/tests/**/*.hpp",
 )  # mirrors the `format` target
 
@@ -246,6 +247,7 @@ def run_iwyu(args) -> Report:
         report.add("include-what-you-use", "tool_failed", summary=str(error))
         return report
     sources = [str(p) for base in ("src", "tests") for p in sorted((ROOT / base).rglob("*.cpp"))]
+    sources += [str(p) for p in sorted(ROOT.glob("effects/*/model/**/*.cpp"))]
     sources += [str(p) for p in sorted(ROOT.glob("effects/*/tests/**/*.cpp"))]
     log = BUILD_ROOT / "reports" / "iwyu.txt"
     # Recommendations only: nothing is applied. Hyprland's headers are an external dependency whose include layout

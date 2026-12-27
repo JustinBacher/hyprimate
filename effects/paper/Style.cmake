@@ -32,8 +32,8 @@ if(NOT paper_worker_staged OR NOT paper_resize_staged)
 endif()
 
 set(paper_interaction_sources
-    src/window/paper/PaperInteraction.cpp
-    src/window/paper/PaperBounds.cpp)
+    effects/paper/model/PaperInteraction.cpp
+    effects/paper/model/PaperBounds.cpp)
 set(paper_grid_shared_assets
     ${paper_worker_source}/paper-common.glsl
     ${paper_worker_source}/paper.vert
@@ -88,12 +88,12 @@ else()
         OUTPUT_DIR "${paper_open_package}"
         SOURCES
             ${paper_crumple_source}/simulation.cpp
-            src/window/paper/PaperCrumple.cpp
-            src/window/paper/PaperTopology.cpp
-            src/window/paper/PaperContact.cpp
+            effects/paper/model/PaperCrumple.cpp
+            effects/paper/model/PaperTopology.cpp
+            effects/paper/model/PaperContact.cpp
             ${paper_interaction_sources}
             ${HYPRIMATE_MUSL_MATH_SOURCES}
-            src/window/paper/PaperRenderMesh.cpp
+            effects/paper/model/PaperRenderMesh.cpp
         ASSETS
             ${paper_crumple_source}/effect.json
             ${paper_crumple_source}/paper-common.glsl
@@ -111,12 +111,13 @@ endif()
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(paper-oracle STATIC
-        src/window/paper/PaperBounds.cpp
-        src/window/paper/PaperCrumple.cpp
-        src/window/paper/PaperInteraction.cpp
-        src/window/paper/PaperTopology.cpp
-        src/window/paper/PaperContact.cpp
+        effects/paper/model/PaperBounds.cpp
+        effects/paper/model/PaperCrumple.cpp
+        effects/paper/model/PaperInteraction.cpp
+        effects/paper/model/PaperTopology.cpp
+        effects/paper/model/PaperContact.cpp
     )
+    target_include_directories(paper-oracle PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_link_libraries(paper-oracle PUBLIC hyprimate-core PRIVATE Threads::Threads)
     target_compile_options(paper-oracle PRIVATE -ffp-contract=off)
     target_link_libraries(paper-oracle PRIVATE hyprimate-musl-math)
@@ -156,7 +157,7 @@ if(BUILD_TESTING)
 
     add_executable(paper-contact-meter-tests
         effects/paper/tests/PaperContactMeterTests.cpp
-        src/window/paper/PaperContact.cpp)
+        effects/paper/model/PaperContact.cpp)
     target_compile_definitions(paper-contact-meter-tests PRIVATE HYPRIMATE_PAPER_CONTACT_METER=1)
     target_link_libraries(paper-contact-meter-tests PRIVATE paper-oracle)
     target_include_directories(paper-contact-meter-tests PRIVATE
@@ -166,9 +167,11 @@ if(BUILD_TESTING)
 
     add_executable(paper-render-mesh-failure-tests
         effects/paper/tests/PaperRenderMeshFailureTests.cpp
-        src/window/paper/PaperRenderMesh.cpp)
+        effects/paper/model/PaperRenderMesh.cpp)
     target_link_libraries(paper-render-mesh-failure-tests PRIVATE hyprimate-core)
-    target_include_directories(paper-render-mesh-failure-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_include_directories(paper-render-mesh-failure-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/effects
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-render-mesh-failure-tests COMMAND paper-render-mesh-failure-tests)
 
     option(HYPRIMATE_PAPER_OPEN_REPLAY "Enable the real Paper Open offscreen replay" OFF)
@@ -179,10 +182,10 @@ if(BUILD_TESTING)
             SDK "${WASI_SDK_PATH}"
             SOURCES
                 effects/paper/tests/PaperCrumpleWasiGuest.cpp
-                src/window/paper/PaperCrumple.cpp
-                src/window/paper/PaperTopology.cpp
-                src/window/paper/PaperContact.cpp
-                src/window/paper/PaperInteraction.cpp
+                effects/paper/model/PaperCrumple.cpp
+                effects/paper/model/PaperTopology.cpp
+                effects/paper/model/PaperContact.cpp
+                effects/paper/model/PaperInteraction.cpp
                 ${HYPRIMATE_MUSL_MATH_SOURCES}
             LINK_OPTIONS -Wl,--strip-all
             COMPILE_OPTIONS -ffp-contract=off
@@ -209,7 +212,7 @@ if(BUILD_TESTING)
         endif()
         add_executable(paper-open-package-replay
             effects/paper/tests/PaperOpenPackageReplay.cpp
-            src/window/paper/PaperRenderMesh.cpp)
+            effects/paper/model/PaperRenderMesh.cpp)
         add_dependencies(paper-open-package-replay paper-open-package-guest)
         target_link_libraries(paper-open-package-replay PRIVATE
             shader-gles shader-wasm paper-oracle PkgConfig::TEST_EGL)
@@ -222,7 +225,7 @@ if(BUILD_TESTING)
         target_include_directories(paper-close-pacing-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         add_executable(paper-close-cost effects/paper/tests/PaperCloseCost.cpp
-            src/window/paper/PaperRenderMesh.cpp)
+            effects/paper/model/PaperRenderMesh.cpp)
         add_dependencies(paper-close-cost paper-open-package-guest)
         target_link_libraries(paper-close-cost PRIVATE
             shader-gles shader-wasm paper-oracle)

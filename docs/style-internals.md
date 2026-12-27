@@ -36,12 +36,12 @@ For interactive inspection, `tests/nested/run.sh --no-build --style burn` starts
 
 ### Construction art and reproduction
 
-`src/window/construction/art/construction.svg` is original vector artwork authored for Hyprimate. `ConstructionArt.hpp` specifies the part anchors in 64-texel cell coordinates. The 512×256 atlas contains 24 painted cells (524,288 bytes decoded RGBA, premultiplied at upload). No fonts, external images, asset downloads, or rasterizer are required for normal builds.
+`effects/construction/model/art/construction.svg` is original vector artwork authored for Hyprimate. `ConstructionArt.hpp` specifies the part anchors in 64-texel cell coordinates. The 512×256 atlas contains 24 painted cells (524,288 bytes decoded RGBA, premultiplied at upload). No fonts, external images, asset downloads, or rasterizer are required for normal builds.
 
 To regenerate the committed PNG (authoring only, exported with `resvg 0.49.0`):
 
 ```sh
-resvg src/window/construction/art/construction.svg src/window/construction/art/construction.png
+resvg effects/construction/model/art/construction.svg effects/construction/model/art/construction.png
 ```
 
 The package build premultiplies the PNG into `atlas.png` via `effects/construction/construction/atlas.cpp`.

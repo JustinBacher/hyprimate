@@ -5,7 +5,7 @@
 #include <stop_token>
 
 #include "Check.hpp"
-#include "window/paper/PaperCrumple.hpp"
+#include "paper/model/PaperCrumple.hpp"
 
 namespace {
     using namespace hyprimate;

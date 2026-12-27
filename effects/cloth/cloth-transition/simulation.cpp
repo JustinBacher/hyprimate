@@ -14,7 +14,7 @@
 #include "hyprimate_window_worker_v3.h"
 #include "parameter_indices.hpp"
 #include "shared/CheckpointRing.hpp"
-#include "window/cloth/ClothHandoff.hpp"
+#include "cloth/model/ClothHandoff.hpp"
 
 namespace {
     using namespace hyprimate;

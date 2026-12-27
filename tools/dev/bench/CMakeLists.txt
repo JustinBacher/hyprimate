@@ -11,7 +11,7 @@ endfunction()
 
 # The operator new counting replacement lives only in the throughput benchmark.
 add_executable(hyprimate-bench BenchMain.cpp BenchGeometry.cpp BenchBubble.cpp BenchSmoke.cpp BenchSheets.cpp BenchConstruction.cpp
-    ${HYPRIMATE_SOURCE_DIR}/src/window/smoke/Smoke.cpp ${HYPRIMATE_SOURCE_DIR}/src/window/smoke/SmokeTransit.cpp)
+    ${HYPRIMATE_SOURCE_DIR}/effects/smoke/model/Smoke.cpp ${HYPRIMATE_SOURCE_DIR}/effects/smoke/model/SmokeTransit.cpp)
 link_benchmark_oracles(hyprimate-bench liquid-oracle paper-oracle bubble-oracle construction-oracle
     cloth-oracle sheet-oracle swarm-oracle)
 target_compile_options(hyprimate-bench PRIVATE -Wall -Wextra)

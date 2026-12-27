@@ -5,9 +5,9 @@
 #include <memory>
 
 #include "Check.hpp"
-#include "window/construction/ConstructionArt.hpp"
-#include "window/construction/ConstructionCloseSite.hpp"
-#include "window/construction/ConstructionMotionSite.hpp"
+#include "construction/model/ConstructionArt.hpp"
+#include "construction/model/ConstructionCloseSite.hpp"
+#include "construction/model/ConstructionMotionSite.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;

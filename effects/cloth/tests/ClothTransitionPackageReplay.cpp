@@ -9,7 +9,7 @@
 #include "ClothReplayFixture.inc"
 #include "SyncClothOracle.hpp"
 #include "SyntheticWindowRecording.hpp"
-#include "window/cloth/ClothTransitionStep.hpp"
+#include "cloth/model/ClothTransitionStep.hpp"
 #include "window/shared/PackageEdgeFrame.hpp"
 
 namespace {

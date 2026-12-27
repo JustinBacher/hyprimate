@@ -7,10 +7,10 @@
 #include <vector>
 
 #include "Check.hpp"
+#include "construction/model/ConstructionArt.hpp"
+#include "construction/model/ConstructionCrew.hpp"
+#include "construction/model/ConstructionSite.hpp"
 #include "window/WindowAnimationFacts.hpp"
-#include "window/construction/ConstructionArt.hpp"
-#include "window/construction/ConstructionCrew.hpp"
-#include "window/construction/ConstructionSite.hpp"
 
 using namespace hyprimate;
 namespace {

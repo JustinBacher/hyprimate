@@ -1,5 +1,5 @@
 #include "Check.hpp"
-#include "window/construction/ConstructionPublication.hpp"
+#include "construction/model/ConstructionPublication.hpp"
 
 using namespace hyprimate;
 

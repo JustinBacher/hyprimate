@@ -131,7 +131,7 @@ if(BUILD_TESTING)
     add_dependencies(shader-wasm-runtime-tests shader-wasm-test-guest)
     target_link_libraries(shader-wasm-runtime-tests PRIVATE shader-wasm-paper-probe)
     target_include_directories(shader-wasm-runtime-tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        "${CMAKE_CURRENT_SOURCE_DIR}/effects" "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     target_include_directories(shader-wasm-runtime-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
     add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
 
@@ -150,7 +150,7 @@ if(BUILD_TESTING)
 
     add_executable(shader-paper-worker-comparison EXCLUDE_FROM_ALL
         src/wasm/tests/PaperWorkerComparison.cpp
-        src/window/paper/PaperRenderMesh.cpp)
+        effects/paper/model/PaperRenderMesh.cpp)
     target_link_libraries(shader-paper-worker-comparison PRIVATE shader-wasm paper-oracle)
 
     # First-party module size budgets. CMakeLists.txt appends the

@@ -381,7 +381,8 @@ if(BUILD_TESTING)
     add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
     target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
     add_dependencies(shader-package-selection-tests hyprimate-packages)
-    target_include_directories(shader-package-selection-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
+    target_include_directories(shader-package-selection-tests PRIVATE
+        ${CONFIG_SNAPSHOT_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/effects)
     add_executable(registered-effects-tests src/shader/tests/RegisteredEffectsTests.cpp)
     target_link_libraries(registered-effects-tests PRIVATE shader-package)
     target_include_directories(registered-effects-tests PRIVATE
@@ -505,7 +506,8 @@ if(BUILD_TESTING)
         "LINKER:--wrap=glDrawElements" "LINKER:--wrap=glTexStorage2D" "LINKER:--wrap=glRenderbufferStorage"
         "LINKER:--wrap=glFinish" "LINKER:--wrap=glCheckFramebufferStatus"
         "LINKER:--wrap=glBindRenderbuffer")
-    target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_include_directories(shader-window-lifecycle-tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/effects" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests
         "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")
     add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests

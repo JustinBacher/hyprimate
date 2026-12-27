@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "window/bubble/BubbleOptics.hpp"
+#include "bubble/model/BubbleOptics.hpp"
 
 int main(int argc, char **argv) {
     if (argc != 3) return 2;

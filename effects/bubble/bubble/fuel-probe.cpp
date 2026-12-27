@@ -6,7 +6,7 @@
 
 #include "hyprimate_wasm_v1.h"
 #include "hyprimate_window_worker_v1.h"
-#include "window/bubble/Bubble.hpp"
+#include "bubble/model/Bubble.hpp"
 
 namespace {
     alignas(hyprimate::Bubble) unsigned char storage[sizeof(hyprimate::Bubble)];

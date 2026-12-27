@@ -5,7 +5,7 @@
 #include "PaperCrumpleWasiFixture.hpp"
 #include "hyprimate_math_v1.h"
 #include "hyprimate_wasm_v1.h"
-#include "window/paper/PaperCrumple.hpp"
+#include "paper/model/PaperCrumple.hpp"
 
 namespace {
     using namespace hyprimate;

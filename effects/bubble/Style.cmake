@@ -1,5 +1,5 @@
 set(bubble_recipe "${CMAKE_CURRENT_LIST_DIR}/bubble")
-set(bubble_model "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble")
+set(bubble_model "${CMAKE_CURRENT_SOURCE_DIR}/effects/bubble/model")
 set(bubble_glsl "${bubble_recipe}/glsl")
 set(bubble_outputs "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
 set(bubble_guest_model
@@ -22,7 +22,9 @@ hyprimate_wasm_package_is_staged(bubble bubble_staged)
 if(NOT bubble_staged OR BUILD_TESTING)
     add_executable(bubble-film-table EXCLUDE_FROM_ALL
         "${bubble_recipe}/film-table.cpp" "${bubble_model}/BubbleOptics.cpp")
-    target_include_directories(bubble-film-table PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_include_directories(bubble-film-table PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/effects")
 
     set(bubble_film_dir "${CMAKE_CURRENT_BINARY_DIR}/bubble-film")
     set(bubble_film_pixels "${bubble_film_dir}/film.rgba16f")
@@ -107,21 +109,22 @@ endif()
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(bubble-oracle STATIC
-        src/window/bubble/Bubble.cpp
-        src/window/bubble/BubbleFrame.cpp
-        src/window/bubble/BubbleFoam.cpp
-        src/window/bubble/BubbleFoamAccess.cpp
-        src/window/bubble/BubbleFormation.cpp
-        src/window/bubble/BubbleRupture.cpp
-        src/window/bubble/BubbleRuptureEvents.cpp
-        src/window/bubble/BubbleSheets.cpp
-        src/window/bubble/BubbleDebris.cpp
-        src/window/bubble/BubbleOptics.cpp
-        src/window/bubble/BubbleMotion.cpp
-        src/window/bubble/BubbleDeformation.cpp
-        src/window/bubble/BubbleMicrobubbles.cpp
-        src/window/bubble/BubbleMotionTrail.cpp
-        src/window/bubble/BubbleWake.cpp)
+        effects/bubble/model/Bubble.cpp
+        effects/bubble/model/BubbleFrame.cpp
+        effects/bubble/model/BubbleFoam.cpp
+        effects/bubble/model/BubbleFoamAccess.cpp
+        effects/bubble/model/BubbleFormation.cpp
+        effects/bubble/model/BubbleRupture.cpp
+        effects/bubble/model/BubbleRuptureEvents.cpp
+        effects/bubble/model/BubbleSheets.cpp
+        effects/bubble/model/BubbleDebris.cpp
+        effects/bubble/model/BubbleOptics.cpp
+        effects/bubble/model/BubbleMotion.cpp
+        effects/bubble/model/BubbleDeformation.cpp
+        effects/bubble/model/BubbleMicrobubbles.cpp
+        effects/bubble/model/BubbleMotionTrail.cpp
+        effects/bubble/model/BubbleWake.cpp)
+    target_include_directories(bubble-oracle PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_link_libraries(bubble-oracle PUBLIC hyprimate-core)
 endif()
 
@@ -164,7 +167,7 @@ if(BUILD_TESTING)
     add_executable(bubble-producer-tests
         "${bubble_test_parameter_header}"
         effects/bubble/tests/BubbleProducerTests.cpp
-        src/window/bubble/BubblePackage.cpp)
+        effects/bubble/model/BubblePackage.cpp)
     target_include_directories(bubble-producer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include "${bubble_test_parameter_dir}")
     target_link_libraries(bubble-producer-tests PRIVATE bubble-oracle)
     add_test(NAME bubble-producer-tests COMMAND bubble-producer-tests)
@@ -185,7 +188,7 @@ if(BUILD_TESTING)
     endif()
     add_executable(shader-bubble-lifecycle-replay
         effects/bubble/tests/BubbleLifecycleReplay.cpp
-        src/window/bubble/BubblePackage.cpp)
+        effects/bubble/model/BubblePackage.cpp)
     target_compile_definitions(shader-bubble-lifecycle-replay PRIVATE
         HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/bubble/tests/golden")
     target_include_directories(shader-bubble-lifecycle-replay PRIVATE
@@ -194,7 +197,7 @@ if(BUILD_TESTING)
         shader-gles bubble-oracle PkgConfig::TEST_EGL PNG::PNG)
     add_executable(bubble-wake-parity-tests
         effects/bubble/tests/BubbleWakeParity.cpp
-        src/window/bubble/BubbleScreen.cpp)
+        effects/bubble/model/BubbleScreen.cpp)
     target_compile_definitions(bubble-wake-parity-tests PRIVATE
         HYPRIMATE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/effects/bubble/tests/golden")
     target_include_directories(bubble-wake-parity-tests PRIVATE
@@ -203,7 +206,7 @@ if(BUILD_TESTING)
         shader-gles bubble-oracle PkgConfig::TEST_EGL PNG::PNG)
     add_executable(shader-bubble-screen-replay ${bubble_screen_exclusion}
         effects/bubble/tests/BubbleScreenReplay.cpp
-        src/window/bubble/BubbleScreen.cpp)
+        effects/bubble/model/BubbleScreen.cpp)
     target_include_directories(shader-bubble-screen-replay PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
     target_link_libraries(shader-bubble-screen-replay PRIVATE

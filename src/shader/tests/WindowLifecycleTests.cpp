@@ -22,11 +22,11 @@
 #include <GLES2/gl2ext.h>
 // clang-format on
 
+#include "paper/model/PaperInteractionHandoff.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "shader/WindowReceiptViewport.hpp"
 #include "wasm/WindowWorker.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
 #include <cstdlib>
 

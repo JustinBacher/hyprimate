@@ -9,13 +9,13 @@
 #include <span>
 
 #include "Check.hpp"
+#include "bubble/model/Bubble.hpp"
+#include "bubble/model/BubbleCurl.hpp"
+#include "bubble/model/BubbleFoam.hpp"
+#include "bubble/model/BubbleFormation.hpp"
+#include "bubble/model/BubbleRupture.hpp"
+#include "bubble/model/BubbleSheets.hpp"
 #include "shared/Core.hpp"
-#include "window/bubble/Bubble.hpp"
-#include "window/bubble/BubbleCurl.hpp"
-#include "window/bubble/BubbleFoam.hpp"
-#include "window/bubble/BubbleFormation.hpp"
-#include "window/bubble/BubbleRupture.hpp"
-#include "window/bubble/BubbleSheets.hpp"
 
 namespace {
     using namespace hyprimate;

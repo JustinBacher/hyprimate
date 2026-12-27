@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "Check.hpp"
-#include "window/paper/PaperRenderMesh.hpp"
+#include "paper/model/PaperRenderMesh.hpp"
 
 namespace {
     // This executable contains no renderer or worker threads. Arm the replacement

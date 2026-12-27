@@ -64,7 +64,7 @@ if(NOT smoke_staged)
         PARAMETER_DEFINES ${smoke_parameter_defines}
         PARAMETER_ALIAS_GROUPS ${smoke_parameter_alias_groups}
         PARAMETER_EXTRA_DEPENDS "${smoke_mode}"
-        SOURCES effects/smoke/smoke/simulation.cpp src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp
+        SOURCES effects/smoke/smoke/simulation.cpp effects/smoke/model/Smoke.cpp effects/smoke/model/SmokeTransit.cpp
         ASSETS "${smoke_source_dir}/velocity.frag" "${smoke_source_dir}/divergence.frag"
             "${smoke_source_dir}/pressure.frag" "${smoke_source_dir}/project.frag"
             "${smoke_source_dir}/advect.frag" "${smoke_source_dir}/dye.frag"
@@ -75,7 +75,8 @@ if(NOT smoke_staged)
 endif()
 
 if(BUILD_TESTING)
-    add_library(smoke-test-model STATIC src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp)
+    add_library(smoke-test-model STATIC effects/smoke/model/Smoke.cpp effects/smoke/model/SmokeTransit.cpp)
+    target_include_directories(smoke-test-model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_link_libraries(smoke-test-model PUBLIC hyprimate-core)
 
     add_executable(smoke-tests effects/smoke/tests/SmokeTests.cpp)

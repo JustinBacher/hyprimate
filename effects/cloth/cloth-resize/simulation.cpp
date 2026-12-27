@@ -24,8 +24,8 @@
 #include "hyprimate_window_worker_v3.h"
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_wasm_v1.h"
-#include "window/cloth/ClothMovementStep.hpp"
-#include "window/cloth/ClothHandoff.hpp"
+#include "cloth/model/ClothMovementStep.hpp"
+#include "cloth/model/ClothHandoff.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace {

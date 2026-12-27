@@ -1,7 +1,7 @@
 // Standalone native mesh-size probe; not linked into the WASI package.
 #include <algorithm>
 #include <cstdio>
-#include "window/paper/PaperCrumple.hpp"
+#include "paper/model/PaperCrumple.hpp"
 
 int main() {
     using namespace hyprimate;

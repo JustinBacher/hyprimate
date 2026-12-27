@@ -7,7 +7,7 @@
 #include <span>
 
 #include "Check.hpp"
-#include "window/construction/studies/RegionalClose.hpp"
+#include "construction/model/studies/RegionalClose.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::construction::studies;

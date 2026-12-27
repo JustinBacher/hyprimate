@@ -13,11 +13,11 @@
 #include "hyprimate_window_worker_v3.h"
 #include "parameter_indices.hpp"
 #include "shared/CheckpointRing.hpp"
-#include "window/paper/PaperBounds.hpp"
-#include "window/paper/PaperCrumple.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
-#include "window/paper/PaperRenderMesh.hpp"
-#include "window/paper/PaperRenderMeshMath.hpp"
+#include "paper/model/PaperBounds.hpp"
+#include "paper/model/PaperCrumple.hpp"
+#include "paper/model/PaperInteractionHandoff.hpp"
+#include "paper/model/PaperRenderMesh.hpp"
+#include "paper/model/PaperRenderMeshMath.hpp"
 
 namespace {
     using namespace hyprimate;

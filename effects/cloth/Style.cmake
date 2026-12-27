@@ -1,6 +1,6 @@
 # Resize and Open/Close build CPU WASM workers; Move uses the GPU-compute cloth-gpu package.
 set(cloth_shared_sources
-    src/window/cloth/ClothSolver.cpp
+    effects/cloth/model/ClothSolver.cpp
     src/window/shared/SheetFrame.cpp)
 set(cloth_shader_dir "${CMAKE_CURRENT_LIST_DIR}/cloth-resize")
 foreach(cloth_package IN ITEMS cloth-resize cloth-transition)
@@ -12,10 +12,10 @@ foreach(cloth_package IN ITEMS cloth-resize cloth-transition)
     set(cloth_variant)
     if(cloth_package STREQUAL "cloth-transition")
         set(cloth_entry effects/cloth/cloth-transition/simulation.cpp)
-        set(cloth_step src/window/cloth/ClothTransitionStep.cpp)
+        set(cloth_step effects/cloth/model/ClothTransitionStep.cpp)
     else()
         set(cloth_entry effects/cloth/cloth-resize/simulation.cpp)
-        set(cloth_step src/window/cloth/ClothMovementStep.cpp)
+        set(cloth_step effects/cloth/model/ClothMovementStep.cpp)
         set(cloth_variant VARIANT_SOURCE ${cloth_entry} VARIANT_OPTIONS -DHYPRIMATE_CLOTH_RESIZE)
     endif()
     hyprimate_add_wasm_package(${cloth_package} INSTALL
@@ -34,7 +34,9 @@ if(NOT cloth_gpu_staged)
     set(gpu_out "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/cloth-gpu")
     set(atlas "${gpu_out}/topology.u32le")
     add_executable(cloth-atlas EXCLUDE_FROM_ALL "${gpu_source}/atlas.cpp" ${cloth_shared_sources})
-    target_include_directories(cloth-atlas PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_include_directories(cloth-atlas PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_compile_options(cloth-atlas PRIVATE -ffp-contract=off)
     add_custom_command(OUTPUT "${atlas}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${gpu_out}"
@@ -46,7 +48,7 @@ if(NOT cloth_gpu_staged)
     list(TRANSFORM cloth_kernels APPEND ".glsl")
     hyprimate_add_wasm_package(cloth-gpu INSTALL OUTPUT_DIR "${gpu_out}"
         MANIFEST "${gpu_source}/effect.json"
-        SOURCES effects/cloth/cloth-gpu/simulation.cpp src/window/cloth/ClothMovementStep.cpp
+        SOURCES effects/cloth/cloth-gpu/simulation.cpp effects/cloth/model/ClothMovementStep.cpp
         ASSETS "${gpu_source}/effect.json" "${gpu_source}/cloth.vert"
             "${cloth_shader_dir}/cloth.frag" ${cloth_kernels}
         GENERATED_ASSETS "${atlas}"
@@ -56,16 +58,17 @@ endif()
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     set(cloth_oracle_sources
-        src/window/cloth/ClothMovementStep.cpp
-        src/window/cloth/ClothTransitionStep.cpp
-        src/window/cloth/ClothSolver.cpp
+        effects/cloth/model/ClothMovementStep.cpp
+        effects/cloth/model/ClothTransitionStep.cpp
+        effects/cloth/model/ClothSolver.cpp
     )
     add_library(cloth-oracle STATIC ${cloth_oracle_sources})
+    target_include_directories(cloth-oracle PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_link_libraries(cloth-oracle PUBLIC hyprimate-core sheet-oracle)
     set_source_files_properties(${cloth_oracle_sources}
         PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden;-ffp-contract=off")
     # The solver consumes IEEE square-root results, not libm errno. Keep contraction disabled.
-    set_property(SOURCE src/window/cloth/ClothSolver.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-math-errno)
+    set_property(SOURCE effects/cloth/model/ClothSolver.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-math-errno)
 endif()
 
 if(BUILD_TESTING)
@@ -81,7 +84,9 @@ if(BUILD_TESTING)
 
     add_executable(cloth-handoff-tests effects/cloth/tests/ClothHandoffTests.cpp)
     target_link_libraries(cloth-handoff-tests PRIVATE hyprimate-core)
-    target_include_directories(cloth-handoff-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_include_directories(cloth-handoff-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/effects
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME cloth-handoff-tests COMMAND cloth-handoff-tests)
 
     if(TARGET cloth-gpu-package)
@@ -103,10 +108,29 @@ if(BUILD_TESTING)
         effects/cloth/tests/ClothTransitionFuel.cpp)
     target_link_libraries(shader-cloth-transition-fuel PRIVATE
         shader-wasm hyprimate-core)
-    target_include_directories(shader-cloth-transition-fuel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_include_directories(shader-cloth-transition-fuel PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/effects
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_executable(shader-cloth-resize-fuel
         effects/cloth/tests/ClothResizeFuel.cpp)
     target_link_libraries(shader-cloth-resize-fuel PRIVATE shader-wasm)
+    foreach(cloth_variant IN ITEMS cloth-transition cloth-resize)
+        set(cloth_test_manifest "${CMAKE_CURRENT_LIST_DIR}/${cloth_variant}/effect.json")
+        hyprimate_wasm_package_is_staged(${cloth_variant} cloth_test_is_staged)
+        if(cloth_test_is_staged)
+            set(cloth_test_manifest "${HYPRIMATE_STAGED_SHADER_DIR}/${cloth_variant}/effect.json")
+        endif()
+        set(cloth_test_include "${CMAKE_CURRENT_BINARY_DIR}/cloth-test-indices/${cloth_variant}")
+        set(cloth_test_header "${cloth_test_include}/parameter_indices.hpp")
+        hyprimate_generate_parameter_indices("${cloth_test_header}" "${cloth_test_manifest}")
+        add_custom_target(${cloth_variant}-test-indices DEPENDS "${cloth_test_header}")
+        add_dependencies(shader-${cloth_variant}-fuel ${cloth_variant}-test-indices)
+        target_include_directories(shader-${cloth_variant}-fuel PRIVATE ${cloth_test_include})
+        if(cloth_variant STREQUAL "cloth-transition")
+            add_dependencies(shader-cloth-transition-replay ${cloth_variant}-test-indices)
+            target_include_directories(shader-cloth-transition-replay PRIVATE ${cloth_test_include})
+        endif()
+    endforeach()
     add_executable(shader-cloth-resize-replay
         effects/cloth/tests/ClothResizeReplay.cpp)
     target_link_libraries(shader-cloth-resize-replay PRIVATE

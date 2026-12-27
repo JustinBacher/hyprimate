@@ -4,9 +4,9 @@
 
 #include "Bench.hpp"
 #include "window/WindowAnimationFacts.hpp"
-#include "window/construction/ConstructionMotionSite.hpp"
-#include "window/construction/ConstructionSite.hpp"
-#include "window/construction/studies/RegionalClose.hpp"
+#include "construction/model/ConstructionMotionSite.hpp"
+#include "construction/model/ConstructionSite.hpp"
+#include "construction/model/studies/RegionalClose.hpp"
 
 namespace {
 using namespace hyprimate;

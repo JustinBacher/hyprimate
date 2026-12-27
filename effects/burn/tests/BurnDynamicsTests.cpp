@@ -3,7 +3,7 @@
 #include <limits>
 
 #include "Check.hpp"
-#include "window/burn/BurnDynamics.hpp"
+#include "burn/model/BurnDynamics.hpp"
 
 using namespace hyprimate;
 namespace {

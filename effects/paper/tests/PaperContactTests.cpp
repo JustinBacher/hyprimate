@@ -2,8 +2,8 @@
 #include <cmath>
 
 #include "Check.hpp"
-#include "window/paper/PaperContact.hpp"
-#include "window/paper/PaperTopology.hpp"
+#include "paper/model/PaperContact.hpp"
+#include "paper/model/PaperTopology.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::paper;

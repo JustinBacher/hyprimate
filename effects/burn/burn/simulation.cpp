@@ -9,8 +9,8 @@
 #include "hyprimate_continuation_v1.h"
 #include "hyprimate_window_v1.h"
 #include "parameter_indices.hpp"
-#include "window/burn/BurnDynamics.hpp"
-#include "window/burn/BurnParticleGeometry.hpp"
+#include "burn/model/BurnDynamics.hpp"
+#include "burn/model/BurnParticleGeometry.hpp"
 
 using namespace hyprimate;
 namespace {

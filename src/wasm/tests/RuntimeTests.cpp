@@ -23,9 +23,9 @@
 
 #include "hyprimate_wasm_v1.h"
 #include "hyprimate_window_v1.h"
+#include "paper/model/PaperInteractionHandoff.hpp"
 #include "wasm/WasmRuntime.hpp"
 #include "window/PublicationReceipt.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
 
 using namespace hyprimate::wasm;
 

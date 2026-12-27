@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "window/paper/PaperCrumple.hpp"
+#include "paper/model/PaperCrumple.hpp"
 
 namespace bench {
     // Capture the compact halves of independently seeded production trajectories before starting

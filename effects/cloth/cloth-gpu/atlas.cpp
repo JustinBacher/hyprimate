@@ -4,7 +4,7 @@
 #include <fstream>
 #include <vector>
 
-#include "window/cloth/ClothCommon.hpp"
+#include "cloth/model/ClothCommon.hpp"
 
 namespace hyprimate::cloth {
     // Build-time only. Layer 0 stores rest xyz and attachment leash range; layer 1

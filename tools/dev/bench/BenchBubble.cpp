@@ -3,7 +3,7 @@
 #include <array>
 
 #include "Bench.hpp"
-#include "window/bubble/Bubble.hpp"
+#include "bubble/model/Bubble.hpp"
 
 namespace {
     using namespace hyprimate;

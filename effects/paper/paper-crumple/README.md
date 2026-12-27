@@ -246,8 +246,8 @@ parameters, aspect ratios or High quality.
 `measure.cpp` reproduces the sampling method without a repository build:
 
 ```sh
-c++ -std=c++23 -O2 -DNDEBUG -Isrc effects/paper/paper-crumple/measure.cpp \
-  src/window/paper/{PaperCrumple,PaperTopology,PaperContact,PaperInteraction}.cpp \
+c++ -std=c++23 -O2 -DNDEBUG -Isrc -Ieffects effects/paper/paper-crumple/measure.cpp \
+  effects/paper/model/{PaperCrumple,PaperTopology,PaperContact,PaperInteraction}.cpp \
   -o /tmp/paper-crumple-measure
 env -i /tmp/paper-crumple-measure
 ```

@@ -13,7 +13,7 @@
 
 #include "BurnMaps.hpp"
 #include "shared/Core.hpp"
-#include "window/burn/BurnDynamics.hpp"  // BurnParams type only.
+#include "burn/model/BurnDynamics.hpp"  // BurnParams type only.
 
 namespace hyprimate {
 

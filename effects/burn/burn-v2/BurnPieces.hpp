@@ -10,7 +10,7 @@
 
 #include "BurnMaps.hpp"
 #include "shared/Core.hpp"
-#include "window/burn/BurnDynamics.hpp"
+#include "burn/model/BurnDynamics.hpp"
 
 namespace hyprimate {
 

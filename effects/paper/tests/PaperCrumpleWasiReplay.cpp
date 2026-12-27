@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "PaperCrumpleWasiFixture.hpp"
+#include "paper/model/PaperCrumple.hpp"
 #include "wasm/WasmRuntime.hpp"
-#include "window/paper/PaperCrumple.hpp"
 
 namespace {
     using namespace hyprimate;

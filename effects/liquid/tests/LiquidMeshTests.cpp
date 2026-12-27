@@ -11,8 +11,8 @@
 #include <limits>
 
 #include "Check.hpp"
+#include "liquid/model/LiquidMesh.hpp"
 #include "shared/Core.hpp"
-#include "window/liquid/LiquidMesh.hpp"
 
 namespace {
 

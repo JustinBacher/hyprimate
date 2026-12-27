@@ -6,7 +6,7 @@
 #include <stdexcept>
 
 #include "Check.hpp"
-#include "window/bubble/BubbleFoam.hpp"
+#include "bubble/model/BubbleFoam.hpp"
 
 namespace {
     using namespace hyprimate;

@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "Check.hpp"
-#include "window/liquid/LiquidPose.hpp"
+#include "liquid/model/LiquidPose.hpp"
 #include "window/shared/SheetMesh.hpp"
 
 namespace {

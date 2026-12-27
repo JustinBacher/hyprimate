@@ -4,7 +4,7 @@
 #include <limits>
 
 #include "Check.hpp"
-#include "window/bubble/BubbleOptics.hpp"
+#include "bubble/model/BubbleOptics.hpp"
 
 int main() {
     const auto table = hyprimate::bubble_thin_film_table(301, 33, 1500);

@@ -4,7 +4,7 @@
 #include <limits>
 
 #include "Check.hpp"
-#include "window/construction/studies/EdgeStretch.hpp"
+#include "construction/model/studies/EdgeStretch.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::construction::studies;

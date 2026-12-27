@@ -9,7 +9,7 @@
 
 #include "hyprimate_screen_layer_v1.hpp"
 #include "hyprimate_wasm_v1.h"
-#include "window/bubble/BubbleScreen.hpp"
+#include "bubble/model/BubbleScreen.hpp"
 #ifdef BUBBLE_DRAWABLE
 #include "screen_draw.hpp"
 #endif

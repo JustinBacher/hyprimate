@@ -11,10 +11,10 @@ if(NOT liquid_is_staged)
     hyprimate_add_wasm_package(liquid INSTALL OUTPUT_DIR "${liquid_output_dir}"
         MANIFEST "${liquid_source_dir}/effect.json"
         SOURCES effects/liquid/liquid/simulation.cpp
-            src/window/liquid/LiquidLifecycle.cpp
-            src/window/liquid/LiquidMesh.cpp
-            src/window/liquid/LiquidPose.cpp
-            src/window/liquid/EdgeTransition.cpp
+            effects/liquid/model/LiquidLifecycle.cpp
+            effects/liquid/model/LiquidMesh.cpp
+            effects/liquid/model/LiquidPose.cpp
+            effects/liquid/model/EdgeTransition.cpp
             src/window/shared/EdgeFrame.cpp
         ASSETS "${liquid_source_dir}/effect.json" "${liquid_source_dir}/liquid.vert"
             "${liquid_source_dir}/meniscus.frag" "${liquid_source_dir}/surface.frag"
@@ -25,11 +25,12 @@ endif()
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(liquid-oracle STATIC
-        src/window/liquid/EdgeTransition.cpp
-        src/window/liquid/LiquidLifecycle.cpp
-        src/window/liquid/LiquidPose.cpp
-        src/window/liquid/LiquidMesh.cpp
+        effects/liquid/model/EdgeTransition.cpp
+        effects/liquid/model/LiquidLifecycle.cpp
+        effects/liquid/model/LiquidPose.cpp
+        effects/liquid/model/LiquidMesh.cpp
     )
+    target_include_directories(liquid-oracle PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_link_libraries(liquid-oracle PUBLIC hyprimate-core)
 endif()
 

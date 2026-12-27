@@ -14,9 +14,9 @@
 #include <vector>
 
 #include "../bubble/screen_draw.hpp"
+#include "bubble/model/BubbleScreen.hpp"
 #include "hyprimate_continuation_v1.h"
 #include "wasm/WasmRuntime.hpp"
-#include "window/bubble/BubbleScreen.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::bubble_screen;

@@ -7,7 +7,7 @@
 #include <cstdint>
 
 #include "hyprimate_screen_layer_v1.hpp"
-#include "window/bubble/BubbleScreen.hpp"
+#include "bubble/model/BubbleScreen.hpp"
 
 namespace bubble_draw {
 using hyprimate::bubble_screen::Lane;

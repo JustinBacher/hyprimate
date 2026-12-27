@@ -4,11 +4,11 @@
 #include <span>
 
 #include "Check.hpp"
-#include "window/construction/ConstructionArt.hpp"
-#include "window/construction/ConstructionCrew.hpp"
-#include "window/construction/ConstructionMotionArt.hpp"
-#include "window/construction/studies/IntactTransport.hpp"
-#include "window/construction/studies/PieceRelocation.hpp"
+#include "construction/model/ConstructionArt.hpp"
+#include "construction/model/ConstructionCrew.hpp"
+#include "construction/model/ConstructionMotionArt.hpp"
+#include "construction/model/studies/IntactTransport.hpp"
+#include "construction/model/studies/PieceRelocation.hpp"
 
 namespace {
     using namespace hyprimate;

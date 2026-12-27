@@ -13,7 +13,7 @@
 #include "hyprimate_continuation_v1.h"
 #include "hyprimate_window_v1.h"
 #include "parameter_indices.hpp"
-#include "window/burn/BurnDynamics.hpp"  // BurnParams and BurnDirection types only.
+#include "burn/model/BurnDynamics.hpp"  // BurnParams and BurnDirection types only.
 
 using namespace hyprimate;
 namespace {

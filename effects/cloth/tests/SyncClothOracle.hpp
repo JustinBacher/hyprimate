@@ -16,10 +16,10 @@
 #include <span>
 #include <vector>
 
+#include "cloth/model/ClothCommon.hpp"
+#include "cloth/model/ClothMovementStep.hpp"
+#include "cloth/model/ClothTransitionStep.hpp"
 #include "shared/Core.hpp"
-#include "window/cloth/ClothCommon.hpp"
-#include "window/cloth/ClothMovementStep.hpp"
-#include "window/cloth/ClothTransitionStep.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace hyprimate {

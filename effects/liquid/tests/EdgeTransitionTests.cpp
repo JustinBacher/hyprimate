@@ -10,11 +10,11 @@
 #include <vector>
 
 #include "Check.hpp"
+#include "liquid/model/EdgeTransition.hpp"
+#include "liquid/model/LiquidLifecycle.hpp"
+#include "liquid/model/LiquidMesh.hpp"
+#include "liquid/model/LiquidPose.hpp"
 #include "shared/Core.hpp"
-#include "window/liquid/EdgeTransition.hpp"
-#include "window/liquid/LiquidLifecycle.hpp"
-#include "window/liquid/LiquidMesh.hpp"
-#include "window/liquid/LiquidPose.hpp"
 #include "window/shared/EdgeFrame.hpp"
 #include "window/shared/PackageEdgeFrame.hpp"
 

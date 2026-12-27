@@ -4,8 +4,8 @@
 #include <limits>
 
 #include "Check.hpp"
+#include "cloth/model/ClothHandoff.hpp"
 #include "shared/CheckpointRing.hpp"
-#include "window/cloth/ClothHandoff.hpp"
 
 void checkpoint_ring_retention() {
     using namespace hyprimate;

@@ -13,9 +13,9 @@
 
 #include "../burn/ground_model.hpp"
 #include "GlHarness.hpp"
+#include "burn/model/BurnGround.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
-#include "window/burn/BurnGround.hpp"
 
 namespace s = hyprimate::shader;
 using namespace hyprimate;

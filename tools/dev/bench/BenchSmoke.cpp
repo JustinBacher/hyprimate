@@ -1,6 +1,6 @@
 // Smoke model workloads. The GPU fluid is not exercised here, only the CPU drive state.
 #include "Bench.hpp"
-#include "window/smoke/Smoke.hpp"
+#include "smoke/model/Smoke.hpp"
 
 namespace {
     using namespace hyprimate;

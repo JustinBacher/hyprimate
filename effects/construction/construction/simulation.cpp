@@ -9,10 +9,10 @@
 
 #include "hyprimate_window_v1.h"
 #include "parameter_indices.hpp"
-#include "window/construction/ConstructionCloseSite.hpp"
-#include "window/construction/ConstructionMotionSite.hpp"
-#include "window/construction/ConstructionPublication.hpp"
-#include "window/construction/ConstructionSite.hpp"
+#include "construction/model/ConstructionCloseSite.hpp"
+#include "construction/model/ConstructionMotionSite.hpp"
+#include "construction/model/ConstructionPublication.hpp"
+#include "construction/model/ConstructionSite.hpp"
 
 using namespace hyprimate;
 

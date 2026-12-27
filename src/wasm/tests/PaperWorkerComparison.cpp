@@ -18,12 +18,12 @@
 #include <span>
 #include <vector>
 
+#include "paper/model/PaperBounds.hpp"
+#include "paper/model/PaperInteraction.hpp"
+#include "paper/model/PaperInteractionHandoff.hpp"
+#include "paper/model/PaperRenderMesh.hpp"
+#include "paper/model/PaperRenderMeshMath.hpp"
 #include "wasm/WasmRuntime.hpp"
-#include "window/paper/PaperBounds.hpp"
-#include "window/paper/PaperInteraction.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
-#include "window/paper/PaperRenderMesh.hpp"
-#include "window/paper/PaperRenderMeshMath.hpp"
 
 namespace {
     using namespace hyprimate;

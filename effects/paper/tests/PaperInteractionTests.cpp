@@ -4,10 +4,10 @@
 #include <limits>
 
 #include "Check.hpp"
-#include "window/paper/PaperCrumple.hpp"
-#include "window/paper/PaperInteraction.hpp"
-#include "window/paper/PaperInteractionCheckpoints.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
+#include "paper/model/PaperCrumple.hpp"
+#include "paper/model/PaperInteraction.hpp"
+#include "paper/model/PaperInteractionCheckpoints.hpp"
+#include "paper/model/PaperInteractionHandoff.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;

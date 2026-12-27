@@ -13,10 +13,10 @@
 
 #include <unistd.h>
 
+#include "paper/model/PaperInteractionHandoff.hpp"
 #include "shader/EffectCatalog.hpp"
 #include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
 
 namespace fs = std::filesystem;
 using namespace hyprimate::shader;

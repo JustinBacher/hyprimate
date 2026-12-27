@@ -5,10 +5,10 @@
 #include <span>
 
 #include "Check.hpp"
-#include "window/construction/ConstructionArt.hpp"
-#include "window/construction/ConstructionMotionArt.hpp"
-#include "window/construction/studies/EdgeStretch.hpp"
-#include "window/construction/studies/IntactTransport.hpp"
+#include "construction/model/ConstructionArt.hpp"
+#include "construction/model/ConstructionMotionArt.hpp"
+#include "construction/model/studies/EdgeStretch.hpp"
+#include "construction/model/studies/IntactTransport.hpp"
 
 namespace {
     using namespace hyprimate;

@@ -17,11 +17,11 @@ COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=
     -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())' -DHYPRIMATE_PAPER_CONTACT_METER
     "-DPAPER_METER_SERIAL=${SERIAL}ULL" "-DPAPER_METER_LIMIT=${LIMIT}ULL"
-    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include" -I"$ROOT/effects/paper/tests" -I"$WORK")
+    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/effects" -I"$ROOT/sdk/include" -I"$ROOT/effects/paper/tests" -I"$WORK")
 SOURCES=("$ROOT/effects/paper/tests/PaperContactMeterGuest.cpp"
-    "$ROOT/src/window/paper/PaperCrumple.cpp" "$ROOT/src/window/paper/PaperTopology.cpp"
-    "$ROOT/src/window/paper/PaperContact.cpp" "$ROOT/src/window/paper/PaperInteraction.cpp"
-    "$ROOT/sdk/runtime/wasm-cxx-no-io.cpp" "$ROOT/src/window/paper/PaperRenderMesh.cpp")
+    "$ROOT/effects/paper/model/PaperCrumple.cpp" "$ROOT/effects/paper/model/PaperTopology.cpp"
+    "$ROOT/effects/paper/model/PaperContact.cpp" "$ROOT/effects/paper/model/PaperInteraction.cpp"
+    "$ROOT/sdk/runtime/wasm-cxx-no-io.cpp" "$ROOT/effects/paper/model/PaperRenderMesh.cpp")
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do
     object="$WORK/$i.o"

@@ -6,8 +6,8 @@
 
 #include "hyprimate_window_v1.h"
 #include "parameter_indices.hpp"
-#include "window/smoke/Smoke.hpp"
-#include "window/smoke/SmokeDetail.hpp"
+#include "smoke/model/Smoke.hpp"
+#include "smoke/model/SmokeDetail.hpp"
 
 using namespace hyprimate;
 namespace {

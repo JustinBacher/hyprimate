@@ -8,8 +8,8 @@
 #include "hyprimate_screen_layer_v1.hpp"
 #include "hyprimate_window_v1.h"
 #include "parameter_indices.hpp"
-#include "window/bubble/BubblePackage.hpp"
-#include "window/bubble/BubbleScreen.hpp"
+#include "bubble/model/BubblePackage.hpp"
+#include "bubble/model/BubbleScreen.hpp"
 
 namespace {
     using namespace hyprimate;

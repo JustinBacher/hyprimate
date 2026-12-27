@@ -13,12 +13,12 @@
 #include <vector>
 
 #include "GlHarness.hpp"
+#include "paper/model/PaperBounds.hpp"
+#include "paper/model/PaperInteraction.hpp"
+#include "paper/model/PaperInteractionHandoff.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "wasm/WindowWorker.hpp"
-#include "window/paper/PaperBounds.hpp"
-#include "window/paper/PaperInteraction.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
 
 namespace {
     using namespace hyprimate;

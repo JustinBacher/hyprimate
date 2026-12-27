@@ -8,10 +8,10 @@
 #include <span>
 
 #include "Check.hpp"
+#include "bubble/model/Bubble.hpp"
+#include "bubble/model/BubbleMotion.hpp"
+#include "bubble/model/BubbleWake.hpp"
 #include "shared/Core.hpp"
-#include "window/bubble/Bubble.hpp"
-#include "window/bubble/BubbleMotion.hpp"
-#include "window/bubble/BubbleWake.hpp"
 
 namespace {
     using namespace hyprimate;

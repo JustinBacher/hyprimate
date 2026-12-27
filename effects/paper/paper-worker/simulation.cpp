@@ -12,10 +12,10 @@
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_window_worker_v3.h"
 #include "parameter_indices.hpp"
-#include "window/paper/PaperBounds.hpp"
-#include "window/paper/PaperInteraction.hpp"
-#include "window/paper/PaperInteractionCheckpoints.hpp"
-#include "window/paper/PaperRenderMeshMath.hpp"
+#include "paper/model/PaperBounds.hpp"
+#include "paper/model/PaperInteraction.hpp"
+#include "paper/model/PaperInteractionCheckpoints.hpp"
+#include "paper/model/PaperRenderMeshMath.hpp"
 
 namespace {
     using namespace hyprimate;

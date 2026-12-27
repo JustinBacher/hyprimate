@@ -18,9 +18,9 @@
 #include "../burn/ground_record.hpp"
 #include "GlHarness.hpp"
 #include "GoldenImage.hpp"
+#include "burn/model/BurnDynamics.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
-#include "window/burn/BurnDynamics.hpp"
 
 namespace {
     namespace s = hyprimate::shader;

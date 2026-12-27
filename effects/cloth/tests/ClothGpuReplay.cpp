@@ -21,11 +21,11 @@
 
 #include "ComputeTestResolver.hpp"
 #include "GlHarness.hpp"
+#include "cloth/model/ClothHandoff.hpp"
 #include "compute/Compute.hpp"
 #include "compute/Types.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
-#include "window/cloth/ClothHandoff.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace s = hyprimate::shader;

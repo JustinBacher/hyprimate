@@ -26,13 +26,13 @@
 
 #include "GlHarness.hpp"
 #include "GoldenImage.hpp"
+#include "bubble/model/BubbleScreen.hpp"
+#include "bubble/model/BubbleWake.hpp"
 #include "shader/ContinuationConsumer.hpp"
 #include "shader/ContinuationHost.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "window/ContinuationBroker.hpp"
-#include "window/bubble/BubbleScreen.hpp"
-#include "window/bubble/BubbleWake.hpp"
 
 namespace s = hyprimate::shader;
 namespace a = hyprimate::animation;

@@ -19,9 +19,9 @@ if(NOT burn_is_staged)
         SOURCES
             "${burn_source}/simulation.cpp"
             "${burn_source}/ground.cpp"
-            src/window/burn/BurnDynamics.cpp
-            src/window/burn/BurnGround.cpp
-            src/window/burn/BurnGroundMovement.cpp
+            effects/burn/model/BurnDynamics.cpp
+            effects/burn/model/BurnGround.cpp
+            effects/burn/model/BurnGroundMovement.cpp
         INCLUDE_DIRS src sdk/include
         LINK_OPTIONS -Wl,--strip-all
         ASSETS
@@ -83,9 +83,10 @@ endif()
 
 if(BUILD_TESTING)
     add_library(burn-oracle STATIC
-        src/window/burn/BurnDynamics.cpp
-        src/window/burn/BurnGround.cpp
-        src/window/burn/BurnGroundMovement.cpp)
+        effects/burn/model/BurnDynamics.cpp
+        effects/burn/model/BurnGround.cpp
+        effects/burn/model/BurnGroundMovement.cpp)
+    target_include_directories(burn-oracle PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_link_libraries(burn-oracle PUBLIC hyprimate-core)
 
     foreach(kind IN ITEMS Dynamics Ground)

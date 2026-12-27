@@ -1,5 +1,5 @@
 set(construction_package_dir "${CMAKE_CURRENT_LIST_DIR}/construction")
-set(construction_models "${CMAKE_CURRENT_SOURCE_DIR}/src/window/construction")
+set(construction_models "${CMAKE_CURRENT_SOURCE_DIR}/effects/construction/model")
 set(construction_tests_dir "${CMAKE_CURRENT_LIST_DIR}/tests")
 
 hyprimate_wasm_package_is_staged(construction construction_staged)
@@ -71,6 +71,7 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
         ${construction_models}/studies/PieceRelocation.cpp
         ${construction_models}/studies/RegionalClose.cpp
         ${construction_models}/studies/RegionalCloseMesh.cpp)
+    target_include_directories(construction-oracle PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     target_link_libraries(construction-oracle PUBLIC hyprimate-core)
 endif()
 

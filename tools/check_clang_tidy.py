@@ -62,7 +62,7 @@ def main():
             source = (directory / command["file"]).resolve()
             if any(source.is_relative_to(root) for root in roots) or (
                 source.is_relative_to(effects_root)
-                and "tests" in source.relative_to(effects_root).parts
+                and any(part in ("model", "tests") for part in source.relative_to(effects_root).parts)
             ):
                 files.add(source)
     except (OSError, ValueError, TypeError, KeyError) as error:

@@ -5,8 +5,8 @@
 #include <vector>
 
 #include "Bench.hpp"
-#include "window/cloth/ClothMovementStep.hpp"
-#include "window/cloth/ClothTransitionStep.hpp"
+#include "cloth/model/ClothMovementStep.hpp"
+#include "cloth/model/ClothTransitionStep.hpp"
 #include "window/shared/SheetFrame.hpp"
 #include "window/shared/SheetMesh.hpp"
 #include "window/swarm/Swarm.hpp"

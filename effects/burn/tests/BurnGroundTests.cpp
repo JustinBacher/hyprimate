@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "Check.hpp"
-#include "window/burn/BurnGround.hpp"
+#include "burn/model/BurnGround.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;

@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "hyprimate_window_v1.h"
-#include "window/paper/PaperSurface.hpp"
+#include "paper/model/PaperSurface.hpp"
 
 namespace paper_wasi_fixture {
     constexpr unsigned PREP_STEPS_PER_CALL = 1;  // bounds tick count, not tick cost

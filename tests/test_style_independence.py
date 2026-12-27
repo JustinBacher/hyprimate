@@ -9,6 +9,22 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*(["<])([^">]+)[">]', re.MULTILINE)
 SOURCE_EXTENSIONS = {'.h', '.hh', '.hpp', '.hxx', '.c', '.cc', '.cpp', '.cxx'}
 
 
+def discover_effect_models(source_root, category):
+    if category != 'window':
+        return {}
+    effects_root = source_root.parent / 'effects'
+    if not effects_root.is_dir():
+        return {}
+    models = {}
+    for effect in effects_root.iterdir():
+        if not effect.is_dir() or not (effect / 'Style.cmake').is_file():
+            continue
+        model_dir = effect / 'model'
+        if model_dir.is_dir():
+            models[effect.name.replace('-', '_')] = model_dir
+    return models
+
+
 def discover_styles(source_root, category):
     directory = source_root / category
     if not directory.is_dir():
@@ -21,51 +37,98 @@ def discover_styles(source_root, category):
             if not effect.is_dir() or not (effect / 'Style.cmake').is_file():
                 continue
             style_name = effect.name.replace('-', '_')
-            if (directory / style_name).is_dir():
+            if (directory / style_name).is_dir() or (category == 'window' and (effect / 'model').is_dir()):
                 styles.add(style_name)
     return styles
 
 
+def _owner_directories(source_root, category, styles, effect_models):
+    window = source_root / category
+    result = []
+    for owner in sorted(styles | {'shared'}):
+        directories = []
+        src_dir = window / owner
+        if src_dir.is_dir():
+            directories.append(src_dir)
+        model_dir = effect_models.get(owner)
+        if model_dir is not None and model_dir.is_dir():
+            directories.append(model_dir)
+        if directories:
+            result.append((owner, directories))
+    return result
+
+
+def _display_source_path(source, source_root):
+    try:
+        return source.relative_to(source_root)
+    except ValueError:
+        return source.relative_to(source_root.parent)
+
+
 def include_violations(source_root, category='window'):
     window = source_root / category
+    effects_root = source_root.parent / 'effects'
     styles = discover_styles(source_root, category)
+    effect_models = discover_effect_models(source_root, category)
+    window_resolved = window.resolve()
+    effects_resolved = effects_root.resolve() if effects_root.is_dir() else None
     violations = []
-    for owner in sorted(styles | {'shared'}):
-        directory = window / owner
-        for source in sorted(directory.rglob('*')):
-            if not source.is_file() or source.suffix not in SOURCE_EXTENSIONS:
-                continue
-            text = source.read_text(encoding='utf-8')
-            for match in INCLUDE.finditer(text):
-                delimiter, name = match.groups()
-                candidates = ([source.parent / name] if delimiter == '"' else []) + [source_root / name]
-                # Match the compiler's quoted-include search order when a file exists.
-                resolved = next((path.resolve() for path in candidates if path.is_file()), None)
-                if resolved is None:
-                    resolved = candidates[-1].resolve()
-                try:
-                    parts = resolved.relative_to(window.resolve()).parts
-                except ValueError:
+    for owner, directories in _owner_directories(source_root, category, styles, effect_models):
+        for directory in directories:
+            for source in sorted(directory.rglob('*')):
+                if not source.is_file() or source.suffix not in SOURCE_EXTENSIONS:
                     continue
-                if len(parts) >= 2 and parts[0] in styles and parts[0] != owner:
-                    line = text.count('\n', 0, match.start()) + 1
-                    violations.append(f'{source.relative_to(source_root)}:{line}: {name} ({owner} -> {parts[0]})')
+                text = source.read_text(encoding='utf-8')
+                for match in INCLUDE.finditer(text):
+                    delimiter, name = match.groups()
+                    candidates = ([source.parent / name] if delimiter == '"' else []) + [source_root / name]
+                    if effects_resolved is not None:
+                        candidates.append(effects_root / name)
+                    # Match the compiler's quoted-include search order when a file exists.
+                    resolved = next((path.resolve() for path in candidates if path.is_file()), None)
+                    if resolved is None:
+                        first_part = name.split('/', 1)[0].replace('-', '_')
+                        if effects_resolved is not None and first_part in effect_models:
+                            resolved = (effects_root / name).resolve()
+                        else:
+                            resolved = (source_root / name).resolve()
+                    target_owner = None
+                    try:
+                        parts = resolved.relative_to(window_resolved).parts
+                        if len(parts) >= 2 and parts[0] in styles:
+                            target_owner = parts[0]
+                    except ValueError:
+                        pass
+                    if target_owner is None and effects_resolved is not None:
+                        try:
+                            parts = resolved.relative_to(effects_resolved).parts
+                            effect_style = parts[0].replace('-', '_') if parts else ''
+                            if len(parts) >= 3 and parts[1] == 'model' and effect_style in effect_models:
+                                target_owner = effect_style
+                        except ValueError:
+                            pass
+                    if target_owner is not None and target_owner != owner:
+                        line = text.count('\n', 0, match.start()) + 1
+                        violations.append(
+                            f'{_display_source_path(source, source_root)}:{line}: '
+                            f'{name} ({owner} -> {target_owner})')
     return violations
 
 def configuration_violations(source_root, category='window'):
-    window = source_root / category
     styles = discover_styles(source_root, category)
+    effect_models = discover_effect_models(source_root, category)
     forbidden = re.compile(rb'SConfig|m_config')
     violations = []
-    for owner in sorted(styles | {'shared'}):
-        for source in sorted((window / owner).rglob('*')):
-            if not source.is_file():
-                continue
-            content = source.read_bytes()
-            for match in forbidden.finditer(content):
-                line = content.count(b'\n', 0, match.start()) + 1
-                violations.append(f'{source.relative_to(source_root)}:{line}: '
-                                  f'{match.group().decode()}')
+    for _owner, directories in _owner_directories(source_root, category, styles, effect_models):
+        for directory in directories:
+            for source in sorted(directory.rglob('*')):
+                if not source.is_file():
+                    continue
+                content = source.read_bytes()
+                for match in forbidden.finditer(content):
+                    line = content.count(b'\n', 0, match.start()) + 1
+                    violations.append(f'{_display_source_path(source, source_root)}:{line}: '
+                                      f'{match.group().decode()}')
     return violations
 
 def style_name_pattern(styles):
@@ -78,6 +141,7 @@ def runtime_style_violations(source_root):
     directories = '|'.join(re.escape(name) for name in styles)
     patterns = [
         rf'window/(?:{directories})/',
+        rf'(?:{directories})/model/',
         rf'\bS(?:{names})(?:Style|Module)\b',
         rf'\bC(?:{names})\w*\b',
         rf'\bStyle\s*::\s*(?:{names})\b',
@@ -115,6 +179,7 @@ def generic_window_style_violations(source_root):
     directories = '|'.join(re.escape(name) for name in styles)
     patterns = [
         rf'window/(?:{directories})/',
+        rf'(?:{directories})/model/',
         rf'\bS(?:{names})(?:Style|Module)\b',
         rf'\bC(?:{names})\w*\b',
         rf'\bStyle\s*::\s*(?:{names})\b',
@@ -371,6 +436,34 @@ class StyleIndependenceTests(unittest.TestCase):
             (liquid / 'Own.hpp').write_text('#include "Own.hpp"\n#include "../shared/Common.hpp"\n')
             (shared / 'Common.hpp').write_text('#include "Common.hpp"\n')
             self.assertEqual(include_violations(source_root), [])
+
+    def test_effect_model_isolation_rules_detect_violations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_root = root / 'src'
+            shared = source_root / 'window' / 'shared'
+            shared.mkdir(parents=True)
+            for name in ('bubble', 'paper'):
+                model_dir = root / 'effects' / name / 'model'
+                model_dir.mkdir(parents=True)
+                (root / 'effects' / name / 'Style.cmake').touch()
+            (root / 'effects' / 'bubble' / 'model' / 'Bubble.hpp').write_text(
+                '#include "bubble/model/Own.hpp"\n'
+                '#include "window/shared/Common.hpp"\n'
+                'SConfigValues config;\n')
+            (root / 'effects' / 'bubble' / 'model' / 'Own.hpp').touch()
+            (root / 'effects' / 'paper' / 'model' / 'Paper.hpp').write_text(
+                '#include "bubble/model/Bubble.hpp"\n'
+                '#include "../../bubble/model/Own.hpp"\n')
+            (shared / 'Common.hpp').write_text(
+                '#include "bubble/model/Bubble.hpp"\n')
+            inc = include_violations(source_root)
+            self.assertEqual(len(inc), 3, inc)
+            self.assertTrue(any('paper -> bubble' in v for v in inc))
+            self.assertTrue(any('shared -> bubble' in v for v in inc))
+            cfg = configuration_violations(source_root)
+            self.assertEqual(len(cfg), 1, cfg)
+            self.assertTrue(any('effects/bubble/model/Bubble.hpp' in v for v in cfg))
 
 
 if __name__ == '__main__':

@@ -51,7 +51,7 @@ function(hyprimate_add_wasm_module output)
     set(cxx_flags -std=c++2c -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
         "-D_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())")
     set(common_flags ${target_flags} -O2 -DNDEBUG -ffreestanding -ffunction-sections -fdata-sections
-        "-I${HYPRIMATE_SOURCE_DIR}/src" "-I${HYPRIMATE_SOURCE_DIR}/sdk/include"
+        "-I${HYPRIMATE_SOURCE_DIR}/src" "-I${HYPRIMATE_SOURCE_DIR}/effects" "-I${HYPRIMATE_SOURCE_DIR}/sdk/include"
         ${module_COMPILE_OPTIONS})
     set(extra_includes)
     foreach(dir IN LISTS module_INCLUDE_DIRS)

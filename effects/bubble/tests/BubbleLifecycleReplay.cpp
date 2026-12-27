@@ -17,11 +17,11 @@
 
 #include "GlHarness.hpp"
 #include "GoldenImage.hpp"
+#include "bubble/model/BubblePackage.hpp"
 #include "shader/ContinuationHost.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/Package.hpp"
 #include "window/ContinuationBroker.hpp"
-#include "window/bubble/BubblePackage.hpp"
 
 namespace s = hyprimate::shader;
 using namespace hyprimate;

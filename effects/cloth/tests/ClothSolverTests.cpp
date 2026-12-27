@@ -8,9 +8,9 @@
 #include <span>
 
 #include "Check.hpp"
-#include "window/cloth/ClothMovementStep.hpp"
-#include "window/cloth/ClothPocket.hpp"
-#include "window/cloth/ClothSolver.hpp"
+#include "cloth/model/ClothMovementStep.hpp"
+#include "cloth/model/ClothPocket.hpp"
+#include "cloth/model/ClothSolver.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace {

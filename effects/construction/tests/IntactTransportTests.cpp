@@ -6,7 +6,7 @@
 #include <optional>
 
 #include "Check.hpp"
-#include "window/construction/studies/IntactTransport.hpp"
+#include "construction/model/studies/IntactTransport.hpp"
 
 namespace {
     using namespace hyprimate;

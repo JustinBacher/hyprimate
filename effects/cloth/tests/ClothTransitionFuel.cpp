@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "Check.hpp"
+#include "cloth/model/ClothHandoff.hpp"
 #include "wasm/WasmRuntime.hpp"
-#include "window/cloth/ClothHandoff.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::wasm;
