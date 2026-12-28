@@ -2,6 +2,15 @@ layout(location = 0) out vec4 color;
 
 const float PI = 3.14159265358979323846;
 
+// Turn geometry, set once per fragment by setup_turn(). Physical coordinates are centred on the
+// screen, y down, and measured in screen-height units so that a rotated turn stays isotropic on a
+// rectangular output. ex/ey are the turn-frame axes. g_half is the half extent of the screen
+// rectangle along each turn axis; the normalised turn frame [0,1]^2 bounds the screen by that box.
+float g_aspect = 1.0;
+vec2 g_ex = vec2(1.0, 0.0);
+vec2 g_ey = vec2(0.0, 1.0);
+vec2 g_half = vec2(0.5, 0.5);
+
 float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -12,54 +21,69 @@ float inside_dist(vec2 uv) {
     return min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
 }
 
-// The turn itself is always computed as a right-to-left page in a turn frame; these
-// maps relate that frame to the screen for direction 0 (default) through 3.
-// 0 right-to-left, 1 left-to-right, 2 top-to-bottom, 3 bottom-to-top.
-vec2 to_turn(vec2 uv) {
-    if (direction == 1) return vec2(1.0 - uv.x, 1.0 - uv.y);
-    if (direction == 2) return vec2(1.0 - uv.y, uv.x);
-    if (direction == 3) return vec2(uv.y, 1.0 - uv.x);
-    return uv;
+// The turn angle is rotation + 180 degrees per unit of direction. Angle 0 is the right-to-left
+// turn, +90 runs top-to-bottom, -90 runs bottom-to-top, and direction 1 turns left-to-right.
+void setup_turn() {
+    float angle = radians(rotation + 180.0 * float(direction));
+    float c = cos(angle);
+    float s = sin(angle);
+    g_aspect = max(hypr_size.x, 1.0) / max(hypr_size.y, 1.0);
+    g_ex = vec2(c, -s);
+    g_ey = vec2(s, c);
+    g_half = 0.5 * vec2(g_aspect * abs(c) + abs(s), g_aspect * abs(s) + abs(c));
 }
 
-vec2 to_screen(vec2 uv) {
-    if (direction == 1) return vec2(1.0 - uv.x, 1.0 - uv.y);
-    if (direction == 2) return vec2(uv.y, 1.0 - uv.x);
-    if (direction == 3) return vec2(1.0 - uv.y, uv.x);
-    return uv;
+// Screen UV (row zero at the top) to centred physical coordinates, in screen-height units.
+vec2 screen_phys(vec2 uv) {
+    return vec2((uv.x - 0.5) * g_aspect, uv.y - 0.5);
 }
 
-// Linear part of to_turn, so screen-fixed light directions stay correct in the turn frame.
-vec2 to_turn_vector(vec2 v) {
-    if (direction == 1) return -v;
-    if (direction == 2) return vec2(-v.y, v.x);
-    if (direction == 3) return vec2(v.y, -v.x);
-    return v;
+vec2 phys_uv(vec2 p) {
+    return vec2(p.x / g_aspect + 0.5, p.y + 0.5);
 }
 
-vec2 turn_size() {
-    return direction >= 2 ? hypr_size.yx : hypr_size;
+// Centred physical <-> centred turn frame. The basis is orthonormal, so the inverse is the
+// transpose.
+vec2 phys_to_turn(vec2 p) {
+    return vec2(dot(p, g_ex), dot(p, g_ey));
 }
 
-vec2 turn_target_size() {
-    return direction >= 2 ? hypr_target_size.yx : hypr_target_size;
+vec2 turn_to_phys(vec2 t) {
+    return t.x * g_ex + t.y * g_ey;
+}
+
+// Centred turn frame <-> normalised turn frame. Equals screen UV for the default turn.
+vec2 turn_to_norm(vec2 t) {
+    return t / (2.0 * g_half) + 0.5;
+}
+
+vec2 norm_to_turn(vec2 w) {
+    return (w - 0.5) * (2.0 * g_half);
+}
+
+vec2 screen_to_norm(vec2 uv) {
+    return turn_to_norm(phys_to_turn(screen_phys(uv)));
+}
+
+vec2 norm_to_screen(vec2 w) {
+    return phys_uv(turn_to_phys(norm_to_turn(w)));
 }
 
 vec3 sample_front(vec2 uv, bool backward) {
-    vec2 q = clamp(to_screen(uv), vec2(0.0), vec2(1.0));
+    vec2 q = clamp(uv, vec2(0.0), vec2(1.0));
     if (backward) return textureLod(destinationImage, q, 0.0).rgb;
     return textureLod(sourceImage, q, 0.0).rgb;
 }
 
 vec3 sample_under(vec2 uv, bool backward) {
-    vec2 q = clamp(to_screen(uv), vec2(0.0), vec2(1.0));
+    vec2 q = clamp(uv, vec2(0.0), vec2(1.0));
     if (backward) return textureLod(sourceImage, q, 0.0).rgb;
     return textureLod(destinationImage, q, 0.0).rgb;
 }
 
-vec3 paper_back_color(vec3 frontRgb, vec2 backUv, float shade, float spec) {
+vec3 paper_back_color(vec3 frontRgb, vec2 grainUv, float shade, float spec) {
     float luma = dot(frontRgb, vec3(0.2126, 0.7152, 0.0722));
-    float grain = (hash21(floor(backUv * vec2(260.0, 180.0))) - 0.5) * 0.036;
+    float grain = (hash21(floor(grainUv * vec2(260.0, 180.0))) - 0.5) * 0.036;
     vec3 stock = vec3(0.905, 0.890, 0.858) + grain;
     // Faint mirrored bleed-through keeps the turning leaf recognizable like thin book paper.
     vec3 base = mix(frontRgb * 0.84, stock * (0.34 + 0.66 * luma), 0.44);
@@ -70,45 +94,50 @@ vec3 paper_back_color(vec3 frontRgb, vec2 backUv, float shade, float spec) {
 vec3 render_curl(float p) {
     bool backward = hypr_direction < 0.0;
     float t = backward ? (1.0 - p) : p;
-    vec2 tSize = turn_size();
-    float aspect = tSize.x / max(tSize.y, 1.0);
-    vec2 workUv = to_turn(hypr_uv);
-    vec2 qa = vec2(workUv.x * aspect, workUv.y);
     float sinEnv = sin(t * PI);
     float endFade = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.96, 1.0, t));
 
     // Subtle diagonal lift peaks mid-turn so the corner peels like turning a real book page.
     float alpha = tilt * 0.24 * sinEnv;
     vec2 n = vec2(cos(alpha), sin(alpha));
-    float dMin = 0.0;
-    float dMax = aspect * n.x + n.y;
-    float d = dot(qa, n);
+
+    // The curl sweeps the actual screen rectangle. Its extent along the curl normal comes from the
+    // four projected screen corners rather than an enclosing box, so the first and last contact
+    // fall exactly on screen at any angle.
+    float c00 = dot(phys_to_turn(screen_phys(vec2(0.0, 0.0))), n);
+    float c10 = dot(phys_to_turn(screen_phys(vec2(1.0, 0.0))), n);
+    float c01 = dot(phys_to_turn(screen_phys(vec2(0.0, 1.0))), n);
+    float c11 = dot(phys_to_turn(screen_phys(vec2(1.0, 1.0))), n);
+    float dMin = min(min(c00, c10), min(c01, c11));
+    float dMax = max(max(c00, c10), max(c01, c11));
+
+    vec2 T = phys_to_turn(screen_phys(hypr_uv));
+    float d = dot(T, n);
 
     float rMax = mix(0.055, 0.24, curl);
     float radius = max(0.004, rMax * (0.28 + 0.72 * sinEnv));
     float axis = mix(dMax + 0.002, dMin - radius - 0.002, t);
     float s = d - axis;
 
-    float aa = max(1.3 / max(turn_target_size().y, 1.0), 0.0005);
-    vec2 invScale = vec2(1.0 / aspect, 1.0);
-    vec2 lightXY = to_turn_vector(vec2(-0.36, -0.44));
-    vec3 lightDir = normalize(vec3(lightXY, 0.82));
+    float aa = max(1.3 / max(hypr_target_size.y, 1.0), 0.0005);
+    vec3 lightDir = normalize(vec3(phys_to_turn(vec2(-0.36, -0.44)), 0.82));
     vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
 
     // Base exposed page beneath the lifted curl.
-    vec3 outRgb = sample_under(workUv, backward);
+    vec3 outRgb = sample_under(hypr_uv, backward);
     float underShadow = shadow * 0.56 * exp(-max(s, 0.0) / (radius * 1.38 + 0.018)) * endFade;
     outRgb *= 1.0 - underShadow;
 
     if (s <= 0.0) {
         // Flat unpeeled portion of the turning page.
-        vec3 flatRgb = sample_front(workUv, backward);
+        vec3 flatRgb = sample_front(hypr_uv, backward);
         float crease = shadow * 0.20 * exp(s / (radius * 0.65 + 0.016)) * endFade;
         flatRgb *= 1.0 - crease;
 
         // Soft cast shadow from the trailing edge of the rolled-over flap.
-        vec2 backLocal = (qa + n * (PI * radius - 2.0 * s)) * invScale;
-        float backDist = inside_dist(backLocal);
+        vec2 backT = T + n * (PI * radius - 2.0 * s);
+        vec2 backUv = phys_uv(turn_to_phys(backT));
+        float backDist = inside_dist(backUv);
         float flapShadowDist = max(-backDist, 0.0);
         float flapShadow = shadow * 0.34 * exp(-flapShadowDist / (radius * 0.55 + 0.022)) * endFade;
         flatRgb *= 1.0 - flapShadow;
@@ -117,7 +146,7 @@ vec3 render_curl(float p) {
         // Flat back flap resting above the unpeeled page.
         float backCov = smoothstep(-aa, aa, backDist);
         if (backCov > 0.001) {
-            vec3 backFront = sample_front(backLocal, backward);
+            vec3 backFront = sample_front(backUv, backward);
             vec3 nTop = vec3(0.0, 0.0, 1.0);
             float ndlTop = max(dot(nTop, lightDir), 0.0);
             float specTop = pow(max(dot(nTop, halfVec), 0.0), 18.0) * 0.24;
@@ -125,7 +154,7 @@ vec3 render_curl(float p) {
             // Subtle shadow deepening far from the roll and thin highlight along the trailing paper edge.
             rollShade *= mix(0.88, 1.0, exp(s / (radius * 2.4 + 0.04)));
             float rim = (1.0 - smoothstep(0.0, aa * 2.4, backDist)) * 0.14;
-            vec3 backRgb = paper_back_color(backFront, backLocal, rollShade, specTop + rim);
+            vec3 backRgb = paper_back_color(backFront, backUv, rollShade, specTop + rim);
             outRgb = mix(outRgb, backRgb, backCov);
         }
     } else if (s <= radius) {
@@ -135,10 +164,11 @@ vec3 render_curl(float p) {
 
         // Lower cylinder half: front of the page curving upward off the desk.
         float thetaLow = asinVal;
-        vec2 lowLocal = (qa + n * (radius * thetaLow - s)) * invScale;
-        float lowCov = smoothstep(-aa, aa, inside_dist(lowLocal)) * edgeRightCov;
+        vec2 lowT = T + n * (radius * thetaLow - s);
+        vec2 lowUv = phys_uv(turn_to_phys(lowT));
+        float lowCov = smoothstep(-aa, aa, inside_dist(lowUv)) * edgeRightCov;
         if (lowCov > 0.001) {
-            vec3 lowFront = sample_front(lowLocal, backward);
+            vec3 lowFront = sample_front(lowUv, backward);
             vec3 nLow = normalize(vec3(sin(thetaLow) * n.x, sin(thetaLow) * n.y, cos(thetaLow)));
             float ndl = max(dot(nLow, lightDir), 0.0);
             float foldShade = mix(1.0, 0.56 + 0.48 * ndl, shadow);
@@ -149,15 +179,16 @@ vec3 render_curl(float p) {
 
         // Upper cylinder half: back of the page wrapping over the sunlit crest.
         float thetaUp = PI - asinVal;
-        vec2 upLocal = (qa + n * (radius * thetaUp - s)) * invScale;
-        float upCov = smoothstep(-aa, aa, inside_dist(upLocal)) * edgeRightCov;
+        vec2 upT = T + n * (radius * thetaUp - s);
+        vec2 upUv = phys_uv(turn_to_phys(upT));
+        float upCov = smoothstep(-aa, aa, inside_dist(upUv)) * edgeRightCov;
         if (upCov > 0.001) {
-            vec3 upFront = sample_front(upLocal, backward);
+            vec3 upFront = sample_front(upUv, backward);
             vec3 nUp = normalize(vec3(sin(thetaUp) * n.x, sin(thetaUp) * n.y, -cos(thetaUp)));
             float ndl = max(dot(nUp, lightDir), 0.0);
             float spec = pow(max(dot(nUp, halfVec), 0.0), 18.0) * 0.24;
             float crestShade = 0.56 + 0.50 * ndl;
-            vec3 upRgb = paper_back_color(upFront, upLocal, crestShade, spec);
+            vec3 upRgb = paper_back_color(upFront, upUv, crestShade, spec);
             outRgb = mix(outRgb, upRgb, upCov);
         }
     }
@@ -167,8 +198,7 @@ vec3 render_curl(float p) {
 
 vec3 render_flip(float p) {
     bool backward = hypr_direction < 0.0;
-    vec2 workUv = to_turn(hypr_uv);
-    vec2 tTarget = turn_target_size();
+    vec2 workUv = screen_to_norm(hypr_uv);
     float sideX = backward ? (1.0 - workUv.x) : workUv.x;
     float dx = sideX - 0.5;
     float dy = workUv.y - 0.5;
@@ -199,7 +229,7 @@ vec3 render_flip(float p) {
     float spine = shadow * 0.28 * sinEnv * exp(-abs(dx) / 0.032);
     outRgb *= 1.0 - spine;
 
-    // Turning leaf hinged at x = 0.5 (front shows source right half, back shows destination left half).
+    // Turning leaf hinged through the screen centre (front shows source, back shows destination).
     bool showFront = (theta < PI * 0.5);
     float onHalf = showFront ? (dx >= 0.0 ? 1.0 : 0.0) : (dx <= 0.0 ? 1.0 : 0.0);
     float denom = camD * c + dx * sn;
@@ -210,13 +240,17 @@ vec3 render_flip(float p) {
         float z = u * sn;
         float vLeaf = 0.5 + dy * (camD - z) / camD;
         float edgeDist = min(min(u, 0.5 - u), min(vLeaf, 1.0 - vLeaf));
-        float aa = max(1.1 / max(tTarget.y, 1.0), 0.0005);
+        float aa = max(1.1 / max(hypr_target_size.y, 1.0), 0.0005);
         float cov = smoothstep(-aa, aa, edgeDist) * vertFade;
 
+        float sx = showFront ? (0.5 + u) : (0.5 - u);
+        vec2 leafUv = norm_to_screen(vec2(backward ? (1.0 - sx) : sx, vLeaf));
+        // The normalised leaf box bounds the rotated screen. Clip it to the screen rectangle so
+        // that no sample falls outside the workspace and gets stretched from an edge texel.
+        cov *= smoothstep(-aa, aa, inside_dist(leafUv));
+
         if (cov > 0.001) {
-            float sx = showFront ? (0.5 + u) : (0.5 - u);
-            vec2 sampleUv = clamp(vec2(backward ? (1.0 - sx) : sx, vLeaf), vec2(0.0), vec2(1.0));
-            vec2 screenUv = to_screen(sampleUv);
+            vec2 screenUv = clamp(leafUv, vec2(0.0), vec2(1.0));
             vec3 leafRgb = showFront
                 ? textureLod(sourceImage, screenUv, 0.0).rgb
                 : textureLod(destinationImage, screenUv, 0.0).rgb;
@@ -244,6 +278,7 @@ void main() {
         color = vec4(textureLod(destinationImage, hypr_uv, 0.0).rgb, 1.0);
         return;
     }
+    setup_turn();
     vec3 rgb = (variant == 0) ? render_curl(p) : render_flip(p);
     color = vec4(rgb, 1.0);
 }

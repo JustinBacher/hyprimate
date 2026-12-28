@@ -1,10 +1,14 @@
 // Behavioral GPU tests for the standalone Page Turn package.
 //
 // Renders the real page.vert/page.frag through the GLES shader runtime on an offscreen target
-// and checks the pixels: exact endpoints, all four turn directions (0 right-to-left, 1
-// left-to-right, 2 top-to-bottom, 3 bottom-to-top) under both travel signs, both variants,
-// which workspace each third of the frame shows early and late in the turn, mid-turn coverage,
-// parameter influence, the default direction, and manifest validation of explicit overrides.
+// and checks the pixels: exact endpoints, the turn presets under both travel signs (right-to-left,
+// left-to-right, top-to-bottom, bottom-to-top, a 45 degree diagonal, and the screen
+// corner-to-corner diagonal), both variants, which workspace each third of the frame shows early
+// and late in the turn, mid-turn coverage, parameter influence, equivalent direction and rotation
+// pairs, the default turn, and manifest validation of explicit overrides.
+//
+// Also verified are early corner contact, actual-page flip clipping, fractional and full
+// rotations, and that setting PAGE_TEST_PORTRAIT=1 switches the default 16:9 fixture to 9:16.
 //
 // Build and run with effects/page/tests/run_page_package_tests.sh <cmake-build-dir>. The script
 // reuses the flags and link line of the rotation-package-tests target in that build directory.
@@ -12,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -35,18 +40,49 @@ namespace {
     using Pixels = std::vector<Pixel>;
     using shader::WorkspaceView;
 
-    constexpr int WIDTH = 96;
-    constexpr int HEIGHT = 64;
-    constexpr std::size_t PIXEL_COUNT = static_cast<std::size_t>(WIDTH) * HEIGHT;
+    // PAGE_TEST_PORTRAIT switches the fixture from 16:9 to 9:16.
+    const bool PORTRAIT = std::getenv("PAGE_TEST_PORTRAIT") != nullptr;
+    const int WIDTH = PORTRAIT ? 54 : 96;
+    const int HEIGHT = PORTRAIT ? 96 : 54;
+    constexpr double PI = 3.14159265358979323846;
+    const std::size_t PIXEL_COUNT = static_cast<std::size_t>(WIDTH) * HEIGHT;
     constexpr Pixel CANARY{255, 0, 255, 255};
     // A mid-turn frame must visibly differ from both endpoints across at least this many pixels.
-    constexpr std::size_t MIN_CHANGED_PIXELS = PIXEL_COUNT / 10;
+    const std::size_t MIN_CHANGED_PIXELS = PIXEL_COUNT / 10;
     // A parameter, travel or direction change must alter at least this many pixels.
-    constexpr std::size_t MIN_EFFECT_PIXELS = PIXEL_COUNT / 100;
+    const std::size_t MIN_EFFECT_PIXELS = PIXEL_COUNT / 100;
     // Pixels within this per-channel distance count as unchanged.
     constexpr int SAME_TOLERANCE = 2;
     // Per-channel slack for the flat flip leaf, whose sampled position drifts by under a texel.
     constexpr int LEAF_TOLERANCE = 6;
+
+    // A turn as the manifest expresses it, with a label for messages. The turn angle is
+    // rotation + 180 * direction degrees.
+    struct Turn {
+        int direction;
+        double rotation;
+        const char *name;
+    };
+
+    // Rotation of the turn whose axis runs corner-to-corner on this frame, from the top-left
+    // corner to the bottom-right corner. The frame is WIDTH / HEIGHT wide in screen-height units.
+    const double CORNER_ROTATION =
+        180.0 - std::atan2(static_cast<double>(HEIGHT), static_cast<double>(WIDTH)) * 180.0 / PI;
+
+    const std::array<Turn, 12> TURNS{{
+        {0, 0.0, "right-to-left"},
+        {1, 0.0, "left-to-right"},
+        {0, 90.0, "top-to-bottom"},
+        {0, -90.0, "bottom-to-top"},
+        {0, 45.0, "top-right-to-bottom-left"},
+        {0, CORNER_ROTATION, "corner-to-corner"},
+        {0, -45.0, "negative-diagonal"},
+        {0, 135.0, "top-left-to-bottom-right"},
+        {1, -29.35775, "fractional-left-to-right"},
+        {0, 180.0, "half-rotation"},
+        {0, 360.0, "positive-full-rotation"},
+        {0, -360.0, "negative-full-rotation"},
+    }};
 
     int g_failures = 0;
 
@@ -144,10 +180,16 @@ namespace {
         double curl = 0.55,
         double shadow = 0.65,
         double tilt = 0.25,
-        int direction = 0) {
+        int direction = 0,
+        double rotation = 0.0) {
         return "{\"variant\":" + std::to_string(variant) + ",\"curl\":" + std::to_string(curl) +
                ",\"shadow\":" + std::to_string(shadow) + ",\"tilt\":" + std::to_string(tilt) +
-               ",\"direction\":" + std::to_string(direction) + "}";
+               ",\"direction\":" + std::to_string(direction) +
+               ",\"rotation\":" + std::to_string(rotation) + "}";
+    }
+
+    std::string overrides_json(int variant, const Turn &turn) {
+        return overrides_json(variant, 0.55, 0.65, 0.25, turn.direction, turn.rotation);
     }
 
     // Prepares and renders one frame of the turn, mirroring production's prepare, advance, render
@@ -190,11 +232,13 @@ namespace {
         std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> views{};
         views[shader::workspace_view_index(false, WorkspaceView::Composite)] = scene.source;
         views[shader::workspace_view_index(true, WorkspaceView::Composite)] = scene.destination;
-        const shader::Source source{.width = WIDTH, .height = HEIGHT, .workspace_views = views};
+        const shader::Source source{.width = static_cast<unsigned int>(WIDTH),
+            .height = static_cast<unsigned int>(HEIGHT),
+            .workspace_views = views};
         const shader::Target destination{.framebuffer = target.framebuffer,
             .texture = target.texture,
-            .width = WIDTH,
-            .height = HEIGHT};
+            .width = static_cast<unsigned int>(WIDTH),
+            .height = static_cast<unsigned int>(HEIGHT)};
         if (!instance.render(source, destination, true, error)) {
             std::fprintf(stderr, "page draw: %s\n", error.c_str());
             return false;
@@ -240,41 +284,25 @@ namespace {
         return variant == 0 ? "curl" : "flip";
     }
 
-    const char *direction_name(int direction) {
-        switch (direction) {
-            case 1:
-                return "left-to-right";
-            case 2:
-                return "top-to-bottom";
-            case 3:
-                return "bottom-to-top";
-            default:
-                return "right-to-left";
-        }
-    }
-
-    // Coordinate along the turn axis of a screen UV, mirroring to_turn() in page.frag. UV follows
-    // the uploaded texture convention: row 0 is v = 0, which is the top edge.
-    double turn_coordinate(int direction, double u, double v) {
-        switch (direction) {
-            case 1:
-                return 1.0 - u;
-            case 2:
-                return 1.0 - v;
-            case 3:
-                return v;
-            default:
-                return u;
-        }
+    // Normalised position of a pixel centre along a turn's axis, mirroring page.frag: the screen
+    // rectangle spans [0, 1] along the axis, and the turn begins at the 1 end. The axis is
+    // e = (cos a, -sin a) in centred, height-unit screen coordinates, with a in radians.
+    double turn_position(const Turn &turn, int x, int y) {
+        const double aspect = static_cast<double>(WIDTH) / HEIGHT;
+        const double angle = (turn.rotation + 180.0 * turn.direction) * PI / 180.0;
+        const double c = std::cos(angle);
+        const double s = std::sin(angle);
+        const double px = ((x + 0.5) / WIDTH - 0.5) * aspect;
+        const double py = (y + 0.5) / HEIGHT - 0.5;
+        const double half = 0.5 * (aspect * std::abs(c) + std::abs(s));
+        return (px * c - py * s) / (2.0 * half) + 0.5;
     }
 
     // Distance from the edge where the turn begins: the far edge of travel for +1, and the
     // opposite edge for -1.
-    double distance_from_start(int direction, float travel, int x, int y) {
-        const double u = (x + 0.5) / WIDTH;
-        const double v = (y + 0.5) / HEIGHT;
-        const double coordinate = turn_coordinate(direction, u, v);
-        return travel > 0.F ? 1.0 - coordinate : coordinate;
+    double distance_from_start(const Turn &turn, float travel, int x, int y) {
+        const double position = turn_position(turn, x, y);
+        return travel > 0.F ? 1.0 - position : position;
     }
 
     void verify_endpoints_and_mid_turn(const shader::Package &package,
@@ -282,11 +310,10 @@ namespace {
         const Pixels &source,
         const Pixels &destination,
         int variant,
-        int direction,
+        const Turn &turn,
         float travel) {
-        const std::string json = overrides_json(variant, 0.55, 0.65, 0.25, direction);
-        const std::string label = std::string{variant_name(variant)} + " " +
-                                  direction_name(direction) +
+        const std::string json = overrides_json(variant, turn);
+        const std::string label = std::string{variant_name(variant)} + " " + turn.name +
                                   (travel > 0.F ? " forward" : " backward");
         Pixels start, end, mid, mid_again;
         const bool rendered = render_turn(package, json, 0.0, travel, scene, start) &&
@@ -326,11 +353,11 @@ namespace {
         const Pixels &source,
         const Pixels &destination,
         int variant,
-        int direction,
+        const Turn &turn,
         float travel) {
-        const std::string json = overrides_json(variant, 0.55, 0.0, 0.25, direction);
-        const std::string label = std::string{variant_name(variant)} + " " +
-                                  direction_name(direction) +
+        const std::string json =
+            overrides_json(variant, 0.55, 0.0, 0.25, turn.direction, turn.rotation);
+        const std::string label = std::string{variant_name(variant)} + " " + turn.name +
                                   (travel > 0.F ? " forward" : " backward") + ": orientation";
         Pixels early, late;
         const bool rendered = render_turn(package, json, 0.1, travel, scene, early) &&
@@ -338,29 +365,31 @@ namespace {
         expect(rendered, label + " (renders succeed)");
         if (!rendered) return;
 
-        std::size_t farMismatches = 0;
-        std::size_t nearMismatches = 0;
+        std::size_t far_mismatches = 0;
+        std::size_t near_mismatches = 0;
         for (int y = 0; y < HEIGHT; ++y) {
             for (int x = 0; x < WIDTH; ++x) {
                 const auto i = static_cast<std::size_t>(y) * WIDTH + x;
-                const double distance = distance_from_start(direction, travel, x, y);
-                if (distance > 2.0 / 3.0 && pixel_differs(early[i], source[i])) ++farMismatches;
+                const double distance = distance_from_start(turn, travel, x, y);
+                if (distance > 2.0 / 3.0 && pixel_differs(early[i], source[i])) ++far_mismatches;
                 if (distance < 1.0 / 3.0 && pixel_differs(late[i], destination[i]))
-                    ++nearMismatches;
+                    ++near_mismatches;
             }
         }
-        expect(farMismatches == 0, label + ": far third shows the source early in the turn");
-        expect(nearMismatches == 0, label + ": near third shows the destination late in the turn");
+        expect(far_mismatches == 0, label + ": far third shows the source early in the turn");
+        expect(near_mismatches == 0, label + ": near third shows the destination late in the turn");
     }
 
     // With shadow off and a small flip progress, the leaf lies flat over the turning half and
     // samples the source at its own position, so the frame should read back as the source.
     // A wrong screen-space mapping for the leaf moves most pixels off the source.
-    void verify_flip_leaf_orientation(
-        const shader::Package &package, const Scene &scene, const Pixels &source, int direction) {
-        const std::string json = overrides_json(1, 0.55, 0.0, 0.25, direction);
+    void verify_flip_leaf_orientation(const shader::Package &package,
+        const Scene &scene,
+        const Pixels &source,
+        const Turn &turn) {
+        const std::string json = overrides_json(1, 0.55, 0.0, 0.25, turn.direction, turn.rotation);
         const std::string label =
-            "flip " + std::string{direction_name(direction)} + ": flat leaf reads back the source";
+            std::string{"flip "} + turn.name + ": flat leaf reads back the source";
         Pixels out;
         const bool rendered = render_turn(package, json, 0.05, 1.F, scene, out);
         expect(rendered, label + " (renders succeed)");
@@ -377,23 +406,114 @@ namespace {
         expect(mismatches * 10 < PIXEL_COUNT * 3, label + ": under 30% of pixels off the source");
     }
 
+    // A diagonal curl must reach the real starting corner promptly, not travel through padding.
+    void verify_corner_contact(const shader::Package &package,
+        const Scene &scene,
+        const Pixels &source,
+        const Pixels &destination,
+        const Turn &turn,
+        float travel) {
+        Pixels early, late;
+        const auto json = overrides_json(0, 0.0, 0.0, 1.0, turn.direction, turn.rotation);
+        const std::string label = std::string{"curl corner contact "} + turn.name +
+                                  (travel > 0.F ? " forward" : " backward");
+        if (!render_turn(package, json, 0.08, travel, scene, early) ||
+            !render_turn(package, json, 0.92, travel, scene, late)) {
+            expect(false, label + ": renders succeed");
+            return;
+        }
+        std::size_t touched = 0, opposite_changes = 0, unreplaced = 0;
+        for (int y = 0; y < HEIGHT; ++y) {
+            for (int x = 0; x < WIDTH; ++x) {
+                const auto i = static_cast<std::size_t>(y) * WIDTH + x;
+                const double distance = distance_from_start(turn, travel, x, y);
+                if (distance < 0.06 && pixel_differs(early[i], source[i])) ++touched;
+                if (distance > 0.94 && pixel_differs(early[i], source[i])) ++opposite_changes;
+                if (distance < 0.06 && pixel_differs(late[i], destination[i])) ++unreplaced;
+            }
+        }
+        expect(touched > 0, label + ": starting corner is already turning at 8%");
+        expect(opposite_changes == 0, label + ": opposite corner stays upright and unchanged");
+        expect(unreplaced == 0, label + ": starting corner is fully replaced at 92%");
+    }
+
+    // Analytic camera-ray intersections outside the screen-shaped leaf must reveal the workspace,
+    // even when they are inside the larger rotated bounding box. Disable bow and lighting.
+    void verify_flip_clipping(const shader::Package &package,
+        const Scene &scene,
+        const Pixels &source,
+        const Pixels &destination,
+        const Turn &turn,
+        float travel) {
+        const double angle = (turn.rotation + 180.0 * turn.direction) * PI / 180.0;
+        const double c = std::cos(angle), s = std::sin(angle);
+        const double span_x = WIDTH * std::abs(c) + HEIGHT * std::abs(s);
+        const double span_y = WIDTH * std::abs(s) + HEIGHT * std::abs(c);
+        const double sign = travel < 0.F ? -1.0 : 1.0;
+        const std::string json = overrides_json(1, 0.0, 0.0, 0.0, turn.direction, turn.rotation);
+        std::size_t probes = 0, mismatches = 0;
+        for (const double progress : {0.35, 0.65}) {
+            Pixels frame;
+            if (!render_turn(package, json, progress, travel, scene, frame)) {
+                expect(false, std::string{"flip clipping renders: "} + turn.name);
+                return;
+            }
+            const double cs = std::cos(progress * PI), sn = std::sin(progress * PI);
+            const bool front = progress < 0.5;
+            constexpr double CAMERA = 3.4;
+            for (int y = 0; y < HEIGHT; ++y) {
+                for (int x = 0; x < WIDTH; ++x) {
+                    const double px = x + 0.5 - WIDTH * 0.5;
+                    const double py = y + 0.5 - HEIGHT * 0.5;
+                    const double dx = sign * (px * c - py * s) / span_x;
+                    const double dy = (px * s + py * c) / span_y;
+                    if (front ? dx <= 0.0 : dx >= 0.0) continue;
+                    const double denom = CAMERA * cs + dx * sn;
+                    if (std::abs(denom) < 1e-5) continue;
+                    const double u = dx * CAMERA / denom;
+                    const double v = dy * (CAMERA - u * sn) / CAMERA;
+                    if (u < 0.02 || u > 0.48 || std::abs(v) > 0.48) continue;
+                    const double tx = sign * (front ? u : -u) * span_x;
+                    const double ty = v * span_y;
+                    const double screen_x = (tx * c + ty * s) / WIDTH + 0.5;
+                    const double screen_y = (-tx * s + ty * c) / HEIGHT + 0.5;
+                    if (screen_x >= -0.04 && screen_x <= 1.04 && screen_y >= -0.04 &&
+                        screen_y <= 1.04)
+                        continue;
+                    const auto i = static_cast<std::size_t>(y) * WIDTH + x;
+                    const auto &under = dx >= 0.0 ? destination[i] : source[i];
+                    ++probes;
+                    if (pixel_differs(frame[i], under)) ++mismatches;
+                }
+            }
+        }
+        const std::string label = std::string{"flip actual-page clipping "} + turn.name +
+                                  (travel > 0.F ? " forward" : " backward");
+        std::fprintf(stderr,
+            "%s: %zu invalid-leaf rays, %zu mismatches\n",
+            label.c_str(),
+            probes,
+            mismatches);
+        expect(probes > PIXEL_COUNT / 100, label + ": probes cover the rotated-box excess");
+        expect(mismatches == 0, label + ": invalid leaf reveals the unmodified workspace");
+    }
+
     void verify_directions_differ(const shader::Package &package, const Scene &scene, int variant) {
+        const Turn &reference_turn = TURNS[0];
         Pixels reference;
-        const bool referenceRendered = render_turn(
-            package, overrides_json(variant, 0.55, 0.65, 0.25, 0), 0.3, 1.F, scene, reference);
-        expect(referenceRendered,
-            std::string{variant_name(variant)} + ": right-to-left renders succeed");
-        for (const int direction : {1, 2, 3}) {
+        const bool reference_rendered = render_turn(
+            package, overrides_json(variant, reference_turn), 0.3, 1.F, scene, reference);
+        expect(reference_rendered,
+            std::string{variant_name(variant)} + ": " + reference_turn.name + " renders succeed");
+        for (std::size_t index = 1; index < TURNS.size(); ++index) {
+            const Turn &turn = TURNS[index];
+            if (std::remainder(turn.rotation + 180.0 * turn.direction, 360.0) == 0.0) continue;
             Pixels turned;
             const bool rendered =
-                referenceRendered && render_turn(package,
-                                         overrides_json(variant, 0.55, 0.65, 0.25, direction),
-                                         0.3,
-                                         1.F,
-                                         scene,
-                                         turned);
-            const std::string label = std::string{variant_name(variant)} + ": " +
-                                      direction_name(direction) + " differs from right-to-left";
+                reference_rendered &&
+                render_turn(package, overrides_json(variant, turn), 0.3, 1.F, scene, turned);
+            const std::string label = std::string{variant_name(variant)} + ": " + turn.name +
+                                      " differs from " + reference_turn.name;
             expect(rendered, label + " (renders succeed)");
             if (rendered) {
                 expect(changed_pixels(turned, reference) >= MIN_EFFECT_PIXELS, label);
@@ -428,36 +548,81 @@ namespace {
         expect(changed_pixels(a, b) >= MIN_EFFECT_PIXELS, label);
     }
 
-    // An omitted direction is the right-to-left default and must match an explicit 0 exactly.
-    void verify_default_direction(const shader::Package &package, const Scene &scene) {
-        const std::array<std::array<std::string, 2>, 2> pairs{{
+    // Omitted direction and rotation are the right-to-left, unrotated default and must match an
+    // explicit 0 exactly.
+    void verify_defaults(const shader::Package &package, const Scene &scene) {
+        const std::array<std::array<std::string, 2>, 3> pairs{{
             {"{}", "{\"direction\":0}"},
             {"{\"variant\":1}", "{\"variant\":1,\"direction\":0}"},
+            {"{}", "{\"rotation\":0}"},
         }};
         for (const auto &pair : pairs) {
-            Pixels omitted, explicitZero;
+            Pixels omitted, explicit_zero;
             const bool rendered = render_turn(package, pair[0], 0.5, 1.F, scene, omitted) &&
-                                  render_turn(package, pair[1], 0.5, 1.F, scene, explicitZero);
-            const std::string label = "default direction " + pair[0] + " matches explicit 0";
+                                  render_turn(package, pair[1], 0.5, 1.F, scene, explicit_zero);
+            const std::string label = "default turn " + pair[0] + " matches " + pair[1];
             expect(rendered, label + " (renders succeed)");
-            if (rendered) expect(max_difference(omitted, explicitZero) == 0, label);
+            if (rendered) expect(max_difference(omitted, explicit_zero) == 0, label);
+        }
+    }
+
+    // The turn angle is rotation + 180 * direction, so these pairs name the same turn and must
+    // render identically in both variants: direction 1 mirrors the turn, and -45 or -90 degrees of
+    // rotation brings it back to the direction 0 turns at 135 and 90 degrees. The -180 pair checks
+    // the angle wrap at 0/360.
+    void verify_equivalent_turns(const shader::Package &package, const Scene &scene) {
+        for (const int variant : {0, 1}) {
+            const std::array<std::array<std::string, 2>, 3> pairs{{
+                {overrides_json(variant, 0.55, 0.65, 0.25, 1, -45.0),
+                    overrides_json(variant, 0.55, 0.65, 0.25, 0, 135.0)},
+                {overrides_json(variant, 0.55, 0.65, 0.25, 1, -90.0),
+                    overrides_json(variant, 0.55, 0.65, 0.25, 0, 90.0)},
+                {overrides_json(variant, 0.55, 0.65, 0.25, 1, -180.0),
+                    overrides_json(variant, 0.55, 0.65, 0.25, 0, 0.0)},
+            }};
+            // The two sides reach the same angle through different float sums, so per-channel
+            // rounding differences up to SAME_TOLERANCE are allowed; anything above it means a
+            // different turn.
+            for (const auto &pair : pairs) {
+                Pixels first, second;
+                const bool rendered = render_turn(package, pair[0], 0.4, 1.F, scene, first) &&
+                                      render_turn(package, pair[1], 0.4, 1.F, scene, second);
+                const std::string label =
+                    std::string{variant_name(variant)} + ": " + pair[0] + " matches " + pair[1];
+                expect(rendered, label + " (renders succeed)");
+                if (rendered) expect(max_difference(first, second) <= SAME_TOLERANCE, label);
+            }
         }
     }
 
     void verify_override_validation(const shader::Package &package) {
-        const std::array<std::string, 6> rejected{"{\"variant\":2}",
+        const std::array<std::string, 13> rejected{"{\"variant\":2}",
             "{\"curl\":1.5}",
             "{\"tilt\":-0.1}",
+            "{\"direction\":2}",
             "{\"direction\":4}",
             "{\"direction\":-1}",
-            "{\"unknown\":1}"};
+            "{\"rotation\":361}",
+            "{\"rotation\":-361}",
+            "{\"unknown\":1}",
+            "{\"direction\":3}",
+            "{\"direction\":0.5}",
+            "{\"rotation\":\"45\"}",
+            "{\"rotation\":true}"};
         for (const auto &text : rejected) {
             expect(!shader::parameter_values(package, text), "override rejected: " + text);
         }
         expect(static_cast<bool>(shader::parameter_values(package, "{}")),
             "empty overrides keep manifest defaults");
-        expect(static_cast<bool>(shader::parameter_values(package, "{\"direction\":3}")),
-            "direction 3 override is accepted");
+        expect(static_cast<bool>(shader::parameter_values(package, "{\"direction\":1}")),
+            "direction 1 override is accepted");
+        expect(static_cast<bool>(shader::parameter_values(package, "{\"rotation\":-360}")),
+            "rotation -360 override is accepted");
+        expect(static_cast<bool>(shader::parameter_values(package, "{\"rotation\":360}")),
+            "rotation 360 override is accepted");
+        expect(static_cast<bool>(
+                   shader::parameter_values(package, "{\"direction\":1,\"rotation\":45.5}")),
+            "fractional rotation with direction 1 override is accepted");
     }
 }  // namespace
 
@@ -467,6 +632,7 @@ int main() {
     std::printf("%s | %s\n",
         reinterpret_cast<const char *>(glGetString(GL_VERSION)),
         reinterpret_cast<const char *>(glGetString(GL_RENDERER)));
+    std::printf("fixture %d x %d\n", WIDTH, HEIGHT);
 
     const auto package = shader::load_package(HYPRIMATE_PAGE_PACKAGE);
     if (!package) {
@@ -479,17 +645,27 @@ int main() {
     const Scene scene{.source = make_texture(source), .destination = make_texture(destination)};
 
     for (const int variant : {0, 1}) {
-        for (const int direction : {0, 1, 2, 3}) {
+        for (const Turn &turn : TURNS) {
             for (const float travel : {1.F, -1.F}) {
                 verify_endpoints_and_mid_turn(
-                    *package, scene, source, destination, variant, direction, travel);
+                    *package, scene, source, destination, variant, turn, travel);
             }
-            verify_orientation(*package, scene, source, destination, variant, direction, 1.F);
-            verify_orientation(*package, scene, source, destination, variant, direction, -1.F);
+            verify_orientation(*package, scene, source, destination, variant, turn, 1.F);
+            verify_orientation(*package, scene, source, destination, variant, turn, -1.F);
+            const double angle = (turn.rotation + 180.0 * turn.direction) * PI / 180.0;
+            if (std::abs(std::sin(angle)) > 0.1 && std::abs(std::cos(angle)) > 0.1) {
+                if (variant == 0) {
+                    verify_corner_contact(*package, scene, source, destination, turn, 1.F);
+                    verify_corner_contact(*package, scene, source, destination, turn, -1.F);
+                } else {
+                    verify_flip_clipping(*package, scene, source, destination, turn, 1.F);
+                    verify_flip_clipping(*package, scene, source, destination, turn, -1.F);
+                }
+            }
         }
         if (variant == 1) {
-            for (const int direction : {0, 1, 2, 3}) {
-                verify_flip_leaf_orientation(*package, scene, source, direction);
+            for (const Turn &turn : TURNS) {
+                verify_flip_leaf_orientation(*package, scene, source, turn);
             }
         }
         verify_directions_differ(*package, scene, variant);
@@ -513,16 +689,18 @@ int main() {
             overrides_json(variant, 0.55, 0.65, 0.0),
             overrides_json(variant, 0.55, 0.65, 1.0));
     }
-    verify_default_direction(*package, scene);
+    verify_equivalent_turns(*package, scene);
+    verify_defaults(*package, scene);
     verify_override_validation(*package);
 
     glDeleteTextures(1, &scene.source);
     glDeleteTextures(1, &scene.destination);
     if (g_failures == 0) {
         std::puts(
-            "page package verified: endpoints, travel signs, all four directions, variants, "
-            "orientation, mid-turn coverage, parameter influence, default direction, and "
-            "override validation");
+            "page package verified: endpoints, travel signs, direction and rotation presets, "
+            "variants, orientation, mid-turn coverage, early corner contact, actual-page "
+            "clipping, parameter influence, equivalent turns, default turn, and override "
+            "validation");
         return 0;
     }
     std::fprintf(stderr, "%d page package check(s) failed\n", g_failures);
